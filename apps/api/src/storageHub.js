@@ -110,27 +110,49 @@ async function writeHub(orgId, hub) {
   });
 }
 
-function publicConnection(row) {
+function scrubCredsText(message, creds) {
+  let text = String(message || '');
+  if (!text || !creds || typeof creds !== 'object') return text;
+  const secrets = [
+    creds.accessToken,
+    creds.refreshToken,
+    creds.clientSecret,
+    creds.secretAccessKey,
+    creds.accessKeyId,
+    creds.password,
+  ].filter((val) => typeof val === 'string' && val.length > 0);
+  for (const secret of secrets) {
+    if (text.includes(secret)) {
+      text = text.split(secret).join('[redacted]');
+    }
+  }
+  return text;
+}
+
+function publicConnection(row, hub = null) {
+  const healthy = row.healthy === true;
+  const isDefault = Boolean(hub && hub.defaultId === row.id);
   return {
     id: row.id,
     provider: row.provider,
     label: row.label,
-    healthy: row.healthy === true,
+    healthy,
+    status: row.status || (healthy ? 'connected' : 'error'),
     email: row.email || null,
     detail: row.detail || null,
     testedAt: row.testedAt || null,
+    lastOkAt: row.lastOkAt || (healthy ? (row.testedAt || null) : null),
+    lastError: row.lastError ?? (healthy ? null : (row.note || null)),
     note: row.note || null,
-    isDefault: false,
+    isDefault,
+    usedForMedia: isDefault,
   };
 }
 
 function publicHub(hub) {
   return {
     defaultId: hub.defaultId || null,
-    connections: (hub.connections || []).map((row) => ({
-      ...publicConnection(row),
-      isDefault: row.id === hub.defaultId,
-    })),
+    connections: (hub.connections || []).map((row) => publicConnection(row, hub)),
   };
 }
 
@@ -281,15 +303,21 @@ async function rememberConnection(orgId, providerId, creds, check) {
   const provider = providerOrThrow(providerId);
   const hub = await readHub(orgId);
   const id = `sto_${crypto.randomBytes(8).toString('hex')}`;
+  const now = new Date().toISOString();
+  const healthy = check.healthy === true;
+  const cleanNote = check.note ? scrubCredsText(check.note, creds) : null;
   const row = {
     id,
     provider: provider.id,
     label: provider.label,
-    healthy: check.healthy === true,
+    healthy,
+    status: healthy ? 'connected' : 'error',
     email: check.email || null,
     detail: check.detail || null,
-    note: check.note || null,
-    testedAt: new Date().toISOString(),
+    note: cleanNote,
+    testedAt: now,
+    lastOkAt: healthy ? now : null,
+    lastError: healthy ? null : (cleanNote || scrubCredsText(check.error, creds) || 'The storage test failed.'),
     secret: seal(creds),
   };
   hub.connections = [row, ...(hub.connections || []).filter((item) => item.provider !== provider.id || item.email !== row.email || item.detail !== row.detail)];
@@ -317,10 +345,11 @@ async function saveManual(orgId, body) {
   try {
     check = await testCredentials(provider.id, creds);
   } catch (err) {
-    check = { healthy: false, email: null, note: err.message || 'The storage test failed. Nothing was marked healthy.' };
+    check = { healthy: false, email: null, note: scrubCredsText(err.message, creds) || 'The storage test failed. Nothing was marked healthy.' };
   }
   const row = await rememberConnection(orgId, provider.id, creds, check);
-  return { ok: true, connection: { ...publicConnection(row), isDefault: false }, note: check.note };
+  const hub = await readHub(orgId);
+  return { ok: true, connection: publicConnection(row, hub), note: row.note };
 }
 
 async function withSaved(orgId, id) {
@@ -353,17 +382,27 @@ async function retest(orgId, id) {
   try {
     check = await testCredentials(row.provider, creds);
   } catch (err) {
-    check = { healthy: false, email: row.email || null, note: err.message || 'The storage test failed.' };
+    check = { healthy: false, email: row.email || null, note: scrubCredsText(err.message, creds) || 'The storage test failed.' };
   }
-  row.healthy = check.healthy === true;
+  const now = new Date().toISOString();
+  const healthy = check.healthy === true;
+  const cleanNote = check.note ? scrubCredsText(check.note, creds) : null;
+  row.healthy = healthy;
+  row.status = healthy ? 'connected' : 'error';
   row.email = check.email || row.email || null;
   row.detail = check.detail || row.detail || null;
-  row.note = check.note || null;
-  row.testedAt = new Date().toISOString();
+  row.note = cleanNote;
+  row.testedAt = now;
+  if (healthy) {
+    row.lastOkAt = now;
+    row.lastError = null;
+  } else {
+    row.lastError = cleanNote || scrubCredsText(check.error, creds) || 'The storage test failed.';
+  }
   if (check.accessToken) row.secret = seal({ ...creds, accessToken: check.accessToken });
   await writeHub(orgId, hub);
   if (row.provider === 'google_drive') await mirrorGoogleDrive(orgId, { ...creds, accessToken: check.accessToken || creds.accessToken }, check);
-  return { ok: true, connection: { ...publicConnection(row), isDefault: hub.defaultId === row.id }, note: check.note };
+  return { ok: true, connection: publicConnection(row, hub), note: row.note };
 }
 
 async function disconnect(orgId, id) {
@@ -561,6 +600,10 @@ async function finishOAuth({ code, state, error }) {
 module.exports = {
   PROVIDERS,
   isStorageState,
+  readHub,
+  writeHub,
+  withSaved,
+  publicConnection,
   listForOrg,
   saveManual,
   retest,
