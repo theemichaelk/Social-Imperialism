@@ -33,6 +33,7 @@ const {
 } = require('@si/core/src/imperialGeminiEngine');
 const { ensureBrandDna, ensureProjectLayouts, hydrateDna } = require('@si/core/src/imperialBrandLayoutEngine');
 const storageHub = require('../storageHub');
+const { sealString, openString } = require('../storage/crypto');
 
 const MEDIA_UPLOAD_DIR = path.join(__dirname, '../../tmp/studio-renders');
 fs.mkdirSync(MEDIA_UPLOAD_DIR, { recursive: true });
@@ -1626,24 +1627,6 @@ router.post('/planner/posts/shuffle', async (req, res) => {
   }
 });
 
-function driveSecret() {
-  return crypto.createHash('sha256').update(String(process.env.JWT_SECRET || 'si-dev-secret-change-in-production')).digest();
-}
-
-function sealToken(token) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', driveSecret(), iv);
-  const enc = Buffer.concat([cipher.update(String(token), 'utf8'), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), enc]).toString('base64');
-}
-
-function openToken(payload) {
-  const buf = Buffer.from(String(payload || ''), 'base64');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', driveSecret(), buf.subarray(0, 12));
-  decipher.setAuthTag(buf.subarray(12, 28));
-  return Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8');
-}
-
 async function driveRow(orgId) {
   return prisma.orgSetting.findUnique({ where: { organizationId_key: { organizationId: orgId, key: 'google_drive' } } });
 }
@@ -1689,7 +1672,7 @@ router.post('/storage/drive/test', async (req, res) => {
       note = `Drive test failed. The connection was not marked healthy. ${err.message || ''}`.trim();
     }
     const value = JSON.stringify({
-      token: sealToken(accessToken),
+      token: sealString(accessToken),
       healthy,
       email,
       testedAt: new Date().toISOString(),
@@ -1723,7 +1706,14 @@ router.post('/storage/drive/import', async (req, res) => {
     if (!saved.token || saved.healthy !== true) {
       return res.status(400).json({ error: 'Google Drive is not a healthy connection. No library file was saved.' });
     }
-    const token = openToken(saved.token);
+    const { value: token, needsRewrap } = openString(saved.token);
+    if (needsRewrap) {
+      saved.token = sealString(token);
+      await prisma.orgSetting.update({
+        where: { organizationId_key: { organizationId: project.organizationId, key: 'google_drive' } },
+        data: { value: JSON.stringify(saved) },
+      });
+    }
     const fileId = String(req.body?.fileId || '').trim();
     const listUrl = fileId
       ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`

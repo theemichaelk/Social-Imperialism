@@ -14,6 +14,8 @@ const { requireActiveSubscription, requireActiveSubscriptionForInvoke } = requir
 const { sovereignThreatShield } = require('./middleware/sovereignThreatShield');
 const { resolveActiveProject } = require('./projectEnsure');
 
+const { assertKeyConfigured } = require('./storage/crypto');
+
 // Load desktop .env for API keys (local dev only — production uses EB env vars)
 const desktopEnvPath = path.join(__dirname, '../../desktop/.env');
 if (require('fs').existsSync(desktopEnvPath)) {
@@ -26,6 +28,8 @@ if (require('fs').existsSync(desktopEnvPath)) {
     delete process.env.DATABASE_URL;
   }
 }
+
+assertKeyConfigured();
 
 // Local zero-touch: if not on AWS EB and Floci routing is requested/missing, apply QP defaults.
 // Production EB sets AWS_EXECUTION_ENV / ELASTIC_BEANSTALK_* — never force floci there.

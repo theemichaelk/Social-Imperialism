@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const { prisma } = require('@si/db');
 const { S3Client, HeadBucketCommand } = require('@aws-sdk/client-s3');
+const { seal, open, sealString } = require('./storage/crypto');
 
 const HUB_KEY = 'storage_hub';
 const OAUTH_PREFIX = 'storage_oauth:';
@@ -20,25 +21,6 @@ const PROVIDERS = [
   { id: 'webdav', label: 'WebDAV', kind: 'webdav', hint: 'Nextcloud, ownCloud, or another WebDAV folder' },
   { id: 'box', label: 'Box', kind: 'token' },
 ];
-
-function driveSecret() {
-  return crypto.createHash('sha256').update(String(process.env.JWT_SECRET || 'si-dev-secret-change-in-production')).digest();
-}
-
-function seal(value) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', driveSecret(), iv);
-  const enc = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), enc]).toString('base64');
-}
-
-function open(payload) {
-  const buf = Buffer.from(String(payload || ''), 'base64');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', driveSecret(), buf.subarray(0, 12));
-  decipher.setAuthTag(buf.subarray(12, 28));
-  const text = Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8');
-  return JSON.parse(text);
-}
 
 function isStorageState(state) {
   return String(state || '').startsWith(STATE_PREFIX);
@@ -69,13 +51,6 @@ function googleApp() {
   const first = parseClientBundle(process.env.GOOGLE_CLIENTS_BUNDLE)[0];
   if (first) return { clientId: first.clientId, clientSecret: first.clientSecret };
   return null;
-}
-
-function sealString(text) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', driveSecret(), iv);
-  const enc = Buffer.concat([cipher.update(String(text), 'utf8'), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), enc]).toString('base64');
 }
 
 function microsoftApp() {
@@ -357,12 +332,17 @@ async function withSaved(orgId, id) {
     throw err;
   }
   let creds = {};
+  let needsRewrap = false;
   try {
-    creds = open(row.secret);
+    ({ value: creds, needsRewrap } = open(row.secret));
   } catch {
     const err = new Error('The saved storage secret could not be read. Disconnect it and connect again.');
     err.status = 400;
     throw err;
+  }
+  if (needsRewrap) {
+    row.secret = seal(creds);
+    await writeHub(orgId, hub);
   }
   return { hub, row, creds };
 }
@@ -571,7 +551,7 @@ async function finishOAuth({ code, state, error }) {
   if (age > OAUTH_TTL_MS) throw new Error('This storage sign-in expired. Start it again from Settings.');
   if (error) throw new Error('The storage sign-in was cancelled. Nothing was marked healthy.');
   if (!code) throw new Error('The storage sign-in did not return a code. Nothing was marked healthy.');
-  const client = open(pending.sealedClient);
+  const { value: client } = open(pending.sealedClient);
   const creds = await exchangeCode(pending.provider, client, code, pending.redirectUri, pending.verifier);
   const check = await testCredentials(pending.provider, creds);
   const saved = await rememberConnection(row.organizationId, pending.provider, creds, check);
