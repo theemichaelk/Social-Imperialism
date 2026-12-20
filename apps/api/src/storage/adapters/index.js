@@ -1,10 +1,12 @@
 'use strict';
 
 const s3Adapter = require('./s3');
+const googleDriveAdapter = require('./googleDrive');
 
 const ADAPTERS = {
   amazon_s3: s3Adapter,
   s3_compatible: s3Adapter,
+  google_drive: googleDriveAdapter,
 };
 
 /**
