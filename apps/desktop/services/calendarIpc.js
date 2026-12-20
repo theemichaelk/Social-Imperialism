@@ -3,6 +3,30 @@
  */
 const calendarAnalytics = require('./calendarAnalytics');
 
+/** Normalize datetime-local / ISO / epoch into a reliable ISO string. */
+function normalizeScheduleIso(raw) {
+  if (raw == null || raw === '') return null;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  const s = String(raw).trim();
+  if (!s) return null;
+  // datetime-local: YYYY-MM-DDTHH:mm[:ss] without timezone → treat as local
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(s)) {
+    const d = new Date(s);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function getDueAtMs(sched) {
+  const iso = normalizeScheduleIso(sched.timestamp || sched.scheduleTime || sched.scheduledAt);
+  if (!iso) return NaN;
+  return new Date(iso).getTime();
+}
+
 function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics, integrations }) {
   function getScheduledPostsStore() {
     const data = store.getItem('scheduled_posts');
@@ -22,6 +46,19 @@ function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics
     const globalKeys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
     const activeCampaignId = store.getItem('activeCampaignId') || 'default';
     const linkedAccounts = JSON.parse(store.getItem(`linkedAccounts_${activeCampaignId}`) || '[]');
+
+    if (!postData?.content && !postData?.mediaUrl && !postData?.hasMedia) {
+      return { success: false, error: 'Scheduled post has no content or media', platform: postData?.platform };
+    }
+
+    if (postData?.accountId) {
+      const account = linkedAccounts.find((a) => a.id === postData.accountId || String(a.id) === String(postData.accountId));
+      if (!account && linkedAccounts.length) {
+        // Fall through — publisher may match by platform; warn in result if publish fails
+      } else if (!account && !linkedAccounts.length) {
+        return { success: false, error: 'No linked accounts for this campaign — reconnect in Account Hub', platform: postData.platform };
+      }
+    }
 
     const humanLike = process.env.SI_TEST_QUICK === '1' ? false : postData.humanLike !== false;
     try {
@@ -72,21 +109,69 @@ function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics
 
   async function processDueScheduledPosts() {
     const posts = getScheduledPostsStore();
-    if (!posts.length) return { published: 0, failed: 0, skipped: 0 };
+    if (!posts.length) return { published: 0, failed: 0, skipped: 0, remaining: 0, due: 0 };
 
     const now = Date.now();
     let published = 0;
     let failed = 0;
     let skipped = 0;
+    let due = 0;
     const remaining = [];
     const maxBatch = parseInt(process.env.SI_SCHEDULER_BATCH_MAX || '8', 10);
+    const maxFailRetries = parseInt(process.env.SI_SCHEDULER_MAX_FAIL_RETRIES || '12', 10);
+    const failBackoffMs = parseInt(process.env.SI_SCHEDULER_FAIL_BACKOFF_MS || String(15 * 60 * 1000), 10);
     let processed = 0;
 
     for (const sched of posts) {
-      const dueAt = new Date(sched.timestamp || sched.scheduleTime).getTime();
-      if (Number.isNaN(dueAt) || dueAt > now) {
+      // Cancelled / already published should not stay in the queue
+      if (sched.status === 'cancelled' || sched.status === 'published') {
+        continue;
+      }
+
+      // Drafts wait for a person to set a time. They are not due posts.
+      if (sched.status === 'draft') {
         remaining.push(sched);
         continue;
+      }
+
+      const dueAt = getDueAtMs(sched);
+      if (Number.isNaN(dueAt)) {
+        const attempts = sched.failCount || 0;
+        if (sched.status === 'failed' && attempts >= maxFailRetries) {
+          remaining.push(sched);
+          skipped++;
+          continue;
+        }
+        sched.lastError = 'Invalid schedule time';
+        sched.status = 'failed';
+        sched.failCount = maxFailRetries;
+        sched.lastAttemptAt = new Date().toISOString();
+        remaining.push(sched);
+        failed++;
+        continue;
+      }
+
+      if (dueAt > now) {
+        remaining.push(sched);
+        continue;
+      }
+
+      due++;
+
+      // Back off failed posts so one bad account doesn't block the whole batch forever
+      if (sched.status === 'failed') {
+        const attempts = sched.failCount || 0;
+        if (attempts >= maxFailRetries) {
+          remaining.push(sched);
+          skipped++;
+          continue;
+        }
+        const lastAttempt = sched.lastAttemptAt ? new Date(sched.lastAttemptAt).getTime() : 0;
+        if (lastAttempt && now - lastAttempt < failBackoffMs) {
+          remaining.push(sched);
+          skipped++;
+          continue;
+        }
       }
 
       if (processed >= maxBatch) {
@@ -113,16 +198,21 @@ function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics
         if (result?.success === false) {
           sched.lastError = result.error || 'Publish failed';
           sched.status = 'failed';
+          sched.failCount = (sched.failCount || 0) + 1;
+          sched.lastAttemptAt = new Date().toISOString();
           remaining.push(sched);
           failed++;
         } else {
           published++;
+          // successfully published → drop from scheduled queue
         }
         processed++;
       } catch (err) {
         console.error('Scheduled publish failed:', sched.id, err.message);
         sched.lastError = err.message;
         sched.status = 'failed';
+        sched.failCount = (sched.failCount || 0) + 1;
+        sched.lastAttemptAt = new Date().toISOString();
         remaining.push(sched);
         failed++;
         processed++;
@@ -135,7 +225,7 @@ function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics
     }
 
     saveScheduledPostsStore(remaining);
-    return { published, failed, skipped, processed };
+    return { published, failed, skipped, processed, remaining: remaining.length, due };
   }
 
   const channels = [
@@ -159,7 +249,11 @@ function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics
   ipcMain.handle('schedule-post', async (event, postData) => {
     const scheduled_posts = getScheduledPostsStore();
     const activeCampaignId = store.getItem('activeCampaignId') || 'default';
-    const dateObj = new Date(postData.scheduleTime);
+    const scheduleIso = normalizeScheduleIso(postData.scheduleTime || postData.timestamp);
+    if (!scheduleIso) {
+      return { success: false, error: 'Invalid or missing scheduleTime' };
+    }
+    const dateObj = new Date(scheduleIso);
     const newPost = {
       id: 'sched_' + Date.now(),
       campaignId: postData.campaignId || activeCampaignId,
@@ -170,9 +264,11 @@ function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics
       hasMedia: !!(postData.mediaUrl || postData.hasMedia),
       isVideo: !!postData.isVideo,
       rules: postData.rules || {},
-      timestamp: postData.scheduleTime,
+      timestamp: scheduleIso,
+      scheduleTime: scheduleIso,
       dateIndex: dateObj.getDate(),
       status: 'scheduled',
+      contentType: postData.contentType || postData.type || null,
       createdAt: new Date().toISOString(),
     };
     scheduled_posts.push(newPost);
@@ -204,13 +300,19 @@ function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics
     const idx = posts.findIndex((p) => p.id === id);
     if (idx < 0) return { success: false, error: 'Scheduled post not found' };
     const next = { ...posts[idx], ...updates };
-    if (updates?.scheduleTime) {
-      next.timestamp = updates.scheduleTime;
-      next.dateIndex = new Date(updates.scheduleTime).getDate();
-    }
-    if (updates?.timestamp) {
-      next.timestamp = updates.timestamp;
-      next.dateIndex = new Date(updates.timestamp).getDate();
+    if (updates?.scheduleTime || updates?.timestamp) {
+      const iso = normalizeScheduleIso(updates.scheduleTime || updates.timestamp);
+      if (iso) {
+        next.timestamp = iso;
+        next.scheduleTime = iso;
+        next.dateIndex = new Date(iso).getDate();
+        // Reschedule clears fail state so weekly posts can recover after account fix
+        if (next.status === 'failed') {
+          next.status = 'scheduled';
+          next.failCount = 0;
+          next.lastError = null;
+        }
+      }
     }
     posts[idx] = next;
     saveScheduledPostsStore(posts);
@@ -245,15 +347,29 @@ function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics
     const now = Date.now();
     const globalKeys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
     const byPlatform = calendarAnalytics.groupScheduledByPlatform(posts);
+    const dueNow = posts.filter((p) => {
+      const t = getDueAtMs(p);
+      return !Number.isNaN(t) && t <= now && p.status !== 'cancelled';
+    }).length;
+    const upcoming = posts.filter((p) => {
+      const t = getDueAtMs(p);
+      return !Number.isNaN(t) && t > now;
+    }).length;
+    const failed = posts.filter((p) => p.status === 'failed').length;
     return {
       scheduledCount: posts.length,
-      dueNow: posts.filter((p) => new Date(p.timestamp).getTime() <= now).length,
-      upcoming: posts.filter((p) => new Date(p.timestamp).getTime() > now).length,
+      dueNow,
+      upcoming,
+      failed,
       activeCampaignId,
       apiMetrics: buildApiMetrics(globalKeys),
       platformCounts: Object.fromEntries(Object.entries(byPlatform).map(([k, v]) => [k, v.length])),
     };
   });
+
+  // Export helpers for tests / pollers
+  registerCalendarHandlers.normalizeScheduleIso = normalizeScheduleIso;
+  registerCalendarHandlers.getDueAtMs = getDueAtMs;
 
   ipcMain.handle('get-best-post-times', () => {
     const activeCampaignId = store.getItem('activeCampaignId') || 'default';
@@ -279,7 +395,7 @@ function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics
     return { success: true };
   });
 
-  return { executePublishPost, processDueScheduledPosts };
+  return { executePublishPost, processDueScheduledPosts, normalizeScheduleIso, getDueAtMs };
 }
 
-module.exports = { registerCalendarHandlers };
+module.exports = { registerCalendarHandlers, normalizeScheduleIso, getDueAtMs };

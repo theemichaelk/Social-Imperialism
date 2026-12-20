@@ -7,6 +7,8 @@ const {
   emptySettings,
   STORE_KEY,
   LEGACY_STORE_KEY,
+  readPublicTrackingCache,
+  writePublicTrackingCache,
 } = require(path.join(__dirname, '../../../desktop/services/siteTrackingSettings'));
 
 const router = express.Router();
@@ -39,7 +41,7 @@ function parseSettingsJson(raw) {
   }
 }
 
-async function loadPublicTrackingSettings() {
+async function queryPublicTrackingSettings() {
   const org = await resolvePublicOrg();
   if (org) {
     const orgRow = await prisma.orgSetting.findUnique({
@@ -74,6 +76,14 @@ async function loadPublicTrackingSettings() {
   return getSiteTrackingSettings({
     getItem: (key) => cache[key] ?? null,
   });
+}
+
+async function loadPublicTrackingSettings() {
+  const cached = readPublicTrackingCache();
+  if (cached) return cached;
+  const loaded = await queryPublicTrackingSettings();
+  writePublicTrackingCache(loaded);
+  return loaded;
 }
 
 router.get('/site-tracking', async (req, res) => {

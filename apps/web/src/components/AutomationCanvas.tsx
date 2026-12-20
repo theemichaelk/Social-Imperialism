@@ -44,24 +44,24 @@ function normalizeFlowEdges(edges: FlowEdge[] = []): FlowEdge[] {
 
 const PALETTE = [
   { category: 'Triggers', items: [
-    { type: 'trigger', title: 'Keyword Match', icon: '🔍' },
-    { type: 'trigger', title: 'New Follower', icon: '👤' },
-    { type: 'trigger', title: 'Scheduled Time', icon: '📅' },
+    { type: 'trigger', title: 'Keyword Match', icon: 'KW' },
+    { type: 'trigger', title: 'New Follower', icon: 'NF' },
+    { type: 'trigger', title: 'Scheduled Time', icon: 'TM' },
   ]},
   { category: 'Integrations', items: [
-    { type: 'integration', title: 'RSS Feed Monitor', icon: '📡' },
-    { type: 'integration', title: 'Incoming Webhook', icon: '🔗' },
+    { type: 'integration', title: 'RSS Feed Monitor', icon: 'RS' },
+    { type: 'integration', title: 'Incoming Webhook', icon: 'WH' },
   ]},
   { category: 'Logic', items: [
-    { type: 'condition', title: 'AI Sentiment Split', icon: '🧠' },
-    { type: 'condition', title: 'IF / ELSE Match', icon: '⑂' },
-    { type: 'delay', title: 'Wait (Jitter)', icon: '⏱' },
+    { type: 'condition', title: 'AI Sentiment Split', icon: 'AI' },
+    { type: 'condition', title: 'IF / ELSE Match', icon: 'IF' },
+    { type: 'delay', title: 'Wait (Jitter)', icon: 'WT' },
   ]},
   { category: 'Actions', items: [
-    { type: 'action', title: 'Auto-Like Post', icon: '♥' },
-    { type: 'action', title: 'AI Draft Reply', icon: '🤖' },
-    { type: 'action', title: 'Publish Content', icon: '📤' },
-    { type: 'action', title: 'Send Alert', icon: '🔔' },
+    { type: 'action', title: 'Auto-Like Post', icon: 'LK' },
+    { type: 'action', title: 'AI Draft Reply', icon: 'RP' },
+    { type: 'action', title: 'Publish Content', icon: 'PB' },
+    { type: 'action', title: 'Send Alert', icon: 'AL' },
   ]},
 ];
 

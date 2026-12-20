@@ -13,6 +13,8 @@ import { PARTNER_CONNECTORS } from '@/lib/partnerConnectors';
 import { OAUTH_PLATFORM_SETUP, OAUTH_PRIMARY_REDIRECT } from '@/lib/oauthConfig';
 import { EmailCampaignsPanel } from '@/components/EmailCampaignsPanel';
 import { S3StatusPanel } from '@/components/S3StatusPanel';
+import { PineconeMemoryPanel } from '@/components/PineconeMemoryPanel';
+import { ImperialCliSetupPanel } from '@/components/ImperialCliSetupPanel';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
 import {
   INTEGRATIONS_COLLAPSE_GROUPS,
@@ -406,6 +408,7 @@ function IntegrationsContent() {
             </p>
           </div>
           <div style={{ marginTop: 16 }}><S3StatusPanel /></div>
+          <div style={{ marginTop: 16 }}><PineconeMemoryPanel /></div>
         </>
       )}
 
@@ -589,6 +592,8 @@ function IntegrationsContent() {
           </div>
         </DataPanel>
       )}
+
+      <ImperialCliSetupPanel />
     </div>
   );
 }

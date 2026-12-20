@@ -5,6 +5,9 @@ import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { getSeoToolForm, SeoToolResults } from '@/components/SeoToolResults';
+import { SeoWarRoomPanel } from '@/components/SeoWarRoomPanel';
+import { LocalMapsIntelligencePanel } from '@/components/LocalMapsIntelligencePanel';
+import { LiveDataGatewayWorkbench } from '@/components/LiveDataGatewayWorkbench';
 import Link from 'next/link';
 
 type SeoTool = { id: string; name: string; desc?: string; needsSerp?: boolean };
@@ -187,6 +190,12 @@ export default function SeoToolsPage() {
           )}
         </div>
       </div>
+
+      <LocalMapsIntelligencePanel />
+
+      <LiveDataGatewayWorkbench mode="seo" />
+
+      <SeoWarRoomPanel />
     </div>
   );
 }

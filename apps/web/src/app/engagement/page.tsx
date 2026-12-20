@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
+import UnifiedInboxPanel from '@/components/suite/UnifiedInboxPanel';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { AccountSelectField } from '@/components/AccountSelectField';
 
@@ -265,6 +266,10 @@ Keep it under 300 characters, human, and compliant with LinkedIn norms. Return o
           </p>
         )}
         {status && <p style={{ marginTop: 8, color: '#94a3b8' }}>{status}</p>}
+      </div>
+
+      <div style={{ marginTop: 22 }}>
+        <UnifiedInboxPanel />
       </div>
     </div>
   );

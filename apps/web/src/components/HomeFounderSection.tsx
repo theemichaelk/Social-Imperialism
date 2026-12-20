@@ -10,24 +10,29 @@ export function HomeFounderSection() {
       <div className="home-section-bg-img" style={{ backgroundImage: 'url(/hero/slide-01.jpg)' }} aria-hidden />
       <div className="home-section-bg-overlay dark" aria-hidden />
       <div className="home-container">
-        <span className="home-section-eyebrow">Founder</span>
-        <h2>Meet the mind behind the platform</h2>
-        <p className="home-section-sub">Author, architect, and operator — building tools that turn social noise into revenue.</p>
+        <span className="home-section-eyebrow" data-reveal="up">Founder</span>
+        <h2 data-reveal="up" style={{ ['--reveal-delay' as string]: '70ms' }}>Meet the mind behind the platform</h2>
+        <p className="home-section-sub" data-reveal="up" style={{ ['--reveal-delay' as string]: '130ms' }}>Author, architect, and operator — building tools that turn social noise into revenue.</p>
 
         <div className="home-founder-grid">
-          <div className="home-founder-visual">
+          <div className="home-founder-visual" data-reveal="left">
             <FounderPortrait showScan showCorners />
             <div className="home-founder-stats">
-              {FOUNDER.highlights.map((h) => (
-                <div key={h.label} className="home-founder-stat">
-                  <span className="home-founder-stat-val">{h.value}</span>
+              {FOUNDER.highlights.map((h, idx) => (
+                <div
+                  key={h.label}
+                  className="home-founder-stat home-spotlight-card"
+                  data-reveal="pop"
+                  style={{ ['--reveal-delay' as string]: `${140 + idx * 75}ms` }}
+                >
+                  <span className="home-founder-stat-val" data-count-to={h.value}>{h.value}</span>
                   <span className="home-founder-stat-label">{h.label}</span>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="home-founder-copy home-glass-panel">
+          <div className="home-founder-copy home-glass-panel home-spotlight-card" data-reveal="right" style={{ ['--reveal-delay' as string]: '120ms' }}>
             <h3>{FOUNDER.name}</h3>
             <p className="home-founder-role">{FOUNDER.title} · {FOUNDER.role}</p>
             <p className="home-founder-tagline">{FOUNDER.tagline}</p>

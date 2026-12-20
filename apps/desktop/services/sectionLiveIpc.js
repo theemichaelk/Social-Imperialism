@@ -1,6 +1,7 @@
 const path = require('path');
 const { withTimeout } = require('./asyncUtils');
-const { decodeHtmlEntities } = require('../../../packages/core/src/textUtils');
+const { coreRequire } = require('../coreRequire');
+const { decodeHtmlEntities } = coreRequire('src/textUtils');
 const aiReplyStore = require(path.join(__dirname, 'aiReplyStore'));
 const quoraTrafficOps = require(path.join(__dirname, 'quoraTrafficOps'));
 const redditAiSuite = require(path.join(__dirname, 'redditAiSuite'));

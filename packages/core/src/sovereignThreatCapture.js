@@ -65,6 +65,12 @@ const SAAS_ROUTINE_CHANNELS = new Set([
   'get-design-templates', 'get-format-templates', 'get-design-compositor-config',
   'get-intelligence-settings', 'refresh-account-profile', 'test-all-connections',
   'run-live-connection-audit', 'get-content-studio-config', 'get-imperial-pipeline-config',
+  'get-pinecone-status', 'sync-pinecone-brand-memory', 'search-pinecone-memory',
+  'check-pinecone-duplicate', 'ask-pinecone-brain',
+  'run-superpowers-campaign-brainstorm', 'get-superpowers-campaign-blueprint',
+  'generate-visual-layout-options', 'diagnose-campaign-health', 'run-four-phase-diagnosis',
+  'audit-human-voice', 'humanize-copy', 'list-seo-specialists', 'run-seo-specialist',
+  'build-social-evidence-report', 'generate-weekly-growth-story', 'run-admin-incident-runbook',
 ]);
 
 const SENSITIVE_FIELD_RE = /^(password|passwd|secret|token|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|.*secret|.*token|.*password|.*apikey)$/i;

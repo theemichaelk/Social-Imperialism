@@ -1,13 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { findActiveNavSectionId, isNavItemActive, NAV_SECTIONS } from '@/lib/nav';
 import { executeLiveSupportAction, resolveNavigationIntent } from '@/lib/liveSupportActions';
 import { SI_GUIDE_EXPAND_SIDEBAR } from '@/lib/guide_executor';
 import { Logo } from '@/components/Logo';
-import { invoke, logout } from '@/lib/api';
+import { ModuleVectorIcon } from '@/components/ModuleVectorIcon';
+import { Download } from '@/components/ui/app-dashboard-shell-utils/icons';
+import { auth, invoke, logout } from '@/lib/api';
 import { checkPlatformAdmin } from '@/lib/adminAccess';
 
 const COLLAPSE_KEY = 'siWebNavCollapsed';
@@ -29,6 +31,7 @@ type SidebarProps = {
 
 export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}) {
   const pathname = usePathname();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const activeTab = searchParams.get('tab');
   const navActiveCtx = useMemo(
@@ -42,6 +45,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
   const [sectionCollapsed, setSectionCollapsed] = useState<Record<string, boolean>>({});
   const [health, setHealth] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
+  const [planBadge, setPlanBadge] = useState<{ planName: string; status: string } | null>(null);
 
   useEffect(() => {
     try {
@@ -53,6 +57,18 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
 
   useEffect(() => {
     checkPlatformAdmin().then(setIsAdmin).catch(() => setIsAdmin(false));
+    auth.me()
+      .then((me) => {
+        if (me.billing?.planName || me.billing?.plan) {
+          setPlanBadge({
+            planName: me.billing.planName || me.billing.plan || 'Starter',
+            status: me.billing.status || 'active',
+          });
+        } else if (me.user?.isAdmin) {
+          setPlanBadge({ planName: 'Enterprise', status: 'admin' });
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -140,20 +156,12 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
       ...section,
       items: section.items.filter((item) =>
         item.label.toLowerCase().includes(q)
+        || (item.hint || '').toLowerCase().includes(q)
         || section.label.toLowerCase().includes(q)
         || extraMatch(item.label),
       ),
     })).filter((s) => s.items.length > 0);
   }, [search, visibleSections]);
-
-  useEffect(() => {
-    const stripLegacyGuide = () => {
-      document.querySelectorAll('.nav-link-features, .nav-link-hint').forEach((el) => el.remove());
-    };
-    stripLegacyGuide();
-    const t = window.setTimeout(stripLegacyGuide, 0);
-    return () => window.clearTimeout(t);
-  }, [pathname, filteredSections]);
 
   useEffect(() => {
     if (!activeSection) return;
@@ -283,12 +291,16 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
                       <Link
                         key={item.id}
                         href={item.href}
+                        prefetch={false}
                         data-nav-id={item.id}
                         className={`nav-link ${isActive ? 'active' : ''}`}
-                        title={item.label}
+                        aria-current={isActive ? 'page' : undefined}
+                        title={item.hint ? `${item.label} — ${item.hint}` : item.label}
+                        onMouseEnter={() => router.prefetch(item.href)}
+                        onFocus={() => router.prefetch(item.href)}
                         onClick={() => onMobileClose?.()}
                       >
-                        <span className="nav-link-icon">{item.icon}</span>
+                        <span className="nav-link-icon"><ModuleVectorIcon id={item.id} size={16} /></span>
                         {!collapsed && <span className="nav-link-label">{item.label}</span>}
                       </Link>
                     );
@@ -301,6 +313,88 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
           <p className="sidebar-no-results">No modules match &ldquo;{search}&rdquo;</p>
         )}
       </div>
+
+      <div style={{ padding: collapsed ? '0 8px 8px' : '0 12px 8px' }}>
+        <Link
+          href="/download"
+          prefetch={false}
+          onMouseEnter={() => router.prefetch('/download')}
+          onFocus={() => router.prefetch('/download')}
+          onClick={() => onMobileClose?.()}
+          title="Download Social Imperialism Windows Desktop App"
+          data-testid="sidebar-download-desktop"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: collapsed ? 'center' : 'space-between',
+            gap: 8,
+            padding: collapsed ? '8px' : '8px 10px',
+            minHeight: 44,
+            borderRadius: 9,
+            background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(16, 185, 129, 0.16))',
+            border: '1px solid rgba(56, 189, 248, 0.42)',
+            color: '#e0f2fe',
+            fontSize: '0.76rem',
+            fontWeight: 700,
+            textDecoration: 'none',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Download size={14} aria-hidden="true" />
+            {!collapsed && <span>Download Desktop App</span>}
+          </span>
+          {!collapsed && (
+            <span style={{ fontSize: '0.66rem', color: '#7dd3fc', fontWeight: 600 }}>Win</span>
+          )}
+        </Link>
+      </div>
+
+      {!collapsed && planBadge && (
+        <div style={{ padding: '0 12px 8px', display: 'flex', gap: 6, alignItems: 'center' }}>
+          <Link
+            href="/dashboard/users"
+            onClick={() => onMobileClose?.()}
+            title="View live subscription & billing"
+            style={{
+              flex: 1,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              padding: '6px 10px',
+              borderRadius: 8,
+              background: 'rgba(56, 189, 248, 0.08)',
+              border: '1px solid rgba(56, 189, 248, 0.24)',
+              color: '#e2e8f0',
+              fontSize: '0.74rem',
+              textDecoration: 'none',
+            }}
+          >
+            <span><strong>{planBadge.planName}</strong> Plan</span>
+            <span style={{ color: planBadge.status === 'active' || planBadge.status === 'admin' ? '#4ade80' : '#fbbf24', textTransform: 'capitalize' }}>
+              {planBadge.status}
+            </span>
+          </Link>
+          {isAdmin && (
+            <Link
+              href="/dashboard/admin"
+              onClick={() => onMobileClose?.()}
+              title="Manage client subscriptions"
+              style={{
+                padding: '6px 8px',
+                borderRadius: 8,
+                background: 'rgba(168, 85, 247, 0.14)',
+                border: '1px solid rgba(168, 85, 247, 0.35)',
+                color: '#d8b4fe',
+                fontSize: '0.72rem',
+                fontWeight: 600,
+                textDecoration: 'none',
+              }}
+            >
+              Admin
+            </Link>
+          )}
+        </div>
+      )}
 
       <div className="sidebar-footer">
         <button

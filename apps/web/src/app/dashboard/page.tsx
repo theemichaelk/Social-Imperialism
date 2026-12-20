@@ -1,5 +1,6 @@
 'use client';
 import { Suspense, useEffect, useState, useCallback, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { invoke } from '@/lib/api';
@@ -9,16 +10,58 @@ import { PageShell } from '@/components/PageShell';
 import { InvokePanel } from '@/components/InvokePanel';
 import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { BarChart, DataPanel, RingChart, SparkRow, platformBreakdown } from '@/components/DashboardViz';
-import { IntelligenceRecommendations } from '@/components/IntelligenceRecommendations';
 import { useIntelligence } from '@/hooks/useIntelligence';
-import { FetchProfilesPanel } from '@/components/FetchProfilesPanel';
-import { PostExplorerModal } from '@/components/PostExplorerModal';
 import { FetchProfileFilters } from '@/lib/fetchProfiles';
-import { QaSettingsPanel } from '@/components/QaSettingsPanel';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
-import { PredictiveMotivationPanel } from '@/components/PredictiveMotivationPanel';
-import { CampaignMasteryPanel } from '@/components/CampaignMasteryPanel';
-import { AdminTrafficPanel } from '@/components/AdminTrafficPanel';
+
+function PanelSlot({ label }: { label: string }) {
+  return (
+    <div role="status" aria-live="polite" style={{ minHeight: 72, display: 'grid', placeItems: 'center' }}>
+      <p style={{ margin: 0, color: '#cbd5e1' }}>{label}</p>
+    </div>
+  );
+}
+
+const CompetitorReportsPanel = dynamic(
+  () => import('@/components/suite/CompetitorReportsPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening competitor reports…" /> },
+);
+const VideoAnalyticsPanel = dynamic(
+  () => import('@/components/studio/VideoAnalyticsPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening video analytics…" /> },
+);
+const QaSettingsPanel = dynamic(
+  () => import('@/components/QaSettingsPanel').then((m) => m.QaSettingsPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening quality checks…" /> },
+);
+const PredictiveMotivationPanel = dynamic(
+  () => import('@/components/PredictiveMotivationPanel').then((m) => m.PredictiveMotivationPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening the next-step panel…" /> },
+);
+const CampaignMasteryPanel = dynamic(
+  () => import('@/components/CampaignMasteryPanel').then((m) => m.CampaignMasteryPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening campaign mastery…" /> },
+);
+const WeeklyGrowthStoryPanel = dynamic(
+  () => import('@/components/WeeklyGrowthStoryPanel').then((m) => m.WeeklyGrowthStoryPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening the growth story…" /> },
+);
+const AdminTrafficPanel = dynamic(
+  () => import('@/components/AdminTrafficPanel').then((m) => m.AdminTrafficPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening traffic…" /> },
+);
+const IntelligenceRecommendations = dynamic(
+  () => import('@/components/IntelligenceRecommendations').then((m) => m.IntelligenceRecommendations),
+  { ssr: false, loading: () => <PanelSlot label="Opening recommendations…" /> },
+);
+const FetchProfilesPanel = dynamic(
+  () => import('@/components/FetchProfilesPanel').then((m) => m.FetchProfilesPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening saved filters…" /> },
+);
+const PostExplorerModal = dynamic(
+  () => import('@/components/PostExplorerModal').then((m) => m.PostExplorerModal),
+  { ssr: false },
+);
 import { useSiEvents } from '@/hooks/useSiEvents';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
 import {
@@ -250,61 +293,87 @@ function DashboardPageInner() {
     setLoading(true);
     setActionMsg('');
     setLoadError('');
+    const failures: string[] = [];
+    const note = (label: string, err: unknown) => {
+      failures.push(`${label}: ${(err as Error).message || 'failed'}`);
+    };
     try {
-      // Keep daily social trends OUT of the critical path — live browser scrapes
-      // used to hang SaaS for 45–90s and leave Trending LIVE empty on timeout.
-      const [s, n, t, c, w, st, ld, fp, eq] = await Promise.all([
-        invoke<DashboardStats>('get-dashboard-stats'),
-        invoke<unknown>('get-live-news', 'technology'),
-        invoke<unknown>('get-trending-topics'),
-        invoke<Record<string, string>>('get-active-campaign'),
-        invoke<WorkerStatus>('get-worker-status'),
-        invoke<Record<string, unknown>>('get-setup-status'),
-        invoke<unknown[]>('get-leads'),
-        invoke<Record<string, unknown>>('get-fanpage-settings'),
-        invoke<EngagementQueueItem[]>('get-engagement-queue'),
-      ]);
-      setStats(s || {});
-      setNews(asNews(n));
-      const topicTrends = asTrending(t);
-      setTrending(topicTrends);
-      setCampaign(c || {});
-      setWorker(w || {});
-      setSetup(st || {});
-      setLeads(asArray(ld));
-      setFanpage(fp || {});
-      setEngagementQueue(asArray(eq));
-
-      // Hydrate Daily Social Trends + upgrade Trending LIVE in background.
-      setSocialTrendsLoading(true);
-      invoke<unknown>('get-daily-social-trends')
-        .then((social) => {
-          const { trends: socialItems, meta: socialMeta } = parseDailySocialTrends(social);
-          setSocialTrends(socialItems);
-          setSocialTrendsMeta(socialMeta);
-          if (socialItems.length) setTrending(socialItems);
-          else if (!topicTrends.length) setTrending([]);
-        })
-        .catch((e) => {
-          console.warn('get-daily-social-trends:', (e as Error).message);
-        })
-        .finally(() => setSocialTrendsLoading(false));
-
-      if (c?.domain) {
-        invoke<Record<string, unknown>>('get-domdetailer-metrics', c.domain)
-          .then((d) => {
-            if (d && typeof d === 'object' && 'error' in d && (d as { error?: string }).error) {
-              setDomain({ error: String((d as { error: string }).error) });
+      // Each section paints as soon as its own call returns. One failure no longer
+      // throws away the sections that already succeeded. Daily social trends stay
+      // off this wait — live scrapes used to hang the board for 45–90s.
+      const core = [
+        invoke<DashboardStats>('get-dashboard-stats')
+          .then((s) => setStats(s || {}))
+          .catch((e) => note('Stats', e)),
+        invoke<unknown>('get-live-news', 'technology')
+          .then((n) => setNews(asNews(n)))
+          .catch((e) => note('News', e)),
+        invoke<unknown>('get-trending-topics')
+          .then((t) => {
+            const topicTrends = asTrending(t);
+            setTrending(topicTrends);
+            setSocialTrendsLoading(true);
+            invoke<unknown>('get-daily-social-trends')
+              .then((social) => {
+                const { trends: socialItems, meta: socialMeta } = parseDailySocialTrends(social);
+                setSocialTrends(socialItems);
+                setSocialTrendsMeta(socialMeta);
+                if (socialItems.length) setTrending(socialItems);
+                else if (!topicTrends.length) setTrending([]);
+              })
+              .catch((e) => {
+                console.warn('get-daily-social-trends:', (e as Error).message);
+              })
+              .finally(() => setSocialTrendsLoading(false));
+          })
+          .catch((e) => note('Trending', e)),
+        invoke<Record<string, string>>('get-active-campaign')
+          .then((c) => {
+            const campaignRow = c || {};
+            setCampaign(campaignRow);
+            if (campaignRow.domain) {
+              invoke<Record<string, unknown>>('get-domdetailer-metrics', campaignRow.domain)
+                .then((d) => {
+                  if (d && typeof d === 'object' && 'error' in d && (d as { error?: string }).error) {
+                    setDomain({ error: String((d as { error: string }).error) });
+                  } else {
+                    setDomain(d || {});
+                  }
+                })
+                .catch((e) => setDomain({ error: (e as Error).message || 'Domain metrics request failed' }));
+              if (campaignRow.id) {
+                invoke('get-project-metrics', campaignRow.id).then(setProjectMetrics).catch(() => setProjectMetrics({}));
+              }
             } else {
-              setDomain(d || {});
+              setDomain({});
             }
           })
-          .catch((e) => setDomain({ error: (e as Error).message || 'Domain metrics request failed' }));
-        if (c.id) invoke('get-project-metrics', c.id).then(setProjectMetrics).catch(() => setProjectMetrics({}));
-      } else {
-        setDomain({});
+          .catch((e) => note('Campaign', e)),
+        invoke<WorkerStatus>('get-worker-status')
+          .then((w) => setWorker(w || {}))
+          .catch((e) => note('Worker', e)),
+        invoke<Record<string, unknown>>('get-setup-status')
+          .then((st) => setSetup(st || {}))
+          .catch((e) => note('Setup', e)),
+        invoke<unknown[]>('get-leads')
+          .then((ld) => setLeads(asArray(ld)))
+          .catch((e) => note('Leads', e)),
+        invoke<Record<string, unknown>>('get-fanpage-settings')
+          .then((fp) => setFanpage(fp || {}))
+          .catch((e) => note('Fan page', e)),
+        invoke<EngagementQueueItem[]>('get-engagement-queue')
+          .then((eq) => setEngagementQueue(asArray(eq)))
+          .catch((e) => note('Engagement queue', e)),
+      ];
+      const feedTask = loadFeed({ refresh: fullFeed, quick: !fullFeed }).catch((e) => note('Feed', e));
+      await Promise.all([...core, feedTask]);
+      if (failures.length) {
+        const msg = failures.length === 1
+          ? `${failures[0]}. The other sections still loaded.`
+          : `${failures.length} sections could not refresh. ${failures[0]}. The other sections still loaded.`;
+        setLoadError(msg);
+        setActionMsg(msg);
       }
-      await loadFeed({ refresh: fullFeed, quick: !fullFeed });
     } catch (e) {
       const msg = (e as Error).message || 'Dashboard refresh failed';
       setLoadError(msg);
@@ -502,6 +571,20 @@ function DashboardPageInner() {
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <CampaignSwitcher onSwitch={() => refresh(false)} />
+            <Link
+              href="/download"
+              className="btn"
+              data-testid="dashboard-download-desktop"
+              style={{
+                borderColor: 'rgba(56, 189, 248, 0.48)',
+                background: 'rgba(14, 165, 233, 0.14)',
+                color: '#e0f2fe',
+                textDecoration: 'none',
+                fontWeight: 600,
+              }}
+            >
+              ⬇ Download Desktop App
+            </Link>
             <button className="btn" onClick={() => refresh(false)} disabled={loading}>Quick Refresh</button>
             <button className="btn primary" onClick={() => refresh(true)} disabled={loading || feedLoading}>
               {feedLoading ? 'Scanning…' : 'Full Scan'}
@@ -518,8 +601,33 @@ function DashboardPageInner() {
         }}
         onFocusTab={setTabAndUrl}
       />
+
+      {/* Imperial Unified Suite Quick-Launch Strip */}
+      <div className="rounded-2xl border border-sky-500/30 bg-[#071124]/95 p-4 shadow-xl" style={{ marginBottom: 16 }}>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div>
+            <span className="text-[10px] uppercase tracking-widest text-amber-400 font-bold">Social Imperialism Unified Suite</span>
+            <div className="text-sm font-bold text-white">AI Video Lab, 27 Brand-Token Layouts, 30-Day Website Campaigns & Compliance</div>
+          </div>
+          <a href="#imperial-analytics-suite" className="px-3 py-1 rounded-lg bg-amber-400 text-slate-950 text-xs font-bold">
+            Jump to Video & Competitor Reports ↓
+          </a>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/content-hub" className="px-3 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-semibold">30-Day Website Campaign &amp; Composer</Link>
+          <Link href="/design-studio" className="px-3 py-1.5 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-xs font-semibold">Talking-Head, Avatar &amp; URL-to-Video Lab</Link>
+          <Link href="/brand" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">Brand Command &amp; Document OCR</Link>
+          <Link href="/calendar" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">Drag-and-Drop Planner &amp; Client Approvals</Link>
+          <Link href="/scheduler" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">AI Video Disclosure Scheduler</Link>
+          <Link href="/engagement" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">Unified Social Inbox</Link>
+          <Link href="/automations" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">RSS &amp; Evergreen Recipes</Link>
+          <Link href="/settings" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">Antigravity CLI, OpenAPI &amp; Webhooks</Link>
+        </div>
+      </div>
+
       <PredictiveMotivationPanel status={setup as Record<string, unknown>} />
       <CampaignMasteryPanel />
+      <WeeklyGrowthStoryPanel />
 
       <ManageableTabNav
         pageId="dashboard"
@@ -534,7 +642,7 @@ function DashboardPageInner() {
       {loadError && (
         <div className="card" style={{ marginBottom: 12, borderColor: '#ef4444' }}>
           <p style={{ margin: 0, fontSize: '0.9rem' }}>
-            Dashboard sync error: {loadError}. Try{' '}
+            {loadError} Try{' '}
             <button type="button" className="btn" onClick={() => refresh(false)} disabled={loading}>
               {loading ? 'Refreshing…' : 'Quick Refresh'}
             </button>
@@ -757,7 +865,7 @@ function DashboardPageInner() {
                 <div>{(p.content || '').slice(0, 280)}</div>
                 {(p.stats?.likes || p.stats?.comments) ? (
                   <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 4 }}>
-                    ♥ {p.stats.likes ?? 0} · 💬 {p.stats.comments ?? 0}
+                    {p.stats.likes ?? 0} likes · {p.stats.comments ?? 0} comments
                   </div>
                 ) : null}
                 <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
@@ -1011,6 +1119,11 @@ function DashboardPageInner() {
           if (explorerPost) setSelectedPost(explorerPost);
         }}
       />
+
+      <div id="imperial-analytics-suite" style={{ marginTop: 22, display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <VideoAnalyticsPanel />
+        <CompetitorReportsPanel />
+      </div>
     </div>
   );
 }

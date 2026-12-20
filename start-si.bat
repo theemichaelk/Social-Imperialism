@@ -2,7 +2,7 @@
 REM Double-click this file — zero-touch local Social Imperialism.
 REM Starts Docker (if needed), Floci S3, API, and web. No Amplify.
 cd /d "%~dp0"
-title Social Imperialism — local
+title Social Imperialism - local
 echo.
 echo  Starting Social Imperialism (local)...
 echo  Leave this window open. Web: http://localhost:3000

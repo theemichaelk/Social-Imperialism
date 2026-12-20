@@ -17,14 +17,14 @@ const DATASHEETS = {
 // Base utility function to read records
 async function getRecords(datasheetId) {
   try {
-    const response = await axios.get(https://aitable.ai/fusion/v1/datasheets/ + datasheetId + /records, {
+    const response = await axios.get(`https://aitable.ai/fusion/v1/datasheets/${datasheetId}/records`, {
       headers: {
-        'Authorization': Bearer  + AITABLE_TOKEN
+        'Authorization': `Bearer ${AITABLE_TOKEN}`
       }
     });
     return response.data.data.records;
   } catch (error) {
-    console.error(Error fetching records for datasheet  + datasheetId + :, error.message);
+    console.error(`Error fetching records for datasheet ${datasheetId}:`, error.message);
     throw error;
   }
 }
@@ -34,17 +34,17 @@ async function addRecords(datasheetId, fieldsArray) {
   try {
     const recordsPayload = fieldsArray.map(fields => ({ fields }));
     
-    const response = await axios.post(https://aitable.ai/fusion/v1/datasheets/ + datasheetId + /records, {
+    const response = await axios.post(`https://aitable.ai/fusion/v1/datasheets/${datasheetId}/records`, {
       records: recordsPayload
     }, {
       headers: {
-        'Authorization': Bearer  + AITABLE_TOKEN,
+        'Authorization': `Bearer ${AITABLE_TOKEN}`,
         'Content-Type': 'application/json'
       }
     });
     return response.data;
   } catch (error) {
-    console.error(Error adding records to datasheet  + datasheetId + :, error.response ? error.response.data : error.message);
+    console.error(`Error adding records to datasheet ${datasheetId}:`, error.response ? error.response.data : error.message);
     throw error;
   }
 }

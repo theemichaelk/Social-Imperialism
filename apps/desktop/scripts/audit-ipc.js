@@ -12,20 +12,40 @@ const {
 
 const ROOT = path.join(__dirname, '..');
 
-function scanIndexHandlers() {
-  const indexSrc = fs.readFileSync(path.join(ROOT, 'index.js'), 'utf8');
-  const fromIndex = new Set();
-  const re = /ipcMain\.handle\(\s*['"]([^'"]+)['"]/g;
+function addMatches(src, set, re) {
+  re.lastIndex = 0;
   let m;
-  while ((m = re.exec(indexSrc)) !== null) fromIndex.add(m[1]);
+  while ((m = re.exec(src)) !== null) set.add(m[1]);
+}
 
+function scanFile(file, set, patterns) {
+  const src = fs.readFileSync(file, 'utf8');
+  patterns.forEach((re) => addMatches(src, set, re));
+}
+
+function scanIndexHandlers() {
+  const registered = new Set();
+  const patterns = [
+    /ipcMain\.handle\(\s*['"]([^'"]+)['"]/g,
+    /handlers\[\s*['"]([^'"]+)['"]\s*\]\s*=/g,
+    /\b(?:bind|wrap)\(\s*['"]([^'"]+)['"]/g,
+  ];
+  const files = [
+    path.join(ROOT, 'index.js'),
+    path.join(ROOT, 'registerParityHandlers.js'),
+  ];
   const serviceDir = path.join(ROOT, 'services');
-  fs.readdirSync(serviceDir).filter((f) => f.endsWith('Ipc.js') || f === 'pageHealthCheck.js').forEach((file) => {
-    const src = fs.readFileSync(path.join(serviceDir, file), 'utf8');
-    while ((m = re.exec(src)) !== null) fromIndex.add(m[1]);
+  fs.readdirSync(serviceDir).filter((f) => f.endsWith('.js')).forEach((file) => {
+    files.push(path.join(serviceDir, file));
   });
-
-  return fromIndex;
+  const coreDir = path.join(ROOT, '../../packages/core/src');
+  fs.readdirSync(coreDir).filter((f) => f.endsWith('.js')).forEach((file) => {
+    files.push(path.join(coreDir, file));
+  });
+  files.forEach((file) => {
+    if (fs.existsSync(file)) scanFile(file, registered, patterns);
+  });
+  return registered;
 }
 
 function main() {

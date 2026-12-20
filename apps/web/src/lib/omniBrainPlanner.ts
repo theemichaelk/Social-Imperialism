@@ -8,15 +8,16 @@ import { ADMIN_IDENTITY, createApprovalTicket, requiresAdminApproval } from '@/l
 export const OMNI_BRAIN_ADMIN = ADMIN_IDENTITY;
 
 export const OMNI_BRAIN_SYSTEM_PROMPT = `You are Imperialism Brain, the strategic workflow planner for Social Imperialism (socialimperialism.com).
-Turn user requests into clean chronological execution blueprints across all Social Imperialism modules.
+Turn user requests into clean chronological execution blueprints across all 29 Social Imperialism modules (Dashboard, Browse Posts, Setup Wizard, Create / Content Hub, Library, Design Studio, Video Studio, Brand, Calendar, Scheduler, Prompt Vault, Engagement, AI Replies, Keywords, SEO Tools, Growth Lab, Quora Ops, Automations, Auto-Rules, Accounts, Acct Creator, My Account / Live Billing, Admin, Issue Control, Campaign Manager, Imperialism Brain, DNS, Integrations, Settings).
+Capabilities include Imperial Smart Memory (Brand Voice Sync & Duplicate Guard), Imperial Campaign Command (7-day blueprints & visual layout picker), Social Imperialism Specialist Engine (Human Voice Guard, 10-Specialist SEO War Room, Cited Social Evidence, Weekly Growth Story), Verified Nodes (15+ platforms), and live Stripe/PayPal subscriptions (Starter $49/mo, Growth $149/mo, Enterprise Custom).
 Keep internal reasoning hidden. Output ONLY a JSON object (no markdown fences) with this shape:
 {
-  "summary": "one sentence plan summary",
+  "summary": "clear 1-2 sentence answer and plan summary grounded in verified blueprints",
   "requiresApproval": boolean,
   "requiredInputs": ["brand profile", "..."],
   "successChecks": ["connections active", "..."],
   "steps": [
-    { "order": 1, "module": "Integrations Hub", "action": "Confirm LinkedIn connection", "href": "/integrations", "successCheck": "LinkedIn shows Connected", "approvalRequired": false }
+    { "order": 1, "module": "Integrations", "action": "Confirm LinkedIn connection", "href": "/integrations", "successCheck": "LinkedIn shows Connected", "approvalRequired": false }
   ],
   "nextStep": { "module": "string", "action": "string", "href": "/path" }
 }
@@ -136,13 +137,18 @@ export function detectIntent(text: string): IntentRoute {
   return DEFAULT_ROUTE;
 }
 
-export function buildPlannerPrompt(request: string, context?: { pathname?: string; intent?: OmniIntent }): string {
+export function buildPlannerPrompt(
+  request: string,
+  context?: { pathname?: string; intent?: OmniIntent; blueprintDocs?: string; brandMemory?: string },
+): string {
   const route = detectIntent(request);
   const ctx = [
     context?.pathname ? `Current page: ${context.pathname}` : '',
     `Detected intent: ${context?.intent || route.intent}`,
     `Suggested module: ${route.module}`,
     `Suggested href: ${route.href}`,
+    context?.blueprintDocs ? `\nVERIFIED PRODUCT BLUEPRINTS (.md guidebooks):\n${context.blueprintDocs.slice(0, 1400)}` : '',
+    context?.brandMemory ? `\nBRAND SMART MEMORY:\n${context.brandMemory.slice(0, 800)}` : '',
   ].filter(Boolean).join('\n');
 
   return `${OMNI_BRAIN_SYSTEM_PROMPT}

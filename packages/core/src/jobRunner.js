@@ -30,11 +30,14 @@ async function claimNextJob() {
 }
 
 async function completeJob(id, result, error) {
+  const serialized = result != null
+    ? JSON.stringify(result)
+    : (error ? JSON.stringify({ error: String(error) }) : null);
   await prisma.job.update({
     where: { id },
     data: {
       status: error ? 'failed' : 'completed',
-      result: result ? JSON.stringify(result) : null,
+      result: serialized,
       updatedAt: new Date(),
     },
   });

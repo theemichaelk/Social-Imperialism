@@ -191,6 +191,7 @@ h1 { margin: 0; color: #f1f5f9; text-shadow: 0 0 15px rgba(255,255,255,0.1); fon
   <div class="container">
     <div class="header">
       <h1>Content Hub</h1>
+      <button class="secondary-btn" onclick="openWebsiteDraftTools()"><i class="fas fa-clone"></i> Duplicate and shuffle</button>
       <button class="secondary-btn" onclick="window.location.href='calendar.html'"><i class="fas fa-calendar-alt"></i> View Calendar</button>
     </div>
     <div id="apiStatusBar"></div>
@@ -571,9 +572,12 @@ h1 { margin: 0; color: #f1f5f9; text-shadow: 0 0 15px rgba(255,255,255,0.1); fon
         <div>
           <label>Scheduler</label>
           <select id="autoContentFreq" class="input-field">
-            <option value="daily">Daily</option>
-            <option value="hourly">Hourly</option>
             <option value="realtime">Near Real-Time (15m)</option>
+            <option value="hourly">Hourly</option>
+            <option value="6h">Every 6 hours</option>
+            <option value="12h">Every 12 hours</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
           </select>
           <label style="margin-top:0.75rem;">Publish Mode</label>
           <select id="autoContentMode" class="input-field">
@@ -705,6 +709,11 @@ h1 { margin: 0; color: #f1f5f9; text-shadow: 0 0 15px rgba(255,255,255,0.1); fon
 <script src="js/manageable-tabs.js"></script>
 <script>
 const { ipcRenderer, shell } = require('electron');
+const { openSaasModule } = require('./sidebar-nav');
+
+function openWebsiteDraftTools() {
+  openSaasModule('/content-hub');
+}
 
 const PLATFORMS = ['Facebook', 'Instagram', 'WhatsApp', 'YouTube', 'TikTok', 'LinkedIn', 'Reddit', 'Twitter', 'Discord', 'Pinterest', 'Telegram', 'Snapchat', 'Threads', 'Twitch'];
 const CONTENT_STUDIO_TABS = ['standard', 'media', 'repurpose', 'analytics', 'answer', 'rss'];
@@ -2966,6 +2975,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 </script>
 
+<script src="js/desktop-ocr-ui.js"></script>
 </body>
 
 </html>

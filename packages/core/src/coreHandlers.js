@@ -327,7 +327,16 @@ function registerCoreHandlers(deps) {
     try { rules = JSON.parse(store.getItem('autoRulesEngine') || 'null'); } catch (e) {}
     const postContent = payload?.postContent || payload?.post?.content || payload?.content || '';
     const keywordObj = brandGuidelines.getKeywordFromStore(store, activeId, payload?.matchedKeyword);
-    const systemPrompt = `${brandGuidelines.buildReplySystemPrompt(settings, { keywordObj, oneTimeOverride: payload?.oneTimeOverride, rules })}
+    let memoryContext = '';
+    try {
+      const { buildBrandMemoryContext } = require('./pineconeMemory');
+      const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+      memoryContext = await Promise.race([
+        buildBrandMemoryContext(keys, activeId, postContent, { topK: 5, topN: 3 }),
+        new Promise((r) => setTimeout(() => r(''), 4000)),
+      ]);
+    } catch { /* optional */ }
+    const systemPrompt = `${brandGuidelines.buildReplySystemPrompt(settings, { keywordObj, oneTimeOverride: payload?.oneTimeOverride, rules })}${memoryContext}
 
 Post to reply to:
 "${postContent}"
@@ -1188,9 +1197,10 @@ Return JSON array: [{ "platform": "...", "headline": "...", "audience": "...", "
         scanUnansweredQuestions: integrations.scanUnansweredQuestions,
         runRedditProspector: integrations.runRedditProspector,
       });
-      const result = await withTimeout(runSearch(), 42000, null);
+      const searchPromise = runSearch();
+      const result = await withTimeout(searchPromise, 42000, null);
       if (!result) {
-        runSearch().then((r) => {
+        searchPromise.then((r) => {
           sendNotification({
             type: 'auto-search',
             title: 'Full Auto Search Complete',

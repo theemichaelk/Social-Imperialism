@@ -3,7 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const { prisma } = require('@si/db');
-const { invoke, listChannels, syncProjectToStore, createPrismaStore, clearHandlerCache, eventBus } = require('@si/core');
+const { invoke, listChannels, getHandlersForProject, syncProjectToStore, createPrismaStore, clearHandlerCache, eventBus } = require('@si/core');
 const { getCircuitStatus } = require('@si/core/src/resilience');
 const authRoutes = require('./routes/auth');
 const billingRoutes = require('./routes/billing');
@@ -62,11 +62,59 @@ if (require('fs').existsSync(desktopEnvPath)) {
 const s3 = require('./s3');
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || process.env.API_PORT || 4000;
 const APP_VERSION = require('../../../package.json').version;
 
+// Baseline HTTP security headers (zero-dependency Helmet equivalent)
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+// Lightweight memory-safe sliding-window rate limiter for auth & public lead endpoints
+const RATE_BUCKETS = new Map();
+function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 40, label = 'auth' } = {}) {
+  return (req, res, next) => {
+    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    const key = `${label}:${ip}`;
+    const now = Date.now();
+    const bucket = RATE_BUCKETS.get(key);
+    if (!bucket || now > bucket.resetAt) {
+      if (RATE_BUCKETS.size > 5000) RATE_BUCKETS.clear();
+      RATE_BUCKETS.set(key, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+    bucket.count += 1;
+    if (bucket.count > max) {
+      const retryAfter = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfter));
+      return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
+    }
+    return next();
+  };
+}
+const authRateLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 40, label: 'auth' });
+const publicLeadRateLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, label: 'leads' });
+app.use('/api/auth/login', authRateLimiter);
+app.use('/api/auth/register', authRateLimiter);
+app.use('/api/auth/forgot-password', authRateLimiter);
+app.use('/api/leads/capture', publicLeadRateLimiter);
+
 function getAllowedOrigins() {
-  const defaults = ['http://localhost:3000', 'http://127.0.0.1:3000'];
+  const defaults = [
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    'https://socialimperialism.com',
+    'https://www.socialimperialism.com',
+  ];
   const fromEnv = [
     process.env.WEB_URL,
     ...(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
@@ -92,7 +140,21 @@ app.post(
   handleStripeWebhook,
 );
 
-app.use(express.json({ limit: '25mb' }));
+// Route-scoped JSON body caps (4 MB default globally; 16 MB for OCR/Studio/Media upload endpoints)
+const largeJsonParser = express.json({ limit: '16mb' });
+const defaultJsonParser = express.json({ limit: '4mb' });
+app.use((req, res, next) => {
+  const p = req.path || '';
+  if (
+    p.startsWith('/api/invoke/ocr-') ||
+    p.startsWith('/api/studio') ||
+    p.startsWith('/api/suite') ||
+    p.startsWith('/api/upload')
+  ) {
+    return largeJsonParser(req, res, next);
+  }
+  return defaultJsonParser(req, res, next);
+});
 
 app.get('/', (req, res) => res.json({ ok: true, service: 'social-imperialism-api', version: APP_VERSION, health: '/health', api: '/api' }));
 app.get('/health', async (req, res) => {
@@ -141,6 +203,21 @@ app.get('/api/oauth/callback', async (req, res) => {
     const qs = new URLSearchParams(req.query).toString();
     const callbackUrl = `${webBase}/oauth/callback${qs ? `?${qs}` : ''}`;
     const result = oauth.handleOAuthCallback(callbackUrl);
+    const storageHub = require('./storageHub');
+    if (result?.state && storageHub.isStorageState(result.state)) {
+      try {
+        const saved = await storageHub.finishOAuth({
+          code: result.code,
+          state: result.state,
+          error: result.error,
+        });
+        const flag = saved.healthy ? 'connected' : 'failed';
+        return res.redirect(302, `${webBase}/settings?storage=${flag}&provider=${encodeURIComponent(saved.provider || '')}`);
+      } catch (e) {
+        console.error('Storage OAuth:', e.message);
+        return res.status(400).type('html').send(oauth.oauthErrorHtml(e.message));
+      }
+    }
 
     if (result?.error) {
       if (result.state) await oauthFlowStore.markError(result.state, result.error);
@@ -187,6 +264,7 @@ app.get('/api/oauth/callback', async (req, res) => {
 const leadsRoutes = require('./routes/leads');
 app.use('/api/leads', leadsRoutes);
 app.use('/api/public', require('./routes/publicSite').router);
+app.use('/', require('./routes/imperialPublic'));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/billing', billingRoutes);
@@ -195,6 +273,14 @@ app.use('/api/guide', requireAuth, require('./routes/guide'));
 app.use('/api/seo', requireAuth, require('./routes/seoIntel'));
 app.use('/api/self-heal', requireAuth, require('./routes/selfHeal'));
 app.use('/api/onboarding', requireAuth, require('./routes/onboardingIntel'));
+app.use('/api/suite', requireAuth, require('./routes/imperialSuite'));
+app.use('/api/studio', requireAuth, require('./routes/imperialStudioApi'));
+app.use('/api/cli', require('./routes/cli'));
+app.use('/api/studio-media', express.static(path.join(__dirname, '../tmp/studio-renders')));
+app.get('/api/openapi.json', (req, res) => {
+  const { buildOpenApiSpec } = require('@si/core/src/imperialWebhooksEngine');
+  res.json(buildOpenApiSpec(`${req.protocol}://${req.get('host')}`));
+});
 app.use('/api/desktop', require('./routes/desktop'));
 app.use('/api/orgs', requireAuth, orgRoutes);
 app.use('/api/mobile', requireAuth, require('./routes/mobile'));
@@ -203,6 +289,7 @@ app.use('/api/v1', partnerRoutes);
 app.get('/api/channels', requireAuth, requireActiveSubscription, async (req, res) => {
   try {
     const project = await getActiveProject(req.user.orgId, req.query.projectId);
+    await getHandlersForProject({ projectId: project.id, organizationId: req.user.orgId });
     const channels = listChannels(project.id, req.user.orgId);
     res.json({ channels, count: channels.length });
   } catch (e) {
@@ -258,24 +345,30 @@ eventBus.on('*', (event) => {
 });
 
 app.get('/api/events/stream', requireAuth, requireActiveSubscription, async (req, res) => {
-  const project = await getActiveProject(req.user.orgId, req.headers['x-project-id']);
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Connection', 'keep-alive');
-  res.flushHeaders?.();
+  try {
+    const project = await getActiveProject(req.user.orgId, req.headers['x-project-id']);
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
 
-  const id = `${req.user.orgId}:${project.id}:${Date.now()}`;
-  sseClients.set(id, { res, orgId: req.user.orgId, projectId: project.id });
-  res.write(`data: ${JSON.stringify({ type: 'connected', projectId: project.id, at: new Date().toISOString() })}\n\n`);
+    const id = `${req.user.orgId}:${project.id}:${Date.now()}`;
+    sseClients.set(id, { res, orgId: req.user.orgId, projectId: project.id });
+    res.write(`data: ${JSON.stringify({ type: 'connected', projectId: project.id, at: new Date().toISOString() })}\n\n`);
 
-  const ping = setInterval(() => {
-    try { res.write(': ping\n\n'); } catch (e) { clearInterval(ping); sseClients.delete(id); }
-  }, 25000);
+    const ping = setInterval(() => {
+      try { res.write(': ping\n\n'); } catch (e) { clearInterval(ping); sseClients.delete(id); }
+    }, 25000);
 
-  req.on('close', () => {
-    clearInterval(ping);
-    sseClients.delete(id);
-  });
+    req.on('close', () => {
+      clearInterval(ping);
+      sseClients.delete(id);
+    });
+  } catch (e) {
+    if (!res.headersSent) {
+      res.status(e.status || 500).json({ error: e.message || 'Event stream failed' });
+    }
+  }
 });
 
 app.get('/api/s3/status', requireAuth, (req, res) => {

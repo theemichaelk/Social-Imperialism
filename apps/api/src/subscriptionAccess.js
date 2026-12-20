@@ -30,41 +30,47 @@ async function getOrgBilling(orgId) {
   return parseBilling(row?.value);
 }
 
-function buildBillingPayload(planId, billingEmail, provider, externalId) {
-  const catalog = PLAN_CATALOG[planId] || PLAN_CATALOG.starter;
+function buildBillingPayload(planId, billingEmail, provider, externalId, options = {}) {
+  const normalizedPlan = PLAN_CATALOG[planId] ? planId : 'starter';
+  const catalog = PLAN_CATALOG[normalizedPlan] || PLAN_CATALOG.starter;
   const now = new Date().toISOString();
   const nextMonth = new Date();
   nextMonth.setMonth(nextMonth.getMonth() + 1);
+  const existingHistory = Array.isArray(options.existingHistory) ? options.existingHistory : [];
   return {
-    plan: planId,
+    plan: normalizedPlan,
     planName: catalog.name,
+    tagline: catalog.tagline || '',
     price: catalog.price,
     priceLabel: catalog.priceLabel,
-    status: 'active',
+    status: options.status || 'active',
     paymentProvider: provider || 'stripe',
     externalSubscriptionId: externalId || null,
+    stripeCustomerId: options.customerId || null,
     updatedAt: now,
-    startedAt: now,
-    nextBillingDate: nextMonth.toISOString(),
+    startedAt: options.startedAt || now,
+    nextBillingDate: options.nextBillingDate || nextMonth.toISOString(),
     billingEmail,
-    pendingPasswordSetup: false,
+    pendingPasswordSetup: Boolean(options.pendingPasswordSetup),
     limits: {
       accounts: catalog.accounts,
       aiGenerations: catalog.aiGenerations,
       crisisMonitoring: catalog.crisisMonitoring,
     },
+    features: Array.isArray(catalog.features) ? [...catalog.features] : [],
     history: [{
       id: `bill_${Date.now()}`,
       date: now,
-      action: 'payment_completed',
-      plan: planId,
+      action: options.action || 'payment_completed',
+      plan: normalizedPlan,
       planName: catalog.name,
       amount: catalog.price,
       priceLabel: catalog.priceLabel,
       provider: provider || 'stripe',
-      externalId,
-      note: `Subscription activated for ${billingEmail}`,
-    }],
+      externalId: externalId || null,
+      note: options.note || `Subscription activated for ${billingEmail}`,
+      actor: options.actorEmail || undefined,
+    }, ...existingHistory].slice(0, 50),
   };
 }
 
@@ -74,21 +80,29 @@ async function upsertOrgBilling(orgId, billing) {
     update: { value: JSON.stringify(billing) },
     create: { organizationId: orgId, key: 'billingPlan', value: JSON.stringify(billing) },
   });
+  const orgData = { plan: billing.plan || 'starter' };
+  if (billing.stripeCustomerId) {
+    orgData.stripeCustomerId = billing.stripeCustomerId;
+  }
   await prisma.organization.update({
     where: { id: orgId },
-    data: { plan: billing.plan || 'starter' },
+    data: orgData,
   });
 }
 
-async function provisionSubscriber({ email, planId, provider, externalId }) {
+async function provisionSubscriber({ email, planId, provider, externalId, customerId, name, status = 'active', note, actorEmail }) {
   const normalized = String(email || '').trim().toLowerCase();
   if (!normalized) throw new Error('Billing email required');
+  const resolvedPlan = PLAN_CATALOG[planId] ? planId : 'starter';
 
   let user = await prisma.user.findUnique({ where: { email: normalized } });
   let org;
   let created = false;
 
   if (user) {
+    if (name && !user.name) {
+      user = await prisma.user.update({ where: { id: user.id }, data: { name: String(name).trim() } });
+    }
     const membership = await prisma.organizationMember.findFirst({
       where: { userId: user.id },
       include: { organization: true },
@@ -99,7 +113,7 @@ async function provisionSubscriber({ email, planId, provider, externalId }) {
         data: {
           name: `${user.name || normalized}'s Workspace`,
           slug: `${normalized.split('@')[0]}-${Date.now().toString(36)}`.slice(0, 48),
-          plan: planId || 'starter',
+          plan: resolvedPlan,
         },
       });
       await prisma.organizationMember.create({
@@ -108,18 +122,19 @@ async function provisionSubscriber({ email, planId, provider, externalId }) {
     }
   } else {
     const tempHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+    const displayName = String(name || normalized.split('@')[0]).trim();
     user = await prisma.user.create({
       data: {
         email: normalized,
         passwordHash: tempHash,
-        name: normalized.split('@')[0],
+        name: displayName,
       },
     });
     org = await prisma.organization.create({
       data: {
-        name: `${user.name}'s Workspace`,
+        name: `${displayName}'s Workspace`,
         slug: `${normalized.split('@')[0]}-${Date.now().toString(36)}`.slice(0, 48),
-        plan: planId || 'starter',
+        plan: resolvedPlan,
       },
     });
     await prisma.organizationMember.create({
@@ -128,8 +143,17 @@ async function provisionSubscriber({ email, planId, provider, externalId }) {
     created = true;
   }
 
-  const billing = buildBillingPayload(planId || 'starter', normalized, provider, externalId);
-  billing.pendingPasswordSetup = created;
+  const existing = await getOrgBilling(org.id);
+  const billing = buildBillingPayload(resolvedPlan, normalized, provider, externalId || existing.externalSubscriptionId, {
+    customerId: customerId || existing.stripeCustomerId || org.stripeCustomerId || null,
+    startedAt: existing.startedAt || undefined,
+    existingHistory: Array.isArray(existing.history) ? existing.history : [],
+    status,
+    pendingPasswordSetup: created ? true : Boolean(existing.pendingPasswordSetup),
+    note,
+    actorEmail,
+    action: provider === 'admin' ? 'admin_provisioned' : 'payment_completed',
+  });
   await upsertOrgBilling(org.id, billing);
   await ensureDefaultProject(org.id);
 
@@ -145,7 +169,13 @@ async function provisionSubscriber({ email, planId, provider, externalId }) {
     console.warn('[subscription] onboarding email enroll:', enrollErr.message);
   }
 
-  return { user, org, billing, needsPasswordSetup: created };
+  return {
+    user,
+    org,
+    billing,
+    needsPasswordSetup: billing.pendingPasswordSetup,
+    setupUrl: billing.pendingPasswordSetup ? `/setup-account?email=${encodeURIComponent(normalized)}` : undefined,
+  };
 }
 
 async function userHasActiveSubscription(userId, email) {
@@ -158,14 +188,23 @@ async function userHasActiveSubscription(userId, email) {
   if (!membership) return { ok: false, error: 'No organization membership' };
 
   const billing = await getOrgBilling(membership.organizationId);
-  if (billing.status !== 'active') {
-    return { ok: false, error: 'No active subscription. Subscribe to get access.' };
+  const activeStatuses = new Set(['active', 'trialing']);
+  if (!activeStatuses.has(billing.status)) {
+    return {
+      ok: false,
+      error: billing.status === 'suspended'
+        ? 'Your subscription is currently suspended. Contact support or update billing to restore access.'
+        : billing.status === 'past_due'
+          ? 'Your subscription payment is past due. Update your billing method to continue.'
+          : 'No active subscription. Subscribe to get access.',
+      billing,
+    };
   }
 
   const billingEmail = String(billing.billingEmail || '').trim().toLowerCase();
   const userEmail = String(email || '').trim().toLowerCase();
   if (billingEmail && billingEmail !== userEmail) {
-    return { ok: false, error: 'Email does not match subscription billing email.' };
+    return { ok: false, error: 'Email does not match subscription billing email.', billing };
   }
 
   return { ok: true, orgId: membership.organizationId, billing };
@@ -186,7 +225,7 @@ async function setupSubscriberPassword(email, password) {
   if (!membership) throw new Error('Account not provisioned');
 
   const billing = await getOrgBilling(membership.organizationId);
-  if (billing.status !== 'active') throw new Error('Subscription is not active');
+  if (!['active', 'trialing'].includes(billing.status)) throw new Error('Subscription is not active');
   if (String(billing.billingEmail || '').toLowerCase() !== normalized) {
     throw new Error('Email does not match subscription');
   }
@@ -236,6 +275,28 @@ async function findOrgByBillingEmail(email) {
   return null;
 }
 
+async function ensureBillingBaseline(orgId) {
+  const existing = await getOrgBilling(orgId);
+  if (existing && Object.keys(existing).length) return existing;
+  const org = await prisma.organization.findUnique({
+    where: { id: orgId },
+    include: {
+      members: {
+        include: { user: { select: { email: true } } },
+        orderBy: { createdAt: 'asc' },
+        take: 1,
+      },
+    },
+  });
+  if (!org) throw new Error('Organization not found');
+  const ownerEmail = org.members?.[0]?.user?.email || '';
+  return buildBillingPayload(org.plan || 'starter', ownerEmail, 'admin', null, {
+    status: 'inactive',
+    note: 'Initialized billing record',
+    action: 'initialized',
+  });
+}
+
 async function setOrgSubscriptionStatus(orgId, {
   status,
   reason = '',
@@ -245,10 +306,7 @@ async function setOrgSubscriptionStatus(orgId, {
   stripeSubscriptionId = null,
   extra = {},
 }) {
-  const billing = await getOrgBilling(orgId);
-  if (!billing || !Object.keys(billing).length) {
-    throw new Error('Organization billing record not found');
-  }
+  const billing = await ensureBillingBaseline(orgId);
 
   const now = new Date().toISOString();
   const next = {
@@ -268,10 +326,10 @@ async function setOrgSubscriptionStatus(orgId, {
     id: `bill_${Date.now()}`,
     date: now,
     action: `status_${status}`,
-    plan: billing.plan,
-    planName: billing.planName,
-    provider: billing.paymentProvider || 'stripe',
-    externalId: stripeSubscriptionId || billing.externalSubscriptionId || null,
+    plan: next.plan,
+    planName: next.planName,
+    provider: next.paymentProvider || 'stripe',
+    externalId: stripeSubscriptionId || next.externalSubscriptionId || null,
     stripeEventId,
     note: reason || `Subscription status → ${status} (${source})`,
     actor: actorEmail || source,
@@ -279,15 +337,131 @@ async function setOrgSubscriptionStatus(orgId, {
   next.history = history.slice(0, 50);
 
   await upsertOrgBilling(orgId, next);
+  return next;
+}
 
-  if (status !== 'active') {
-    await prisma.organization.update({
-      where: { id: orgId },
-      data: { plan: billing.plan || 'starter' },
-    }).catch(() => {});
+async function revokeOrgMemberSessions(orgId) {
+  let sessionsRevoked = 0;
+  const members = await prisma.organizationMember.findMany({
+    where: { organizationId: orgId },
+    select: { userId: true },
+  });
+  for (const m of members) {
+    const n = await prisma.session.deleteMany({ where: { userId: m.userId } });
+    sessionsRevoked += n.count;
+  }
+  return sessionsRevoked;
+}
+
+async function adminUpdateOrgSubscription(orgId, {
+  planId,
+  status,
+  billingEmail,
+  nextBillingDate,
+  extendDays,
+  reason = '',
+  actorEmail = null,
+  revokeSessions = false,
+}) {
+  const current = await ensureBillingBaseline(orgId);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const resolvedPlan = planId && PLAN_CATALOG[planId] ? planId : (current.plan || 'starter');
+  const catalog = PLAN_CATALOG[resolvedPlan] || PLAN_CATALOG.starter;
+
+  const allowedStatuses = new Set(['active', 'trialing', 'past_due', 'suspended', 'canceled']);
+  const nextStatus = status && allowedStatuses.has(status) ? status : (current.status || 'active');
+
+  let computedNextBillingDate = current.nextBillingDate || null;
+  if (nextBillingDate) {
+    const parsed = new Date(nextBillingDate);
+    if (!Number.isNaN(parsed.getTime())) computedNextBillingDate = parsed.toISOString();
+  } else if (extendDays && Number(extendDays) > 0) {
+    const base = current.nextBillingDate && new Date(current.nextBillingDate) > now
+      ? new Date(current.nextBillingDate)
+      : new Date();
+    base.setDate(base.getDate() + Number(extendDays));
+    computedNextBillingDate = base.toISOString();
+  } else if (!computedNextBillingDate && ['active', 'trialing'].includes(nextStatus)) {
+    const d = new Date();
+    d.setMonth(d.getMonth() + 1);
+    computedNextBillingDate = d.toISOString();
   }
 
-  return next;
+  const nextBillingEmail = billingEmail
+    ? String(billingEmail).trim().toLowerCase()
+    : (current.billingEmail || '');
+
+  const changes = [];
+  if (resolvedPlan !== current.plan) changes.push(`plan → ${catalog.name}`);
+  if (nextStatus !== current.status) changes.push(`status → ${nextStatus}`);
+  if (extendDays && Number(extendDays) > 0) changes.push(`extended +${Number(extendDays)}d`);
+  if (billingEmail && nextBillingEmail !== current.billingEmail) changes.push(`billing email → ${nextBillingEmail}`);
+  const summaryNote = reason || (changes.length ? `Admin updated: ${changes.join(', ')}` : 'Admin updated subscription');
+
+  const history = Array.isArray(current.history) ? [...current.history] : [];
+  history.unshift({
+    id: `bill_${Date.now()}`,
+    date: nowIso,
+    action: resolvedPlan !== current.plan ? 'plan_changed' : `status_${nextStatus}`,
+    plan: resolvedPlan,
+    planName: catalog.name,
+    amount: catalog.price,
+    priceLabel: catalog.priceLabel,
+    provider: current.paymentProvider || 'admin',
+    externalId: current.externalSubscriptionId || null,
+    note: summaryNote,
+    actor: actorEmail || 'admin',
+  });
+
+  const next = {
+    ...current,
+    plan: resolvedPlan,
+    planName: catalog.name,
+    tagline: catalog.tagline || '',
+    price: catalog.price,
+    priceLabel: catalog.priceLabel,
+    status: nextStatus,
+    billingEmail: nextBillingEmail,
+    nextBillingDate: computedNextBillingDate,
+    limits: {
+      accounts: catalog.accounts,
+      aiGenerations: catalog.aiGenerations,
+      crisisMonitoring: catalog.crisisMonitoring,
+    },
+    features: Array.isArray(catalog.features) ? [...catalog.features] : [],
+    updatedAt: nowIso,
+    lastStatusChange: nowIso,
+    lastStatusReason: summaryNote,
+    lastStatusSource: 'admin',
+    lastStatusActor: actorEmail || null,
+    history: history.slice(0, 50),
+  };
+
+  await upsertOrgBilling(orgId, next);
+
+  let sessionsRevoked = 0;
+  if (revokeSessions || nextStatus === 'suspended' || nextStatus === 'canceled') {
+    sessionsRevoked = await revokeOrgMemberSessions(orgId);
+  }
+
+  return { billing: next, sessionsRevoked };
+}
+
+async function adminProvisionClientSubscription({ email, name, planId = 'starter', status = 'active', note = '', actorEmail = null }) {
+  const allowedStatuses = new Set(['active', 'trialing']);
+  const safeStatus = allowedStatuses.has(status) ? status : 'active';
+  const safePlan = PLAN_CATALOG[planId] ? planId : 'starter';
+  return provisionSubscriber({
+    email,
+    name,
+    planId: safePlan,
+    provider: 'admin',
+    externalId: `admin_${Date.now()}`,
+    status: safeStatus,
+    note: note || `Provisioned ${PLAN_CATALOG[safePlan].name} (${safeStatus}) by platform admin`,
+    actorEmail,
+  });
 }
 
 async function applyStripeSubscriptionStatus(subscriptionId, stripeStatus, meta = {}) {
@@ -366,6 +540,8 @@ module.exports = {
   setOrgSubscriptionStatus,
   applyStripeSubscriptionStatus,
   adminSetSubscriptionStatus,
+  adminUpdateOrgSubscription,
+  adminProvisionClientSubscription,
   revokeAllUserSessions,
   PLAN_CATALOG,
 };

@@ -8,7 +8,7 @@ const NAV_ITEMS = [
   { id: 'content-hub', href: 'content-hub.html', icon: 'fa-edit', label: 'Create' },
   { id: 'content-library', href: 'content-library.html', icon: 'fa-folder-open', label: 'Library' },
   { id: 'design-studio', href: 'design-studio.html', icon: 'fa-palette', label: 'Design Studio' },
-  { id: 'video-studio', href: '#', icon: 'fa-film', label: 'Video Studio', saasPath: '/video-studio' },
+  { id: 'video-studio', href: 'video-studio.html', icon: 'fa-film', label: 'Video Studio' },
   { id: 'brand', href: 'brand.html', icon: 'fa-bullseye', label: 'Brand' },
   { id: 'calendar', href: 'calendar.html', icon: 'fa-calendar-alt', label: 'Calendar' },
   { id: 'scheduler', href: 'scheduler.html', icon: 'fa-clock', label: 'Scheduler' },
@@ -61,6 +61,7 @@ const FILE_TO_PAGE_ID = {
   'content-hub': 'content-hub',
   'content-library': 'content-library',
   'design-studio': 'design-studio',
+  'video-studio': 'video-studio',
   brand: 'brand',
   calendar: 'calendar',
   settings: 'settings',
@@ -535,4 +536,5 @@ module.exports = {
   mountAppSidebar,
   integratePageGrokAssist,
   bindSidebarNavLinks,
+  openSaasModule,
 };

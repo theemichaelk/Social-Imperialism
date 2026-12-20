@@ -7,7 +7,7 @@ const OAUTH_LOOPBACK_PORT = parseInt(process.env.OAUTH_LOOPBACK_PORT || '42813',
 const GOOGLE_LOOPBACK_REDIRECT_URI = `http://127.0.0.1:${OAUTH_LOOPBACK_PORT}/oauth/callback`;
 const GOOGLE_LOCALHOST_REDIRECT_URI = `http://localhost:${OAUTH_LOOPBACK_PORT}/oauth/callback`;
 
-const LOOPBACK_PLATFORMS = new Set(['YouTube', 'Reddit']);
+const LOOPBACK_PLATFORMS = new Set(['YouTube', 'YouTube Channel', 'Google Business', 'Reddit']);
 
 const pendingFlows = new Map();
 let loopbackServer = null;
@@ -127,21 +127,38 @@ function buildAuthUrl(platform, keys, state, pkce, redirectUri = REDIRECT_URI, o
       return `https://twitter.com/i/oauth2/authorize?response_type=code&client_id=${keys.twId}&redirect_uri=${encodedRedirect}&scope=${encodeURIComponent('tweet.read tweet.write users.read offline.access')}&state=${state}&code_challenge=${pkce.challenge}&code_challenge_method=S256`;
 
     case 'LinkedIn':
+    case 'LinkedIn Company Page':
       if (!keys.liId) return null;
       // login_hint pre-fills email on LinkedIn's authorize/login screen when supported
       return `https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=${keys.liId}&redirect_uri=${encodedRedirect}&state=${state}&scope=${encodeURIComponent('openid profile email w_member_social r_organization_social w_organization_social r_organization_admin rw_organization_admin')}${loginHint}`;
 
     case 'Facebook':
+    case 'Facebook Business Page':
+    case 'Facebook Pages':
       if (!keys.fbId) return null;
-      return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&state=${state}&scope=${encodeURIComponent('public_profile,email,pages_show_list,pages_read_engagement,pages_manage_posts,publish_to_groups,business_management,groups_access_member_info')}${loginHint ? `&auth_type=rerequest${loginHint}` : ''}`;
+      return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&state=${state}&scope=${encodeURIComponent('public_profile,email,pages_show_list,pages_read_engagement,pages_manage_posts,publish_to_groups,business_management,groups_access_member_info,instagram_basic,instagram_content_publish')}${loginHint ? `&auth_type=rerequest${loginHint}` : ''}`;
 
     case 'Instagram':
       if (!keys.fbId) return null;
-      return `https://api.instagram.com/oauth/authorize?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&scope=${encodeURIComponent('instagram_basic,instagram_content_publish')}&response_type=code&state=${state}`;
+      // Meta deprecated Instagram Basic Display; Instagram Business/Creator connects through Facebook Login for Business (Graph v21.0)
+      return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&state=${state}&scope=${encodeURIComponent('public_profile,pages_show_list,business_management,instagram_basic,instagram_content_publish')}`;
 
     case 'YouTube':
+    case 'YouTube Channel':
       if (!keys.ytId) return null;
       return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${keys.ytId}&redirect_uri=${encodedRedirect}&response_type=code&scope=${encodeURIComponent('https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly')}&access_type=offline&state=${state}&prompt=${encodeURIComponent('consent select_account')}${loginHint}&code_challenge=${pkce.challenge}&code_challenge_method=S256`;
+
+    case 'Google Business':
+      if (!keys.ytId) return null;
+      return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${keys.ytId}&redirect_uri=${encodedRedirect}&response_type=code&scope=${encodeURIComponent('https://www.googleapis.com/auth/business.manage')}&access_type=offline&state=${state}&prompt=${encodeURIComponent('consent select_account')}${loginHint}&code_challenge=${pkce.challenge}&code_challenge_method=S256`;
+
+    case 'Tumblr':
+      if (!keys.tumblrClientId) return null;
+      return `https://www.tumblr.com/oauth2/authorize?client_id=${keys.tumblrClientId}&response_type=code&scope=${encodeURIComponent('basic write offline_access')}&state=${state}&redirect_uri=${encodedRedirect}`;
+
+    case 'Medium':
+      if (!keys.mediumClientId) return null;
+      return `https://medium.com/m/oauth/authorize?client_id=${keys.mediumClientId}&scope=${encodeURIComponent('basicProfile,listPublications,publishPost')}&state=${state}&response_type=code&redirect_uri=${encodedRedirect}`;
 
     case 'TikTok':
       if (!keys.tkId) return null;
@@ -195,7 +212,8 @@ async function exchangeToken(platform, code, keys, pkceVerifier, redirectUri = R
       return res.data;
     }
 
-    case 'LinkedIn': {
+    case 'LinkedIn':
+    case 'LinkedIn Company Page': {
       body.append('grant_type', 'authorization_code');
       body.append('code', code);
       body.append('redirect_uri', redirectUri);
@@ -206,9 +224,10 @@ async function exchangeToken(platform, code, keys, pkceVerifier, redirectUri = R
     }
 
     case 'Facebook':
-    case 'Instagram':
-    case 'Threads': {
-      const res = await axios.get('https://graph.facebook.com/v19.0/oauth/access_token', {
+    case 'Facebook Business Page':
+    case 'Facebook Pages':
+    case 'Instagram': {
+      const res = await axios.get('https://graph.facebook.com/v21.0/oauth/access_token', {
         params: {
           client_id: keys.fbId,
           client_secret: keys.fbSecret,
@@ -219,7 +238,19 @@ async function exchangeToken(platform, code, keys, pkceVerifier, redirectUri = R
       return res.data;
     }
 
-    case 'YouTube': {
+    case 'Threads': {
+      body.append('client_id', keys.fbId);
+      body.append('client_secret', keys.fbSecret);
+      body.append('grant_type', 'authorization_code');
+      body.append('redirect_uri', redirectUri);
+      body.append('code', code);
+      const res = await axios.post('https://graph.threads.net/oauth/access_token', body, { headers });
+      return res.data;
+    }
+
+    case 'YouTube':
+    case 'YouTube Channel':
+    case 'Google Business': {
       body.append('grant_type', 'authorization_code');
       body.append('code', code);
       body.append('redirect_uri', redirectUri);
@@ -227,6 +258,26 @@ async function exchangeToken(platform, code, keys, pkceVerifier, redirectUri = R
       body.append('client_secret', keys.ytSecret);
       if (pkceVerifier) body.append('code_verifier', pkceVerifier);
       const res = await axios.post('https://oauth2.googleapis.com/token', body, { headers });
+      return res.data;
+    }
+
+    case 'Tumblr': {
+      body.append('grant_type', 'authorization_code');
+      body.append('code', code);
+      body.append('redirect_uri', redirectUri);
+      body.append('client_id', keys.tumblrClientId);
+      body.append('client_secret', keys.tumblrClientSecret);
+      const res = await axios.post('https://api.tumblr.com/v2/oauth2/token', body, { headers });
+      return res.data;
+    }
+
+    case 'Medium': {
+      body.append('code', code);
+      body.append('client_id', keys.mediumClientId);
+      body.append('client_secret', keys.mediumClientSecret);
+      body.append('grant_type', 'authorization_code');
+      body.append('redirect_uri', redirectUri);
+      const res = await axios.post('https://api.medium.com/v1/tokens', body, { headers });
       return res.data;
     }
 

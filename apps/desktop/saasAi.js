@@ -5,7 +5,7 @@ require('dotenv').config();
 const axios = require('axios');
 const { resolveKeys } = require('./services/keys');
 
-let latestModelName = 'gemini-2.0-flash';
+let latestModelName = 'gemini-3-flash-preview';
 
 /** SaaS margin protection — downshift premium models per THEE_MICHAEL protocol */
 const SAAS_MODEL_DOWNSCALE = {
@@ -46,9 +46,38 @@ function createAiEngine(store) {
 
     const finalPrompt = brandContext + '\n\n' + prompt;
     const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
-    const openrouterKey = keys.openrouter || process.env.OPENROUTER_API_KEY;
-    const geminiKey = keys.gemini || process.env.GEMINI_API_KEY;
+    const geminiEngine = require('@si/core/src/imperialGeminiEngine');
+    const { antigravityCliGenerateText } = require('@si/core/src/antigravityCliEngine');
+    const geminiKey = keys.gemini || geminiEngine.getGeminiKey();
+    const openrouterKey = keys.openrouter || geminiEngine.getOpenRouterKey();
+    const openaiKey = keys.openai || process.env.OPENAI_API_KEY;
 
+    // Primary local text engine: Official Antigravity CLI (`agy --print --output-format json`)
+    try {
+      const agyRes = await antigravityCliGenerateText({ prompt: finalPrompt });
+      if (agyRes?.text) return agyRes.text;
+    } catch {
+      /* fall through cleanly to Gemini REST API -> OpenRouter -> OpenAI */
+    }
+
+    // Fallback 0: Google Gemini REST API (fast, reliable, cloud-ready)
+    if (geminiKey) {
+      const models = [...new Set([latestModelName, 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite-preview', 'gemini-flash-latest'])];
+      for (const model of models) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
+          const res = await axios.post(url, {
+            contents: [{ parts: [{ text: finalPrompt }] }],
+          }, { timeout: 25000 });
+          const text = res.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text) { latestModelName = model; return text; }
+        } catch (e) {
+          console.warn(`Gemini ${model}:`, e.response?.status || e.message);
+        }
+      }
+    }
+
+    // Fallback 1: OpenRouter
     if (openrouterKey) {
       try {
         const res = await axios.post('https://openrouter.ai/api/v1/chat/completions', {
@@ -61,29 +90,34 @@ function createAiEngine(store) {
             'HTTP-Referer': 'https://socialimperialism.app',
             'X-Title': 'Social Imperialism SaaS',
           },
-          timeout: 60000,
+          timeout: 25000,
         });
-        return res.data.choices[0].message.content;
+        const content = res.data?.choices?.[0]?.message?.content;
+        if (content) return content;
       } catch (e) {
-        console.error('OpenRouter error:', e.message);
+        console.error('OpenRouter fallback error:', e.message);
       }
     }
 
-    if (!geminiKey) throw new Error('No AI API key configured.');
-    const models = [...new Set([latestModelName, 'gemini-2.0-flash', 'gemini-1.5-flash'])];
-    for (const model of models) {
+    // Fallback 2: OpenAI direct
+    if (openaiKey) {
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
-        const res = await axios.post(url, {
-          contents: [{ parts: [{ text: finalPrompt }] }],
-        }, { timeout: 60000 });
-        const text = res.data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text) { latestModelName = model; return text; }
+        const res = await axios.post('https://api.openai.com/v1/chat/completions', {
+          model: 'gpt-4o-mini',
+          messages: [{ role: 'user', content: finalPrompt }],
+        }, {
+          headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
+          timeout: 25000,
+        });
+        const content = res.data?.choices?.[0]?.message?.content;
+        if (content) return content;
       } catch (e) {
-        console.warn(`Gemini ${model}:`, e.message);
+        console.error('OpenAI fallback error:', e.message);
       }
     }
-    throw new Error('AI generation failed');
+
+    if (!geminiKey && !openrouterKey && !openaiKey) throw new Error('No AI API key configured. Add GEMINI_API_KEY in Settings or Integrations.');
+    throw new Error('AI generation failed across all configured providers');
   }
 
   async function generateAIVision(imageUrl, prompt) {
@@ -102,8 +136,34 @@ function createAiEngine(store) {
 
     const finalPrompt = brandContext + prompt;
     const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
-    const openrouterKey = keys.openrouter || process.env.OPENROUTER_API_KEY;
-    const geminiKey = keys.gemini || process.env.GEMINI_API_KEY;
+    const geminiEngine = require('@si/core/src/imperialGeminiEngine');
+    const geminiKey = keys.gemini || geminiEngine.getGeminiKey();
+    const openrouterKey = keys.openrouter || geminiEngine.getOpenRouterKey();
+
+    // Primary Vision engine: Google Gemini
+    if (geminiKey && /^data:([^;]+);base64,(.+)$/.test(String(imageUrl))) {
+      const match = String(imageUrl).match(/^data:([^;]+);base64,(.+)$/);
+      const mime = match[1];
+      const data = match[2];
+      const models = ['gemini-3-flash-preview', 'gemini-3.1-flash-lite-preview', 'gemini-flash-latest'];
+      for (const model of models) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
+          const res = await axios.post(url, {
+            contents: [{
+              parts: [
+                { text: finalPrompt },
+                { inline_data: { mime_type: mime, data } },
+              ],
+            }],
+          }, { timeout: 45000 });
+          const text = res.data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text) return text;
+        } catch (e) {
+          console.warn(`Gemini vision ${model}:`, e.response?.status || e.message);
+        }
+      }
+    }
 
     if (openrouterKey) {
       try {
@@ -123,7 +183,7 @@ function createAiEngine(store) {
             'HTTP-Referer': 'https://socialimperialism.app',
             'X-Title': 'Social Imperialism SaaS',
           },
-          timeout: 90000,
+          timeout: 45000,
         });
         return res.data.choices[0].message.content;
       } catch (e) {
@@ -131,29 +191,7 @@ function createAiEngine(store) {
       }
     }
 
-    if (!geminiKey) throw new Error('No AI API key configured for vision.');
-    const match = String(imageUrl).match(/^data:([^;]+);base64,(.+)$/);
-    if (!match) throw new Error('Vision requires a data URL image (upload to library first).');
-    const mime = match[1];
-    const data = match[2];
-    const models = ['gemini-2.0-flash', 'gemini-1.5-flash'];
-    for (const model of models) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
-        const res = await axios.post(url, {
-          contents: [{
-            parts: [
-              { text: finalPrompt },
-              { inline_data: { mime_type: mime, data } },
-            ],
-          }],
-        }, { timeout: 90000 });
-        const text = res.data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (text) return text;
-      } catch (e) {
-        console.warn(`Gemini vision ${model}:`, e.message);
-      }
-    }
+    if (!geminiKey && !openrouterKey) throw new Error('No AI API key configured for vision.');
     throw new Error('Vision analysis failed');
   }
 
@@ -178,9 +216,10 @@ function createAiEngine(store) {
 
     const finalPrompt = brandContext + prompt;
     const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
-    const geminiKey = keys.gemini || process.env.GEMINI_API_KEY;
+    const geminiEngine = require('@si/core/src/imperialGeminiEngine');
+    const geminiKey = keys.gemini || geminiEngine.getGeminiKey();
     const openaiKey = keys.openai || process.env.OPENAI_API_KEY;
-    const openrouterKey = keys.openrouter || process.env.OPENROUTER_API_KEY;
+    const openrouterKey = keys.openrouter || geminiEngine.getOpenRouterKey();
 
     if (resolved === 'openai-direct' && openaiKey) {
       const res = await axios.post('https://api.openai.com/v1/chat/completions', {

@@ -108,6 +108,60 @@ const LOGIN_FLOWS = {
     password: [],
     submit: [],
   },
+  'Facebook Business Page': {
+    loginUrl: 'https://business.facebook.com/login',
+    email: ['#email', 'input[name="email"]'],
+    password: ['#pass', 'input[name="pass"]'],
+    submit: ['button[name="login"]', 'button[type="submit"]'],
+  },
+  'Facebook Pages': {
+    loginUrl: 'https://www.facebook.com/pages/?category=your_pages',
+    email: ['#email', 'input[name="email"]'],
+    password: ['#pass', 'input[name="pass"]'],
+    submit: ['button[name="login"]', 'button[type="submit"]'],
+  },
+  'LinkedIn Company Page': {
+    loginUrl: 'https://www.linkedin.com/login',
+    email: ['#username', 'input[name="session_key"]', 'input[type="email"]'],
+    password: ['#password', 'input[name="session_password"]', 'input[type="password"]'],
+    submit: ['button[type="submit"]', 'button[data-litms-control-urn="login-submit"]'],
+  },
+  'YouTube Channel': {
+    loginUrl: 'https://studio.youtube.com/',
+    email: ['input[type="email"]', '#identifierId'],
+    password: ['input[type="password"]', 'input[name="Passwd"]'],
+    submit: ['button', '#identifierNext', '#passwordNext'],
+  },
+  Tumblr: {
+    loginUrl: 'https://www.tumblr.com/login',
+    email: ['input[name="email"]', 'input[type="email"]'],
+    password: ['input[name="password"]', 'input[type="password"]'],
+    submit: ['button[type="submit"]'],
+  },
+  Flickr: {
+    loginUrl: 'https://identity.flickr.com/login',
+    email: ['input[id="login-email"]', 'input[type="email"]'],
+    password: ['input[id="login-password"]', 'input[type="password"]'],
+    submit: ['button[type="submit"]'],
+  },
+  Medium: {
+    loginUrl: 'https://medium.com/m/signin',
+    email: ['input[type="email"]', 'input[name="email"]'],
+    password: ['input[type="password"]'],
+    submit: ['button[type="submit"]'],
+  },
+  Bluesky: {
+    loginUrl: 'https://bsky.app/',
+    email: ['input[data-testid="loginUsernameInput"]', 'input[type="text"]'],
+    password: ['input[data-testid="loginPasswordInput"]', 'input[type="password"]'],
+    submit: ['button[data-testid="loginNextButton"]', 'button[type="submit"]'],
+  },
+  'Google Business': {
+    loginUrl: 'https://business.google.com/',
+    email: ['input[type="email"]', '#identifierId'],
+    password: ['input[type="password"]', 'input[name="Passwd"]'],
+    submit: ['button', '#identifierNext', '#passwordNext'],
+  },
 };
 
 function delay(ms) {

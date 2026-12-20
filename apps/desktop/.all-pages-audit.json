@@ -4,9 +4,9 @@
     "ok": 23,
     "warn": 0,
     "broken": 0,
-    "navSections": 22,
-    "registeredIpcCount": 336,
-    "timestamp": "2026-07-03T18:16:21.672Z"
+    "navSections": 23,
+    "registeredIpcCount": 370,
+    "timestamp": "2026-12-11T03:46:22.230Z"
   },
   "pages": [
     {
@@ -114,16 +114,6 @@
       "status": "ok",
       "hasSidebar": true,
       "ipcCallCount": 8,
-      "missingIpc": [],
-      "syntax": "OK",
-      "issues": [],
-      "hints": []
-    },
-    {
-      "file": "extracted.html",
-      "status": "ok",
-      "hasSidebar": false,
-      "ipcCallCount": 0,
       "missingIpc": [],
       "syntax": "OK",
       "issues": [],
@@ -238,6 +228,16 @@
       "syntax": "OK",
       "issues": [],
       "hints": []
+    },
+    {
+      "file": "video-studio.html",
+      "status": "ok",
+      "hasSidebar": true,
+      "ipcCallCount": 24,
+      "missingIpc": [],
+      "syntax": "OK",
+      "issues": [],
+      "hints": []
     }
   ],
   "navSections": [
@@ -323,6 +323,19 @@
       "optionalKeys": [
         "gemini",
         "falKey"
+      ],
+      "dataChecks": [
+        "activeCampaign"
+      ]
+    },
+    {
+      "id": "video-studio",
+      "label": "Video Studio",
+      "html": "video-studio.html",
+      "requiredKeys": [],
+      "optionalKeys": [
+        "falKey",
+        "grokEmail"
       ],
       "dataChecks": [
         "activeCampaign"

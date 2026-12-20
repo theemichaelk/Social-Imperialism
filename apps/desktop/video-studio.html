@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Video Studio — Social Imperialism</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link rel="stylesheet" href="sidebar-nav.css">
+<link rel="stylesheet" href="futuristic-shell.css">
+<link rel="stylesheet" href="grok-integrate.css">
+<style>
+  .ve-main { display: flex; flex-direction: column; height: 100vh; padding: 1.1rem 1.5rem 1rem; box-sizing: border-box; overflow: hidden !important; }
+  .ve-main .neo-page-header { margin-bottom: 0.75rem; padding: 0.9rem 1.25rem; flex-shrink: 0; }
+  .ve-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; flex-shrink: 0; }
+  .ve-toolbar .spacer { flex: 1; }
+  .ve-frame-wrap {
+    flex: 1; min-height: 420px; position: relative; overflow: hidden;
+    border-radius: 14px; border: 1px solid rgba(56, 189, 248, 0.28);
+    box-shadow: 0 8px 40px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(245, 192, 74, 0.08);
+    background: #050a14;
+  }
+  .ve-frame-wrap iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #050a14; }
+  .ve-missing { padding: 2rem; color: #8ba3c7; font-size: 0.9rem; line-height: 1.6; }
+  .ve-missing code { color: #f5c04a; }
+  .ve-engine.ok { color: #22c55e; border-color: rgba(34,197,94,0.4); }
+  .ve-engine.bad { color: #ef4444; border-color: rgba(239,68,68,0.45); }
+</style>
+</head>
+<body class="app-shell">
+<aside id="app-sidebar"></aside>
+<main class="main-content ve-main">
+  <div id="neoPageHeader" class="neo-page-header"></div>
+  <div id="neoToast" class="neo-toast" style="display:none"></div>
+
+  <div class="ve-toolbar">
+    <span class="neo-pill">Imperial Video Editor</span>
+    <span class="neo-pill" id="engineStatus">Checking video engine…</span>
+    <span class="spacer"></span>
+    <button class="neo-btn" onclick="openContentLibrary()"><i class="fas fa-folder-open"></i> Content Library</button>
+    <button class="neo-btn" onclick="openContentHub()"><i class="fas fa-edit"></i> Publish from Create</button>
+    <button class="neo-btn primary" onclick="openAiPipelines()"><i class="fas fa-wand-magic-sparkles"></i> AI Production Pipelines</button>
+  </div>
+  <div class="ve-toolbar" style="align-items:flex-end">
+    <label class="neo-pill">Local lab file
+      <input type="file" id="labFile" accept="video/*,audio/*" style="display:block;max-width:180px;color:#cbd5e1">
+    </label>
+    <button class="neo-btn" onclick="labSilence()">Tighten silence</button>
+    <button class="neo-btn" onclick="labAudiogram()">Audiogram</button>
+    <button class="neo-btn" onclick="labClip()">Cut 0–2s</button>
+    <span class="neo-pill" id="labNote">Same engine as the website lab.</span>
+  </div>
+
+  <div class="ve-frame-wrap" id="frameWrap">
+    <iframe id="editorFrame" src="video-editor/index.html"
+            allow="display-capture *; microphone *; camera *; autoplay *; fullscreen *; clipboard-write *"
+            title="Imperial Video Editor"></iframe>
+  </div>
+</main>
+
+<script src="sidebar-nav.js"></script>
+<script src="desktop-page-kit.js"></script>
+<script src="grok-integrate.js"></script>
+<script>
+const { ipcRenderer } = require('electron');
+const fs = require('fs');
+const path = require('path');
+
+// Explicit allow-list: the embedded editor (a file:// iframe without Node access) can only reach these
+// main-process channels, each forwarded 1:1 to the matching video-editor-* IPC handler.
+const EDITOR_HANDLERS = {
+  openMediaFiles: () => ipcRenderer.invoke('video-editor-open-media'),
+  openProjectFile: () => ipcRenderer.invoke('video-editor-open-project'),
+  openTscprojFile: () => ipcRenderer.invoke('video-editor-open-tscproj'),
+  openLutFile: () => ipcRenderer.invoke('video-editor-open-lut'),
+  openSrtFile: () => ipcRenderer.invoke('video-editor-open-srt'),
+  saveProjectFile: (content, name) => ipcRenderer.invoke('video-editor-save-project', content, name),
+  saveExportDialog: (name, ext) => ipcRenderer.invoke('video-editor-save-export-dialog', name, ext),
+  probeMedia: (p) => ipcRenderer.invoke('video-editor-probe-media', p),
+  generateProxy: (p) => ipcRenderer.invoke('video-editor-generate-proxy', p),
+  getDesktopSources: () => ipcRenderer.invoke('video-editor-get-sources'),
+  setCaptureSource: (id, audio) => ipcRenderer.invoke('video-editor-set-capture-source', id, audio),
+  startCursorTracker: (displayId) => ipcRenderer.invoke('video-editor-start-cursor', displayId),
+  stopCursorTracker: () => ipcRenderer.invoke('video-editor-stop-cursor'),
+  saveRecordingBlob: (buf, ext) => ipcRenderer.invoke('video-editor-save-recording', buf, ext),
+  transmuteWebmToMp4: (p) => ipcRenderer.invoke('video-editor-webm-to-mp4', p),
+  startExportSession: (settings, audio) => ipcRenderer.invoke('video-editor-export-start', settings, audio),
+  pushExportFrame: (jobId, buf) => ipcRenderer.invoke('video-editor-export-frame', jobId, buf),
+  finishExportSession: (jobId) => ipcRenderer.invoke('video-editor-export-finish', jobId),
+  cancelExportSession: (jobId) => ipcRenderer.invoke('video-editor-export-cancel', jobId),
+  savePngFrame: (dataUrl, name) => ipcRenderer.invoke('video-editor-save-png', dataUrl, name),
+  checkEngine: () => ipcRenderer.invoke('video-editor-check-engine'),
+  listLibraryAssets: () => ipcRenderer.invoke('video-editor-list-library'),
+  saveToLibrary: (asset) => ipcRenderer.invoke('video-editor-save-to-library', asset),
+  revealInFolder: (p) => ipcRenderer.invoke('video-editor-reveal', p),
+};
+
+window.addEventListener('message', async (ev) => {
+  const frame = document.getElementById('editorFrame');
+  if (!frame || ev.source !== frame.contentWindow) return;
+  const d = ev.data;
+  if (!d || d.__si !== 've-call' || typeof d.id !== 'number') return;
+  const reply = (payload) => {
+    try { frame.contentWindow.postMessage({ __si: 've-result', id: d.id, ...payload }, '*'); } catch (e) { /* frame gone */ }
+  };
+  const fn = Object.prototype.hasOwnProperty.call(EDITOR_HANDLERS, d.method) ? EDITOR_HANDLERS[d.method] : null;
+  if (!fn) return reply({ ok: false, error: `Unsupported editor request: ${d.method}` });
+  try {
+    reply({ ok: true, value: await fn(...(Array.isArray(d.args) ? d.args : [])) });
+  } catch (e) {
+    reply({ ok: false, error: (e && e.message) || String(e) });
+  }
+});
+
+function openContentLibrary() { window.location.href = 'content-library.html'; }
+function openContentHub() { window.location.href = 'content-hub.html'; }
+function openAiPipelines() {
+  if (typeof openSaasModule === 'function') openSaasModule('/video-studio');
+}
+
+function labPickedPath() {
+  const file = document.getElementById('labFile').files && document.getElementById('labFile').files[0];
+  return file && file.path ? file.path : '';
+}
+
+function showLab(result) {
+  const el = document.getElementById('labNote');
+  const note = (result && (result.note || result.error)) || '';
+  if (result && result.ok && result.outputPath) {
+    el.textContent = note || `Saved ${result.outputPath}`;
+  } else {
+    el.textContent = note || 'That lab step did not write a file.';
+  }
+}
+
+async function labSilence() {
+  const inputPath = labPickedPath();
+  if (!inputPath) { showLab({ note: 'Choose a video first. Nothing was cut.' }); return; }
+  showLab(await ipcRenderer.invoke('lab-cut-silence', { inputPath, pace: 'tight' }));
+}
+
+async function labAudiogram() {
+  const audioPath = labPickedPath();
+  if (!audioPath) { showLab({ note: 'Choose an audio file first.' }); return; }
+  showLab(await ipcRenderer.invoke('lab-audiogram', { audioPath, title: 'Weekly growth story', scriptText: '' }));
+}
+
+async function labClip() {
+  const inputPath = labPickedPath();
+  if (!inputPath) { showLab({ note: 'Choose a video first. Nothing was cut.' }); return; }
+  showLab(await ipcRenderer.invoke('lab-clip-range', { inputPath, startSec: 0, endSec: 2 }));
+}
+
+async function refreshEngineStatus() {
+  const el = document.getElementById('engineStatus');
+  try {
+    const info = await ipcRenderer.invoke('video-editor-check-engine');
+    el.textContent = info && info.available
+      ? `Video engine ready ${info.version || ''}`.trim()
+      : 'Video engine missing — lab export stays off';
+    el.className = 'neo-pill ve-engine ' + (info && info.available ? 'ok' : 'bad');
+  } catch (e) {
+    el.textContent = 'Video engine unavailable';
+    el.className = 'neo-pill ve-engine bad';
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  mountNeoPage({
+    pageId: 'video-studio',
+    eyebrow: 'Create & Publish',
+    title: 'Video Studio',
+    subtitle: 'Record your screen, edit on a multi-track timeline, and export — straight into your Content Library.',
+  });
+  const built = fs.existsSync(path.join(__dirname, 'video-editor', 'index.html'));
+  if (!built) {
+    document.getElementById('frameWrap').innerHTML =
+      '<div class="ve-missing"><b>The Imperial Video Editor bundle has not been built yet.</b><br>' +
+      'Run <code>npm run build:video-editor</code> in <code>apps/desktop</code>, then reload this page.</div>';
+  }
+  refreshEngineStatus();
+});
+</script>
+</body>
+</html>

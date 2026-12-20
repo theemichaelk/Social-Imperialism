@@ -15,6 +15,7 @@ const {
   formatJournalForPrompt,
 } = require('@si/core/src/selfHealJournal');
 const { buildIntelligenceBrief, resolveProjectKeys } = require('../seo/seoIntelligenceEngine');
+const { recordSelfHealMemory, findSimilarSelfHealFixes } = require('@si/core/src/pineconeMemory');
 
 const SAFE_AUTO_FIXES = [
   {
@@ -228,6 +229,8 @@ async function applySafeAutoFixes(store, projectId, organizationId, failures = [
         fixResult: 'applied',
         learning: fix.learning,
       });
+      const keys = await resolveProjectKeys(projectId, organizationId).catch(() => ({}));
+      recordSelfHealMemory(keys, projectId, entry).catch(() => {});
       applied.push({ fix: fix.id, ok: true, result, journalId: entry.id });
     } catch (e) {
       await appendErrorJournal(store, {
@@ -294,19 +297,23 @@ async function runProjectSelfAudit(projectId, organizationId, opts = {}) {
   const journal = getJournal(store);
   const failures = checks.filter((c) => !c.ok);
 
+  const openErrors = journal.filter((j) => j.kind === 'error' && !j.resolved);
   for (const f of failures) {
+    const pastFixes = await findSimilarSelfHealFixes(keys, projectId, `${f.label} ${f.error || ''}`).catch(() => []);
+    const pastHint = pastFixes?.[0]?.text ? ` | Past similar fix: ${pastFixes[0].text.slice(0, 160)}` : '';
     await appendErrorJournal(store, {
       source: 'daily-audit',
       errorCode: `AUDIT_${f.id.toUpperCase()}`,
       severity: 'medium',
       message: `${f.label}: ${f.error}`,
       rootCause: `Automated ${f.label} check failed during daily self-audit`,
-      suggestedFix: f.id === 'api-status'
+      suggestedFix: (f.id === 'api-status'
         ? 'Reconnect platforms in Integrations Hub'
-        : `Open ${f.label} module and verify configuration`,
+        : `Open ${f.label} module and verify configuration`) + pastHint,
       learning: `Recurring ${f.id} failures often indicate expired OAuth or missing API keys.`,
     });
   }
+  void openErrors;
 
   const autoFixes = opts.skipAutoFix ? [] : await applySafeAutoFixes(store, projectId, organizationId, failures);
 

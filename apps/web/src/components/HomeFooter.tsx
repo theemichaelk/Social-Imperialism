@@ -20,7 +20,7 @@ export function HomeFooter({ links }: Props) {
   const discovery = items.filter((l) => DISCOVERY_HREFS.has(l.href));
 
   return (
-    <footer className="home-footer">
+    <footer className="home-footer" data-reveal="up">
       <Logo size="sm" showText />
       <div className="home-footer-links">
         {main.map((l) => (

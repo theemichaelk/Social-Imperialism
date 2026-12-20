@@ -22,17 +22,22 @@ export function setProjectId(id: string | null) {
   if (typeof window === 'undefined') return;
   if (id) localStorage.setItem('si_project_id', id);
   else localStorage.removeItem('si_project_id');
+  meCache = null;
 }
 
 export function setSession(data: { token: string; project?: { id: string } }) {
   localStorage.setItem('si_token', data.token);
   if (data.project?.id) setProjectId(data.project.id);
+  meCache = null;
+  meInFlight = null;
 }
 
 export function clearSession() {
   localStorage.removeItem('si_token');
   setProjectId(null);
   bootstrapPromise = null;
+  meCache = null;
+  meInFlight = null;
 }
 
 export async function logout() {
@@ -51,6 +56,7 @@ export async function logout() {
 }
 
 export type ApiError = Error & {
+  status?: number;
   retryable?: boolean;
   code?: string;
   subscribeUrl?: string;
@@ -71,10 +77,15 @@ export type MeResponse = {
     status?: string;
     priceLabel?: string;
     billingEmail?: string;
+    nextBillingDate?: string;
+    limits?: { accounts?: number; aiGenerations?: number; crisisMonitoring?: boolean };
   };
 };
 
 let bootstrapPromise: Promise<void> | null = null;
+let meCache: { data: MeResponse; at: number } | null = null;
+let meInFlight: Promise<MeResponse> | null = null;
+const ME_CACHE_TTL_MS = 120000;
 
 /** Sync si_project_id from server (fixes stale local dev IDs in production). */
 export async function repairSession(): Promise<void> {
@@ -92,9 +103,15 @@ export async function repairSession(): Promise<void> {
       || me.projects?.[0]?.id;
     if (active) setProjectId(active);
     else setProjectId(null);
-  } catch {
-    clearSession();
-    if (typeof window !== 'undefined') window.location.replace('/login');
+  } catch (err) {
+    const status = (err as ApiError)?.status;
+    bootstrapPromise = null;
+    // Only log the user out when the API explicitly rejects the session token (401).
+    // Never nuke a valid session on a transient 500/502/503 or network hiccup.
+    if (status === 401) {
+      clearSession();
+      if (typeof window !== 'undefined') window.location.replace('/login');
+    }
   }
 }
 
@@ -123,9 +140,11 @@ function isStaleProjectError(msg: string) {
   return /project not found|no project/i.test(msg);
 }
 
-function isRetryableResponse(status: number, json: Record<string, unknown>) {
-  return status === 503 || json.retryable === true
-    || /timeout|ECONNRESET|503|502|429/i.test(String(json.error || ''));
+function isRetryableResponse(status: number, json: Record<string, unknown>, statusText = '') {
+  if (status === 503 || status === 502 || status === 504 || status === 429 || json.retryable === true) return true;
+  // Next.js dev proxy returns empty-body 500 ("Internal Server Error") if the API briefly restarts.
+  if (status === 500 && !json.error && /Internal Server Error/i.test(statusText)) return true;
+  return /timeout|ECONNRESET|ECONNREFUSED|503|502|429/i.test(String(json.error || ''));
 }
 
 const SOVEREIGN_CODES = new Set([
@@ -168,11 +187,12 @@ export async function apiFetch(path: string, options: RequestInit = {}, retrySta
       await repairSession();
       return apiFetch(path, options, { allowSessionRetry: false, attempt });
     }
-    if (attempt < 2 && isRetryableResponse(res.status, json)) {
-      await sleep(400 * (attempt + 1));
+    if (attempt < 2 && isRetryableResponse(res.status, json, res.statusText)) {
+      await sleep(500 * (attempt + 1));
       return apiFetch(path, options, { allowSessionRetry, attempt: attempt + 1 });
     }
     const err = new Error(msg) as ApiError;
+    err.status = res.status;
     err.retryable = !!json.retryable;
     err.code = json.code as string | undefined;
     if (typeof json.subscribeUrl === 'string') err.subscribeUrl = json.subscribeUrl;
@@ -193,6 +213,7 @@ export async function apiFetch(path: string, options: RequestInit = {}, retrySta
 
 /** Drop-in replacement for Electron ipcRenderer.invoke */
 export async function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
+  if (bootstrapPromise) await bootstrapPromise;
   const res = await apiFetch(`/api/invoke/${channel}`, {
     method: 'POST',
     body: JSON.stringify({ args }),
@@ -219,6 +240,89 @@ export const auth = {
     apiFetch('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }) as Promise<{ success: boolean; message: string }>,
   resetPassword: (token: string, password: string) =>
     apiFetch('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, password }) }) as Promise<{ success: boolean; message: string; email?: string }>,
-  logout: () => apiFetch('/api/auth/logout', { method: 'POST' }),
-  me: () => apiFetch('/api/auth/me') as Promise<MeResponse>,
+  logout: () => {
+    meCache = null;
+    meInFlight = null;
+    return apiFetch('/api/auth/logout', { method: 'POST' });
+  },
+  me: (force = false): Promise<MeResponse> => {
+    if (!force && meCache && Date.now() - meCache.at < ME_CACHE_TTL_MS) {
+      return Promise.resolve(meCache.data);
+    }
+    if (!force && meInFlight) return meInFlight;
+    const p = (apiFetch('/api/auth/me') as Promise<MeResponse>)
+      .then((data) => {
+        meCache = { data, at: Date.now() };
+        return data;
+      })
+      .finally(() => {
+        if (meInFlight === p) meInFlight = null;
+      });
+    meInFlight = p;
+    return p;
+  },
+};
+
+export type BillingPlanCatalogItem = {
+  id: string;
+  name: string;
+  tagline?: string;
+  price: number | null;
+  priceLabel: string;
+  accounts: number;
+  aiGenerations: number;
+  crisisMonitoring: boolean;
+  popular?: boolean;
+  features: string[];
+};
+
+export type BillingMeResponse = {
+  isAdmin: boolean;
+  organization: { id: string; name: string; plan: string } | null;
+  billing: {
+    plan: string;
+    planName: string;
+    tagline?: string;
+    price: number | null;
+    priceLabel: string;
+    status: string;
+    paymentProvider: string;
+    billingEmail: string;
+    startedAt: string | null;
+    nextBillingDate: string | null;
+    updatedAt: string | null;
+    hasStripePortal: boolean;
+    limits: { accounts: number; aiGenerations: number; crisisMonitoring: boolean };
+    features: string[];
+    history: Array<{
+      id: string;
+      date: string;
+      action: string;
+      plan?: string;
+      planName?: string;
+      priceLabel?: string;
+      provider?: string;
+      note?: string;
+      actor?: string;
+    }>;
+  };
+  usage: {
+    socialAccounts: number;
+    campaigns: number;
+    scheduledPosts: number;
+    workspaces: number;
+  };
+  plans: BillingPlanCatalogItem[];
+  providers: { stripe: boolean; paypal: boolean; mode: string };
+};
+
+export const billingApi = {
+  getPlans: () =>
+    fetch(`${getApiBase()}/api/billing/plans`).then((r) => r.json()) as Promise<{
+      plans: BillingPlanCatalogItem[];
+      providers: { stripe: boolean; paypal: boolean; defaultProvider: string; mode: string; ready: boolean };
+    }>,
+  getMe: () => apiFetch('/api/billing/me') as Promise<BillingMeResponse>,
+  openPortal: () =>
+    apiFetch('/api/billing/portal', { method: 'POST' }) as Promise<{ success: boolean; portalUrl: string }>,
 };

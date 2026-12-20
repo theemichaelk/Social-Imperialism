@@ -44,6 +44,48 @@ async function generateInfographic(store, userDataPath, payload = {}, getCampaig
     } catch (e) {}
   }
 
+  // Primary: Notebook-style Infographic Maker via Gemini API + Fal AI + Brand-Token Layout Rules
+  try {
+    const path = require('path');
+    const { getGeminiKey, geminiGenerateNotebookInfographic } = require('@si/core/src/imperialGeminiEngine');
+    if (getGeminiKey()) {
+      const outDir = path.resolve(__dirname, '../../api/tmp/studio-renders');
+      const result = await geminiGenerateNotebookInfographic({
+        topic: content,
+        sourceText: payload.sourceText || '',
+        sourceUrl: payload.sourceUrl || campaign.domain || '',
+        style,
+        aspectRatio: payload.aspectRatio || '4:5',
+        includeAiPoster: true,
+        dna: {
+          brandName: campaign.brandName || campaign.name || 'Social Imperialism',
+          voiceTone: campaign.tone || 'authoritative',
+          palette: ['#38bdf8', '#0a1530', '#f5c04a'],
+        },
+        layouts: [],
+        outputDir: outDir,
+      });
+      return {
+        success: true,
+        analysis: JSON.stringify(result.plan, null, 2),
+        headline: result.plan.title,
+        caption: result.plan.socialCaption,
+        postText: `${result.plan.title}\n\n${result.plan.socialCaption}`,
+        imageAsset: { url: result.aiPosterUrl || result.svgUrl, svgUrl: result.svgUrl },
+        svgUrl: result.svgUrl,
+        aiPosterUrl: result.aiPosterUrl,
+        plan: result.plan,
+        imageAssets: [result.svgUrl, result.aiPosterUrl].filter(Boolean),
+        videoAsset: null,
+        imaginePrompt: result.plan.posterPrompt,
+        analysisPrompt: content,
+        engine: `gemini-notebook (${result.researchModel})`,
+      };
+    }
+  } catch (e) {
+    console.warn('[infographicGenerator] Gemini Notebook fallback to legacy:', e.message);
+  }
+
   const grokBrowser = getGrokBrowser();
   const built = buildAnalysisPrompt(store, campaign, content, payload);
   const analysisResult = await grokBrowser.askGrokText(store, userDataPath, built.prompt, {
@@ -93,7 +135,7 @@ async function generateInfographic(store, userDataPath, payload = {}, getCampaig
     imageAssets: imagineResult.assets || [],
     videoAsset,
     imaginePrompt,
-    analysisPrompt,
+    analysisPrompt: built.prompt,
     engine: 'grok-browser',
   };
 }

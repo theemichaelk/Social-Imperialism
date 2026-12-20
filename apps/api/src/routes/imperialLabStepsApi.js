@@ -1,0 +1,919 @@
+/**
+ * Video Lab steps 2–17 and the shared export finish used by the original render route.
+ * Studio auth is applied by the parent mount.
+ */
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const { prisma } = require('@si/db');
+const { resolveActiveProject } = require('../projectEnsure');
+const { safeJsonParse, searchStockMedia } = require('@si/core/src/imperialSuiteEngine');
+const { ensureBrandDna, hydrateDna } = require('@si/core/src/imperialBrandLayoutEngine');
+const {
+  buildTranscriptFromScript,
+  autoMatchBrollFromTranscript,
+  renderStudioMp4,
+  generateUrlToVideoScripts,
+} = require('@si/core/src/imperialVideoLabEngine');
+const { geminiGenerateText } = require('@si/core/src/imperialGeminiEngine');
+const { generateComposerAssist } = require('@si/core/src/imperialSuiteEngine');
+const { dispatchWebhookEvent } = require('@si/core/src/imperialWebhooksEngine');
+const steps = require('@si/core/src/imperialVideoLabSteps');
+
+const router = express.Router();
+const MEDIA_OUT_DIR = path.join(__dirname, '../../tmp/studio-renders');
+const BEDS_DIR = path.join(MEDIA_OUT_DIR, 'beds');
+
+async function resolveOrgId(req) {
+  if (req.user?.orgId) return req.user.orgId;
+  if (req.user?.organizationId) return req.user.organizationId;
+  if (req.user?.userId) {
+    const member = await prisma.organizationMember.findFirst({ where: { userId: req.user.userId } });
+    if (member?.organizationId) return member.organizationId;
+  }
+  const firstOrg = await prisma.organization.findFirst({ orderBy: { createdAt: 'asc' } });
+  return firstOrg?.id || null;
+}
+
+async function getProject(req) {
+  const orgId = await resolveOrgId(req);
+  const pid = req.query.projectId || req.body?.projectId || req.headers['x-project-id'];
+  return resolveActiveProject(orgId, pid);
+}
+
+function readMeta(row) {
+  return safeJsonParse(row?.metadataJson, {});
+}
+
+function projectView(row) {
+  return {
+    ...row,
+    transcript: safeJsonParse(row.transcriptJson, []),
+    broll: safeJsonParse(row.brollJson, []),
+    metadata: readMeta(row),
+  };
+}
+
+function saveDataUrl(dataUrl, filename) {
+  const match = String(dataUrl || '').match(/^data:([^;,]+);base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!match) return null;
+  const buf = Buffer.from(match[2].replace(/\s/g, ''), 'base64');
+  if (!buf.length || buf.length > 40 * 1024 * 1024) {
+    throw new Error('That file is empty or larger than 40 MB.');
+  }
+  fs.mkdirSync(MEDIA_OUT_DIR, { recursive: true });
+  const safe = String(filename || 'upload.bin').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const full = path.join(MEDIA_OUT_DIR, safe);
+  fs.writeFileSync(full, buf);
+  return full;
+}
+
+function mediaUrl(filename) {
+  return `/api/studio-media/${path.basename(filename)}?v=${Date.now()}`;
+}
+
+async function ownVideo(req) {
+  const project = await getProject(req);
+  const existing = await prisma.videoStudioProject.findFirst({ where: { id: req.params.id, projectId: project.id } });
+  return { project, existing };
+}
+
+async function completeLabRender(project, existing) {
+  const filename = `imperial_${existing.id}.mp4`;
+  const transcript = safeJsonParse(existing.transcriptJson, []);
+  const meta = readMeta(existing);
+  const rendered = await renderStudioMp4({
+    outputDir: MEDIA_OUT_DIR,
+    filename,
+    title: existing.title,
+    aspectRatio: existing.aspectRatio,
+    transcript,
+    scriptText: existing.scriptText,
+    captionStyle: existing.captionStyle,
+    voiceId: existing.voiceId,
+    burnTitle: meta.burnTitle !== false && String(existing.title || '').trim().length > 0,
+  });
+  if (!rendered.ok) {
+    return {
+      status: rendered.ffmpegMissing ? 503 : 500,
+      body: {
+        ok: false,
+        error: rendered.note || 'Export failed. The project was not marked ready.',
+        rendered,
+      },
+    };
+  }
+  const finished = await steps.applyExportExtras({
+    videoPath: rendered.path,
+    meta,
+    bedsDir: BEDS_DIR,
+  });
+  rendered.finishNotes = finished.notes || [];
+  if (finished.ok && fs.existsSync(rendered.path)) {
+    rendered.sizeBytes = fs.statSync(rendered.path).size;
+  }
+  const publicUrl = mediaUrl(filename);
+  const updated = await prisma.videoStudioProject.update({
+    where: { id: existing.id },
+    data: { status: 'ready', outputUrl: publicUrl },
+  });
+  await prisma.mediaAsset.create({
+    data: {
+      projectId: project.id,
+      name: `${existing.title} (${existing.isAiGenerated ? 'AI Video' : 'Video'})`,
+      url: publicUrl,
+      assetType: 'video',
+      mimeType: 'video/mp4',
+      tags: JSON.stringify([
+        existing.mode,
+        existing.formatTemplate,
+        existing.funnelStage,
+        existing.isAiGenerated ? 'ai-generated' : 'original-footage',
+      ].filter((tag) => tag)),
+      sizeBytes: rendered.sizeBytes || null,
+    },
+  });
+  await dispatchWebhookEvent(prisma, project.id, 'video.rendered', {
+    videoProjectId: updated.id,
+    title: updated.title,
+    isAiGenerated: updated.isAiGenerated,
+    outputUrl: publicUrl,
+  });
+  return {
+    status: 200,
+    body: { ok: true, rendered, project: projectView(updated) },
+  };
+}
+
+router.post('/video/silence', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const pace = ['off', 'natural', 'tight', 'extreme'].includes(req.body?.pace) ? req.body.pace : 'tight';
+    const source = saveDataUrl(req.body?.dataUrl, `silence-src-${Date.now()}.mp4`);
+    if (!source) return res.status(400).json({ error: 'Upload a talking-head video first.' });
+    const output = path.join(MEDIA_OUT_DIR, `silence-${pace}-${Date.now()}.mp4`);
+    const cut = await steps.cutSilence({ inputPath: source, outputPath: output, pace });
+    if (!cut.ok) return res.status(500).json({ ok: false, error: cut.note, cut, sourceKept: true });
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name: `Silence ${pace}`,
+        url: mediaUrl(output),
+        assetType: 'video',
+        mimeType: 'video/mp4',
+        tags: JSON.stringify(['silence', pace]),
+        sizeBytes: fs.statSync(output).size,
+      },
+    });
+    res.json({ ok: true, cut, asset, sourceKept: fs.existsSync(source) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/retakes', async (req, res) => {
+  try {
+    const { existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const found = steps.detectRetakes(safeJsonParse(existing.transcriptJson, []));
+    res.json({ ok: true, ...found });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/retakes/apply', async (req, res) => {
+  try {
+    const { existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    if (req.body?.confirm !== true) {
+      return res.json({
+        ok: true,
+        cancelled: true,
+        note: 'Nothing was cut. Confirm the listed takes before a word is removed.',
+        project: projectView(existing),
+      });
+    }
+    const transcript = safeJsonParse(existing.transcriptJson, []);
+    const applied = steps.applyRetakeChoice(transcript, req.body?.dropIds || []);
+    const updated = await prisma.videoStudioProject.update({
+      where: { id: existing.id },
+      data: { transcriptJson: JSON.stringify(applied.transcript) },
+    });
+    res.json({ ok: true, removed: applied.removed, project: projectView(updated) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/audiogram', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const audio = saveDataUrl(req.body?.dataUrl, `audio-${Date.now()}.wav`);
+    if (!audio) return res.status(400).json({ error: 'Upload an MP3 or WAV file.' });
+    const output = path.join(MEDIA_OUT_DIR, `audiogram-${Date.now()}.mp4`);
+    const rendered = await steps.renderAudiogram({
+      audioPath: audio,
+      outputPath: output,
+      title: req.body?.title || 'Weekly growth story',
+      scriptText: req.body?.scriptText || '',
+    });
+    if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name: req.body?.title || 'Weekly growth story',
+        url: mediaUrl(output),
+        assetType: 'video',
+        mimeType: 'video/mp4',
+        tags: JSON.stringify(['audiogram']),
+        sizeBytes: rendered.sizeBytes,
+      },
+    });
+    res.json({ ok: true, rendered, asset });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/clip-shorts', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const source = saveDataUrl(req.body?.dataUrl, `long-${Date.now()}.mp4`);
+    if (!source) return res.status(400).json({ error: 'Upload a video to cut into shorts.' });
+    const clips = Array.isArray(req.body?.clips) ? req.body.clips.slice(0, 8) : [];
+    if (clips.length < 1) return res.status(400).json({ error: 'Add at least one start and end.' });
+    const made = [];
+    for (let i = 0; i < clips.length; i += 1) {
+      const clip = clips[i] || {};
+      const output = path.join(MEDIA_OUT_DIR, `short-${Date.now()}-${i}.mp4`);
+      const cut = await steps.clipRange({
+        inputPath: source,
+        outputPath: output,
+        startSec: clip.start,
+        endSec: clip.end,
+      });
+      if (!cut.ok) {
+        made.push({ ok: false, error: cut.note, index: i });
+        continue;
+      }
+      const script = `Clip from ${clip.start}s to ${clip.end}s.`;
+      const created = await prisma.videoStudioProject.create({
+        data: {
+          projectId: project.id,
+          title: String(clip.title || `Short ${i + 1}`),
+          mode: 'talking_head',
+          scriptText: script,
+          transcriptJson: JSON.stringify(buildTranscriptFromScript(script)),
+          brollJson: '[]',
+          status: 'ready',
+          outputUrl: mediaUrl(output),
+          metadataJson: JSON.stringify({ clip: { start: clip.start, end: clip.end }, sourceKept: true }),
+        },
+      });
+      made.push({ ok: true, project: projectView(created), durationSec: cut.durationSec });
+    }
+    res.json({ ok: true, clips: made, sourceKept: fs.existsSync(source) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+async function translateLines(lines, language) {
+  const source = (lines || []).map((line) => String(line || '').trim()).filter(Boolean);
+  if (!source.length) return { skipped: true, note: 'There are no caption lines to translate.', lines: [] };
+  const gem = await geminiGenerateText({
+    preferCli: true,
+    temperature: 0.2,
+    systemInstruction: `Translate each line into ${language}. Return one translated line per input line, with the same count, and no numbering.`,
+    prompt: source.join('\n'),
+  });
+  const text = String(gem?.text || '').trim();
+  if (!text) {
+    return { skipped: true, note: `Translation skipped. No AI key answered for ${language}.`, lines: [], source: 'skipped' };
+  }
+  const translated = text.split(/\r?\n/).map((line) => line.replace(/^\d+[\).\s-]+/, '').trim()).filter(Boolean);
+  if (translated.length < source.length) {
+    return { skipped: true, note: 'The AI reply did not return every line. Nothing was invented to fill the gap.', lines: [], source: 'skipped' };
+  }
+  return { skipped: false, lines: translated.slice(0, source.length), source: 'ai', provider: gem.model || 'ai' };
+}
+
+router.post('/video/projects/:id/translate', async (req, res) => {
+  try {
+    const { existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const language = String(req.body?.language || 'Spanish').slice(0, 40);
+    const transcript = safeJsonParse(existing.transcriptJson, []);
+    const cues = [];
+    const words = transcript.filter((w) => w && !w.deleted);
+    for (let i = 0; i < words.length; i += 5) {
+      cues.push(words.slice(i, i + 5).map((w) => w.word).join(' '));
+    }
+    const translated = req.body?.lines
+      ? { skipped: false, lines: req.body.lines, source: 'typed' }
+      : await translateLines(cues.length ? cues : [existing.scriptText], language);
+    const meta = readMeta(existing);
+    meta.translation = { language, original: cues.length ? cues : [existing.scriptText], ...translated };
+    const updated = await prisma.videoStudioProject.update({
+      where: { id: existing.id },
+      data: { metadataJson: JSON.stringify(meta) },
+    });
+    res.json({ ok: true, translation: meta.translation, project: projectView(updated) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/network-caption', async (req, res) => {
+  try {
+    const { existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const platform = String(req.body?.platform || 'linkedin').slice(0, 40);
+    let caption = { skipped: true, text: '', source: 'skipped', note: `Caption rewrite skipped. No AI key answered for ${platform}.` };
+    if (req.body?.text) {
+      caption = { skipped: false, text: String(req.body.text), source: 'typed', note: null };
+    } else {
+      const gem = await geminiGenerateText({
+        temperature: 0.4,
+        systemInstruction: `Rewrite this as a ${platform} post caption. Return only the caption.`,
+        prompt: existing.scriptText,
+      });
+      if (gem?.text) caption = { skipped: false, text: gem.text.trim(), source: 'ai', note: null, provider: gem.model || 'ai' };
+    }
+    const meta = readMeta(existing);
+    meta.networkCaption = { platform, ...caption };
+    const updated = await prisma.videoStudioProject.update({
+      where: { id: existing.id },
+      data: { metadataJson: JSON.stringify(meta) },
+    });
+    res.json({ ok: true, networkCaption: meta.networkCaption, project: projectView(updated) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/video/jobs', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const jobs = await prisma.job.findMany({
+      where: { projectId: project.id, type: 'lab-render' },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+    res.json({
+      ok: true,
+      jobs: jobs.map((job) => ({ ...job, payload: safeJsonParse(job.payload, {}), result: safeJsonParse(job.result, {}) })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/video/jobs/:jobId', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const job = await prisma.job.findFirst({ where: { id: req.params.jobId, projectId: project.id, type: 'lab-render' } });
+    if (!job) return res.status(404).json({ error: 'Render job not found' });
+    res.json({ ok: true, job: { ...job, payload: safeJsonParse(job.payload, {}), result: safeJsonParse(job.result, {}) } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/render-async', async (req, res) => {
+  try {
+    const { project, existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const job = await prisma.job.create({
+      data: {
+        type: 'lab-render',
+        projectId: project.id,
+        status: 'running',
+        payload: JSON.stringify({ videoProjectId: existing.id, title: existing.title }),
+      },
+    });
+    res.json({ ok: true, job: { id: job.id, status: job.status, videoProjectId: existing.id } });
+    setImmediate(async () => {
+      try {
+        const fresh = await prisma.videoStudioProject.findFirst({ where: { id: existing.id, projectId: project.id } });
+        const outcome = await completeLabRender(project, fresh);
+        await prisma.job.update({
+          where: { id: job.id },
+          data: {
+            status: outcome.status === 200 ? 'ready' : 'failed',
+            result: JSON.stringify(outcome.body?.rendered || { error: outcome.body?.error }),
+          },
+        });
+      } catch (err) {
+        await prisma.job.update({
+          where: { id: job.id },
+          data: { status: 'failed', result: JSON.stringify({ error: err.message }) },
+        }).catch(() => {});
+      }
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/url-to-ad/finish', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const url = String(req.body?.url || '').trim();
+    if (!url) return res.status(400).json({ error: 'Product or landing page URL required' });
+    const scripts = await generateUrlToVideoScripts({
+      url,
+      brandName: project.brandName || project.name || 'Social Imperialism',
+    });
+    const dna = await ensureBrandDna(prisma, project);
+    const products = safeJsonParse(dna.productsJson, []);
+    const product = {
+      id: `prod_${Date.now()}`,
+      name: String(req.body?.productName || scripts.title || 'Product').slice(0, 80),
+      url,
+      savedAt: new Date().toISOString(),
+    };
+    products.push(product);
+    await prisma.brandDna.update({ where: { id: dna.id }, data: { productsJson: JSON.stringify(products) } });
+    let photoPath = null;
+    let photoNote = null;
+    if (req.body?.photoDataUrl) {
+      photoPath = saveDataUrl(req.body.photoDataUrl, `product-${Date.now()}.png`);
+    }
+    const musicId = req.body?.musicId || 'none';
+    const musicNote = musicId && musicId !== 'none' && musicId !== 'soft-pad'
+      ? 'That music bed is missing. The voice will still render.'
+      : null;
+    const script = scripts.variations?.[0]?.script || scripts.title;
+    const transcript = buildTranscriptFromScript(script);
+    const meta = {
+      productId: product.id,
+      musicId: musicId === 'soft-pad' ? 'soft-pad' : 'none',
+      musicNote,
+      overlayPath: photoPath,
+      burnTitle: true,
+    };
+    const created = await prisma.videoStudioProject.create({
+      data: {
+        projectId: project.id,
+        title: product.name,
+        mode: 'url_to_video',
+        sourceUrl: url,
+        scriptText: script,
+        transcriptJson: JSON.stringify(transcript),
+        brollJson: JSON.stringify(autoMatchBrollFromTranscript(transcript)),
+        status: 'draft',
+        metadataJson: JSON.stringify(meta),
+      },
+    });
+    const outcome = await completeLabRender(project, created);
+    res.status(outcome.status).json({ ...outcome.body, product, photoNote, musicNote });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/talking-photo', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const image = saveDataUrl(req.body?.imageDataUrl, `portrait-${Date.now()}.png`);
+    if (!image) return res.status(400).json({ error: 'Upload a portrait.' });
+    const audio = req.body?.audioDataUrl ? saveDataUrl(req.body.audioDataUrl, `voice-${Date.now()}.wav`) : null;
+    const output = path.join(MEDIA_OUT_DIR, `talking-${Date.now()}.mp4`);
+    const lip = await steps.tryLipSync({
+      imageUrl: req.body?.imageUrl,
+      audioUrl: req.body?.audioUrl,
+      outputPath: output,
+    });
+    let rendered;
+    if (lip.used && fs.existsSync(output)) {
+      rendered = { ok: true, outputPath: output, mouth: lip.mouth, note: lip.note, sizeBytes: fs.statSync(output).size };
+    } else {
+      rendered = await steps.renderStillVoice({
+        imagePath: image,
+        outputPath: output,
+        scriptText: req.body?.scriptText || '',
+        voiceId: req.body?.voiceId || 'v_imperial_pro',
+        audioPath: audio,
+        title: 'Talking photo',
+      });
+      rendered.mouth = 'still image plus voice';
+      rendered.note = lip.note || 'still image plus voice';
+    }
+    if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name: 'Talking photo',
+        url: mediaUrl(output),
+        assetType: 'video',
+        mimeType: 'video/mp4',
+        tags: JSON.stringify(['talking-photo', rendered.mouth]),
+        sizeBytes: rendered.sizeBytes || fs.statSync(output).size,
+      },
+    });
+    res.json({ ok: true, rendered, asset, mouth: rendered.mouth });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/video/avatars', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const rows = await prisma.mediaAsset.findMany({
+      where: { projectId: project.id, assetType: 'avatar' },
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+    res.json({
+      ok: true,
+      avatars: rows.map((row) => ({ ...row, tags: safeJsonParse(row.tags, {}) })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/avatars', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const kind = String(req.body?.kind || 'sentence');
+    let file = null;
+    let label = '';
+    let motionPath = null;
+    if (kind === 'upload') {
+      file = saveDataUrl(req.body?.imageDataUrl, `avatar-${Date.now()}.png`);
+      if (!file) return res.status(400).json({ error: 'Upload a photo.' });
+      label = 'Uploaded photo';
+    } else if (kind === 'product-name') {
+      const name = String(req.body?.productName || '').trim();
+      if (!name) return res.status(400).json({ error: 'Enter a product name.' });
+      file = path.join(MEDIA_OUT_DIR, `avatar-product-${Date.now()}.png`);
+      const card = await steps.renderPortraitCard({
+        outputPath: file,
+        headline: name,
+        subline: 'Generated portrait from a name. The mouth is not moving.',
+      });
+      if (!card.ok) return res.status(500).json({ error: card.note });
+      motionPath = card.motionPath || null;
+      label = 'Generated portrait from a name';
+    } else if (kind === 'look') {
+      file = path.join(MEDIA_OUT_DIR, `avatar-look-${Date.now()}.png`);
+      const card = await steps.renderPortraitCard({
+        outputPath: file,
+        headline: String(req.body?.lookName || 'Campaign host'),
+        subline: 'Saved extra look. The mouth is not moving.',
+      });
+      if (!card.ok) return res.status(500).json({ error: card.note });
+      motionPath = card.motionPath || null;
+      label = 'Saved extra look';
+    } else {
+      const sentence = String(req.body?.sentence || '').trim();
+      if (!sentence) return res.status(400).json({ error: 'Enter a sentence.' });
+      file = path.join(MEDIA_OUT_DIR, `avatar-sentence-${Date.now()}.png`);
+      const card = await steps.renderPortraitCard({
+        outputPath: file,
+        headline: sentence.slice(0, 42),
+        subline: 'Presenter drawn from your sentence. The mouth is not moving.',
+      });
+      if (!card.ok) return res.status(500).json({ error: card.note });
+      motionPath = card.motionPath || null;
+      label = 'Presenter from a sentence';
+    }
+    const row = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name: label,
+        url: mediaUrl(file),
+        assetType: 'avatar',
+        mimeType: 'image/png',
+        tags: JSON.stringify({ kind, label, favorite: false, productName: req.body?.productName || null }),
+        sizeBytes: fs.statSync(file).size,
+      },
+    });
+    res.json({
+      ok: true,
+      avatar: { ...row, tags: safeJsonParse(row.tags, {}) },
+      motionUrl: motionPath ? mediaUrl(motionPath) : null,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/video/avatars/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const row = await prisma.mediaAsset.findFirst({ where: { id: req.params.id, projectId: project.id, assetType: 'avatar' } });
+    if (!row) return res.status(404).json({ error: 'Avatar not found' });
+    const tags = safeJsonParse(row.tags, {});
+    if (req.body?.favorite !== undefined) tags.favorite = !!req.body.favorite;
+    const updated = await prisma.mediaAsset.update({ where: { id: row.id }, data: { tags: JSON.stringify(tags) } });
+    res.json({ ok: true, avatar: { ...updated, tags } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/two-host', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const output = path.join(MEDIA_OUT_DIR, `hosts-${Date.now()}.mp4`);
+    const rendered = await steps.renderTwoHost({
+      outputPath: output,
+      left: req.body?.left || {},
+      right: req.body?.right || {},
+    });
+    if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name: 'Two-host video',
+        url: mediaUrl(output),
+        assetType: 'video',
+        mimeType: 'video/mp4',
+        tags: JSON.stringify(['two-host', ...(rendered.labels || [])]),
+        sizeBytes: rendered.sizeBytes,
+      },
+    });
+    res.json({ ok: true, rendered, asset });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/slides', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const output = path.join(MEDIA_OUT_DIR, `slides-${Date.now()}.mp4`);
+    const rendered = await steps.renderSlides({ outputPath: output, slides: req.body?.slides || [] });
+    if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name: 'Slides video',
+        url: mediaUrl(output),
+        assetType: 'video',
+        mimeType: 'video/mp4',
+        tags: JSON.stringify(['slides']),
+        sizeBytes: rendered.sizeBytes,
+      },
+    });
+    res.json({ ok: true, rendered, asset });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/batch', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const urls = (Array.isArray(req.body?.urls) ? req.body.urls : []).map((u) => String(u || '').trim()).filter(Boolean).slice(0, 10);
+    if (!urls.length) return res.status(400).json({ error: 'Add at least one product URL. The cap is 10.' });
+    const results = [];
+    for (const url of urls) {
+      let response;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        response = await fetch(url, { signal: controller.signal, headers: { 'User-Agent': 'SocialImperialismVideoBot/1.2' } });
+        clearTimeout(timer);
+      } catch (err) {
+        results.push({ url, ok: false, error: err?.message || 'This URL could not be opened.' });
+        continue;
+      }
+      if (!response?.ok) {
+        results.push({ url, ok: false, error: `URL returned ${response?.status || 'no response'}.` });
+        continue;
+      }
+      const scripts = await generateUrlToVideoScripts({ url, brandName: project.brandName || project.name || 'Social Imperialism' });
+      const script = scripts.variations?.[0]?.script || scripts.title || url;
+      const created = await prisma.videoStudioProject.create({
+        data: {
+          projectId: project.id,
+          title: String(scripts.title || url).slice(0, 80),
+          mode: 'url_to_video',
+          sourceUrl: url,
+          scriptText: script,
+          transcriptJson: JSON.stringify(buildTranscriptFromScript(script)),
+          brollJson: '[]',
+          status: 'draft',
+          metadataJson: JSON.stringify({ batch: true, musicId: 'none' }),
+        },
+      });
+      const outcome = await completeLabRender(project, created);
+      results.push({
+        url,
+        ok: outcome.status === 200,
+        projectId: created.id,
+        error: outcome.status === 200 ? null : outcome.body?.error,
+      });
+    }
+    res.json({ ok: true, results, cap: 10 });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/title', async (req, res) => {
+  try {
+    const { existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const meta = readMeta(existing);
+    const history = Array.isArray(meta.titleHistory) ? meta.titleHistory : [];
+    history.push(existing.title || '');
+    meta.titleHistory = history.slice(-20);
+    const nextTitle = String(req.body?.title || '').slice(0, 80);
+    meta.burnTitle = nextTitle.trim().length > 0;
+    const updated = await prisma.videoStudioProject.update({
+      where: { id: existing.id },
+      data: { title: nextTitle, metadataJson: JSON.stringify(meta) },
+    });
+    res.json({ ok: true, project: projectView(updated) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/title/undo', async (req, res) => {
+  try {
+    const { existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const meta = readMeta(existing);
+    const history = Array.isArray(meta.titleHistory) ? meta.titleHistory : [];
+    const previous = history.length ? history.pop() : '';
+    meta.titleHistory = history;
+    meta.burnTitle = String(previous || '').trim().length > 0;
+    const updated = await prisma.videoStudioProject.update({
+      where: { id: existing.id },
+      data: { title: previous, metadataJson: JSON.stringify(meta) },
+    });
+    res.json({ ok: true, project: projectView(updated) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/bed', async (req, res) => {
+  try {
+    const { existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const musicId = String(req.body?.musicId || 'none');
+    const meta = readMeta(existing);
+    meta.musicId = musicId;
+    meta.musicNote = musicId !== 'none' && musicId !== 'soft-pad'
+      ? 'That music file is missing. The voice will still render.'
+      : (musicId === 'soft-pad' ? 'Built-in soft pad. It is a generated tone stack, not a licensed song.' : null);
+    const updated = await prisma.videoStudioProject.update({
+      where: { id: existing.id },
+      data: { metadataJson: JSON.stringify(meta) },
+    });
+    res.json({ ok: true, musicNote: meta.musicNote, project: projectView(updated) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/end-card', async (req, res) => {
+  try {
+    const { existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const meta = readMeta(existing);
+    meta.endCard = {
+      enabled: !!req.body?.enabled,
+      cta: String(req.body?.cta || 'Open Video Studio for the next cut').slice(0, 80),
+    };
+    const updated = await prisma.videoStudioProject.update({
+      where: { id: existing.id },
+      data: { metadataJson: JSON.stringify(meta) },
+    });
+    res.json({ ok: true, project: projectView(updated) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/stock', async (req, res) => {
+  try {
+    const query = String(req.query.q || req.body?.query || '').trim();
+    const items = searchStockMedia({ query: query || 'studio', type: 'image' });
+    if (!items.length) return res.json({ ok: true, items: [], note: 'No stock results.' });
+    res.json({ ok: true, items, note: null });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/still', async (req, res) => {
+  try {
+    const { existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const picked = req.body?.url || searchStockMedia({ query: req.body?.query || 'campaign desk at night', type: 'image' })[0]?.url;
+    if (!picked) return res.status(404).json({ error: 'No stock result for that search.' });
+    const dest = path.join(MEDIA_OUT_DIR, `still-${Date.now()}.jpg`);
+    const got = await steps.downloadFile(picked, dest);
+    if (!got.ok) return res.status(502).json({ error: got.note || 'No still could be downloaded.', note: 'No key / no results' });
+    const meta = readMeta(existing);
+    meta.overlayPath = dest;
+    meta.overlayUrl = picked;
+    const updated = await prisma.videoStudioProject.update({
+      where: { id: existing.id },
+      data: { metadataJson: JSON.stringify(meta) },
+    });
+    res.json({ ok: true, url: picked, project: projectView(updated) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/design/freeform', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const text = String(req.body?.text || '').trim();
+    const image = req.body?.imageDataUrl ? saveDataUrl(req.body.imageDataUrl, `freeform-${Date.now()}.png`) : null;
+    const output = path.join(MEDIA_OUT_DIR, `freeform-${Date.now()}.png`);
+    const rendered = await steps.renderFreeformPng({
+      outputPath: output,
+      text,
+      x: req.body?.x,
+      y: req.body?.y,
+      imagePath: image,
+    });
+    if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note });
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name: text.slice(0, 80),
+        url: mediaUrl(output),
+        assetType: 'image',
+        mimeType: 'image/png',
+        tags: JSON.stringify(['freeform-canvas']),
+        sizeBytes: rendered.sizeBytes,
+      },
+    });
+    res.json({ ok: true, asset, rendered });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/design/freeform-motion', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const text = String(req.body?.text || '').trim();
+    const image = req.body?.imageDataUrl ? saveDataUrl(req.body.imageDataUrl, `freeform-motion-${Date.now()}.png`) : null;
+    const output = path.join(MEDIA_OUT_DIR, `freeform-motion-${Date.now()}.mp4`);
+    const rendered = await steps.renderFreeformMotion({
+      outputPath: output,
+      text,
+      x: req.body?.x,
+      y: req.body?.y,
+      imagePath: image,
+    });
+    if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note });
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name: text.slice(0, 80),
+        url: mediaUrl(output),
+        assetType: 'video',
+        mimeType: 'video/mp4',
+        tags: JSON.stringify(['freeform-canvas', 'motion']),
+        sizeBytes: rendered.sizeBytes,
+      },
+    });
+    res.json({ ok: true, asset, rendered });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/script-with-notes', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const rows = await prisma.mediaAsset.findMany({
+      where: { projectId: project.id, assetType: 'note' },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+    const contextNotes = rows.map((row) => {
+      const tags = safeJsonParse(row.tags, {});
+      return tags.useInAi ? String(tags.body || '').trim() : '';
+    }).filter(Boolean).join('\n');
+    const result = await generateComposerAssist({
+      action: 'rewrite',
+      text: String(req.body?.topic || 'Write a short video script.'),
+      platform: 'linkedin',
+      brandName: project.brandName || project.name || 'Social Imperialism',
+      contextNotes,
+    });
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+module.exports = router;
+module.exports.completeLabRender = completeLabRender;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { invoke } from '@/lib/api';
 import { decodeHtmlEntities } from '@/lib/textUtils';
@@ -248,26 +248,33 @@ export function SectionLivePanel({ section, showAccounts = true, accountPlatform
   const [data, setData] = useState<LiveData>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const mountedRef = useRef(true);
   const widgets = resolveWidgets(section, showAccounts);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      setData(await invoke<LiveData>('get-section-live', section));
+      const next = await invoke<LiveData>('get-section-live', section);
+      if (mountedRef.current) setData(next);
     } catch (e) {
+      if (!mountedRef.current) return;
       const msg = (e as Error).message || 'Failed to load live data';
+      if (/failed to fetch|aborted|networkerror/i.test(msg)) return;
       setError(msg);
-      console.error(e);
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, [section]);
 
   useEffect(() => {
-    refresh().catch(console.error);
-    const id = setInterval(() => refresh().catch(console.error), 90000);
-    return () => clearInterval(id);
+    mountedRef.current = true;
+    refresh().catch(() => {});
+    const id = setInterval(() => refresh().catch(() => {}), 90000);
+    return () => {
+      mountedRef.current = false;
+      clearInterval(id);
+    };
   }, [refresh]);
 
   useSiEvents({

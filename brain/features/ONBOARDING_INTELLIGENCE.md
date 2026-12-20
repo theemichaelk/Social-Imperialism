@@ -11,7 +11,7 @@
 | Intelligence lib | `apps/web/src/lib/onboardingIntelligence.ts` |
 | Expert persona | `apps/web/src/lib/theeMichaelOnboardingExpert.ts` |
 | Brand research API | `apps/api/src/onboarding/brandResearchOrchestrator.js` |
-| Email sequences | `apps/api/src/onboarding/onboardingEmailSequences.js` |
+| Email sequences | `apps/api/src/services/onboardingEmailSequences.js` |
 | Live Support | `apps/web/src/lib/liveSupportAgent.ts` → `ONBOARDING_EXPERT_APPEND` |
 
 ## Capabilities

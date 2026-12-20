@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, Suspense } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { NavAnchor } from '@/components/NavAnchor';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -8,10 +9,8 @@ import { auth, invoke, logout } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { IntegrationKeyForm } from '@/components/IntegrationKeyForm';
-import { SettingsHealthPanel } from '@/components/SettingsHealthPanel';
 import { BarChart, chartShortLabel, DataPanel, MetricTile, RingChart, SparkRow } from '@/components/DashboardViz';
 import { INTEGRATION_GROUPS } from '@/lib/integrationCatalog';
-import { SettingsLiveProbes } from '@/components/SettingsLiveProbes';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
 import {
   SETTINGS_COLLAPSE_GROUPS,
@@ -21,10 +20,52 @@ import {
   resolveLegacyTab,
   type SettingsTabId,
 } from '@/lib/smartTabs';
-import { GuardianGatekeeperPanel } from '@/components/GuardianGatekeeperPanel';
-import { SovereignThreatPanel } from '@/components/SovereignThreatPanel';
-import { SitePagesTrackingPanel } from '@/components/SitePagesTrackingPanel';
 import { THEE_MICHAEL } from '@/lib/sovereignThreatCapture';
+
+function PanelSlot({ label }: { label: string }) {
+  return (
+    <div role="status" aria-live="polite" style={{ minHeight: 72, display: 'grid', placeItems: 'center' }}>
+      <p style={{ margin: 0, color: '#cbd5e1' }}>{label}</p>
+    </div>
+  );
+}
+
+const AgencyWorkspacesPanel = dynamic(
+  () => import('@/components/suite/AgencyWorkspacesPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening workspaces…" /> },
+);
+const DeveloperAutomationPanel = dynamic(
+  () => import('@/components/studio/DeveloperAutomationPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening developer tools…" /> },
+);
+const WebDavSyncPanel = dynamic(
+  () => import('@/components/WebDavSyncPanel').then((m) => m.WebDavSyncPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening sync…" /> },
+);
+const GoogleDrivePanel = dynamic(
+  () => import('@/components/suite/GoogleDrivePanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening storage…" /> },
+);
+const SettingsHealthPanel = dynamic(
+  () => import('@/components/SettingsHealthPanel').then((m) => m.SettingsHealthPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening page health…" /> },
+);
+const SettingsLiveProbes = dynamic(
+  () => import('@/components/SettingsLiveProbes').then((m) => m.SettingsLiveProbes),
+  { ssr: false, loading: () => <PanelSlot label="Opening live probes…" /> },
+);
+const GuardianGatekeeperPanel = dynamic(
+  () => import('@/components/GuardianGatekeeperPanel').then((m) => m.GuardianGatekeeperPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening guardian…" /> },
+);
+const SovereignThreatPanel = dynamic(
+  () => import('@/components/SovereignThreatPanel').then((m) => m.SovereignThreatPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening threat review…" /> },
+);
+const SitePagesTrackingPanel = dynamic(
+  () => import('@/components/SitePagesTrackingPanel').then((m) => m.SitePagesTrackingPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening site tracking…" /> },
+);
 
 type Campaign = {
   id: string; brandName?: string; domain?: string; status?: string;
@@ -89,36 +130,68 @@ function SettingsContent() {
   };
 
   const refresh = useCallback(async () => {
-    const [me, k, ks, a, c, b, p, t, ss, active] = await Promise.all([
-      auth.me().catch(() => ({})),
-      invoke<Record<string, string>>('get-global-keys'),
-      invoke<KeySources>('get-key-sources'),
-      invoke<Record<string, string>>('check-api-status'),
-      invoke<Campaign[]>('get-settings'),
-      invoke<BillingPlan>('get-billing-plan'),
-      invoke<Record<string, unknown>>('get-payment-settings'),
-      invoke<{ tutorials?: Tutorial[]; completed?: string[] }>('get-setup-tutorials'),
-      invoke<Record<string, unknown>>('get-settings-status'),
-      invoke<Campaign | null>('get-active-campaign'),
+    const failures: string[] = [];
+    const note = (label: string, err: unknown) => {
+      failures.push(`${label}: ${(err as Error).message || 'failed'}`);
+    };
+    let campaignRows: Campaign[] = [];
+    let activeRow: Campaign | null = null;
+    await Promise.all([
+      auth.me()
+        .then((me) => setIsAdmin(!!(me as { user?: { isAdmin?: boolean } })?.user?.isAdmin))
+        .catch(() => setIsAdmin(false)),
+      invoke<Record<string, string>>('get-global-keys')
+        .then((k) => setKeys(k || {}))
+        .catch((e) => note('Keys', e)),
+      invoke<KeySources>('get-key-sources')
+        .then((ks) => setKeySources(ks || {}))
+        .catch((e) => note('Key sources', e)),
+      invoke<Record<string, string>>('check-api-status')
+        .then((a) => setApiStatus(a || {}))
+        .catch((e) => note('API status', e)),
+      invoke<Campaign[]>('get-settings')
+        .then((c) => {
+          campaignRows = c || [];
+          setCampaigns(campaignRows);
+        })
+        .catch((e) => note('Campaigns', e)),
+      invoke<BillingPlan>('get-billing-plan')
+        .then((b) => {
+          const plan = b || {};
+          setBilling(plan);
+          setBillingEmail(plan.billingEmail || '');
+        })
+        .catch((e) => note('Billing', e)),
+      invoke<Record<string, unknown>>('get-payment-settings')
+        .then((p) => setPayment(p || {}))
+        .catch((e) => note('Payment', e)),
+      invoke<{ tutorials?: Tutorial[]; completed?: string[] }>('get-setup-tutorials')
+        .then((t) => {
+          setTutorials(t?.tutorials || []);
+          setCompletedTutorials(t?.completed || []);
+        })
+        .catch((e) => note('Tutorials', e)),
+      invoke<Record<string, unknown>>('get-settings-status')
+        .then((ss) => setSettingsStatus(ss || {}))
+        .catch((e) => note('Status', e)),
+      invoke<Campaign | null>('get-active-campaign')
+        .then((active) => {
+          activeRow = active;
+          setActiveId(active?.id || '');
+        })
+        .catch((e) => note('Active campaign', e)),
     ]);
-    setIsAdmin(!!(me as { user?: { isAdmin?: boolean } })?.user?.isAdmin);
-    setKeys(k || {});
-    setKeySources(ks || {});
-    setApiStatus(a || {});
-    setCampaigns(c || []);
-    setBilling(b || {});
-    setPayment(p || {});
-    setTutorials(t?.tutorials || []);
-    setCompletedTutorials(t?.completed || []);
-    setSettingsStatus(ss || {});
-    setActiveId(active?.id || '');
-    setBillingEmail(b?.billingEmail || '');
-    const activeCamp = (c || []).find((x) => x.id === (active?.id || '')) || active;
+    const activeCamp = campaignRows.find((x) => x.id === (activeRow?.id || '')) || activeRow;
     if (activeCamp) {
       setEditUtm({
         utmSource: activeCamp.utmSource || 'social_imperialism',
         utmMedium: activeCamp.utmMedium || 'ai_reply',
       });
+    }
+    if (failures.length) {
+      setMsg(failures.length === 1
+        ? `${failures[0]}. The other settings still loaded.`
+        : `${failures.length} settings sections could not refresh. ${failures[0]}. The other sections still loaded.`);
     }
   }, []);
 
@@ -563,6 +636,13 @@ function SettingsContent() {
           )}
         </>
       )}
+
+      <div style={{ marginTop: 22, display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <WebDavSyncPanel />
+        <GoogleDrivePanel />
+        <AgencyWorkspacesPanel />
+        <DeveloperAutomationPanel />
+      </div>
     </div>
   );
 }

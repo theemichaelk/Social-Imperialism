@@ -7,6 +7,7 @@ import { HISTORY_LEGACY_TAB_MAP, HISTORY_VIEW_TABS, resolveLegacyTab } from '@/l
 import { BarChart, chartShortLabel } from '@/components/DashboardViz';
 import { sanitizeDiscoverySnippet, stripHtmlForDisplay } from '@/lib/textUtils';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
+import { HumanVoiceGuardPanel } from '@/components/HumanVoiceGuardPanel';
 import { buildCsvExport, downloadCsv } from '@/lib/csvExport';
 
 type Reply = {
@@ -407,6 +408,12 @@ export default function HistoryPage() {
               rows={8}
               value={editing.replyContent || ''}
               onChange={(e) => setEditing({ ...editing, replyContent: e.target.value })}
+            />
+            <HumanVoiceGuardPanel
+              text={editing.replyContent || ''}
+              context="casual"
+              compact
+              onApplyRewrite={(rewritten) => setEditing({ ...editing, replyContent: rewritten })}
             />
             <div className="modal-actions">
               <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>

@@ -50,6 +50,14 @@ const ENV_ALIASES = {
   flickrSecret: ['FLICKR_SECRET'],
   flickrKey2: ['FLICKR_API_KEY_2'],
   flickrSecret2: ['FLICKR_SECRET_2'],
+  tumblrClientId: ['TUMBLR_CLIENT_ID', 'TUMBLR_CONSUMER_KEY'],
+  tumblrClientSecret: ['TUMBLR_CLIENT_SECRET', 'TUMBLR_CONSUMER_SECRET'],
+  tumblrAccessToken: ['TUMBLR_ACCESS_TOKEN'],
+  mediumClientId: ['MEDIUM_CLIENT_ID'],
+  mediumClientSecret: ['MEDIUM_CLIENT_SECRET'],
+  mediumToken: ['MEDIUM_INTEGRATION_TOKEN', 'MEDIUM_ACCESS_TOKEN'],
+  blueskyHandle: ['BLUESKY_HANDLE'],
+  blueskyAppPassword: ['BLUESKY_APP_PASSWORD'],
   falKey: ['FAL_KEY', 'FAL_API_KEY'],
   domDetailer: ['DOMDETAILER_API_KEY'],
   serpApiKey: ['SERP_API_KEY'],
@@ -96,6 +104,9 @@ const ENV_ALIASES = {
   twitterKeys: ['TWITTER_KEYS_BUNDLE'],
   googleClients: ['GOOGLE_CLIENTS_BUNDLE'],
   openrouter2: ['OPENROUTER_API_KEY_2'],
+  pineconeApiKey: ['PINECONE_API_KEY'],
+  pineconeIndexName: ['PINECONE_INDEX_NAME'],
+  pineconeAssistantName: ['PINECONE_ASSISTANT_NAME'],
 };
 
 const STORAGE_ALIASES = {
@@ -192,6 +203,9 @@ const STORAGE_ALIASES = {
   twitchClientId: ['twitchClientId', 'twitchId'],
   twitchClientSecret: ['twitchClientSecret', 'twitchSecret'],
   twitchStreamKey: ['twitchStreamKey'],
+  pineconeApiKey: ['pineconeApiKey', 'pinecone'],
+  pineconeIndexName: ['pineconeIndexName'],
+  pineconeAssistantName: ['pineconeAssistantName'],
 };
 
 function firstDefined(sources, keys) {
@@ -345,12 +359,31 @@ function hasTwitchKeys(keys) {
   return !!(keys.twitchClientId && keys.twitchClientSecret);
 }
 
+function hasTumblrKeys(keys) {
+  return !!(keys.tumblrClientId && keys.tumblrClientSecret) || !!keys.tumblrAccessToken;
+}
+
+function hasFlickrKeys(keys) {
+  return !!(keys.flickrKey || keys.flickrKey2);
+}
+
+function hasMediumKeys(keys) {
+  return !!keys.mediumToken || !!(keys.mediumClientId && keys.mediumClientSecret);
+}
+
+function hasBlueskyKeys(keys) {
+  return !!(keys.blueskyHandle && keys.blueskyAppPassword);
+}
+
 /** Tokens saved in Settings / .env usable when connecting via Email & Password tab */
 function resolveSettingsToken(platform, keys) {
   switch (platform) {
     case 'LinkedIn':
+    case 'LinkedIn Company Page':
       return keys.linkedinAccessToken || null;
     case 'Facebook':
+    case 'Facebook Business Page':
+    case 'Facebook Pages':
     case 'Instagram':
     case 'Threads':
       return keys.metaAccess || null;
@@ -359,6 +392,7 @@ function resolveSettingsToken(platform, keys) {
     case 'Twitter / X':
       return keys.twBearer || keys.twAccess || null;
     case 'YouTube':
+    case 'YouTube Channel':
       return keys.youtubeApiKey || null;
     case 'Discord':
       return keys.discordBotToken || null;
@@ -366,6 +400,15 @@ function resolveSettingsToken(platform, keys) {
       return keys.telegramBotToken || null;
     case 'WhatsApp':
       return keys.whatsappAccessToken || keys.metaAccess || null;
+    case 'Tumblr':
+      return keys.tumblrAccessToken || null;
+    case 'Flickr':
+      return keys.flickrKey || keys.flickrKey2 || null;
+    case 'Medium':
+      return keys.mediumToken || null;
+    case 'Bluesky':
+      return keys.blueskyAppPassword || null;
+    case 'Google Business':
     case 'Reddit':
     case 'TikTok':
     case 'Pinterest':
@@ -439,6 +482,10 @@ module.exports = {
   hasTelegramKeys,
   hasWhatsAppKeys,
   hasTwitchKeys,
+  hasTumblrKeys,
+  hasFlickrKeys,
+  hasMediumKeys,
+  hasBlueskyKeys,
   resolveSettingsToken,
   hasStoredConnectToken,
   hasMediaKeys,

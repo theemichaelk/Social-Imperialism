@@ -12,13 +12,35 @@ import { normalizeProfile } from '@/lib/intelligenceProfile';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { ALL_PLATFORMS } from '@/lib/platforms';
 import { connectHintFor } from '@/lib/connectHints';
+import { MultiAccountIsolationPanel } from '@/components/MultiAccountIsolationPanel';
 
 const PLATFORMS = [...ALL_PLATFORMS];
 
 const PLATFORM_ICONS: Record<string, string> = {
-  Twitter: '𝕏', LinkedIn: 'in', Facebook: 'f', Instagram: '📷', Reddit: 'r/',
-  YouTube: '▶', TikTok: '♪', Pinterest: 'P', Threads: '@', Snapchat: '👻',
-  Twitch: '📺', Quora: 'Q', Discord: '💬', Telegram: '✈', WhatsApp: '💚',
+  'Facebook Business Page': 'FB+',
+  'Facebook Pages': 'FBP',
+  Facebook: 'f',
+  Instagram: 'IG',
+  Twitter: 'X',
+  'YouTube Channel': 'YT',
+  YouTube: 'YT',
+  Pinterest: 'P',
+  Snapchat: 'SC',
+  TikTok: 'TT',
+  Tumblr: 't',
+  Twitch: 'TV',
+  Flickr: 'FL',
+  Medium: 'M',
+  LinkedIn: 'in',
+  'LinkedIn Company Page': 'in+',
+  Reddit: 'r/',
+  Quora: 'Q',
+  Threads: '@',
+  Bluesky: 'BS',
+  'Google Business': 'GB',
+  Discord: 'DC',
+  Telegram: 'TG',
+  WhatsApp: 'WA',
 };
 
 type Proxy = {
@@ -63,18 +85,27 @@ type Account = {
 
 const PASSWORD_PLACEHOLDERS: Record<string, string> = {
   Facebook: 'Facebook password or Meta access token (EAA…)',
+  'Facebook Business Page': 'Meta Business password or Business access token (EAA…)',
+  'Facebook Pages': 'Facebook password or Meta Page access token (EAA…)',
   Instagram: 'Instagram password or Meta access token (EAA…)',
   WhatsApp: 'Meta Business access token (EAA…)',
-  YouTube: 'Google password (browser sign-in) or API key',
+  YouTube: 'Google password (browser sign-in) or API key (AIza…)',
+  'YouTube Channel': 'Google password (OAuth/browser) or YouTube API key (AIza…)',
   TikTok: 'TikTok password or access token',
   Twitter: 'X password (browser/OAuth) or access token',
-  Pinterest: 'Pinterest password or access token',
-  Snapchat: 'Snapchat password or access token',
-  Threads: 'Threads password or Meta access token',
-  Twitch: 'Twitch password or access token',
+  Pinterest: 'Pinterest password or v5 access token',
+  Snapchat: 'Snapchat password or OAuth access token',
+  Threads: 'Threads password or Meta/Threads access token',
+  Twitch: 'Twitch password or Helix access token',
+  Tumblr: 'Tumblr password or OAuth Bearer access token',
+  Flickr: 'Flickr password, API key, or OAuth token',
+  Medium: 'Medium Integration Token (Settings → Security & Apps) or password',
+  Bluesky: 'Bluesky App Password (Settings → App Passwords)',
+  'Google Business': 'Google password (browser/OAuth) or access token',
   LinkedIn: 'LinkedIn password (opens browser) or access token (AQW…)',
+  'LinkedIn Company Page': 'LinkedIn password (OAuth/browser) or Organization token (AQW…)',
   Reddit: 'Reddit password or access token',
-  Quora: 'Quora password (browser session for answers)',
+  Quora: 'Quora password (session for Q&A automation)',
   Discord: 'Discord password or bot token',
   Telegram: '@BotFather bot token (123456:ABC…)',
 };
@@ -82,15 +113,21 @@ const PASSWORD_PLACEHOLDERS: Record<string, string> = {
 const EMAIL_PLACEHOLDERS: Record<string, string> = {
   WhatsApp: 'Phone Number ID (Meta WhatsApp API)',
   YouTube: 'Google email',
+  'YouTube Channel': 'Google email',
+  'Google Business': 'Google Business email',
   Telegram: 'Optional @channel or chat ID',
   Reddit: 'Email (optional if username set)',
   Discord: 'Email or username',
   Twitter: 'Email / phone / @handle',
+  Bluesky: 'Bluesky handle (e.g. brand.bsky.social)',
+  Flickr: 'Flickr email or username',
+  Tumblr: 'Tumblr email or blog name',
+  Medium: 'Medium email or @username',
 };
 
 /** Only these platforms need a separate handle field (avoid 3 autofilled “login” boxes). */
 function needsSeparateHandle(platform: string): boolean {
-  return platform === 'Reddit' || platform === 'YouTube' || platform === 'Telegram';
+  return ['Reddit', 'YouTube', 'YouTube Channel', 'Telegram', 'Flickr', 'Bluesky'].includes(platform);
 }
 
 type AutomationTarget = {
@@ -1008,6 +1045,8 @@ export default function AccountHubPage() {
           </div>
         </div>
       )}
+
+      <MultiAccountIsolationPanel />
     </div>
   );
 }

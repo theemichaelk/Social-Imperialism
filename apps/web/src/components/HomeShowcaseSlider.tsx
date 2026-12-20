@@ -20,13 +20,13 @@ export function HomeShowcaseSlider({ loggedIn }: Props) {
       <div className="home-showcase-bg" style={{ backgroundImage: `url(${slide.image})` }} aria-hidden />
       <div className="home-showcase-overlay" aria-hidden />
       <div className="home-container">
-        <div className="home-showcase-head">
+        <div className="home-showcase-head" data-reveal="up">
           <span className="home-section-eyebrow">Product Tour</span>
           <h2>See the platform in motion</h2>
           <p className="home-section-sub">Swipe through live modules — each wired to real APIs.</p>
         </div>
 
-        <div className="home-showcase-stage">
+        <div className="home-showcase-stage" data-reveal="scale" style={{ ['--reveal-delay' as string]: '100ms' }}>
           <button
             type="button"
             className="home-showcase-nav prev"
@@ -47,6 +47,14 @@ export function HomeShowcaseSlider({ loggedIn }: Props) {
                 />
               ))}
               <div className="home-showcase-img-shine" />
+              <div className="home-showcase-scan" aria-hidden="true" />
+              <div className="home-showcase-hud" aria-hidden="true">
+                <span className="home-showcase-hud-pill">
+                  <span className="home-showcase-hud-dot" />
+                  LIVE ENGINE · {String(active + 1).padStart(2, '0')} / {String(SHOWCASE_SLIDES.length).padStart(2, '0')}
+                </span>
+                <span className="home-showcase-hud-pill">AUTO-SYNC ACTIVE</span>
+              </div>
               <div className="home-holo-corner tl" />
               <div className="home-holo-corner tr" />
               <div className="home-holo-corner bl" />
@@ -54,8 +62,8 @@ export function HomeShowcaseSlider({ loggedIn }: Props) {
             </div>
             <div className="home-showcase-card-body">
               <h3 key={slide.id}>{slide.title}</h3>
-              <p>{slide.caption}</p>
-              <NavAnchor href={loggedIn ? (slide.href || '/dashboard') : '/subscribe'} className="btn primary home-cta-sm">
+              <p key={`cap-${slide.id}`}>{slide.caption}</p>
+              <NavAnchor href={loggedIn ? (slide.href || '/dashboard') : '/subscribe'} className="btn primary home-cta-sm home-btn-glow">
                 {loggedIn ? 'Open Module →' : 'Get Started →'}
               </NavAnchor>
             </div>
@@ -71,7 +79,7 @@ export function HomeShowcaseSlider({ loggedIn }: Props) {
           </button>
         </div>
 
-        <div className="home-showcase-thumbs">
+        <div className="home-showcase-thumbs" data-reveal="up" style={{ ['--reveal-delay' as string]: '180ms' }}>
           {SHOWCASE_SLIDES.map((s, i) => (
             <button
               key={s.id}
@@ -81,6 +89,7 @@ export function HomeShowcaseSlider({ loggedIn }: Props) {
             >
               <img src={s.image} alt="" />
               <span>{s.title}</span>
+              <span key={i === active ? `bar-${active}` : `bar-idle-${i}`} className="home-showcase-thumb-bar" aria-hidden="true" />
             </button>
           ))}
         </div>

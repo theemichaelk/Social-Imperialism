@@ -3,7 +3,7 @@
   "version": "1.2.14",
   "private": true,
   "scripts": {
-    "dev": "node --watch src/worker.js",
+    "dev": "node --watch-path=src src/worker.js",
     "start": "node src/worker.js"
   },
   "dependencies": {

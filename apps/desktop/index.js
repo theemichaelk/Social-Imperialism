@@ -15,7 +15,7 @@ const integrations = require('./services');
 const brandGuidelines = require('./services/brandGuidelines');
 const { resolveKeys, hasTwitterKeys, hasRedditKeys, hasLinkedInKeys, hasMetaKeys, hasYouTubeKeys, hasTikTokKeys, hasTwitchKeys } = require('./services/keys');
 const { fetchTrendingTopics } = require('./services/feedFetcher');
-const { FREQUENCY_OPTIONS, shouldRunOnSchedule, markScheduleRun, workerSleepMs } = require('./services/scheduleIntervals');
+const { FREQUENCY_OPTIONS, shouldRunOnSchedule, markScheduleRun, workerSleepMs, frequencyToMs } = require('./services/scheduleIntervals');
 const { buildGlobalCustomPromptRequest } = require('./services/customPromptGenerator');
 const { coreRequire } = require('./coreRequire');
 const {
@@ -43,10 +43,17 @@ const quoraBrowserAutomation = require('./services/quoraBrowserAutomation');
 const store = new LocalStorage(path.join(dataPath, 'storage'));
 quoraBrowserAutomation.setUserDataPath(dataPath, store);
 
-const SAAS_API_URL = (process.env.SAAS_API_URL || process.env.API_URL || 'https://api.socialimperialism.com').replace(/\/$/, '');
-const SAAS_WEB_URL = (process.env.WEB_URL || 'https://www.socialimperialism.com').replace(/\/$/, '');
+const SAAS_API_URL = (process.env.SAAS_API_URL || process.env.API_URL || 'https://socialimperialism.com').replace(/\/$/, '');
+const SAAS_WEB_URL = (process.env.WEB_URL || 'https://socialimperialism.com').replace(/\/$/, '');
+const SAAS_API_CANDIDATES = Array.from(new Set([
+  SAAS_API_URL,
+  'https://socialimperialism.com',
+  'https://www.socialimperialism.com',
+  'http://localhost:4000',
+].filter(Boolean)));
 
 ipcMain.handle('get-saas-api-url', () => SAAS_API_URL);
+ipcMain.handle('get-saas-api-candidates', () => SAAS_API_CANDIDATES);
 ipcMain.handle('get-saas-web-url', () => SAAS_WEB_URL);
 ipcMain.handle('save-saas-session', (_event, session) => {
   if (session?.token) store.setItem('saasAuthToken', session.token);
@@ -325,6 +332,7 @@ ipcMain.handle('get-domain-metrics', async (event, domain) => {
 
 // Auto content / fanpage settings for the "Explore a new marketing channel" UI (RSS + hands-free to fanpages)
 ipcMain.handle('get-auto-content-settings', (event) => {
+  const lastRun = parseInt(store.getItem('autoContentLastRun') || '0', 10) || 0;
   const data = store.getItem('autoContentSettings');
   if (data) {
     try {
@@ -336,10 +344,12 @@ ipcMain.handle('get-auto-content-settings', (event) => {
         publishMode: 'queue',
         targetPlatforms: ['Facebook', 'LinkedIn', 'Twitter'],
         ...JSON.parse(data),
+        lastRun,
+        autoContentLastRun: lastRun,
       };
     } catch(e) {}
   }
-  return { enabled: false, rssUrls: [], targetAccountIds: [], frequency: 'daily', publishMode: 'queue', targetPlatforms: ['Facebook', 'LinkedIn', 'Twitter'] };
+  return { enabled: false, rssUrls: [], targetAccountIds: [], frequency: 'daily', publishMode: 'queue', targetPlatforms: ['Facebook', 'LinkedIn', 'Twitter'], lastRun, autoContentLastRun: lastRun };
 });
 
 ipcMain.handle('save-auto-content-settings', (event, settings) => {
@@ -348,7 +358,7 @@ ipcMain.handle('save-auto-content-settings', (event, settings) => {
 });
 
 // Dynamically fetch the latest model version to prevent falling behind
-let latestModelName = "gemini-3.1-pro"; // fallback
+let latestModelName = "gemini-3-flash-preview"; // fallback
 
 async function checkLatestModel() {
   const geminiKey = getGlobalKey('gemini') || GEMINI_API_KEY;
@@ -473,9 +483,9 @@ Rules for this brand:
   if (!geminiKey) throw new Error("No AI API Keys configured. Please add one in Settings > API Integrations.");
   const geminiModels = [...new Set([
     latestModelName,
-    'gemini-2.0-flash',
-    'gemini-1.5-flash',
-    'gemini-1.5-pro',
+    'gemini-3-flash-preview',
+    'gemini-3.1-flash-lite-preview',
+    'gemini-flash-latest',
   ].filter(Boolean))];
   let lastGeminiError = null;
   for (const modelName of geminiModels) {
@@ -1396,33 +1406,6 @@ ipcMain.handle('link-account', async (event, payload) => {
   };
   return integrations.discoverAccounts(credentials, keys, (url) => openOAuthUrl(url));
 });
-ipcMain.handle('get-linked-accounts_OLD1', (event) => {
-  // Try to get active campaign id first
-  const activeCampaignId = store.getItem('activeCampaignId') || 'default';
-  
-  const data = store.getItem('linkedAccounts_' + activeCampaignId);
-  if (data) {
-    try { return JSON.parse(data); } catch(e) {}
-  }
-  return []; // return empty array if no accounts linked yet
-});
-
-ipcMain.handle('link-account_OLD1', async (event, payload) => {
-  const { connectPlatform } = require('./services/connectionService');
-  const creds = typeof payload === 'string' ? { platform: payload } : (payload || {});
-  const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
-  return connectPlatform({
-    platform: creds.platform,
-    email: creds.email,
-    password: creds.password,
-    username: creds.username,
-    method: creds.method || 'credentials',
-    keys,
-    openExternal: (url) => openOAuthUrl(url),
-    store,
-    integrations,
-  });
-});
 
 ipcMain.handle('unlink-account', (event, accountId) => {
   const activeCampaignId = store.getItem('activeCampaignId') || 'default';
@@ -1975,7 +1958,7 @@ ipcMain.handle('shorten-url', async (event, longUrl) => {
 });
 
 ipcMain.handle('serp-search', async (event, q) => {
-  const { serpSearch, getSerpProviderStatus } = require('../../packages/core/src/serpProvider');
+  const { serpSearch, getSerpProviderStatus } = coreRequire('src/serpProvider');
   const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
   if (!getSerpProviderStatus(keys).configured) {
     return { success: false, error: 'No SERP provider — Social Imperialism SERP base URL or SerpAPI key in Integrations' };
@@ -1984,7 +1967,7 @@ ipcMain.handle('serp-search', async (event, q) => {
 });
 
 ipcMain.handle('get-serp-provider-status', async () => {
-  const { getSerpProviderStatusAsync } = require('../../packages/core/src/serpProvider');
+  const { getSerpProviderStatusAsync } = coreRequire('src/serpProvider');
   const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
   return { success: true, ...(await getSerpProviderStatusAsync(keys)) };
 });
@@ -2928,13 +2911,12 @@ async function workerLoop() {
             const autoSettingsRaw = store.getItem('autoContentSettings');
             const autoSettings = autoSettingsRaw ? JSON.parse(autoSettingsRaw) : { enabled: false };
             const formatSchedulerOn = autoSettings.formatIntelligenceEnabled;
+            // realtime for content = 15m floor (avoid hammering RSS/AI every worker tick)
+            const contentFreq = autoSettings.frequency === 'realtime'
+              ? '15m'
+              : (autoSettings.frequency || 'daily');
             if ((autoSettings.enabled && autoSettings.rssUrls?.length) || formatSchedulerOn) {
-                const now = Date.now();
-                const lastRun = parseInt(store.getItem('autoContentLastRun') || '0');
-                let freqMs = 86400000;
-                if (autoSettings.frequency === 'hourly') freqMs = 3600000;
-                if (autoSettings.frequency === 'realtime') freqMs = 900000;
-                if (now - lastRun > freqMs) {
+                if (shouldRunOnSchedule(store, 'autoContentLastRun', contentFreq)) {
                     const schedResult = await integrations.runContentScheduler({
                         store,
                         generateAI,
@@ -2942,6 +2924,7 @@ async function workerLoop() {
                         campaign,
                         publishFn: (post, accountIds) => postCuratedToFanpages(post, accountIds),
                     });
+                    // runContentScheduler already stamps autoContentLastRun
                     if (schedResult.processed > 0) {
                         let tasks = JSON.parse(store.getItem('workerTasks') || '[]');
                         const fmt = schedResult.formatProcessed || 0;
@@ -2951,7 +2934,7 @@ async function workerLoop() {
                         if (fmt) parts.push(`${fmt} format`);
                         tasks.unshift({
                             time: new Date().toLocaleTimeString(),
-                            action: `Auto content: ${parts.join(' + ') || schedResult.processed} item(s) ${autoSettings.publishMode === 'auto' ? 'posted' : 'queued'}`,
+                            action: `Auto content (${autoSettings.frequency || 'daily'}): ${parts.join(' + ') || schedResult.processed} item(s) ${autoSettings.publishMode === 'auto' ? 'posted' : 'queued'}`,
                             platform: 'Multi',
                         });
                         store.setItem('workerTasks', JSON.stringify(tasks.slice(0, 10)));
@@ -2959,12 +2942,7 @@ async function workerLoop() {
                 }
             }
             if (autoSettings.enabled && autoSettings.categoryRouting) {
-                const nowCat = Date.now();
-                const lastCatRun = parseInt(store.getItem('categoryRssLastRun') || '0');
-                let catFreqMs = 86400000;
-                if (autoSettings.frequency === 'hourly') catFreqMs = 3600000;
-                if (autoSettings.frequency === 'realtime') catFreqMs = 900000;
-                if (nowCat - lastCatRun > catFreqMs) {
+                if (shouldRunOnSchedule(store, 'categoryRssLastRun', contentFreq)) {
                     const { runCategoryRssRouter } = require('./services/rssCategoryRouter');
                     const catResult = await runCategoryRssRouter({
                         store,
@@ -2973,6 +2951,7 @@ async function workerLoop() {
                         resolveKeys,
                         publishMode: autoSettings.publishMode || 'queue',
                     });
+                    markScheduleRun(store, 'categoryRssLastRun');
                     if (catResult.processed > 0) {
                         let tasks = JSON.parse(store.getItem('workerTasks') || '[]');
                         tasks.unshift({
@@ -2991,9 +2970,7 @@ async function workerLoop() {
           const fanSettings = integrations.getFanpageSettings(store);
           if (fanSettings.handsFree || fanSettings.enabled) {
             const lastFan = parseInt(store.getItem('fanpageLastRun') || '0', 10);
-            let fanFreqMs = 86400000;
-            if (fanSettings.frequency === 'hourly') fanFreqMs = 3600000;
-            if (fanSettings.frequency === 'realtime') fanFreqMs = 900000;
+            const fanFreqMs = frequencyToMs(fanSettings.frequency || 'daily');
             if (Date.now() - lastFan > fanFreqMs) {
               const fanResult = await integrations.runHandsFreeCycle({
                 store,
@@ -3256,7 +3233,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
-    icon: path.join(__dirname, 'icon.svg'),
+    icon: path.join(__dirname, 'icon.png'),
     webPreferences: {
       nodeIntegration: true,
       contextIsolation: false
@@ -3288,10 +3265,37 @@ function startBrowserBatchPoller() {
   }, 60000);
 }
 
+/**
+ * Independent due-post poller — publishes calendar/campaign weekly slots even when
+ * the background worker is stopped. Respects background-run "alwaysPublishScheduledPosts".
+ */
+function startDueScheduledPostsPoller() {
+  const intervalMs = parseInt(process.env.SI_DUE_POSTS_POLL_MS || '120000', 10);
+  const tick = async () => {
+    try {
+      if (!backgroundRunScheduler.shouldPublishScheduledPosts(store)) return;
+      const result = await calendarApi.processDueScheduledPosts();
+      if (result?.published > 0) {
+        console.log(`[due-posts] Published ${result.published} scheduled post(s)`);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('scheduled-posts-published', result);
+        }
+      }
+      if (result?.failed > 0) {
+        console.warn(`[due-posts] ${result.failed} scheduled post(s) failed`);
+      }
+    } catch (err) {
+      console.warn('[due-posts] poll error:', err.message);
+    }
+  };
+  setInterval(tick, intervalMs);
+  setTimeout(tick, 8000);
+}
+
 app.whenReady().then(() => {
   const readyDataPath = app.getPath('userData');
   try {
-    const { ensureSiSerpSidecar } = require('../../packages/core/src/siSerpSidecar');
+    const { ensureSiSerpSidecar } = coreRequire('src/siSerpSidecar');
     const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
     ensureSiSerpSidecar(keys).catch((err) => {
       console.warn('OpenSERP sidecar warmup:', err.message);
@@ -3312,6 +3316,7 @@ app.whenReady().then(() => {
   startWebhookServer();
   startBrowserBatchPoller();
   startBackgroundRunPoller();
+  startDueScheduledPostsPoller();
   integrations.ensureOAuthLoopbackServer?.().catch((err) => {
     console.warn('OAuth loopback server not started:', err.message);
   });
@@ -3433,12 +3438,18 @@ ipcMain.handle('get-available-accounts', async (event, credentials) => {
 
 const { registerGuardianGatekeeperHandlers } = coreRequire('src/guardianGatekeeper');
 const { registerSovereignThreatHandlers } = coreRequire('src/sovereignThreatCapture');
+const { registerPineconeHandlers } = coreRequire('src/pineconeMemory');
+const { registerSuperpowersHandlers } = coreRequire('src/superpowersEngine');
+const { registerSpecialistAgentsHandlers } = coreRequire('src/specialistAgentsEngine');
 const {
   registerIssueControlPlaneHandlers,
   installProcessErrorInterceptors,
 } = coreRequire('src/issueControlPlane');
 registerGuardianGatekeeperHandlers({ ipcMain, store, handlers: desktopIpcHandlers });
 registerSovereignThreatHandlers({ ipcMain, store, handlers: desktopIpcHandlers });
+registerPineconeHandlers({ ipcMain, store, resolveKeys });
+registerSuperpowersHandlers({ ipcMain, store, resolveKeys, generateAI });
+registerSpecialistAgentsHandlers({ ipcMain, store, resolveKeys, generateAI });
 registerIssueControlPlaneHandlers({
   ipcMain,
   store,
@@ -3455,6 +3466,17 @@ registerParityHandlers({
   integrations,
   buildApiMetrics,
   desktopIpcHandlers,
+});
+
+// Imperial Video Editor — screen recorder, multi-track editor and exporter (Video Studio page).
+const { registerVideoEditorHandlers } = require('./services/videoEditorIpc');
+registerVideoEditorHandlers({ store, handlers: desktopIpcHandlers });
+
+const { registerLabStepsHandlers } = require('./services/labStepsIpc');
+registerLabStepsHandlers();
+
+app.on('before-quit', () => {
+  try { require('./services/desktopIsolationBridge').stopAllSidecars(); } catch { /* ignore */ }
 });
 
 const pkg = require('./package.json');

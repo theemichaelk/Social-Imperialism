@@ -2,6 +2,7 @@
 const isStaticExport = process.env.STATIC_EXPORT === '1';
 
 const nextConfig = {
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   reactStrictMode: true,
   ...(isStaticExport
     ? {
@@ -29,6 +30,10 @@ const nextConfig = {
             {
               source: '/oauth/callback',
               destination: `${apiOrigin}/api/oauth/callback`,
+            },
+            {
+              source: '/r/:code',
+              destination: `${apiOrigin}/r/:code`,
             },
           ];
         },

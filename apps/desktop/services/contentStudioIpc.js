@@ -220,7 +220,9 @@ function registerContentStudioHandlers({
         scheduled: sched.scheduled,
         scheduledCount: sched.count,
         dateRange: sched.dateRange,
-        message: `Generated ${gen.count} and scheduled ${sched.count} post(s).`,
+        cycledContent: sched.cycledContent,
+        message: sched.message
+          || `Generated ${gen.count} and scheduled ${sched.count} post(s).`,
       };
     } catch (e) {
       return { success: false, error: e.message };

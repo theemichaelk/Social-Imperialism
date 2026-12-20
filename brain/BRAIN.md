@@ -21,6 +21,9 @@ This folder is the **internal intelligence layer** for Social Imperialism deskto
 | [features/GROK_ENGINE.md](./features/GROK_ENGINE.md) | Feature index — Grok browser automation |
 | [features/AETHELGARD_PROTOCOL.md](./features/AETHELGARD_PROTOCOL.md) | THEE_MICHAEL v3.0-Aethelgard — pipelines, R2, lead capture |
 | [features/DESIGN_STUDIO.md](./features/DESIGN_STUDIO.md) | Design Studio — Imperialism Design Compositor |
+| [features/PINECONE_SMART_MEMORY.md](./features/PINECONE_SMART_MEMORY.md) | **Imperial Smart Memory** — per-brand semantic memory, duplicate guard, Blueprint Brain Q&A |
+| [features/SUPERPOWERS_ENGINE.md](./features/SUPERPOWERS_ENGINE.md) | **Imperial Campaign Command** — 7-day campaign brainstormer, 3-option visual picker, campaign health diagnostics, 4-phase self-heal |
+| [features/SPECIALIST_AGENTS_ENGINE.md](./features/SPECIALIST_AGENTS_ENGINE.md) | **Imperial Specialist Engine** — Human Voice Guard, 10-Specialist SEO War Room, Cited Social Evidence, Weekly Growth Story, Admin Incident Runbook |
 | [THEE_MICHAEL_SELF_HEAL.md](./THEE_MICHAEL_SELF_HEAL.md) | **Self-Heal** — error journal, daily audit, safe auto-fixes |
 | [THEE_MICHAEL_SEO_INTELLIGENCE.md](./THEE_MICHAEL_SEO_INTELLIGENCE.md) | **SEO Intelligence** — AEO, GEO, local, national augmentation |
 | [THEE_MICHAEL_OVERLORD.md](./THEE_MICHAEL_OVERLORD.md) | **Overlord Protocol** — predictive execution, live guide actions |

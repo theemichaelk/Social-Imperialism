@@ -5,6 +5,7 @@ import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import { RichTextEditor } from '@/components/RichTextEditor';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
+import { SocialEvidencePanel } from '@/components/SocialEvidencePanel';
 
 type Framework = { id: string; name: string; description: string };
 type Angle = {
@@ -276,6 +277,8 @@ export default function QuoraTrafficPage() {
       <PageShell title="Quora Traffic Ops" />
 
       <SectionLivePanel section="quora-traffic" accountPlatform="Quora" />
+
+      <SocialEvidencePanel source="quora" defaultTopic={keyword} />
 
       <div className="quora-hero card">
         <div className="feature-pills">

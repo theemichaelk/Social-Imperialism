@@ -89,7 +89,8 @@ Return ONLY a JSON array of 8 short social listening keywords/phrases (strings) 
 
 async function fetchSerpRelated(seed, keys, limit = 8) {
   try {
-    const { serpRelatedTerms, isSerpConfigured } = require('../../../packages/core/src/serpProvider');
+    const { coreRequire } = require('../coreRequire');
+    const { serpRelatedTerms, isSerpConfigured } = coreRequire('src/serpProvider');
     if (isSerpConfigured(keys)) {
       const fromProvider = await serpRelatedTerms(keys, seed, limit);
       if (fromProvider.length) return fromProvider;

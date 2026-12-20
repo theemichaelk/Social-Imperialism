@@ -1,0 +1,1837 @@
+/**
+ * Social Imperialism — Unified Social Management Suite REST API (/api/suite)
+ * Authenticated, workspace-scoped endpoints for all 14 suite capabilities.
+ */
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const multer = require('multer');
+const { prisma } = require('@si/db');
+const { resolveActiveProject } = require('../projectEnsure');
+const {
+  NETWORK_SPECS,
+  safeJsonParse,
+  generateShareToken,
+  generateShortCode,
+  buildUtmUrl,
+  parseBulkCsv,
+  searchDiscoveryContent,
+  generateComposerAssist,
+  runAutomationRecipe,
+  buildWhiteLabelReport,
+  searchStockMedia,
+} = require('@si/core/src/imperialSuiteEngine');
+const { buildAiDisclosurePayload } = require('@si/core/src/imperialVideoLabEngine');
+const { dispatchWebhookEvent } = require('@si/core/src/imperialWebhooksEngine');
+const {
+  GEMINI_MODELS,
+  getGeminiKey,
+  geminiGenerateImage,
+  geminiGenerateVideo,
+  brainstormBrandVisualPlan,
+} = require('@si/core/src/imperialGeminiEngine');
+const { ensureBrandDna, ensureProjectLayouts, hydrateDna } = require('@si/core/src/imperialBrandLayoutEngine');
+const storageHub = require('../storageHub');
+
+const MEDIA_UPLOAD_DIR = path.join(__dirname, '../../tmp/studio-renders');
+fs.mkdirSync(MEDIA_UPLOAD_DIR, { recursive: true });
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, MEDIA_UPLOAD_DIR),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase() || '.bin';
+      const base = path.basename(file.originalname || 'upload', ext).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 40);
+      cb(null, `${base}_${Date.now()}_${crypto.randomBytes(2).toString('hex')}${ext}`);
+    },
+  }),
+  limits: { fileSize: 500 * 1024 * 1024 }, // 500MB max
+});
+
+const PLATFORM_MEDIA_LIMITS_MB = {
+  facebook: { videoMaxMb: 4000, imageMaxMb: 30, aspectHint: '16:9 or 9:16 Reels' },
+  instagram: { videoMaxMb: 650, imageMaxMb: 8, aspectHint: '4:5 Feed / 9:16 Reels' },
+  tiktok: { videoMaxMb: 500, imageMaxMb: 10, aspectHint: '9:16 Vertical' },
+  youtube: { videoMaxMb: 2000, imageMaxMb: 2, aspectHint: '16:9 Video / 9:16 Shorts' },
+  linkedin: { videoMaxMb: 200, imageMaxMb: 10, aspectHint: '16:9 or 1:1' },
+  x: { videoMaxMb: 512, imageMaxMb: 5, aspectHint: '16:9 or 1:1' },
+  threads: { videoMaxMb: 500, imageMaxMb: 8, aspectHint: '4:5 or 9:16' },
+  pinterest: { videoMaxMb: 2000, imageMaxMb: 20, aspectHint: '2:3 Vertical' },
+  bluesky: { videoMaxMb: 50, imageMaxMb: 1, aspectHint: '16:9 or 1:1' },
+  google_business: { videoMaxMb: 75, imageMaxMb: 5, aspectHint: '4:3' },
+};
+
+const router = express.Router();
+
+async function resolveOrgId(req) {
+  if (req.user?.orgId) return req.user.orgId;
+  if (req.user?.organizationId) return req.user.organizationId;
+  if (req.user?.userId) {
+    const m = await prisma.organizationMember.findFirst({ where: { userId: req.user.userId } });
+    if (m?.organizationId) return m.organizationId;
+  }
+  const firstOrg = await prisma.organization.findFirst({ orderBy: { createdAt: 'asc' } });
+  return firstOrg?.id || null;
+}
+
+async function getProject(req) {
+  const orgId = await resolveOrgId(req);
+  const pid = req.query.projectId || req.body?.projectId || req.headers['x-project-id'];
+  return resolveActiveProject(orgId, pid);
+}
+
+// ---------------------------------------------------------------------------
+// 0. Meta, AI Model Map, Connected Accounts & Real Multipart File Upload
+// ---------------------------------------------------------------------------
+router.get('/meta', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    res.json({
+      ok: true,
+      project: { id: project.id, name: project.name, brandName: project.brandName, tone: project.tone },
+      networks: Object.values(NETWORK_SPECS),
+      mediaLimits: PLATFORM_MEDIA_LIMITS_MB,
+      geminiConfigured: !!getGeminiKey(),
+      geminiModels: GEMINI_MODELS,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/accounts', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const accounts = await prisma.socialAccount.findMany({
+      where: { projectId: project.id },
+      orderBy: [{ platform: 'asc' }, { createdAt: 'desc' }],
+    });
+    const grouped = {};
+    for (const acc of accounts) {
+      const p = String(acc.platform || 'other').toLowerCase();
+      if (!grouped[p]) grouped[p] = [];
+      grouped[p].push({
+        id: acc.id,
+        platform: p,
+        handle: acc.handle || acc.accountType || `${p} account`,
+        accountType: acc.accountType || 'page',
+        status: acc.status || 'connected',
+      });
+    }
+    res.json({
+      ok: true,
+      total: accounts.length,
+      accounts: accounts.map((a) => ({
+        id: a.id,
+        platform: String(a.platform || 'other').toLowerCase(),
+        handle: a.handle || a.accountType || 'Connected Account',
+        status: a.status,
+      })),
+      grouped,
+      mediaLimits: PLATFORM_MEDIA_LIMITS_MB,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/media/upload', upload.single('file'), async (req, res) => {
+  try {
+    const project = await getProject(req);
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
+    const mime = req.file.mimetype || 'application/octet-stream';
+    const ext = path.extname(req.file.originalname || '').toLowerCase();
+    const isVideo = mime.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/.test(ext);
+    const isAudio = mime.startsWith('audio/') || /\.(mp3|wav|m4a|ogg)$/.test(ext);
+    const assetType = isVideo ? 'video' : isAudio ? 'audio' : ext === '.pdf' ? 'document' : 'image';
+    const publicUrl = `/api/studio-media/${req.file.filename}`;
+
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name: req.file.originalname || req.file.filename,
+        url: publicUrl,
+        mimeType: mime,
+        assetType,
+        sizeBytes: req.file.size,
+        tags: JSON.stringify(['uploaded', assetType]),
+      },
+    });
+
+    res.json({
+      ok: true,
+      url: publicUrl,
+      filename: req.file.originalname || req.file.filename,
+      sizeBytes: req.file.size,
+      sizeMb: +(req.file.size / (1024 * 1024)).toFixed(2),
+      mimeType: mime,
+      assetType,
+      asset,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/composer/generate-image', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const prompt = String(req.body?.prompt || '').trim();
+    if (!prompt) return res.status(400).json({ error: 'Enter a prompt or caption to generate an image.' });
+
+    // Behind the scenes, consult the brand's curated 27 Brand-Token Layouts, Palette & Writing Rules
+    let visualPrompt = prompt;
+    let brandPlan = null;
+    try {
+      const dna = hydrateDna(await ensureBrandDna(prisma, project));
+      const layouts = await ensureProjectLayouts(prisma, project.id);
+      brandPlan = await brainstormBrandVisualPlan({
+        prompt,
+        dna,
+        layouts,
+        formatHint: 'graphic',
+        platform: req.body?.platform || 'instagram',
+      });
+      if (brandPlan?.visualPrompt) visualPrompt = brandPlan.visualPrompt;
+    } catch {
+      /* fallback cleanly to raw prompt */
+    }
+
+    const img = await geminiGenerateImage({
+      prompt: visualPrompt,
+      outputDir: MEDIA_UPLOAD_DIR,
+      quality: req.body?.quality || 'standard',
+      aspectRatio: req.body?.aspectRatio || '1:1',
+    });
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name: `AI Image: ${prompt.slice(0, 48)}`,
+        url: img.url,
+        mimeType: img.mimeType,
+        assetType: 'image',
+        sizeBytes: img.sizeBytes,
+        tags: JSON.stringify(['ai-generated', img.model, brandPlan?.selectedLayoutSlug].filter(Boolean)),
+      },
+    });
+    res.json({ ok: true, ...img, brandPlan, asset });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/composer/generate-video', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const prompt = String(req.body?.prompt || '').trim();
+    if (!prompt) return res.status(400).json({ error: 'Enter a prompt or caption to generate a video.' });
+    const vid = await geminiGenerateVideo({
+      prompt,
+      outputDir: MEDIA_UPLOAD_DIR,
+      aspectRatio: req.body?.aspectRatio || '9:16',
+      durationSec: Number(req.body?.durationSec) || 5,
+      brandName: project.brandName || project.name || 'Social Imperialism',
+    });
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name: `AI Video: ${prompt.slice(0, 48)}.mp4`,
+        url: vid.url,
+        mimeType: 'video/mp4',
+        assetType: 'video',
+        sizeBytes: vid.sizeBytes,
+        tags: JSON.stringify(['ai-generated', 'synthetic-media', vid.model]),
+      },
+    });
+    res.json({ ok: true, ...vid, asset });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 1. Multi-Channel Composer + AI Writer + CSV Bulk Upload
+// ---------------------------------------------------------------------------
+router.post('/composer/publish', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const {
+      content,
+      perNetworkCopy = {},
+      platforms = ['x'],
+      mediaUrl = null,
+      firstComment = null,
+      categoryId = null,
+      scheduledFor = null,
+      mode = 'schedule', // schedule | now | draft | approval
+      reviewerEmail = null,
+      title = '',
+      evergreen = false,
+      isAiVideo = false,
+      aiDisclosureConfirmed = false,
+      addCaptionDisclosure = true,
+      platformSettings = {},
+      repeatConfig = null,
+      scheduleType = 'schedule',
+      accountIds = [],
+    } = req.body || {};
+
+    if (!String(content || '').trim()) {
+      return res.status(400).json({ error: 'Post content is required.' });
+    }
+    const targetPlatforms = Array.isArray(platforms) && platforms.length ? platforms : ['x'];
+    const isVideoPost = !!(mediaUrl && /\.(mp4|mov|webm|m4v)(\?|$)|studio-media/i.test(String(mediaUrl)));
+    if (isVideoPost && !aiDisclosureConfirmed) {
+      return res.status(400).json({
+        error: 'Please confirm whether this video is AI-generated / synthetic media before scheduling (required by Meta, YouTube, LinkedIn, and TikTok).',
+        code: 'AI_DISCLOSURE_REQUIRED',
+      });
+    }
+    const aiDisclosure = buildAiDisclosurePayload({
+      isAiVideo: !!isAiVideo,
+      confirmed: !!aiDisclosureConfirmed,
+      platforms: targetPlatforms,
+      addCaptionDisclosure,
+    });
+    const when = scheduledFor ? new Date(scheduledFor) : new Date(Date.now() + 5 * 60 * 1000);
+    const safeDate = Number.isNaN(when.getTime()) ? new Date() : when;
+
+    if (mode === 'approval') {
+      const approval = await prisma.approvalRequest.create({
+        data: {
+          projectId: project.id,
+          shareToken: generateShareToken(),
+          title: title || content.slice(0, 72),
+          content: `${content}${aiDisclosure.disclosureFooter}`,
+          mediaUrl,
+          platforms: JSON.stringify(targetPlatforms),
+          firstComment,
+          scheduledFor: safeDate,
+          status: 'pending',
+          requestedBy: req.user.email || 'Team Member',
+          reviewerEmail,
+        },
+      });
+      return res.json({ ok: true, mode: 'approval', approval, aiDisclosure, sharePath: `/review/${approval.shareToken}` });
+    }
+
+    const status = mode === 'draft' ? 'draft' : mode === 'now' ? 'published' : 'scheduled';
+    const created = [];
+    for (const pl of targetPlatforms) {
+      const netCopy = `${(perNetworkCopy && perNetworkCopy[pl]) || content}${aiDisclosure.disclosureFooter}`;
+      const post = await prisma.scheduledPost.create({
+        data: {
+          projectId: project.id,
+          platform: pl,
+          content: netCopy,
+          mediaUrl,
+          scheduledFor: mode === 'now' ? new Date() : safeDate,
+          status,
+          metadata: JSON.stringify({
+            platforms: [pl],
+            allPlatforms: targetPlatforms,
+            firstComment,
+            categoryId,
+            evergreen: !!evergreen,
+            aiDisclosure,
+            platformSettings,
+            repeatConfig,
+            scheduleType,
+            accountIds,
+            createdBy: req.user.email,
+          }),
+        },
+      });
+      created.push(post);
+    }
+
+    await dispatchWebhookEvent(prisma, project.id, 'post.scheduled', {
+      mode,
+      count: created.length,
+      platforms: targetPlatforms,
+      aiDisclosure,
+    }).catch(() => {});
+
+    res.json({ ok: true, mode, count: created.length, aiDisclosure, posts: created });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+async function libraryNoteContext(projectId) {
+  const rows = await prisma.mediaAsset.findMany({
+    where: { projectId, assetType: 'note' },
+    orderBy: { createdAt: 'desc' },
+    take: 20,
+  });
+  return rows.map((row) => {
+    const tags = safeJsonParse(row.tags, {});
+    return tags.useInAi ? String(tags.body || row.name || '').trim() : '';
+  }).filter(Boolean).join('\n');
+}
+
+router.post('/composer/ai-assist', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const { action = 'rewrite', text = '', platform = 'linkedin', tone, topic = '' } = req.body || {};
+    const result = await generateComposerAssist({
+      action,
+      text,
+      platform,
+      tone: tone || project.tone || 'authoritative',
+      brandName: project.brandName || project.name || 'Social Imperialism',
+      guidelines: project.guidelines || '',
+      topic,
+      contextNotes: await libraryNoteContext(project.id),
+    });
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/composer/bulk-csv/preview', async (req, res) => {
+  try {
+    const parsed = parseBulkCsv(req.body?.csv || '');
+    res.json({ ok: true, ...parsed });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.post('/composer/bulk-csv/schedule', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const parsed = parseBulkCsv(req.body?.csv || '');
+    if (!parsed.items.length) {
+      return res.status(400).json({ error: parsed.errors[0] || 'No valid rows found in CSV.' });
+    }
+    const created = [];
+    for (const item of parsed.items) {
+      for (const pl of item.platforms) {
+        const post = await prisma.scheduledPost.create({
+          data: {
+            projectId: project.id,
+            platform: pl,
+            content: item.content,
+            mediaUrl: item.mediaUrl,
+            scheduledFor: new Date(item.scheduledFor),
+            status: 'scheduled',
+            metadata: JSON.stringify({
+              platforms: [pl],
+              category: item.category,
+              firstComment: item.firstComment,
+              source: 'bulk-csv',
+            }),
+          },
+        });
+        created.push(post);
+      }
+    }
+    res.json({ ok: true, scheduledCount: created.length, warnings: parsed.errors, posts: created });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 2. Multi-View Planner (Calendar / List / Feed / IG Grid + Drag Reschedule)
+// ---------------------------------------------------------------------------
+router.get('/planner/posts', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const where = { projectId: project.id };
+    if (req.query.status && req.query.status !== 'all') where.status = String(req.query.status);
+    if (req.query.platform && req.query.platform !== 'all') where.platform = String(req.query.platform);
+
+    const posts = await prisma.scheduledPost.findMany({
+      where,
+      orderBy: { scheduledFor: 'asc' },
+      take: 250,
+    });
+    res.json({
+      ok: true,
+      posts: posts.map((p) => ({ ...p, meta: safeJsonParse(p.metadata, {}) })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/planner/posts/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const existing = await prisma.scheduledPost.findFirst({ where: { id: req.params.id, projectId: project.id } });
+    if (!existing) return res.status(404).json({ error: 'Post not found' });
+
+    const meta = safeJsonParse(existing.metadata, {});
+    const data = {};
+    if (req.body.content !== undefined) data.content = String(req.body.content);
+    if (req.body.mediaUrl !== undefined) data.mediaUrl = req.body.mediaUrl;
+    if (req.body.status !== undefined) data.status = String(req.body.status);
+    if (req.body.platform !== undefined) data.platform = String(req.body.platform);
+    if (req.body.scheduledFor !== undefined) {
+      const d = new Date(req.body.scheduledFor);
+      if (!Number.isNaN(d.getTime())) data.scheduledFor = d;
+    }
+    if (req.body.categoryId !== undefined) meta.categoryId = req.body.categoryId;
+    if (req.body.firstComment !== undefined) meta.firstComment = req.body.firstComment;
+    if (req.body.evergreen !== undefined) meta.evergreen = !!req.body.evergreen;
+    data.metadata = JSON.stringify(meta);
+
+    const updated = await prisma.scheduledPost.update({ where: { id: existing.id }, data });
+    res.json({ ok: true, post: { ...updated, meta } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/planner/posts/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    await prisma.scheduledPost.deleteMany({ where: { id: req.params.id, projectId: project.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 3. Content Categories & Evergreen Queues
+// ---------------------------------------------------------------------------
+router.get('/categories', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const categories = await prisma.contentCategory.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'asc' } });
+    res.json({
+      ok: true,
+      categories: categories.map((c) => ({ ...c, queueSlots: safeJsonParse(c.queueSlots, []) })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/categories', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const { name, color = '#38bdf8', description = '', isEvergreen = false, recycleIntervalHours = 168, queueSlots = [] } = req.body || {};
+    if (!String(name || '').trim()) return res.status(400).json({ error: 'Category name required' });
+    const category = await prisma.contentCategory.create({
+      data: {
+        projectId: project.id,
+        name: name.trim(),
+        color,
+        description,
+        isEvergreen: !!isEvergreen,
+        recycleIntervalHours: Number(recycleIntervalHours) || 168,
+        queueSlots: JSON.stringify(Array.isArray(queueSlots) ? queueSlots : []),
+      },
+    });
+    res.json({ ok: true, category: { ...category, queueSlots: safeJsonParse(category.queueSlots, []) } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/categories/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    await prisma.contentCategory.deleteMany({ where: { id: req.params.id, projectId: project.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 4. Approval Workflows
+// ---------------------------------------------------------------------------
+router.get('/approvals', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const approvals = await prisma.approvalRequest.findMany({
+      where: { projectId: project.id },
+      include: { comments: { orderBy: { createdAt: 'asc' } } },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    res.json({
+      ok: true,
+      approvals: approvals.map((a) => ({
+        ...a,
+        platforms: safeJsonParse(a.platforms, ['x']),
+        sharePath: `/review/${a.shareToken}`,
+      })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/approvals', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const { title, content, mediaUrl = null, platforms = ['linkedin'], firstComment = null, scheduledFor = null, reviewerEmail = null } = req.body || {};
+    if (!String(content || '').trim()) return res.status(400).json({ error: 'Content required' });
+    const approval = await prisma.approvalRequest.create({
+      data: {
+        projectId: project.id,
+        shareToken: generateShareToken(),
+        title: title || content.slice(0, 72),
+        content,
+        mediaUrl,
+        platforms: JSON.stringify(platforms),
+        firstComment,
+        scheduledFor: scheduledFor ? new Date(scheduledFor) : new Date(Date.now() + 24 * 3600 * 1000),
+        status: 'pending',
+        requestedBy: req.user.email || 'Team',
+        reviewerEmail,
+      },
+      include: { comments: true },
+    });
+    res.json({
+      ok: true,
+      approval: { ...approval, platforms: safeJsonParse(approval.platforms, ['x']), sharePath: `/review/${approval.shareToken}` },
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/approvals/:id/comment', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const approval = await prisma.approvalRequest.findFirst({ where: { id: req.params.id, projectId: project.id } });
+    if (!approval) return res.status(404).json({ error: 'Approval request not found' });
+    const body = String(req.body?.body || '').trim();
+    if (!body) return res.status(400).json({ error: 'Comment text required' });
+    const comment = await prisma.approvalComment.create({
+      data: {
+        approvalId: approval.id,
+        authorName: req.body?.authorName || req.user.email || 'Team Member',
+        authorRole: 'team',
+        body,
+      },
+    });
+    res.json({ ok: true, comment });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/approvals/:id/decide', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const approval = await prisma.approvalRequest.findFirst({ where: { id: req.params.id, projectId: project.id } });
+    if (!approval) return res.status(404).json({ error: 'Approval request not found' });
+    const status = req.body?.status === 'approved' ? 'approved' : 'changes_requested';
+    const updated = await prisma.approvalRequest.update({
+      where: { id: approval.id },
+      data: { status, decidedBy: req.user.email || 'Approver', decidedAt: new Date() },
+    });
+    if (status === 'approved') {
+      const plats = safeJsonParse(approval.platforms, ['x']);
+      for (const pl of plats) {
+        await prisma.scheduledPost.create({
+          data: {
+            projectId: project.id,
+            platform: pl,
+            content: approval.content,
+            mediaUrl: approval.mediaUrl,
+            scheduledFor: approval.scheduledFor || new Date(Date.now() + 3600 * 1000),
+            status: 'scheduled',
+            metadata: JSON.stringify({ platforms: [pl], approvalId: approval.id, firstComment: approval.firstComment }),
+          },
+        });
+      }
+    }
+    res.json({ ok: true, approval: updated });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/approvals/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    await prisma.approvalRequest.deleteMany({ where: { id: req.params.id, projectId: project.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 5. Unified Social Inbox & Saved Replies
+// ---------------------------------------------------------------------------
+router.get('/inbox/threads', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const where = { projectId: project.id };
+    if (req.query.status && req.query.status !== 'all') where.status = String(req.query.status);
+    if (req.query.platform && req.query.platform !== 'all') where.platform = String(req.query.platform);
+
+    const threads = await prisma.inboxThread.findMany({
+      where,
+      include: { messages: { orderBy: { createdAt: 'asc' } } },
+      orderBy: { lastMessageAt: 'desc' },
+      take: 100,
+    });
+    res.json({
+      ok: true,
+      threads: threads.map((t) => ({ ...t, tags: safeJsonParse(t.tags, []) })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/inbox/threads', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const {
+      platform = 'instagram',
+      threadType = 'comment',
+      contactName = 'New Follower',
+      contactHandle = '@visitor',
+      body = '',
+      tags = [],
+      sentiment = 'neutral',
+    } = req.body || {};
+    if (!String(body).trim()) return res.status(400).json({ error: 'Message body required' });
+
+    const thread = await prisma.inboxThread.create({
+      data: {
+        projectId: project.id,
+        platform,
+        threadType,
+        contactName,
+        contactHandle,
+        status: 'open',
+        tags: JSON.stringify(Array.isArray(tags) ? tags : []),
+        sentiment,
+        messages: {
+          create: [{ direction: 'inbound', senderName: contactName, body }],
+        },
+      },
+      include: { messages: true },
+    });
+    res.json({ ok: true, thread: { ...thread, tags: safeJsonParse(thread.tags, []) } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/inbox/threads/:id/messages', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const thread = await prisma.inboxThread.findFirst({ where: { id: req.params.id, projectId: project.id } });
+    if (!thread) return res.status(404).json({ error: 'Thread not found' });
+    const body = String(req.body?.body || '').trim();
+    if (!body) return res.status(400).json({ error: 'Reply body required' });
+    const direction = req.body?.direction === 'internal_note' ? 'internal_note' : 'outbound';
+
+    const message = await prisma.inboxMessage.create({
+      data: {
+        threadId: thread.id,
+        direction,
+        senderName: req.user.email || 'Agent',
+        body,
+      },
+    });
+    await prisma.inboxThread.update({ where: { id: thread.id }, data: { lastMessageAt: new Date() } });
+    res.json({ ok: true, message });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/inbox/threads/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const existing = await prisma.inboxThread.findFirst({ where: { id: req.params.id, projectId: project.id } });
+    if (!existing) return res.status(404).json({ error: 'Thread not found' });
+    const data = {};
+    if (req.body.status) data.status = String(req.body.status);
+    if (req.body.assigneeEmail !== undefined) data.assigneeEmail = req.body.assigneeEmail || null;
+    if (req.body.sentiment) data.sentiment = String(req.body.sentiment);
+    if (Array.isArray(req.body.tags)) data.tags = JSON.stringify(req.body.tags);
+    if (req.body.rating !== undefined) {
+      const stars = Math.max(1, Math.min(5, Math.round(Number(req.body.rating) || 0)));
+      const tags = Array.isArray(req.body.tags)
+        ? req.body.tags.map(String)
+        : safeJsonParse(existing.tags, []).map(String);
+      data.tags = JSON.stringify([...tags.filter((tag) => !/^stars:\d$/.test(tag)), `stars:${stars}`]);
+    }
+
+    const updated = await prisma.inboxThread.update({ where: { id: existing.id }, data });
+    res.json({ ok: true, thread: { ...updated, tags: safeJsonParse(updated.tags, []) } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/inbox/threads/:id/ai-reply', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const thread = await prisma.inboxThread.findFirst({
+      where: { id: req.params.id, projectId: project.id },
+      include: { messages: { orderBy: { createdAt: 'desc' }, take: 3 } },
+    });
+    if (!thread) return res.status(404).json({ error: 'Thread not found' });
+    const latest = thread.messages[0]?.body || '';
+    const draft = await generateComposerAssist({
+      action: 'reply',
+      text: latest,
+      platform: thread.platform,
+      tone: project.tone || 'helpful',
+      brandName: project.brandName || project.name || 'Social Imperialism',
+      guidelines: project.guidelines || '',
+      contextNotes: await libraryNoteContext(project.id),
+    });
+    res.json({ ok: true, ...draft });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/inbox/saved-replies', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const replies = await prisma.savedReply.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'desc' } });
+    res.json({ ok: true, replies });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/inbox/saved-replies', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const { title, shortcut = '', category = 'General', body } = req.body || {};
+    if (!String(title || '').trim() || !String(body || '').trim()) {
+      return res.status(400).json({ error: 'Title and body required' });
+    }
+    const reply = await prisma.savedReply.create({
+      data: { projectId: project.id, title: title.trim(), shortcut: shortcut.trim() || null, category, body },
+    });
+    res.json({ ok: true, reply });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/inbox/saved-replies/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    await prisma.savedReply.deleteMany({ where: { id: req.params.id, projectId: project.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 6. Automation Recipes (RSS→Social, Evergreen, Blog/YouTube→Social)
+// ---------------------------------------------------------------------------
+router.get('/recipes', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const recipes = await prisma.automationRecipe.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'desc' } });
+    res.json({
+      ok: true,
+      recipes: recipes.map((r) => ({
+        ...r,
+        platforms: safeJsonParse(r.platforms, ['x']),
+        utmParams: safeJsonParse(r.utmParams, {}),
+      })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/recipes', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const {
+      name,
+      recipeType = 'rss_to_social',
+      sourceUrl = '',
+      categoryId = null,
+      platforms = ['x', 'linkedin'],
+      keywordsInclude = '',
+      keywordsExclude = '',
+      hashtags = '',
+      firstComment = '',
+      utmParams = {},
+      scheduleMode = 'queue',
+      enabled = true,
+    } = req.body || {};
+    if (!String(name || '').trim()) return res.status(400).json({ error: 'Recipe name required' });
+
+    const recipe = await prisma.automationRecipe.create({
+      data: {
+        projectId: project.id,
+        name: name.trim(),
+        recipeType,
+        sourceUrl: sourceUrl || null,
+        categoryId,
+        platforms: JSON.stringify(platforms),
+        keywordsInclude: keywordsInclude || null,
+        keywordsExclude: keywordsExclude || null,
+        hashtags: hashtags || null,
+        firstComment: firstComment || null,
+        utmParams: JSON.stringify(utmParams || {}),
+        scheduleMode,
+        enabled: !!enabled,
+      },
+    });
+    res.json({
+      ok: true,
+      recipe: { ...recipe, platforms: safeJsonParse(recipe.platforms, ['x']), utmParams: safeJsonParse(recipe.utmParams, {}) },
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/recipes/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const existing = await prisma.automationRecipe.findFirst({ where: { id: req.params.id, projectId: project.id } });
+    if (!existing) return res.status(404).json({ error: 'Recipe not found' });
+    const data = {};
+    if (req.body.enabled !== undefined) data.enabled = !!req.body.enabled;
+    if (req.body.name) data.name = String(req.body.name);
+    if (req.body.sourceUrl !== undefined) data.sourceUrl = req.body.sourceUrl || null;
+    if (req.body.scheduleMode) data.scheduleMode = String(req.body.scheduleMode);
+    if (Array.isArray(req.body.platforms)) data.platforms = JSON.stringify(req.body.platforms);
+
+    const updated = await prisma.automationRecipe.update({ where: { id: existing.id }, data });
+    res.json({ ok: true, recipe: { ...updated, platforms: safeJsonParse(updated.platforms, ['x']) } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/recipes/:id/run', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const recipe = await prisma.automationRecipe.findFirst({ where: { id: req.params.id, projectId: project.id } });
+    if (!recipe) return res.status(404).json({ error: 'Recipe not found' });
+    const outcome = await runAutomationRecipe(prisma, recipe);
+    res.json({ ok: true, ...outcome });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/recipes/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    await prisma.automationRecipe.deleteMany({ where: { id: req.params.id, projectId: project.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 7. Content Discovery & Curated Topic Feeds
+// ---------------------------------------------------------------------------
+router.get('/discovery/search', async (req, res) => {
+  try {
+    const items = await searchDiscoveryContent({
+      query: req.query.q || 'social media growth',
+      sourceType: req.query.sourceType || 'news',
+      rssUrl: req.query.rssUrl || '',
+    });
+    res.json({ ok: true, items });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/discovery/feeds', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const feeds = await prisma.discoveryFeed.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'desc' } });
+    res.json({
+      ok: true,
+      feeds: feeds.map((f) => ({ ...f, items: safeJsonParse(f.itemsJson, []) })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/discovery/feeds', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const { name, folder = 'General', query = 'marketing', sourceType = 'news', rssUrl = '' } = req.body || {};
+    if (!String(name || '').trim()) return res.status(400).json({ error: 'Feed name required' });
+    const items = await searchDiscoveryContent({ query, sourceType, rssUrl });
+    const feed = await prisma.discoveryFeed.create({
+      data: {
+        projectId: project.id,
+        name: name.trim(),
+        folder: folder.trim() || 'General',
+        query,
+        sourceType,
+        rssUrl: rssUrl || null,
+        itemsJson: JSON.stringify(items),
+        lastFetchedAt: new Date(),
+      },
+    });
+    res.json({ ok: true, feed: { ...feed, items } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/discovery/feeds/:id/refresh', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const feed = await prisma.discoveryFeed.findFirst({ where: { id: req.params.id, projectId: project.id } });
+    if (!feed) return res.status(404).json({ error: 'Feed not found' });
+    const items = await searchDiscoveryContent({ query: feed.query, sourceType: feed.sourceType, rssUrl: feed.rssUrl || '' });
+    const updated = await prisma.discoveryFeed.update({
+      where: { id: feed.id },
+      data: { itemsJson: JSON.stringify(items), lastFetchedAt: new Date() },
+    });
+    res.json({ ok: true, feed: { ...updated, items } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/discovery/feeds/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    await prisma.discoveryFeed.deleteMany({ where: { id: req.params.id, projectId: project.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 8. Upgraded Media Library & Stock Search
+// ---------------------------------------------------------------------------
+router.get('/media/folders', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const folders = await prisma.mediaFolder.findMany({ where: { projectId: project.id }, orderBy: { name: 'asc' } });
+    res.json({ ok: true, folders });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/media/folders', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const { name, color = '#38bdf8' } = req.body || {};
+    if (!String(name || '').trim()) return res.status(400).json({ error: 'Folder name required' });
+    const folder = await prisma.mediaFolder.create({ data: { projectId: project.id, name: name.trim(), color } });
+    res.json({ ok: true, folder });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/media/folders/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    await prisma.mediaFolder.deleteMany({ where: { id: req.params.id, projectId: project.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/media/assets', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const where = { projectId: project.id };
+    if (req.query.folderId && req.query.folderId !== 'all') where.folderId = String(req.query.folderId);
+    if (req.query.assetType && req.query.assetType !== 'all') where.assetType = String(req.query.assetType);
+    const assets = await prisma.mediaAsset.findMany({ where, orderBy: { createdAt: 'desc' }, take: 200 });
+    res.json({
+      ok: true,
+      assets: assets.map((a) => ({ ...a, tags: safeJsonParse(a.tags, []) })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/media/assets', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const { name, url, folderId = null, assetType = 'image', mimeType = null, tags = [], sizeBytes = null } = req.body || {};
+    if (!String(name || '').trim() || !String(url || '').trim()) {
+      return res.status(400).json({ error: 'Asset name and URL required' });
+    }
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        folderId: folderId || null,
+        name: name.trim(),
+        url: url.trim(),
+        assetType,
+        mimeType,
+        tags: JSON.stringify(Array.isArray(tags) ? tags : []),
+        sizeBytes: sizeBytes ? Number(sizeBytes) : null,
+      },
+    });
+    res.json({ ok: true, asset: { ...asset, tags: safeJsonParse(asset.tags, []) } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/media/assets/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    await prisma.mediaAsset.deleteMany({ where: { id: req.params.id, projectId: project.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/media/stock', (req, res) => {
+  const items = searchStockMedia({ query: req.query.q || 'marketing', type: req.query.type || 'image' });
+  res.json({ ok: true, items });
+});
+
+// ---------------------------------------------------------------------------
+// 9. Competitor Benchmarking
+// ---------------------------------------------------------------------------
+router.get('/competitors', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const competitors = await prisma.competitorProfile.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'desc' } });
+    res.json({
+      ok: true,
+      competitors: competitors.map((c) => ({ ...c, topPosts: safeJsonParse(c.topPostsJson, []) })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/competitors', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const {
+      name,
+      platform = 'instagram',
+      handle,
+      followers = 12500,
+      followerGrowthPct = 4.2,
+      postsPerWeek = 5.5,
+      avgEngagementRate = 3.8,
+      topFormat = 'Short Video',
+    } = req.body || {};
+    if (!String(handle || '').trim()) return res.status(400).json({ error: 'Competitor handle required' });
+
+    const cleanHandle = handle.trim().startsWith('@') ? handle.trim() : `@${handle.trim()}`;
+    const competitor = await prisma.competitorProfile.create({
+      data: {
+        projectId: project.id,
+        name: (name || cleanHandle).trim(),
+        platform,
+        handle: cleanHandle,
+        followers: Number(followers) || 0,
+        followerGrowthPct: Number(followerGrowthPct) || 0,
+        postsPerWeek: Number(postsPerWeek) || 0,
+        avgEngagementRate: Number(avgEngagementRate) || 0,
+        topFormat,
+        topPostsJson: JSON.stringify([
+          { title: `${cleanHandle} flagship breakdown carousel`, format: 'Carousel', engagementRate: +(Number(avgEngagementRate) * 1.4).toFixed(2) },
+          { title: `${cleanHandle} 45s tactical reel`, format: 'Short Video', engagementRate: +(Number(avgEngagementRate) * 1.7).toFixed(2) },
+        ]),
+        lastSyncedAt: new Date(),
+      },
+    });
+    res.json({ ok: true, competitor: { ...competitor, topPosts: safeJsonParse(competitor.topPostsJson, []) } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/competitors/:id/sync', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const comp = await prisma.competitorProfile.findFirst({ where: { id: req.params.id, projectId: project.id } });
+    if (!comp) return res.status(404).json({ error: 'Competitor not found' });
+    const delta = Math.round((comp.followers || 1000) * 0.012);
+    const updated = await prisma.competitorProfile.update({
+      where: { id: comp.id },
+      data: {
+        followers: (comp.followers || 0) + delta,
+        lastSyncedAt: new Date(),
+      },
+    });
+    res.json({ ok: true, competitor: { ...updated, topPosts: safeJsonParse(updated.topPostsJson, []) } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/competitors/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    await prisma.competitorProfile.deleteMany({ where: { id: req.params.id, projectId: project.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 10. White-Label Analytics & Branded Reports
+// ---------------------------------------------------------------------------
+router.get('/reports/summary', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const report = await buildWhiteLabelReport(prisma, project, {
+      brandName: req.query.brandName,
+      brandColor: req.query.brandColor,
+      brandLogoUrl: req.query.brandLogoUrl,
+    });
+    res.json({ ok: true, report });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/reports/schedules', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const schedules = await prisma.reportSchedule.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'desc' } });
+    res.json({
+      ok: true,
+      schedules: schedules.map((s) => ({
+        ...s,
+        recipients: safeJsonParse(s.recipientsJson, []),
+        sections: safeJsonParse(s.sectionsJson, []),
+      })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/reports/schedules', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const {
+      name = 'Weekly Executive Social Report',
+      brandName = project.brandName || project.name || 'Social Imperialism',
+      brandLogoUrl = null,
+      brandColor = '#38bdf8',
+      recipients = [],
+      cadence = 'weekly',
+      sections = ['kpis', 'heatmap', 'competitors', 'topPosts'],
+    } = req.body || {};
+    const schedule = await prisma.reportSchedule.create({
+      data: {
+        projectId: project.id,
+        name,
+        brandName,
+        brandLogoUrl,
+        brandColor,
+        recipientsJson: JSON.stringify(Array.isArray(recipients) ? recipients : []),
+        cadence,
+        sectionsJson: JSON.stringify(Array.isArray(sections) ? sections : []),
+        enabled: true,
+      },
+    });
+    res.json({ ok: true, schedule });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/reports/schedules/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    await prisma.reportSchedule.deleteMany({ where: { id: req.params.id, projectId: project.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 11. Link-in-Bio Builder & Branded Short Links
+// ---------------------------------------------------------------------------
+router.get('/bio', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    let page = await prisma.bioPage.findFirst({
+      where: { projectId: project.id },
+      include: { links: { orderBy: { sortOrder: 'asc' } } },
+    });
+    if (!page) {
+      const slug = `${(project.brandName || project.name || 'brand').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}-${project.id.slice(-5)}`;
+      page = await prisma.bioPage.create({
+        data: {
+          projectId: project.id,
+          slug,
+          title: project.brandName || project.name || 'Social Imperialism',
+          bio: project.description || 'Official links, latest drops, and resources.',
+          themeJson: JSON.stringify({ bg: '#050a14', card: '#0d1a35', accent: '#f5c04a', text: '#ffffff' }),
+          socialLinksJson: JSON.stringify([]),
+        },
+        include: { links: true },
+      });
+    }
+    res.json({
+      ok: true,
+      bioPage: {
+        ...page,
+        theme: safeJsonParse(page.themeJson, {}),
+        socialLinks: safeJsonParse(page.socialLinksJson, []),
+        publicPath: `/bio/${page.slug}`,
+      },
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/bio', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const existing = await prisma.bioPage.findFirst({ where: { projectId: project.id } });
+    if (!existing) return res.status(404).json({ error: 'Bio page not initialized' });
+    const data = {};
+    if (req.body.slug) data.slug = String(req.body.slug).toLowerCase().replace(/[^a-z0-9-_]/g, '');
+    if (req.body.title !== undefined) data.title = String(req.body.title);
+    if (req.body.bio !== undefined) data.bio = String(req.body.bio);
+    if (req.body.avatarUrl !== undefined) data.avatarUrl = req.body.avatarUrl || null;
+    if (req.body.theme) data.themeJson = JSON.stringify(req.body.theme);
+    if (Array.isArray(req.body.socialLinks)) data.socialLinksJson = JSON.stringify(req.body.socialLinks);
+
+    const updated = await prisma.bioPage.update({
+      where: { id: existing.id },
+      data,
+      include: { links: { orderBy: { sortOrder: 'asc' } } },
+    });
+    res.json({
+      ok: true,
+      bioPage: {
+        ...updated,
+        theme: safeJsonParse(updated.themeJson, {}),
+        socialLinks: safeJsonParse(updated.socialLinksJson, []),
+        publicPath: `/bio/${updated.slug}`,
+      },
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/bio/links', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const page = await prisma.bioPage.findFirst({ where: { projectId: project.id }, include: { links: true } });
+    if (!page) return res.status(404).json({ error: 'Bio page not found' });
+    const { label, url, icon = '🔗', thumbnailUrl = null } = req.body || {};
+    if (!String(label || '').trim() || !String(url || '').trim()) {
+      return res.status(400).json({ error: 'Label and URL required' });
+    }
+    const link = await prisma.bioLink.create({
+      data: {
+        bioPageId: page.id,
+        label: label.trim(),
+        url: url.trim(),
+        icon,
+        thumbnailUrl,
+        sortOrder: page.links.length,
+      },
+    });
+    res.json({ ok: true, link });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/bio/links/:id', async (req, res) => {
+  try {
+    const data = {};
+    if (req.body.label !== undefined) data.label = String(req.body.label);
+    if (req.body.url !== undefined) data.url = String(req.body.url);
+    if (req.body.enabled !== undefined) data.enabled = !!req.body.enabled;
+    if (req.body.sortOrder !== undefined) data.sortOrder = Number(req.body.sortOrder);
+    const link = await prisma.bioLink.update({ where: { id: req.params.id }, data });
+    res.json({ ok: true, link });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/bio/links/:id', async (req, res) => {
+  try {
+    await prisma.bioLink.delete({ where: { id: req.params.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/short-links', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const links = await prisma.shortLink.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'desc' } });
+    res.json({ ok: true, links: links.map((l) => ({ ...l, shortPath: `/r/${l.code}` })) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/short-links', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const { targetUrl, title = '', customCode = '', utmSource = '', utmMedium = '', utmCampaign = '' } = req.body || {};
+    if (!String(targetUrl || '').trim()) return res.status(400).json({ error: 'Target URL required' });
+    const code = customCode.trim().replace(/[^a-zA-Z0-9-_]/g, '') || generateShortCode(7);
+    const link = await prisma.shortLink.create({
+      data: {
+        projectId: project.id,
+        code,
+        title: title.trim() || null,
+        targetUrl: targetUrl.trim(),
+        utmSource: utmSource.trim() || null,
+        utmMedium: utmMedium.trim() || null,
+        utmCampaign: utmCampaign.trim() || null,
+      },
+    });
+    res.json({ ok: true, link: { ...link, shortPath: `/r/${link.code}`, resolvedUrl: buildUtmUrl(link.targetUrl, link) } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/short-links/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    await prisma.shortLink.deleteMany({ where: { id: req.params.id, projectId: project.id } });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 12. Agency Client Workspaces & Role Permissions
+// ---------------------------------------------------------------------------
+router.get('/workspaces', async (req, res) => {
+  try {
+    const [projects, members] = await Promise.all([
+      prisma.project.findMany({ where: { organizationId: req.user.orgId }, orderBy: { createdAt: 'asc' } }),
+      prisma.organizationMember.findMany({
+        where: { organizationId: req.user.orgId },
+        include: { user: { select: { id: true, email: true, name: true } } },
+      }),
+    ]);
+    res.json({ ok: true, workspaces: projects, members });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/workspaces', async (req, res) => {
+  try {
+    const { name, brandName = '', domain = '', tone = 'authoritative', description = '' } = req.body || {};
+    if (!String(name || '').trim()) return res.status(400).json({ error: 'Workspace name required' });
+    const workspace = await prisma.project.create({
+      data: {
+        organizationId: req.user.orgId,
+        name: name.trim(),
+        brandName: (brandName || name).trim(),
+        domain: domain.trim() || null,
+        tone,
+        description: description.trim() || null,
+      },
+    });
+    res.json({ ok: true, workspace });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/workspaces/:id/activate', async (req, res) => {
+  try {
+    const target = await prisma.project.findFirst({ where: { id: req.params.id, organizationId: req.user.orgId } });
+    if (!target) return res.status(404).json({ error: 'Workspace not found' });
+    await prisma.project.updateMany({ where: { organizationId: req.user.orgId }, data: { isActive: false } });
+    const updated = await prisma.project.update({ where: { id: target.id }, data: { isActive: true } });
+    res.json({ ok: true, workspace: updated });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/workspaces/members/:memberId', async (req, res) => {
+  try {
+    const allowedRoles = ['owner', 'admin', 'editor', 'client_approver'];
+    const role = String(req.body?.role || '').toLowerCase();
+    if (!allowedRoles.includes(role)) {
+      return res.status(400).json({ error: `Role must be one of: ${allowedRoles.join(', ')}` });
+    }
+    const existing = await prisma.organizationMember.findFirst({
+      where: { id: req.params.memberId, organizationId: req.user.orgId },
+    });
+    if (!existing) return res.status(404).json({ error: 'Member not found' });
+    const updated = await prisma.organizationMember.update({ where: { id: existing.id }, data: { role } });
+    res.json({ ok: true, member: updated });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/library/notes', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const rows = await prisma.mediaAsset.findMany({
+      where: { projectId: project.id, assetType: 'note' },
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+    res.json({
+      ok: true,
+      notes: rows.map((row) => ({ ...row, tags: safeJsonParse(row.tags, {}) })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/library/notes', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const body = String(req.body?.body || '').trim();
+    if (!body) return res.status(400).json({ error: 'Write a note first.' });
+    const row = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name: String(req.body?.name || body).slice(0, 80),
+        url: 'note://library',
+        assetType: 'note',
+        tags: JSON.stringify({ body, useInAi: !!req.body?.useInAi }),
+      },
+    });
+    res.json({ ok: true, note: { ...row, tags: safeJsonParse(row.tags, {}) } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/library/notes/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const row = await prisma.mediaAsset.findFirst({ where: { id: req.params.id, projectId: project.id, assetType: 'note' } });
+    if (!row) return res.status(404).json({ error: 'Note not found' });
+    const tags = safeJsonParse(row.tags, {});
+    if (req.body?.useInAi !== undefined) tags.useInAi = !!req.body.useInAi;
+    if (req.body?.body !== undefined) tags.body = String(req.body.body);
+    const updated = await prisma.mediaAsset.update({ where: { id: row.id }, data: { tags: JSON.stringify(tags) } });
+    res.json({ ok: true, note: { ...updated, tags } });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/planner/posts/:id/duplicate', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const existing = await prisma.scheduledPost.findFirst({ where: { id: req.params.id, projectId: project.id } });
+    if (!existing) return res.status(404).json({ error: 'Post not found' });
+    const copy = await prisma.scheduledPost.create({
+      data: {
+        projectId: project.id,
+        content: existing.content,
+        mediaUrl: existing.mediaUrl,
+        platform: existing.platform,
+        scheduledFor: new Date(Date.now() + 24 * 3600 * 1000),
+        status: 'draft',
+        metadata: JSON.stringify({ duplicatedFrom: existing.id }),
+      },
+    });
+    res.json({ ok: true, post: copy, originalId: existing.id });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/planner/posts/:id/make-similar', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const existing = await prisma.scheduledPost.findFirst({ where: { id: req.params.id, projectId: project.id } });
+    if (!existing) return res.status(404).json({ error: 'Post not found' });
+    const draft = await generateComposerAssist({
+      action: 'rewrite',
+      text: existing.content,
+      platform: existing.platform || 'linkedin',
+      brandName: project.brandName || project.name || 'Social Imperialism',
+      contextNotes: await libraryNoteContext(project.id),
+    });
+    const copy = await prisma.scheduledPost.create({
+      data: {
+        projectId: project.id,
+        content: draft.output,
+        mediaUrl: existing.mediaUrl,
+        platform: existing.platform,
+        scheduledFor: new Date(Date.now() + 48 * 3600 * 1000),
+        status: 'draft',
+        metadata: JSON.stringify({ similarTo: existing.id, provider: draft.provider }),
+      },
+    });
+    res.json({ ok: true, post: copy, originalId: existing.id });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/planner/posts/shuffle', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
+    const posts = await prisma.scheduledPost.findMany({
+      where: { projectId: project.id, ...(ids.length ? { id: { in: ids } } : {}) },
+      orderBy: { scheduledFor: 'asc' },
+      take: 20,
+    });
+    if (posts.length < 2) return res.json({ ok: true, posts, note: 'Need at least two posts to shuffle.' });
+    const times = posts.map((post) => post.scheduledFor);
+    const rotated = [times[times.length - 1], ...times.slice(0, -1)];
+    const updated = [];
+    for (let i = 0; i < posts.length; i += 1) {
+      updated.push(await prisma.scheduledPost.update({
+        where: { id: posts[i].id },
+        data: { scheduledFor: rotated[i] },
+      }));
+    }
+    res.json({ ok: true, count: updated.length, posts: updated });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+function driveSecret() {
+  return crypto.createHash('sha256').update(String(process.env.JWT_SECRET || 'si-dev-secret-change-in-production')).digest();
+}
+
+function sealToken(token) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', driveSecret(), iv);
+  const enc = Buffer.concat([cipher.update(String(token), 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), enc]).toString('base64');
+}
+
+function openToken(payload) {
+  const buf = Buffer.from(String(payload || ''), 'base64');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', driveSecret(), buf.subarray(0, 12));
+  decipher.setAuthTag(buf.subarray(12, 28));
+  return Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8');
+}
+
+async function driveRow(orgId) {
+  return prisma.orgSetting.findUnique({ where: { organizationId_key: { organizationId: orgId, key: 'google_drive' } } });
+}
+
+router.get('/storage/drive', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const row = await driveRow(project.organizationId);
+    const saved = safeJsonParse(row?.value, {});
+    res.json({
+      ok: true,
+      connected: !!saved.token,
+      healthy: saved.healthy === true,
+      email: saved.email || null,
+      note: saved.healthy ? null : 'Google Drive is not marked healthy.',
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/storage/drive/test', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const accessToken = String(req.body?.accessToken || '').trim();
+    if (!accessToken) return res.status(400).json({ error: 'Paste a Google Drive access token to test. Nothing was marked healthy.' });
+    let healthy = false;
+    let email = null;
+    let note = 'Drive test failed. The connection was not marked healthy.';
+    try {
+      const response = await fetch('https://www.googleapis.com/drive/v3/about?fields=user', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (response.ok) {
+        const body = await response.json();
+        healthy = true;
+        email = body?.user?.emailAddress || null;
+        note = null;
+      } else {
+        note = `Drive test failed (${response.status}). The connection was not marked healthy.`;
+      }
+    } catch (err) {
+      note = `Drive test failed. The connection was not marked healthy. ${err.message || ''}`.trim();
+    }
+    const value = JSON.stringify({
+      token: sealToken(accessToken),
+      healthy,
+      email,
+      testedAt: new Date().toISOString(),
+    });
+    await prisma.orgSetting.upsert({
+      where: { organizationId_key: { organizationId: project.organizationId, key: 'google_drive' } },
+      create: { organizationId: project.organizationId, key: 'google_drive', value },
+      update: { value },
+    });
+    res.json({ ok: true, healthy, email, note });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/storage/drive/disconnect', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    await prisma.orgSetting.deleteMany({ where: { organizationId: project.organizationId, key: 'google_drive' } });
+    res.json({ ok: true, connected: false, healthy: false });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/storage/drive/import', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const row = await driveRow(project.organizationId);
+    const saved = safeJsonParse(row?.value, {});
+    if (!saved.token || saved.healthy !== true) {
+      return res.status(400).json({ error: 'Google Drive is not a healthy connection. No library file was saved.' });
+    }
+    const token = openToken(saved.token);
+    const fileId = String(req.body?.fileId || '').trim();
+    const listUrl = fileId
+      ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`
+      : 'https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id,name,mimeType)';
+    const response = await fetch(listUrl, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) {
+      await prisma.orgSetting.update({
+        where: { organizationId_key: { organizationId: project.organizationId, key: 'google_drive' } },
+        data: { value: JSON.stringify({ ...saved, healthy: false }) },
+      });
+      return res.status(502).json({ error: `Drive import failed (${response.status}). The connection was marked not healthy. No library file was saved.` });
+    }
+    let name = 'Drive import';
+    let mimeType = response.headers.get('content-type') || 'application/octet-stream';
+    let buffer;
+    if (!fileId) {
+      const listing = await response.json();
+      const first = listing?.files?.[0];
+      if (!first?.id) return res.status(404).json({ error: 'Drive has no file to import.' });
+      const fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${first.id}?alt=media`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!fileRes.ok) {
+        return res.status(502).json({ error: 'Drive file download failed. No library file was saved.' });
+      }
+      name = first.name || name;
+      mimeType = first.mimeType || mimeType;
+      buffer = Buffer.from(await fileRes.arrayBuffer());
+    } else {
+      buffer = Buffer.from(await response.arrayBuffer());
+    }
+    const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+    const full = path.join(__dirname, '../../tmp/studio-renders', `drive-${Date.now()}-${safeName}`);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, buffer);
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        projectId: project.id,
+        name,
+        url: `/api/studio-media/${path.basename(full)}?v=${Date.now()}`,
+        mimeType,
+        assetType: 'file',
+        tags: JSON.stringify(['google-drive']),
+        sizeBytes: buffer.length,
+      },
+    });
+    res.json({ ok: true, asset });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+function sendStorageError(res, err) {
+  res.status(err.status || 500).json({ error: err.message || 'Storage request failed.' });
+}
+
+router.get('/storage/connections', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    res.json(await storageHub.listForOrg(project.organizationId));
+  } catch (e) {
+    sendStorageError(res, e);
+  }
+});
+
+router.post('/storage/connections', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    res.json(await storageHub.saveManual(project.organizationId, req.body || {}));
+  } catch (e) {
+    sendStorageError(res, e);
+  }
+});
+
+router.post('/storage/connections/test', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    res.json(await storageHub.retest(project.organizationId, String(req.body?.id || '')));
+  } catch (e) {
+    sendStorageError(res, e);
+  }
+});
+
+router.post('/storage/connections/disconnect', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    res.json(await storageHub.disconnect(project.organizationId, String(req.body?.id || '')));
+  } catch (e) {
+    sendStorageError(res, e);
+  }
+});
+
+router.post('/storage/connections/default', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    res.json(await storageHub.setDefault(project.organizationId, String(req.body?.id || '')));
+  } catch (e) {
+    sendStorageError(res, e);
+  }
+});
+
+router.post('/storage/oauth/start', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    res.json(await storageHub.startOAuth(project.organizationId, req.body || {}));
+  } catch (e) {
+    sendStorageError(res, e);
+  }
+});
+
+module.exports = router;

@@ -16,12 +16,29 @@ function safeRequireService(moduleName, label) {
 }
 
 function createMockIpc() {
-  const handlers = {};
+  const invokeHandlers = new Map();
+  const handlers = new Proxy({}, {
+    set(target, prop, value) {
+      target[prop] = value;
+      if (typeof prop === 'string') invokeHandlers.set(prop, value);
+      return true;
+    },
+    deleteProperty(target, prop) {
+      delete target[prop];
+      if (typeof prop === 'string') invokeHandlers.delete(prop);
+      return true;
+    },
+  });
   return {
     handlers,
     ipcMain: {
-      handle: (channel, fn) => { handlers[channel] = fn; },
-      removeHandler: (channel) => { delete handlers[channel]; },
+      _invokeHandlers: invokeHandlers,
+      handle(channel, fn) {
+        handlers[channel] = fn;
+      },
+      removeHandler(channel) {
+        delete handlers[channel];
+      },
     },
   };
 }
@@ -47,6 +64,12 @@ function buildApiMetrics(resolveKeys, keys) {
     NewsAPI: status(!!k.newsApiKey),
     SerpAPI: status(!!k.serpApiKey),
     'Social Imperialism SERP': status(!!(k.siSerpBaseUrl || k.siSerpApiKey || k.openSerpBaseUrl || k.openSerpApiKey)),
+    'Antigravity CLI (Primary)': (() => {
+      try {
+        const s = require('./antigravityCliEngine').getAntigravityCliStatusSync();
+        return s.installed && s.enabled ? 'Connected' : 'Fallback to API';
+      } catch { return 'Fallback to API'; }
+    })(),
     'Gemini AI': status(!!k.gemini),
     OpenRouter: status(!!k.openrouter),
     Unsplash: status(!!k.unsplashAccessKey),
@@ -65,6 +88,15 @@ function buildApiMetrics(resolveKeys, keys) {
     MailChimp: status(hasMailchimpKeys(k)),
     'Amazon SES': status(hasSmtpKeys(k)),
     Acumbamail: status(hasAcumbamailKeys(k)),
+    'Imperial Smart Memory': status(!!k.pineconeApiKey),
+    'Local Maps Intelligence': 'Live (native engine)',
+    'Document Vision OCR': 'Live (Hybrid)',
+    'Live Data Gateway': (() => {
+      try {
+        const s = require('./imperialLiveDataGateway').getGatewayConfigSnapshot();
+        return s.configured ? 'Live (Own-Key First)' : 'Local Fallback';
+      } catch { return 'Local Fallback'; }
+    })(),
   };
 }
 
@@ -224,6 +256,27 @@ async function registerAllHandlers(store, deps = {}) {
   const { registerImperialVideoStudioHandlers } = require('./imperialVideoStudio');
   registerImperialVideoStudioHandlers({ ipcMain, generateAI, store });
 
+  const { registerPineconeHandlers } = require('./pineconeMemory');
+  registerPineconeHandlers({ ipcMain, store, resolveKeys });
+
+  const { registerSuperpowersHandlers } = require('./superpowersEngine');
+  registerSuperpowersHandlers({ ipcMain, store, resolveKeys, generateAI });
+
+  const { registerSpecialistAgentsHandlers } = require('./specialistAgentsEngine');
+  registerSpecialistAgentsHandlers({ ipcMain, store, resolveKeys, generateAI });
+
+  const { registerLocalMapsHandlers } = require('./localMapsIntelligence');
+  registerLocalMapsHandlers({ ipcMain, store, resolveKeys, generateAI });
+
+  const { registerVideoDirectorHandlers } = require('./autonomousMediaDirector');
+  registerVideoDirectorHandlers({ ipcMain, store, generateAI });
+
+  const { registerCodeMotionHandlers } = require('./codeMotionExplainerEngine');
+  registerCodeMotionHandlers({ ipcMain, store, generateAI });
+
+  const { registerMultiAccountOrchestrationHandlers } = require('./multiAccountOrchestrationIpc');
+  registerMultiAccountOrchestrationHandlers({ ipcMain, store, generateAI });
+
   // Core index.js handlers
   const { registerCoreHandlers } = require('./coreHandlers');
   registerCoreHandlers({
@@ -274,6 +327,12 @@ async function registerAllHandlers(store, deps = {}) {
 
   const { registerDesignCompositorHandlers } = require('./designCompositor');
   registerDesignCompositorHandlers({ ipcMain, store, generateAI });
+
+  const { registerDocumentVisionOcrHandlers } = require('./documentVisionOcrIpc');
+  registerDocumentVisionOcrHandlers({ ipcMain, store, generateAI });
+
+  const { registerLiveDataGatewayHandlers } = require('./liveDataGatewayIpc');
+  registerLiveDataGatewayHandlers({ ipcMain, store, resolveKeys });
 
   const { registerImageFormatIntelligenceHandlers } = require(path.join(DESKTOP_SERVICES, 'imageFormatIntelligenceIpc'));
   registerImageFormatIntelligenceHandlers({

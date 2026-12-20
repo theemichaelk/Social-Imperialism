@@ -4,7 +4,10 @@ const {
   isAdminEmail,
   getOrgBilling,
   adminSetSubscriptionStatus,
+  adminUpdateOrgSubscription,
+  adminProvisionClientSubscription,
   revokeAllUserSessions,
+  PLAN_CATALOG,
 } = require('../subscriptionAccess');
 
 const router = express.Router();
@@ -142,34 +145,96 @@ router.get('/directory', async (req, res) => {
   }
 });
 
-/** Admin: suspend, revoke, or activate an organization's subscription. */
-router.patch('/subscriptions/:orgId', async (req, res) => {
+/** Admin: provision a brand-new or existing client subscription (e.g. Enterprise / invoice / VIP). */
+router.post('/subscriptions/provision', async (req, res) => {
   try {
-    const { orgId } = req.params;
-    const action = String(req.body?.action || '').toLowerCase();
-    const reason = String(req.body?.reason || '').trim();
-    const revokeSessions = req.body?.revokeSessions !== false;
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const name = String(req.body?.name || '').trim();
+    const planId = String(req.body?.planId || req.body?.plan || 'starter').toLowerCase();
+    const status = String(req.body?.status || 'active').toLowerCase();
+    const note = String(req.body?.note || '').trim();
 
-    const org = await prisma.organization.findUnique({ where: { id: orgId } });
-    if (!org) return res.status(404).json({ error: 'Organization not found' });
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'Valid client email is required' });
+    }
+    if (!PLAN_CATALOG[planId]) {
+      return res.status(400).json({ error: `Invalid plan "${planId}". Choose starter, growth, or enterprise.` });
+    }
 
-    const result = await adminSetSubscriptionStatus(orgId, action, {
-      reason,
+    const result = await adminProvisionClientSubscription({
+      email,
+      name,
+      planId,
+      status,
+      note,
       actorEmail: req.user?.email,
-      revokeSessions,
     });
 
     res.json({
       success: true,
+      user: { id: result.user.id, email: result.user.email, name: result.user.name },
+      org: { id: result.org.id, name: result.org.name, plan: result.org.plan },
+      billing: result.billing,
+      needsPasswordSetup: result.needsPasswordSetup,
+      setupUrl: result.setupUrl,
+    });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Client provisioning failed' });
+  }
+});
+
+/** Admin: update plan tier, status, billing dates, or quick-action suspend/revoke/activate. */
+router.patch('/subscriptions/:orgId', async (req, res) => {
+  try {
+    const { orgId } = req.params;
+    const action = String(req.body?.action || '').toLowerCase();
+    const planId = req.body?.planId || req.body?.plan ? String(req.body.planId || req.body.plan).toLowerCase() : undefined;
+    const status = req.body?.status ? String(req.body.status).toLowerCase() : undefined;
+    const billingEmail = req.body?.billingEmail ? String(req.body.billingEmail).trim() : undefined;
+    const nextBillingDate = req.body?.nextBillingDate || undefined;
+    const extendDays = req.body?.extendDays ? Number(req.body.extendDays) : undefined;
+    const reason = String(req.body?.reason || '').trim();
+    const revokeSessions = req.body?.revokeSessions === true;
+
+    const org = await prisma.organization.findUnique({ where: { id: orgId } });
+    if (!org) return res.status(404).json({ error: 'Organization not found' });
+
+    let result;
+    if (action && ['activate', 'suspend', 'revoke'].includes(action) && !planId && !extendDays && !nextBillingDate && !billingEmail) {
+      result = await adminSetSubscriptionStatus(orgId, action, {
+        reason,
+        actorEmail: req.user?.email,
+        revokeSessions: req.body?.revokeSessions !== false,
+      });
+    } else {
+      const mappedStatus = status || (action === 'activate' ? 'active' : action === 'suspend' ? 'suspended' : action === 'revoke' ? 'canceled' : undefined);
+      result = await adminUpdateOrgSubscription(orgId, {
+        planId,
+        status: mappedStatus,
+        billingEmail,
+        nextBillingDate,
+        extendDays,
+        reason,
+        actorEmail: req.user?.email,
+        revokeSessions,
+      });
+    }
+
+    res.json({
+      success: true,
       orgId,
-      action,
+      action: action || 'update',
       status: result.billing.status,
       sessionsRevoked: result.sessionsRevoked,
       billing: {
         plan: result.billing.plan,
         planName: result.billing.planName,
+        price: result.billing.price,
+        priceLabel: result.billing.priceLabel,
         status: result.billing.status,
         billingEmail: result.billing.billingEmail,
+        nextBillingDate: result.billing.nextBillingDate,
+        limits: result.billing.limits,
       },
     });
   } catch (e) {
@@ -262,6 +327,257 @@ router.get('/traffic/status', async (req, res) => {
     res.json({ success: true, ...getConfigStatus(overrides) });
   } catch (e) {
     res.status(500).json({ error: e.message });
+  }
+});
+
+/** Admin: view live AI provider status (Antigravity CLI Primary, Gemini, OpenRouter, Fal AI) & client sharing settings. */
+router.get('/ai-providers', async (_req, res) => {
+  try {
+    const { getProviderStatus } = require('@si/core/src/imperialGeminiEngine');
+    const { probeAntigravityCli } = require('@si/core/src/antigravityCliEngine');
+    await probeAntigravityCli(false);
+    res.json({ success: true, ...getProviderStatus() });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/** Admin: update Antigravity CLI Primary config + Gemini / OpenRouter / Fal AI keys in .env, runtime memory, and Admin OrgSetting. */
+router.put('/ai-providers', async (req, res) => {
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const { setRuntimeProviderKeys, getProviderStatus } = require('@si/core/src/imperialGeminiEngine');
+    const { setAntigravityCliConfig, probeAntigravityCli } = require('@si/core/src/antigravityCliEngine');
+    const b = req.body || {};
+    const gemini = typeof b.gemini === 'string' && b.gemini.trim() ? b.gemini.trim() : null;
+    const openrouter = typeof b.openrouter === 'string' && b.openrouter.trim() ? b.openrouter.trim() : null;
+    const fal = typeof b.fal === 'string' && b.fal.trim() ? b.fal.trim() : null;
+    const sharedWithClients = typeof b.sharedWithClients === 'boolean' ? b.sharedWithClients : null;
+    const agyPatch = b.antigravityCli && typeof b.antigravityCli === 'object' ? b.antigravityCli : null;
+
+    if (agyPatch) {
+      setAntigravityCliConfig(agyPatch);
+    }
+
+    setRuntimeProviderKeys({
+      ...(gemini ? { gemini } : {}),
+      ...(openrouter ? { openrouter } : {}),
+      ...(fal ? { fal } : {}),
+    });
+
+    const envPath = path.resolve(__dirname, '../../.env');
+    if (fs.existsSync(envPath)) {
+      let raw = fs.readFileSync(envPath, 'utf8');
+      const upsertEnv = (k, v) => {
+        const rx = new RegExp(`^${k}=.*$`, 'm');
+        if (rx.test(raw)) raw = raw.replace(rx, `${k}=${v}`);
+        else raw += `\n${k}=${v}`;
+      };
+      if (gemini) upsertEnv('GEMINI_API_KEY', gemini);
+      if (openrouter) upsertEnv('OPENROUTER_API_KEY', openrouter);
+      if (fal) {
+        upsertEnv('FAL_KEY', fal);
+        upsertEnv('FAL_API_KEY', fal);
+      }
+      if (sharedWithClients !== null) {
+        upsertEnv('PLATFORM_SHARED_AI_KEYS', sharedWithClients ? 'true' : 'false');
+        process.env.PLATFORM_SHARED_AI_KEYS = sharedWithClients ? 'true' : 'false';
+      }
+      if (agyPatch) {
+        if (agyPatch.enabled !== undefined) {
+          upsertEnv('PREFER_ANTIGRAVITY_CLI', agyPatch.enabled ? 'true' : 'false');
+          process.env.PREFER_ANTIGRAVITY_CLI = agyPatch.enabled ? 'true' : 'false';
+        }
+        if (agyPatch.model) {
+          upsertEnv('ANTIGRAVITY_CLI_MODEL', String(agyPatch.model).trim());
+          process.env.ANTIGRAVITY_CLI_MODEL = String(agyPatch.model).trim();
+        }
+        if (agyPatch.effort) {
+          upsertEnv('ANTIGRAVITY_CLI_EFFORT', String(agyPatch.effort).trim());
+          process.env.ANTIGRAVITY_CLI_EFFORT = String(agyPatch.effort).trim();
+        }
+      }
+      fs.writeFileSync(envPath, raw, 'utf8');
+    }
+
+    await probeAntigravityCli(true);
+
+    // Sync into Platform Admin org globalApiKeys so IPC services pick them up immediately
+    const orgId = req.user?.orgId;
+    if (orgId) {
+      const existing = await prisma.orgSetting.findUnique({
+        where: { organizationId_key: { organizationId: orgId, key: 'globalApiKeys' } },
+      }).catch(() => null);
+      let map = {};
+      try { map = existing?.value ? JSON.parse(existing.value) : {}; } catch { map = {}; }
+      if (gemini) map.gemini = gemini;
+      if (openrouter) map.openrouter = openrouter;
+      if (fal) map.falKey = fal;
+      await prisma.orgSetting.upsert({
+        where: { organizationId_key: { organizationId: orgId, key: 'globalApiKeys' } },
+        create: { organizationId: orgId, key: 'globalApiKeys', value: JSON.stringify(map) },
+        update: { value: JSON.stringify(map) },
+      }).catch(() => {});
+    }
+
+    res.json({ success: true, ...getProviderStatus() });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/** Admin: run a live connectivity test against Antigravity CLI Primary, Gemini API, OpenRouter, and Fal AI. */
+router.post('/ai-providers/test', async (_req, res) => {
+  try {
+    const {
+      getGeminiKey,
+      getOpenRouterKey,
+      getFalKey,
+      geminiGenerateText,
+      openRouterGenerateText,
+    } = require('@si/core/src/imperialGeminiEngine');
+    const { antigravityCliGenerateText, probeAntigravityCli } = require('@si/core/src/antigravityCliEngine');
+
+    const results = {};
+
+    // Test Antigravity CLI Headless Primary Engine (`agy --print --output-format json`)
+    const agyStart = Date.now();
+    const agyProbe = await probeAntigravityCli(true);
+    if (!agyProbe.installed) {
+      results.antigravityCli = { ok: false, error: agyProbe.error || 'Antigravity CLI (agy) not installed on PATH', ms: Date.now() - agyStart };
+    } else {
+      const agyRes = await antigravityCliGenerateText({
+        prompt: 'Reply with the single word: CONNECTED',
+        effort: 'low',
+        bypassCircuit: true,
+      });
+      const agyDiag = require('@si/core/src/antigravityCliEngine').getAntigravityCliStatusSync();
+      results.antigravityCli = agyRes?.text
+        ? { ok: true, model: `${agyRes.model} (agy v${agyProbe.version})`, ms: agyRes.latencyMs || (Date.now() - agyStart) }
+        : { ok: false, error: agyDiag.lastError || 'Antigravity CLI did not respond in time', ms: Date.now() - agyStart };
+    }
+
+    // Test Gemini REST API Fallback directly (preferCli: false)
+    const gStart = Date.now();
+    if (!getGeminiKey()) {
+      results.gemini = { ok: false, error: 'Not configured' };
+    } else {
+      const gRes = await geminiGenerateText({ prompt: 'Reply with the single word: CONNECTED', temperature: 0, preferCli: false });
+      results.gemini = gRes && gRes.provider === 'gemini'
+        ? { ok: true, model: gRes.model, ms: Date.now() - gStart }
+        : { ok: false, error: 'Gemini REST API did not respond directly', ms: Date.now() - gStart };
+    }
+
+    // Test OpenRouter
+    const oStart = Date.now();
+    if (!getOpenRouterKey()) {
+      results.openrouter = { ok: false, error: 'Not configured' };
+    } else {
+      const oRes = await openRouterGenerateText({ prompt: 'Reply with the single word: CONNECTED', temperature: 0 });
+      results.openrouter = oRes
+        ? { ok: true, model: oRes.model, ms: Date.now() - oStart }
+        : { ok: false, error: 'OpenRouter did not respond', ms: Date.now() - oStart };
+    }
+
+    // Test Fal AI
+    const fStart = Date.now();
+    const falKey = getFalKey();
+    if (!falKey) {
+      results.fal = { ok: false, error: 'Not configured' };
+    } else {
+      try {
+        const fRes = await fetch('https://queue.fal.run/fal-ai/flux/schnell', {
+          method: 'POST',
+          headers: { Authorization: `Key ${falKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt: 'blue dot', image_size: 'square', num_inference_steps: 1 }),
+        });
+        results.fal = fRes.ok
+          ? { ok: true, model: 'fal-ai/flux/schnell', ms: Date.now() - fStart }
+          : { ok: false, error: `HTTP ${fRes.status}`, ms: Date.now() - fStart };
+      } catch (e) {
+        results.fal = { ok: false, error: e.message, ms: Date.now() - fStart };
+      }
+    }
+
+    res.json({ success: true, results });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/** Admin: view & test Tier-1 Free Stock (Pexels, Pixabay, Unsplash, Flickr) + Tier-2 Gated Kie AI routing keys. */
+router.get('/media-providers', async (_req, res) => {
+  try {
+    const { getMediaRoutingProviderStatus } = require('@si/core/src/autonomousMediaDirector');
+    res.json({ success: true, providers: getMediaRoutingProviderStatus() });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/media-providers/test', async (_req, res) => {
+  try {
+    const { testMediaRoutingProviders } = require('@si/core/src/autonomousMediaDirector');
+    const results = await testMediaRoutingProviders();
+    res.json({ success: true, results });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/** Admin: Social Imperialism Live Data Gateway — Balance, Per-Tenant COGS/Margin Ledger & Plan Caps. */
+router.get('/live-data-gateway', async (req, res) => {
+  try {
+    const { getAdminGatewayLedgerSummary } = require('@si/core/src/imperialLiveDataGateway');
+    const forceRefresh = req.query.forceRefresh === '1' || req.query.forceRefresh === 'true';
+    const summary = await getAdminGatewayLedgerSummary(prisma, { forceRefresh });
+    res.json(summary);
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Failed to load Live Data Gateway ledger' });
+  }
+});
+
+router.put('/live-data-gateway', async (req, res) => {
+  try {
+    const path = require('path');
+    const {
+      savePersistedGatewayConfig,
+      getAdminGatewayLedgerSummary,
+    } = require('@si/core/src/imperialLiveDataGateway');
+    const b = req.body || {};
+    const envPath = path.resolve(__dirname, '../../.env');
+    await savePersistedGatewayConfig(
+      prisma,
+      req.user?.orgId,
+      {
+        ...(typeof b.token === 'string' && b.token.trim() ? { token: b.token.trim() } : {}),
+        ...(typeof b.ownKeysFirst === 'boolean' ? { ownKeysFirst: b.ownKeysFirst } : {}),
+        ...(b.planCaps && typeof b.planCaps === 'object' ? { planCaps: b.planCaps } : {}),
+      },
+      envPath
+    );
+    const summary = await getAdminGatewayLedgerSummary(prisma, { forceRefresh: true });
+    res.json(summary);
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Failed to save Live Data Gateway configuration' });
+  }
+});
+
+router.post('/live-data-gateway/test', async (_req, res) => {
+  try {
+    const { fetchGatewayBalance, getGatewayConfigSnapshot } = require('@si/core/src/imperialLiveDataGateway');
+    const started = Date.now();
+    const balance = await fetchGatewayBalance(true);
+    const config = getGatewayConfigSnapshot();
+    res.json({
+      success: Boolean(config.configured),
+      ms: Date.now() - started,
+      config,
+      balance,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Gateway connectivity test failed' });
   }
 });
 

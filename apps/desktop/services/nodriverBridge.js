@@ -35,23 +35,34 @@ function findPythonExecutable() {
   return null;
 }
 
+let cachedNodriverAvailable = null;
+
 function ensureNodriverInstalled(pythonCmd) {
+  if (cachedNodriverAvailable !== null) return cachedNodriverAvailable;
   try {
     const { execFileSync } = require('child_process');
-    execFileSync(pythonCmd, ['-c', 'import nodriver'], { stdio: 'ignore', timeout: 10000 });
+    execFileSync(pythonCmd, ['-c', 'import nodriver'], { stdio: 'ignore', timeout: 5000 });
+    cachedNodriverAvailable = true;
     return true;
   } catch (e) {
-    try {
-      const { execFileSync } = require('child_process');
-      execFileSync(pythonCmd, ['-m', 'pip', 'install', '-r', REQUIREMENTS], {
-        stdio: 'ignore',
-        timeout: 180000,
-      });
-      execFileSync(pythonCmd, ['-c', 'import nodriver'], { stdio: 'ignore', timeout: 10000 });
-      return true;
-    } catch (installErr) {
-      return false;
+    // Never block the Node event loop with a 180s synchronous pip install unless explicitly opted in
+    if (process.env.AUTO_INSTALL_NODRIVER === '1') {
+      try {
+        const { execFileSync } = require('child_process');
+        execFileSync(pythonCmd, ['-m', 'pip', 'install', '-r', REQUIREMENTS], {
+          stdio: 'ignore',
+          timeout: 180000,
+        });
+        execFileSync(pythonCmd, ['-c', 'import nodriver'], { stdio: 'ignore', timeout: 5000 });
+        cachedNodriverAvailable = true;
+        return true;
+      } catch (installErr) {
+        cachedNodriverAvailable = false;
+        return false;
+      }
     }
+    cachedNodriverAvailable = false;
+    return false;
   }
 }
 
@@ -69,7 +80,10 @@ function startWorker() {
     return workerReady;
   }
 
-  ensureNodriverInstalled(pythonCmd);
+  if (!ensureNodriverInstalled(pythonCmd)) {
+    workerReady = Promise.resolve({ nodriver: false, error: 'nodriver not installed' });
+    return workerReady;
+  }
 
   workerReady = new Promise((resolve) => {
     const args = pythonCmd === 'py' ? ['-3', WORKER_SCRIPT] : [WORKER_SCRIPT];

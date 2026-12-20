@@ -17,6 +17,30 @@ function registerParityHandlers(deps) {
   const { registerBrandGuidelinesHandlers } = require('./services/brandGuidelinesIpc');
   registerBrandGuidelinesHandlers({ ipcMain, store });
 
+  try {
+    const { coreRequire } = require('./coreRequire');
+    const { registerVideoDirectorHandlers } = coreRequire('src/autonomousMediaDirector');
+    const { registerCodeMotionHandlers } = coreRequire('src/codeMotionExplainerEngine');
+    const { registerMultiAccountOrchestrationHandlers } = coreRequire('src/multiAccountOrchestrationIpc');
+    const { registerDocumentVisionOcrHandlers } = coreRequire('src/documentVisionOcrIpc');
+    const desktopBridge = require('./services/desktopIsolationBridge');
+    const desktopOcrBridge = require('./services/desktopOcrBridge');
+    if (typeof registerVideoDirectorHandlers === 'function' && !desktopIpcHandlers['get-video-director-catalog']) {
+      registerVideoDirectorHandlers({ ipcMain, store, generateAI: deps.generateAI });
+    }
+    if (typeof registerCodeMotionHandlers === 'function' && !desktopIpcHandlers['get-code-motion-catalog']) {
+      registerCodeMotionHandlers({ ipcMain, store, generateAI: deps.generateAI });
+    }
+    if (typeof registerMultiAccountOrchestrationHandlers === 'function' && !desktopIpcHandlers['list-isolated-profiles']) {
+      registerMultiAccountOrchestrationHandlers({ ipcMain, store, generateAI: deps.generateAI, desktopBridge });
+    }
+    if (typeof registerDocumentVisionOcrHandlers === 'function' && !desktopIpcHandlers['ocr-engine-status']) {
+      registerDocumentVisionOcrHandlers({ ipcMain, store, generateAI: deps.generateAI, desktopOcrBridge });
+    }
+  } catch (e) {
+    console.warn('[desktop-parity] Code-Motion / Video Director optional registration:', e.message);
+  }
+
   const { runLiveConnectionAudit } = require('./services/connectionProbeService');
   const liveAuditFn = async () => {
     const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));

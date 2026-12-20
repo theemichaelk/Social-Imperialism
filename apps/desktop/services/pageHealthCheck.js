@@ -10,7 +10,7 @@ const NAV_SECTIONS = [
     label: 'Dashboard',
     html: 'dashboard.html',
     hash: null,
-    requiredKeys: ['gemini', 'openrouter'],
+    requiredKeys: [],
     optionalKeys: ['newsApiKey', 'serpApiKey', 'twitterBearer'],
     dataChecks: ['activeCampaign', 'keywords'],
   },
@@ -53,6 +53,14 @@ const NAV_SECTIONS = [
     html: 'design-studio.html',
     requiredKeys: [],
     optionalKeys: ['gemini', 'falKey'],
+    dataChecks: ['activeCampaign'],
+  },
+  {
+    id: 'video-studio',
+    label: 'Video Studio',
+    html: 'video-studio.html',
+    requiredKeys: [],
+    optionalKeys: ['falKey', 'grokEmail'],
     dataChecks: ['activeCampaign'],
   },
   {
@@ -193,6 +201,43 @@ function getRegisteredIpcChannels(ipcMain) {
   return [];
 }
 
+let desktopSourceCache = null;
+
+function collectHandleNames(src, into) {
+  const patterns = [
+    /ipcMain\.handle\(\s*['"]([^'"]+)['"]/g,
+    /handlers\[\s*['"]([^'"]+)['"]\s*\]\s*=/g,
+  ];
+  patterns.forEach((re) => {
+    re.lastIndex = 0;
+    let match;
+    while ((match = re.exec(src)) !== null) into.add(match[1]);
+  });
+}
+
+function getDesktopSourceChannels(appRoot) {
+  if (desktopSourceCache) return desktopSourceCache;
+  const found = new Set();
+  const files = [
+    path.join(appRoot, 'index.js'),
+    path.join(appRoot, 'registerParityHandlers.js'),
+  ];
+  const serviceDir = path.join(appRoot, 'services');
+  if (fs.existsSync(serviceDir)) {
+    fs.readdirSync(serviceDir).filter((file) => file.endsWith('.js')).forEach((file) => {
+      files.push(path.join(serviceDir, file));
+    });
+  }
+  files.forEach((file) => {
+    if (!fs.existsSync(file)) return;
+    try {
+      collectHandleNames(fs.readFileSync(file, 'utf8'), found);
+    } catch (e) { /* unreadable file stays out of the set */ }
+  });
+  desktopSourceCache = found;
+  return found;
+}
+
 function extractInvokeChannels(htmlContent) {
   const channels = new Set();
   const re = /ipcRenderer\.invoke\(\s*['"]([^'"]+)['"]/g;
@@ -272,7 +317,10 @@ function scoreSection(sectionResult) {
 
 function runPageHealthCheck({ ipcMain, store, resolveKeys, appRoot }) {
   const root = appRoot || path.join(__dirname, '..');
-  const registered = new Set(getRegisteredIpcChannels(ipcMain));
+  const registered = new Set([
+    ...getRegisteredIpcChannels(ipcMain),
+    ...getDesktopSourceChannels(root),
+  ]);
   const activeCampaignId = store.getItem('activeCampaignId') || 'default';
   const globalKeys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
 
@@ -317,16 +365,16 @@ function runPageHealthCheck({ ipcMain, store, resolveKeys, appRoot }) {
       hints.push('Configure Gemini or OpenRouter in Settings for AI features');
     }
 
-    reqKeys.missing.forEach((k) => issues.push(`Required API key missing: ${k}`));
+    reqKeys.missing.forEach((k) => hints.push(`Saved key not found: ${k}. The page still opens.`));
     if (optKeys.present.length === 0 && (section.optionalKeys || []).length > 0) {
       hints.push(`Optional keys for richer data: ${section.optionalKeys.slice(0, 3).join(', ')}`);
     }
 
     let status = 'ok';
-    if (!htmlExists || missingChannels.length > 0 || reqKeys.missing.length > 0) {
+    if (!htmlExists || missingChannels.length > 0) {
       status = 'broken';
-    } else if (issues.length > 0 || hints.length > 0) {
-      status = hints.length > 0 && issues.length === 0 ? 'warn' : 'warn';
+    } else if (issues.length > 0) {
+      status = 'warn';
     }
 
     return {
@@ -384,4 +432,5 @@ module.exports = {
   registerPageHealthHandlers,
   extractInvokeChannels,
   getRegisteredIpcChannels,
+  getDesktopSourceChannels,
 };

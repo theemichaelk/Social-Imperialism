@@ -6,11 +6,15 @@ import { PageShell } from '@/components/PageShell';
 import { CampaignOperationsPanel } from '@/components/campaign/CampaignOperationsPanel';
 import { VerifiedNodesPanel } from '@/components/campaign/VerifiedNodesPanel';
 import { OnboardingWiringBanner } from '@/components/OnboardingWiringBanner';
+import { SuperpowersCampaignPanel } from '@/components/SuperpowersCampaignPanel';
+import { GroupRoomApprovalPanel } from '@/components/GroupRoomApprovalPanel';
 
-type Tab = 'campaigns' | 'nodes';
+type Tab = 'campaigns' | 'rooms' | 'superpowers' | 'nodes';
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'campaigns', label: 'Campaigns', hint: 'Edit, pause, schedule' },
+  { id: 'rooms', label: 'Group Rooms & Approvals', hint: 'Multi-account @mention relay & Account-Badged Approval Cards' },
+  { id: 'superpowers', label: 'Imperial Plan & Health', hint: '7-day blueprint & 1-click diagnostics' },
   { id: 'nodes', label: 'Verified Nodes', hint: '15-platform proof tree' },
 ];
 
@@ -23,6 +27,8 @@ function CampaignManagerPageInner() {
   useEffect(() => {
     const t = searchParams.get('tab');
     if (t === 'nodes') setTab('nodes');
+    else if (t === 'rooms') setTab('rooms');
+    else if (t === 'superpowers') setTab('superpowers');
     else if (t === 'campaigns') setTab('campaigns');
   }, [searchParams]);
 
@@ -72,7 +78,15 @@ function CampaignManagerPageInner() {
       </div>
 
       {tab === 'campaigns' ? (
-        <CampaignOperationsPanel onStatsChange={setFocusStats} />
+        <>
+          <CampaignOperationsPanel onStatsChange={setFocusStats} />
+          <GroupRoomApprovalPanel />
+          <SuperpowersCampaignPanel />
+        </>
+      ) : tab === 'rooms' ? (
+        <GroupRoomApprovalPanel />
+      ) : tab === 'superpowers' ? (
+        <SuperpowersCampaignPanel />
       ) : (
         <VerifiedNodesPanel />
       )}

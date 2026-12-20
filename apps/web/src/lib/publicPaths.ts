@@ -1,0 +1,15 @@
+const PUBLIC_PATHS = new Set([
+  '/', '/login', '/subscribe', '/setup-account', '/forgot-password', '/reset-password',
+  '/founder', '/about', '/contact', '/privacy', '/terms', '/download', '/blog',
+  '/oauth/callback', '/billing/success', '/billing/cancel',
+  '/sitemap.html', '/sitemap.xml', '/feed.xml',
+]);
+
+/** Marketing and auth routes that must render verification tags in the first HTML. */
+export function isPublicPath(pathname: string) {
+  const normalized = (pathname || '/').replace(/\/+$/, '') || '/';
+  if (PUBLIC_PATHS.has(normalized)) return true;
+  if (normalized.startsWith('/blog/')) return true;
+  if (normalized.startsWith('/review/') || normalized.startsWith('/bio/')) return true;
+  return false;
+}

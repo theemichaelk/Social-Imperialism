@@ -109,7 +109,8 @@ async function discoverSerpProfileTargets(keyword, keys, platformFilter, limit =
   let serpSearch;
   let isSerpConfigured;
   try {
-    ({ serpSearch, isSerpConfigured } = require(path.join(__dirname, '../../../packages/core/src/serpProvider')));
+    const { coreRequire } = require('../coreRequire');
+    ({ serpSearch, isSerpConfigured } = coreRequire('src/serpProvider'));
   } catch {
     return [];
   }

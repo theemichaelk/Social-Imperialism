@@ -21,6 +21,8 @@ export function PromptVaultPanel({ defaultFeature = 'general', onLoad }: Props) 
   const [msg, setMsg] = useState('');
   const [saving, setSaving] = useState(false);
   const [hideQa, setHideQa] = useState(true);
+  const [semanticHits, setSemanticHits] = useState<Array<{ id: string; sourceId?: string; title?: string; text: string; score: number }>>([]);
+  const [semanticBusy, setSemanticBusy] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -170,6 +172,29 @@ export function PromptVaultPanel({ defaultFeature = 'general', onLoad }: Props) 
     }
   }
 
+  async function searchByIdea() {
+    if (!query.trim()) {
+      setMsg('Type a topic or idea in the search box first');
+      return;
+    }
+    setSemanticBusy(true);
+    setMsg('Searching Prompt Vault by meaning (Imperial Smart Memory)…');
+    try {
+      const res = await invoke<{ success?: boolean; hits?: Array<{ id: string; sourceId?: string; title?: string; text: string; score: number }>; error?: string }>(
+        'search-pinecone-memory',
+        { query: query.trim(), category: 'prompt', topN: 6 },
+      );
+      if (res?.success === false) throw new Error(res.error || 'Smart search failed');
+      const hits = res?.hits || [];
+      setSemanticHits(hits);
+      setMsg(hits.length ? `Found ${hits.length} idea-matched prompt(s) via Imperial Smart Memory` : 'No Smart Memory prompt matches yet — sync in Integrations or save a prompt first.');
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setSemanticBusy(false);
+    }
+  }
+
   async function exportVault() {
     const res = await invoke<{ prompts?: VaultPrompt[]; exportedAt?: string; brandName?: string }>(
       'export-prompt-vault',
@@ -209,6 +234,9 @@ export function PromptVaultPanel({ defaultFeature = 'general', onLoad }: Props) 
           ))}
         </select>
         <button type="button" className="btn" onClick={() => refresh()}>Search</button>
+        <button type="button" className="btn" onClick={searchByIdea} disabled={semanticBusy}>
+          {semanticBusy ? 'Thinking…' : 'Find by Idea'}
+        </button>
         <button type="button" className="btn primary" onClick={createFromKeyword}>Create (keyword)</button>
         <button type="button" className="btn" onClick={newPrompt}>New blank</button>
         <button type="button" className="btn" onClick={exportVault}>Export JSON</button>
@@ -222,6 +250,32 @@ export function PromptVaultPanel({ defaultFeature = 'general', onLoad }: Props) 
       {msg && (
         <div className="card" style={{ marginBottom: 12, borderColor: /failed|error|required|delete/i.test(msg) ? '#f59e0b' : '#10b981' }}>
           <p style={{ margin: 0, fontSize: '0.9rem' }}>{msg}</p>
+        </div>
+      )}
+
+      {semanticHits.length > 0 && (
+        <div className="card" style={{ marginBottom: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <strong>Idea Matches (Imperial Smart Memory)</strong>
+            <button type="button" className="btn" onClick={() => setSemanticHits([])}>Clear</button>
+          </div>
+          <div style={{ display: 'grid', gap: 8 }}>
+            {semanticHits.map((h) => {
+              const matched = prompts.find((p) => p.id === h.sourceId);
+              return (
+                <div key={h.id} className="post-card" style={{ fontSize: '0.84rem', display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center' }}>
+                  <div>
+                    <strong>{h.title || 'Prompt match'}</strong>{' '}
+                    <span style={{ color: '#38bdf8', fontSize: '0.76rem' }}>{Math.round(h.score * 100)}% match</span>
+                    <div style={{ color: '#94a3b8', marginTop: 2 }}>{h.text.slice(0, 180)}{h.text.length > 180 ? '…' : ''}</div>
+                  </div>
+                  {matched && (
+                    <button type="button" className="btn primary" onClick={() => selectPrompt(matched)}>Open</button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

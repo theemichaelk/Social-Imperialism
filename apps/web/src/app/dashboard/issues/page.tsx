@@ -8,6 +8,8 @@ import { checkPlatformAdmin } from '@/lib/adminAccess';
 import { PageShell } from '@/components/PageShell';
 import { DataPanel, LivePulse, MetricTile, SparkRow } from '@/components/DashboardViz';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
+import { FourPhaseDiagnosisPanel } from '@/components/FourPhaseDiagnosisPanel';
+import { AdminIncidentRunbookPanel } from '@/components/AdminIncidentRunbookPanel';
 import { type IssueLedgerEntry, type PlatformIssue } from '@/lib/issueControlPlane';
 
 function severityColor(sev: string) {
@@ -121,7 +123,15 @@ export default function DashboardIssuesPage() {
       <div className="grid grid-3" style={{ marginBottom: '1rem' }}>
         <MetricTile label="Pending Review" value={active.length} sub="Active queue" accent="#f59e0b" />
         <MetricTile label="Ledger Entries" value={ledger.length} sub="Historical audit" accent="#38bdf8" />
-        <MetricTile label="Engine" value="V12" sub="Web-augmented repair" accent="#22c55e" />
+        <MetricTile label="Engine" value="Repair" sub="Web-augmented repair" accent="#22c55e" />
+      </div>
+
+      <div style={{ marginBottom: '1rem' }}>
+        <FourPhaseDiagnosisPanel onCompleted={() => { refresh().catch(() => {}); }} />
+      </div>
+
+      <div style={{ marginBottom: '1rem' }}>
+        <AdminIncidentRunbookPanel />
       </div>
 
       <div className="grid grid-2">

@@ -28,9 +28,19 @@ async function processDuePosts() {
   }
 }
 
+let tickRunning = false;
+
 async function tick() {
-  console.log('[worker] tick', new Date().toISOString());
-  await processDuePosts();
+  if (tickRunning) return;
+  tickRunning = true;
+  try {
+    console.log('[worker] tick', new Date().toISOString());
+    await processDuePosts();
+  } catch (e) {
+    console.error('[worker] tick error:', e?.message || e);
+  } finally {
+    tickRunning = false;
+  }
 }
 
 console.log('[worker] Social Imperialism background worker started');

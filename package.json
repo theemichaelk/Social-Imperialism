@@ -32,6 +32,9 @@
     "dev:mobile-android": "cd apps/mobile-android && gradlew.bat :app:installDebug",
     "dev:mobile": "npm run start:lan --prefix apps/mobile",
     "deploy:mobile": "powershell -ExecutionPolicy Bypass -File apps/mobile/scripts/deploy-mobile.ps1",
+    "test": "node --test tests/core-engines.test.js && node apps/api/_audit-accuracy-check.js",
+    "test:unit": "node --test tests/core-engines.test.js",
+    "test:e2e": "node tests/ui-smoke.spec.js",
     "audit:accuracy": "node apps/api/_audit-accuracy-check.js",
     "audit:desktop": "node apps/desktop/_audit-all-pages.js",
     "audit:desktop-ipc": "node apps/desktop/_ipc-parity-report.js",
@@ -67,7 +70,8 @@
     "si-serp:verify": "node -e \"const p=require('./packages/core/src/serpProvider'); const k={siSerpBaseUrl:process.env.SI_SERP_BASE_URL||'http://127.0.0.1:7000'}; p.getSerpProviderStatusAsync(k).then(s=>console.log(JSON.stringify(s,null,2))).catch(e=>{console.error(e);process.exit(1)})\"",
     "floci:up": "powershell -ExecutionPolicy Bypass -File deploy/floci-up.ps1",
     "floci:bootstrap": "node deploy/floci-bootstrap.js",
-    "floci:down": "docker compose -f deploy/docker-compose.floci.yml down"
+    "floci:down": "docker compose -f deploy/docker-compose.floci.yml down",
+    "pinecone:sync-brain": "node deploy/sync-pinecone-brain.js"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

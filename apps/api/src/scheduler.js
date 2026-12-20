@@ -1,23 +1,45 @@
 /**
- * Background scheduler — auto-search, worker cycle, due scheduled posts.
+ * Background scheduler — auto-search, worker cycle, due scheduled posts, auto-content.
  */
+const path = require('path');
 const { prisma } = require('@si/db');
 const { invoke } = require('@si/core');
+
+// Share frequency parser with desktop so weekly/1h/2h/6h/12h match UI options
+let frequencyToMs;
+try {
+  ({ frequencyToMs } = require(path.join(__dirname, '../../desktop/services/scheduleIntervals')));
+} catch (e) {
+  frequencyToMs = null;
+}
 
 const FREQ_MS = {
   '5m': 5 * 60 * 1000,
   '10m': 10 * 60 * 1000,
+  '15m': 15 * 60 * 1000,
   '30m': 30 * 60 * 1000,
+  '1h': 60 * 60 * 1000,
+  '2h': 2 * 60 * 60 * 1000,
+  '6h': 6 * 60 * 60 * 1000,
+  '12h': 12 * 60 * 60 * 1000,
   hourly: 60 * 60 * 1000,
   daily: 24 * 60 * 60 * 1000,
   weekly: 7 * 24 * 60 * 60 * 1000,
+  monthly: 30 * 24 * 60 * 60 * 1000,
+  realtime: 15 * 60 * 1000,
 };
 
 let timers = [];
 
 function parseFreq(freq, fallback = 24 * 60 * 60 * 1000) {
   if (!freq) return fallback;
-  return FREQ_MS[freq] || fallback;
+  if (typeof frequencyToMs === 'function') {
+    try {
+      const ms = frequencyToMs(freq);
+      if (Number.isFinite(ms) && ms > 0) return ms;
+    } catch (e) { /* fall through */ }
+  }
+  return FREQ_MS[String(freq).trim().toLowerCase()] || fallback;
 }
 
 async function runForAllProjects(channel, args = []) {
@@ -84,7 +106,73 @@ async function tickWorkerAndSearch() {
 }
 
 async function tickDuePosts() {
-  await runForAllProjects('process-due-scheduled-posts', []);
+  const results = await runForAllProjects('process-due-scheduled-posts', []);
+  const published = results.reduce((n, r) => n + (r.data?.published || 0), 0);
+  const failed = results.reduce((n, r) => n + (r.data?.failed || 0), 0);
+  if (published || failed) {
+    console.log(`[scheduler] due posts: published=${published} failed=${failed}`);
+  }
+  return results;
+}
+
+/**
+ * Auto-content / format intelligence on configured frequency (daily, weekly, etc.).
+ * Mirrors desktop workerLoop so SaaS weekly article schedules actually fire.
+ */
+async function tickAutoContent() {
+  const projects = await prisma.project.findMany({ where: { isActive: true } });
+  for (const p of projects) {
+    try {
+      const settings = await invoke({
+        projectId: p.id,
+        organizationId: p.organizationId,
+        channel: 'get-auto-content-settings',
+        args: [],
+      });
+      const rssOn = settings?.enabled && (settings.rssUrls?.length || settings.categoryRouting);
+      const formatOn = settings?.formatIntelligenceEnabled;
+      if (!rssOn && !formatOn) continue;
+
+      // realtime for content generation floors at 15m (matches desktop worker)
+      const rawFreq = settings.frequency || 'daily';
+      const freq = rawFreq === 'realtime' ? '15m' : rawFreq;
+      const last = parseInt(settings.lastRun || settings.autoContentLastRun || 0, 10)
+        || 0;
+      const interval = parseFreq(freq, 24 * 60 * 60 * 1000);
+
+      // process-due always runs separately; content generation respects frequency
+      const status = await invoke({
+        projectId: p.id,
+        organizationId: p.organizationId,
+        channel: 'get-background-run-status',
+        args: [],
+      }).catch(() => null);
+
+      // Always allow if schedule disabled; otherwise respect windows for generation (not for due posts)
+      const allowGen = !status?.settings?.enabled || status?.inWindow || status?.settings?.alwaysPublishScheduledPosts !== false;
+
+      if (!allowGen) continue;
+
+      // Use due-post style check: invoke scheduler when interval elapsed
+      // Store last run on project via a lightweight marker in autoContentSettings when channel returns it
+      const lastRunMs = last || 0;
+      // If channel doesn't expose lastRun, still attempt — run-content-scheduler-now is idempotent via RSS guids
+      const shouldAttempt = !lastRunMs || (Date.now() - lastRunMs >= interval);
+      if (!shouldAttempt) continue;
+
+      const result = await invoke({
+        projectId: p.id,
+        organizationId: p.organizationId,
+        channel: 'run-content-scheduler-now',
+        args: [],
+      });
+      if (result?.processed > 0) {
+        console.log(`[scheduler] auto-content project ${p.id}: processed ${result.processed}`);
+      }
+    } catch (e) {
+      console.warn(`[scheduler] auto-content project ${p.id}:`, e.message);
+    }
+  }
 }
 
 async function tickOnboardingEmails() {
@@ -129,21 +217,26 @@ function startScheduler() {
 
   const workerInterval = parseInt(process.env.SCHEDULER_WORKER_MS || '600000', 10);
   const postsInterval = parseInt(process.env.SCHEDULER_POSTS_MS || '120000', 10);
+  const contentInterval = parseInt(process.env.SCHEDULER_AUTO_CONTENT_MS || '300000', 10);
   const emailInterval = parseInt(process.env.SCHEDULER_ONBOARDING_EMAIL_MS || '300000', 10);
   const selfHealInterval = parseInt(process.env.SCHEDULER_SELF_HEAL_MS || '86400000', 10);
 
   timers.push(setInterval(() => tickWorkerAndSearch().catch(console.error), workerInterval));
   timers.push(setInterval(() => tickDuePosts().catch(console.error), postsInterval));
+  timers.push(setInterval(() => tickAutoContent().catch(console.error), contentInterval));
   timers.push(setInterval(() => tickOnboardingEmails().catch(console.error), emailInterval));
   const dripInterval = parseInt(process.env.SCHEDULER_DRIP_RULES_MS || '86400000', 10);
   timers.push(setInterval(() => tickDripRules().catch(console.error), dripInterval));
   timers.push(setInterval(() => tickDailySelfHeal().catch(console.error), selfHealInterval));
   tickOnboardingEmails().catch(console.error);
+  // Kick due posts shortly after boot so weekly backlog clears without waiting full interval
+  setTimeout(() => tickDuePosts().catch(console.error), 15000);
+  setTimeout(() => tickAutoContent().catch(console.error), 45000);
 
   const selfHealDelay = parseInt(process.env.SCHEDULER_SELF_HEAL_STARTUP_DELAY_MS || '120000', 10);
   setTimeout(() => tickDailySelfHeal().catch(console.error), selfHealDelay);
 
-  console.log(`[scheduler] Started — worker/search every ${workerInterval / 1000}s, due posts every ${postsInterval / 1000}s, nurture emails every ${emailInterval / 1000}s, drip rules every ${dripInterval / 1000}s, self-heal every ${selfHealInterval / 1000}s`);
+  console.log(`[scheduler] Started — worker/search every ${workerInterval / 1000}s, due posts every ${postsInterval / 1000}s, auto-content every ${contentInterval / 1000}s, nurture emails every ${emailInterval / 1000}s, drip rules every ${dripInterval / 1000}s, self-heal every ${selfHealInterval / 1000}s`);
 }
 
 function stopScheduler() {
@@ -151,4 +244,4 @@ function stopScheduler() {
   timers = [];
 }
 
-module.exports = { startScheduler, stopScheduler, tickWorkerAndSearch, tickDuePosts };
+module.exports = { startScheduler, stopScheduler, tickWorkerAndSearch, tickDuePosts, tickAutoContent, parseFreq };

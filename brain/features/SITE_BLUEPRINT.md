@@ -8,7 +8,7 @@
 
 Marketing and public pages self-update from the same sources as the product Brain:
 
-- `apps/web/src/lib/nav.ts` — module routes (28 items → features grid, module count, ticker)
+- `apps/web/src/lib/nav.ts` — module routes (29 items → features grid, module count, ticker)
 - `brain/FEATURES.md` — capability catalog
 - `brain/features/*.md` — per-feature indexes
 - `PRD.md` — product blueprint
@@ -28,7 +28,8 @@ When nav, features, or brain docs change, **do not hand-edit** home page stats �
 | Capability tiles (IPC, Platforms, Modules) | `getSiteCapabilities()` |
 | Features grid | `getAllModuleFeatures()` from `NAV_SECTIONS` |
 | Platforms strip | `getMarketingPlatforms()` |
-| Pricing cards | `BILLING_PLANS` |
+| Pricing cards & live billing | `BILLING_PLANS` (Starter $49/mo · Growth $149/mo · Enterprise Custom, synced with `PLAN_CATALOG` + Stripe/PayPal `/api/billing/*`) |
+| Signal-led Hero Banner | `HomeHeroBanner.tsx` → `components/ui/cold-email-crowd-hero.tsx` + `cold-email-crowd-hero.css` (20 dark-theme characters in `public/peeps/`) |
 | Onboarding steps | `getOnboardingSteps()` |
 | Home ticker | `getTickerItems()` |
 | Founder highlights | `getFounderHighlights()` |

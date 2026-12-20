@@ -157,8 +157,19 @@ SaaS runtime uses campaign-scoped local store; schema above is the cloud backup 
 | Component | Path |
 |-----------|------|
 | Design Studio page | `apps/web/src/app/design-studio/page.tsx` |
-| Compositor panel | `apps/web/src/components/DesignStudioCompositor.tsx` |
-| Grok toolbar | `GrokToolbar` pageId=`design-studio` |
+| AI Creative Arsenal (Notebook Infographic Maker, Brand Social Visuals, Notebook Audio Overview) | `apps/web/src/components/studio/ImperialCreativeArsenalPanel.tsx` |
+| AI Video & Avatar Lab | `apps/web/src/components/studio/ImperialVideoLabPanel.tsx` |
+| Website → 30-Day Branded Campaigns | `apps/web/src/components/studio/WebsiteCampaignWizardPanel.tsx` |
+| Internal 27 Brand-Token Layouts, Pool Curation & Writing Rules (Admin-only, hidden from end-user canvases) | `apps/web/src/components/studio/BrandLayoutStudioPanel.tsx` (hosted inside `/dashboard/admin` → AI Providers & Rules) |
+
+## Studio REST Endpoints (`/api/studio`)
+- `GET /api/studio/ai-arsenal` — Live Gemini, OpenRouter & Fal AI connection readiness
+- `POST /api/studio/creative/brainstorm-and-generate` — Automatic hidden brainstorming from active 27 Brand-Token Layouts + studio visual generation
+- `POST /api/studio/infographic/generate` — Notebook-style Infographic Maker (Gemini research + Brand-Token Vector SVG + AI Poster)
+- `POST /api/studio/notebook-audio/generate` — 2-Host Notebook Audio Overview podcast (Gemini script + Gemini Multi-Speaker TTS WAV)
+- `GET/POST/PATCH/DELETE /api/studio/layouts` — Admin management & custom layout rule creation
+
+See [BRAND_CONTENT_LAYOUT_RULES.md](../rules/BRAND_CONTENT_LAYOUT_RULES.md) for the full 27-layout internal rulebook.
 
 ---
 

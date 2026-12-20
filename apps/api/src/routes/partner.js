@@ -148,7 +148,7 @@ router.post('/guardian/hooks/:hookId', async (req, res) => {
     });
     let cfg = {};
     try { cfg = JSON.parse(cfgRaw?.value || '{}'); } catch { /* ignore */ }
-    if (process.env.NODE_ENV === 'production' && cfg.guardianHookSecret && secret !== cfg.guardianHookSecret) {
+    if (cfg.guardianHookSecret && secret !== cfg.guardianHookSecret) {
       return res.status(401).json({ error: 'Invalid guardian webhook secret' });
     }
 

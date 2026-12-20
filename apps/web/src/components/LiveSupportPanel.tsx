@@ -240,11 +240,11 @@ export function LiveSupportPanel({
     if (!trimmed || loading) return;
 
     const route = resolveSearchRoute(trimmed);
+    const isQuestion = /\?$|\b(how\s+do|how\s+to|what\s+(is|are)|why\s+|can\s+i|does\s+|explain|compare|pricing|plans?|features?|tell\s+me)\b/i.test(trimmed);
+    const explicitNavOnly = (isNavigationRequest(trimmed) || /take\s+me\s+to|open\s+|go\s+to/i.test(trimmed)) && !isQuestion;
     const navAction = resolveNavigationIntent(trimmed, {
       pathname,
-      preferExecute: isNavigationRequest(trimmed)
-        || /take\s+me\s+to|open\s+|go\s+to/i.test(trimmed)
-        || shouldAutoExecuteRoute(trimmed),
+      preferExecute: explicitNavOnly || (!isQuestion && shouldAutoExecuteRoute(trimmed)),
     });
     const userMsg: SupportMessage = { role: 'user', content: trimmed, ts: new Date().toISOString() };
     setMessages((prev) => [...prev, userMsg]);
@@ -512,7 +512,7 @@ export function LiveSupportPanel({
     const navHref = navAction?.href?.split('?')[0];
     const onSamePage = navHref && pathname.replace(/\/$/, '') === navHref;
 
-    if (navAction?.autoExecute && !onSamePage) {
+    if (navAction?.autoExecute && !onSamePage && !isQuestion) {
       const sidebarLabel = displayNavLabel(navAction);
       const t = pushTrace(formatNavigationTraceLabel(sidebarLabel));
       executeLiveSupportAction({ ...navAction, label: sidebarLabel });
@@ -577,58 +577,94 @@ export function LiveSupportPanel({
         }
       }
 
-      let seoIntel = '';
-      if (isSeoRelatedQuery(trimmed)) {
-        const tSeo = pushTrace('SEO Intelligence · live SERP pulse');
-        const brief = await fetchSeoBrief(trimmed, pathname);
-        seoIntel = buildSeoAugmentedContext(brief);
-        completeTrace(tSeo);
-      }
-
+      const wantsSeo = isSeoRelatedQuery(trimmed);
       const wantsImprovement = /improve|betterment|recommend|what\s+should\s+i|audit|optimize/i.test(trimmed);
       const wantsOnboarding = /setup|onboard|brand|wizard|campaign\s+command/i.test(trimmed);
-      let selfHealIntel = '';
-      if (wantsImprovement || seoIntel) {
-        const tHeal = pushTrace('Self-heal · daily recommendations + journal');
-        const status = await fetchSelfHealStatus();
-        selfHealIntel = buildSelfHealAugmentedContext(status);
-        completeTrace(tHeal);
+
+      // Run ALL live context enrichment in PARALLEL with strict timeouts (max ~4.5s total)
+      const tCtx = pushTrace('Imperialism Brain · Blueprint docs + Brand Smart Memory + live status');
+      const withBudget = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+        Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
+
+      const [seoBrief, selfHealStatus, obCtx, masteryStatus, brainRes, memoryRes] = await Promise.all([
+        wantsSeo ? withBudget(fetchSeoBrief(trimmed, pathname), 4500, null) : Promise.resolve(null),
+        (wantsImprovement || wantsSeo) ? withBudget(fetchSelfHealStatus(), 3500, null) : Promise.resolve(null),
+        wantsOnboarding ? withBudget(fetchOnboardingContext(), 3500, null) : Promise.resolve(null),
+        withBudget(fetchCampaignMasteryStatus(), 3000, null),
+        withBudget(
+          invoke<{ success?: boolean; answer?: string; citations?: string[] }>('ask-pinecone-brain', {
+            question: redactSecrets(trimmed),
+            fastContext: true,
+          }),
+          5500,
+          null,
+        ),
+        withBudget(
+          invoke<{ success?: boolean; hits?: Array<{ title?: string; text?: string; category?: string }> }>('search-pinecone-memory', {
+            query: redactSecrets(trimmed),
+            topN: 3,
+          }),
+          3500,
+          null,
+        ),
+      ]);
+      completeTrace(tCtx);
+
+      const seoIntel = seoBrief ? buildSeoAugmentedContext(seoBrief) : '';
+      const selfHealIntel = selfHealStatus ? buildSelfHealAugmentedContext(selfHealStatus) : '';
+      const onboardingIntel = obCtx ? buildOnboardingAugmentedContext(obCtx) : '';
+      const masteryIntel = masteryStatus ? buildMasteryAugmentedContext(masteryStatus) : '';
+
+      let brainGuideNote = '';
+      let brainCitations: string[] = [];
+      if (brainRes?.success && brainRes.answer) {
+        brainGuideNote = `\n\nVERIFIED PRODUCT BLUEPRINTS (.md guidebooks — Imperialism Brain):\n${brainRes.answer.slice(0, 1400)}`;
+        brainCitations = (brainRes.citations || []).slice(0, 3);
+      }
+      if (memoryRes?.success && Array.isArray(memoryRes.hits) && memoryRes.hits.length) {
+        const memLines = memoryRes.hits
+          .map((h) => `- [${h.category || 'brand'}] ${h.title ? `${h.title}: ` : ''}${String(h.text || '').slice(0, 260)}`)
+          .join('\n');
+        brainGuideNote += `\n\nBRAND SMART MEMORY:\n${memLines}`;
       }
 
-      let onboardingIntel = '';
-      if (wantsOnboarding) {
-        const tOb = pushTrace('Onboarding context · module wiring status');
-        const obCtx = await fetchOnboardingContext();
-        onboardingIntel = buildOnboardingAugmentedContext(obCtx);
-        completeTrace(tOb);
-      }
-
-      let masteryIntel = '';
-      const tMasteryCtx = pushTrace('Campaign Mastery progress snapshot');
-      const masteryStatus = await fetchCampaignMasteryStatus();
-      masteryIntel = buildMasteryAugmentedContext(masteryStatus);
-      completeTrace(tMasteryCtx);
-
-      const tAi = pushTrace(seoIntel || selfHealIntel || onboardingIntel || masteryIntel ? 'Authority brief + live context synthesis' : 'Evaluating request with live context');
-      const prompt = buildSupportPrompt(messages, redactSecrets(trimmed), { pathname, seoIntel, selfHealIntel, onboardingIntel, masteryIntel });
-      const reply = await invoke<string>('generate-ai', prompt);
+      const tAi = pushTrace('Gemini synthesis · grounded in verified blueprints');
+      const prompt = buildSupportPrompt(messages, redactSecrets(trimmed), {
+        pathname,
+        seoIntel,
+        selfHealIntel,
+        onboardingIntel,
+        masteryIntel: `${masteryIntel}${brainGuideNote}`,
+      });
+      const reply = await Promise.race([
+        invoke<string>('generate-ai', prompt),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Gemini took too long to reply — please try again.')), 25000)),
+      ]);
       let raw = sanitizeAgentReply(String(reply || '').trim()) || 'Hmm — I did not get a response. Try again or open Integrations to check connections.';
+      if (brainCitations.length) {
+        raw += `\n\n_Sources: ${brainCitations.join(' · ')}_`;
+      }
       completeTrace(tAi);
 
       const directive = parseAgentNavigateDirective(raw);
+      const shouldAutoFollowDirective = Boolean(directive) && (!isQuestion || isNavigationRequest(trimmed));
       if (directive) {
-        const tNav = pushTrace(formatNavigationTraceLabel(directive.label));
-        executeLiveSupportAction(directive);
-        completeTrace(tNav);
+        if (shouldAutoFollowDirective) {
+          const tNav = pushTrace(formatNavigationTraceLabel(directive.label));
+          executeLiveSupportAction(directive);
+          completeTrace(tNav);
+        }
         raw = stripNavigateDirectives(raw);
-      } else if (route) {
+      } else if (route && !isQuestion) {
         executeLiveSupportAction(searchRouteToAction(route, true));
       }
 
       let content = raw;
-      if (directive) {
+      if (directive && shouldAutoFollowDirective) {
         content += `\n\n**${directive.label}** — navigating now.`;
-      } else if (route && !navAction) {
+      } else if (directive) {
+        content += `\n\n_Tip: say **"Take me to ${directive.label}"** anytime to jump straight there._`;
+      } else if (route && !navAction && !isQuestion) {
         content += `\n\n**${route.label}** — opening now.`;
       }
 
@@ -794,14 +830,16 @@ export function LiveSupportPanel({
           disabled={loading}
           title="Drop API sheet, .env, CSV, or config"
         >
-          📎
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+          </svg>
         </button>
         <input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask anything, navigate, or attach keys (📎)…"
-          aria-label="Message Imperialism Brain — ask a question, request navigation, or attach API keys with the paperclip"
+          placeholder="Ask anything, navigate, or attach keys…"
+          aria-label="Message Imperialism Brain — ask a question, request navigation, or attach API keys"
           disabled={loading}
           className="live-support-input"
         />
@@ -819,7 +857,7 @@ export function LiveSupportPanel({
       {!embedded && (
         <p className="live-support-footer">
           <Link href="/support">Open full support workspace</Link>
-          <span className="live-support-drop-hint"> · 📎 attach or drag API keys onto this panel</span>
+          <span className="live-support-drop-hint"> · Attach or drag API keys onto this panel</span>
         </p>
       )}
     </div>

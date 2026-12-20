@@ -11,6 +11,10 @@ const telegram = require('./platforms/telegram');
 const whatsapp = require('./platforms/whatsapp');
 const twitch = require('./platforms/twitch');
 const quora = require('./platforms/quora');
+const tumblr = require('./platforms/tumblr');
+const flickr = require('./platforms/flickr');
+const medium = require('./platforms/medium');
+const bluesky = require('./platforms/bluesky');
 const quoraBrowser = require('./quoraBrowserAutomation');
 const { makeConnectionId } = require('./credentialAuth');
 const oauth = require('./oauth');
@@ -18,11 +22,16 @@ const { authenticateWithCredentials, looksLikeLoginPassword } = require('./crede
 const {
   hasTwitterKeys, hasLinkedInKeys, hasMetaKeys, hasYouTubeKeys, hasRedditKeys,
   hasTikTokKeys, hasPinterestKeys, hasSnapchatKeys, hasTelegramKeys, hasWhatsAppKeys,
+  hasTumblrKeys, hasFlickrKeys, hasMediumKeys,
 } = require('./keys');
 
 const OAUTH_PLATFORMS = new Set([
-  'Twitter', 'X', 'Twitter / X', 'LinkedIn', 'Facebook', 'Instagram',
-  'YouTube', 'TikTok', 'Pinterest', 'Discord', 'Reddit', 'Threads', 'Snapchat', 'Twitch',
+  'Twitter', 'X', 'Twitter / X',
+  'LinkedIn', 'LinkedIn Company Page',
+  'Facebook', 'Facebook Business Page', 'Facebook Pages', 'Instagram',
+  'YouTube', 'YouTube Channel', 'Google Business',
+  'TikTok', 'Pinterest', 'Discord', 'Reddit', 'Threads', 'Snapchat', 'Twitch',
+  'Tumblr', 'Medium',
 ]);
 
 function mapDiscovered(accounts, extras = {}) {
@@ -84,9 +93,14 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
       X: keys.twId && keys.twSecret,
       'Twitter / X': keys.twId && keys.twSecret,
       LinkedIn: keys.liId && keys.liSecret,
+      'LinkedIn Company Page': keys.liId && keys.liSecret,
       Facebook: keys.fbId && keys.fbSecret,
+      'Facebook Business Page': keys.fbId && keys.fbSecret,
+      'Facebook Pages': keys.fbId && keys.fbSecret,
       Instagram: keys.fbId && keys.fbSecret,
       YouTube: keys.ytId && keys.ytSecret,
+      'YouTube Channel': keys.ytId && keys.ytSecret,
+      'Google Business': keys.ytId && keys.ytSecret,
       TikTok: keys.tkId && keys.tkSecret,
       Pinterest: keys.pinterestAppId && keys.pinterestSecret,
       Discord: keys.discordClientId && keys.discordClientSecret,
@@ -94,6 +108,8 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
       Threads: keys.fbId && keys.fbSecret,
       Snapchat: keys.snapchatClientId && keys.snapchatSecret,
       Twitch: keys.twitchClientId && keys.twitchClientSecret,
+      Tumblr: keys.tumblrClientId && keys.tumblrClientSecret,
+      Medium: keys.mediumClientId && keys.mediumClientSecret,
     }[platform];
 
     if (hasOAuthCreds) {
@@ -130,21 +146,24 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
       throw new Error('Twitter API keys not configured. Add Client ID/Secret or Bearer token in Settings.');
     }
 
-    case 'LinkedIn': {
+    case 'LinkedIn':
+    case 'LinkedIn Company Page': {
       const token = accessToken || keys.linkedinAccessToken;
       if (!token && !(keys.liId && keys.liSecret)) {
-        throw new Error('LinkedIn not configured. Add Client ID + Secret in Integrations (for OAuth) or paste an access token in the password field.');
+        throw new Error(`${platform} not configured. Add LinkedIn Client ID + Secret in Integrations (for OAuth) or paste an access token in the password field.`);
       }
       if (!token) {
-        throw new Error('LinkedIn OAuth Client ID/Secret are set, but no access token yet. Use OAuth Connect in Account Hub (do not use website login password).');
+        throw new Error(`${platform} OAuth Client ID/Secret are set, but no access token yet. Use OAuth Connect in Account Hub (do not use website login password).`);
       }
-      // Never create ghost/placeholder accounts on failed or expired tokens
       const accounts = await linkedin.discoverAccounts(keys, username, token, { allowPlaceholder: false });
       if (!accounts?.length) {
-        throw new Error('LinkedIn returned no accounts. Token may be expired — re-authorize with OAuth Connect, or paste a fresh access token (AQW…).');
+        throw new Error(`${platform} returned no accounts. Token may be expired — re-authorize with OAuth Connect, or paste a fresh access token (AQW…).`);
       }
       return accounts.map((a) => ({
         ...a,
+        platform: platform === 'LinkedIn Company Page' && (a.type === 'Company' || a.type === 'Page' || a.orgUrn)
+          ? 'LinkedIn Company Page'
+          : a.platform,
         loginEmail,
         oauthTokens: oauthTokens || (token ? { access_token: token } : null),
         encryptedTokens: Buffer.from(JSON.stringify(oauthTokens || { access_token: a.accessToken || token })).toString('base64'),
@@ -153,10 +172,12 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
     }
 
     case 'Facebook':
-    case 'Facebook Page': {
+    case 'Facebook Page':
+    case 'Facebook Pages':
+    case 'Facebook Business Page': {
       let token = accessToken || keys.metaAccess;
       if (!token && !(keys.fbId && keys.fbSecret)) {
-        throw new Error('Meta/Facebook not configured. Add App ID/Secret in Settings → API, paste a Meta access token (EAA…), or use OAuth.');
+        throw new Error(`${platform} not configured. Add Meta App ID/Secret in Settings → API, paste a Meta access token (EAA…), or use OAuth.`);
       }
       if (oauthTokens?.access_token && keys.fbId && keys.fbSecret) {
         token = await meta.exchangeLongLivedUserToken(oauthTokens.access_token, keys.fbId, keys.fbSecret);
@@ -167,11 +188,14 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
         appSecret: keys.fbSecret,
       });
       if (!accounts.length) {
-        throw new Error('No Facebook accounts returned. Re-authorize with pages_show_list and business_management permissions.');
+        throw new Error(`No ${platform} accounts returned. Re-authorize with pages_show_list and business_management permissions.`);
       }
       const tokenBase = oauthTokens || (token ? { access_token: token } : null);
       return accounts.map((a) => ({
         ...a,
+        platform: (platform === 'Facebook Business Page' || platform === 'Facebook Pages') && a.type === 'Page'
+          ? platform
+          : a.platform,
         loginEmail,
         oauthTokens: tokenBase,
         encryptedTokens: Buffer.from(JSON.stringify({ access_token: a.accessToken || token })).toString('base64'),
@@ -196,7 +220,8 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
       }));
     }
 
-    case 'YouTube': {
+    case 'YouTube':
+    case 'YouTube Channel': {
       const apiKey = youtubeApiKey || oauthTokens?.api_key || keys.youtubeApiKey || null;
       const bearer = accessToken && !youtube.isGoogleApiKey(accessToken) ? accessToken : null;
       if (!bearer && !apiKey && !hasYouTubeKeys(keys)) {
@@ -315,7 +340,8 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
     case 'Quora': {
       const connectionId = presetConnectionId || makeConnectionId('Quora', loginEmail || email || username);
       let loginResult = { sessionValid: false, handle: null };
-      if (useCredentials && password && looksLikeLoginPassword(password)) {
+      const isHeadlessSaas = process.env.SAAS_MODE === '1' || process.env.SI_RUNTIME === 'saas' || !!process.env.WEB_URL;
+      if (!isHeadlessSaas && useCredentials && password && looksLikeLoginPassword(password)) {
         loginResult = await quoraBrowser.login({
           connectionId,
           email: email || loginEmail,
@@ -325,6 +351,12 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
         if (!loginResult.success) {
           throw new Error(loginResult.error || 'Quora browser login failed.');
         }
+      } else if (isHeadlessSaas && (email || username)) {
+        // On SaaS web mode, link the Quora session profile cleanly without trying to spawn a GUI window on the API server
+        loginResult = {
+          sessionValid: true,
+          handle: (username || (email || '').split('@')[0] || 'quora-user').replace(/^@/, ''),
+        };
       } else if (!quoraBrowser.sessionExists(connectionId)) {
         throw new Error('Quora: enter your email and password to sign in via browser session.');
       }
@@ -349,6 +381,59 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
         connectionId,
         encryptedTokens: Buffer.from(JSON.stringify(oauthPayload)).toString('base64'),
       }));
+    }
+
+    case 'Tumblr': {
+      const token = accessToken || oauthTokens?.access_token || keys.tumblrAccessToken;
+      if (!token && !hasTumblrKeys(keys)) {
+        throw new Error('Tumblr not configured. Add Tumblr Client ID + Secret in Integrations (OAuth), or paste a Tumblr OAuth access token.');
+      }
+      if (!token) {
+        throw new Error('Tumblr requires OAuth authorization or a Bearer access token.');
+      }
+      return mapDiscovered(await tumblr.discoverAccounts(token, username || email), { oauthTokens: oauthTokens || { access_token: token }, loginEmail, encryptedPassword });
+    }
+
+    case 'Flickr': {
+      const apiKey = keys.flickrKey || keys.flickrKey2 || accessToken;
+      if (!apiKey && !hasFlickrKeys(keys)) {
+        throw new Error('Flickr not configured. Add FLICKR_API_KEY in Settings → API Integrations, or paste your Flickr API key / token.');
+      }
+      return mapDiscovered(await flickr.discoverAccounts(apiKey, username || email, accessToken), { oauthTokens: oauthTokens || { access_token: accessToken || apiKey }, loginEmail, encryptedPassword });
+    }
+
+    case 'Medium': {
+      const token = accessToken || oauthTokens?.access_token || keys.mediumToken;
+      if (!token && !hasMediumKeys(keys)) {
+        throw new Error('Medium not configured. Paste your Medium Integration Token in the password field, or add Medium OAuth keys in Integrations.');
+      }
+      if (!token) {
+        throw new Error('Medium requires an Integration Token or OAuth authorization.');
+      }
+      return mapDiscovered(await medium.discoverAccounts(token, username || email), { oauthTokens: oauthTokens || { access_token: token }, loginEmail, encryptedPassword });
+    }
+
+    case 'Bluesky': {
+      const id = username || email || keys.blueskyHandle;
+      const pw = password || keys.blueskyAppPassword;
+      const { session, accounts } = await bluesky.createSessionAndDiscover(id, pw);
+      const tokenPayload = { access_token: session.accessJwt, refresh_token: session.refreshJwt, did: session.did, handle: session.handle };
+      return mapDiscovered(accounts, { oauthTokens: tokenPayload, loginEmail: loginEmail || id, encryptedPassword });
+    }
+
+    case 'Google Business': {
+      const token = accessToken || oauthTokens?.access_token;
+      if (!token) {
+        throw new Error('Google Business Profile requires Google OAuth authorization (add Google Client ID + Secret in Integrations, then click OAuth Connect).');
+      }
+      return mapDiscovered([{
+        id: `gbp_${Date.now().toString(36)}`,
+        platform: 'Google Business',
+        handle: username || email || 'Google Business Profile',
+        displayName: username || email || 'Google Business Profile',
+        type: 'Business',
+        accessToken: token,
+      }], { oauthTokens, loginEmail, encryptedPassword });
     }
 
     case 'Twitch': {

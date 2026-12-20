@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
+import ContentDiscoveryPanel from '@/components/suite/ContentDiscoveryPanel';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
 import { BROWSE_LEGACY_TAB_MAP, BROWSE_VIEW_TABS, resolveLegacyTab } from '@/lib/smartTabs';
 import { BROWSE_PLATFORMS } from '@/lib/platforms';
@@ -10,6 +11,7 @@ import { useIntelligence } from '@/hooks/useIntelligence';
 import { FetchProfilesPanel } from '@/components/FetchProfilesPanel';
 import { PostExplorerModal } from '@/components/PostExplorerModal';
 import { BrowsePostsLivePanel } from '@/components/BrowsePostsLivePanel';
+import { SocialEvidencePanel } from '@/components/SocialEvidencePanel';
 import { AccountSelectField } from '@/components/AccountSelectField';
 import { FetchProfileFilters, LANGUAGE_OPTIONS, LOCATION_OPTIONS } from '@/lib/fetchProfiles';
 import { decodeHtmlEntities, toDisplayText } from '@/lib/textUtils';
@@ -472,6 +474,8 @@ export default function BrowsePostsPage() {
 
       <BrowsePostsLivePanel feedCount={filtered.length} feedPosts={filtered} />
 
+      <SocialEvidencePanel source="all" />
+
       <div className="card" style={{ marginBottom: '1rem' }}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <select className="input" value={keyword} onChange={(e) => { setKeyword(e.target.value); setPage(0); }} style={{ maxWidth: 160 }}>
@@ -608,7 +612,7 @@ export default function BrowsePostsPage() {
                 <div>{toDisplayText(p.content).slice(0, 280)}</div>
                 {(p.stats?.likes || p.stats?.comments) ? (
                   <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 4 }}>
-                    ♥ {p.stats.likes ?? 0} · 💬 {p.stats.comments ?? 0}
+                    {p.stats.likes ?? 0} likes · {p.stats.comments ?? 0} comments
                     {p.matchScore ? ` · score ${p.matchScore}` : ''}
                   </div>
                 ) : null}
@@ -684,6 +688,10 @@ export default function BrowsePostsPage() {
         onClose={() => setExplorerPost(null)}
         onDraft={(text) => { setDraft(text); if (explorerPost) setSelected(explorerPost); }}
       />
+
+      <div style={{ marginTop: 22 }}>
+        <ContentDiscoveryPanel />
+      </div>
     </div>
   );
 }

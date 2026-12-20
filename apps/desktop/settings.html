@@ -242,6 +242,7 @@ button.danger:hover { background: rgba(239, 68, 68, 0.1); border-color: #ef4444;
       <button class="secondary" id="btn-pricing" onclick="switchSettingsView('pricingView')"><i class="fas fa-credit-card"></i> Billing</button>
       <button class="secondary" id="btn-tutorials" onclick="switchSettingsView('tutorialView')"><i class="fas fa-graduation-cap"></i> Tutorials</button>
       <button class="secondary" id="btn-system-health" onclick="switchSettingsView('systemHealthView')"><i class="fas fa-heartbeat"></i> Health</button>
+      <button class="secondary" id="btn-google-drive" onclick="openWebsiteDrive()"><i class="fab fa-google-drive"></i> Google Drive</button>
     </div>
 
     <!-- Campaign Selection View -->
@@ -1944,6 +1945,15 @@ document.getElementById('detailSchedulePostBtn')?.addEventListener('click', asyn
   loadCampaignDetail(managingCampaignId);
 });
 
+function openWebsiteDrive() {
+  try {
+    const { openSaasModule } = require('./sidebar-nav');
+    openSaasModule('/settings');
+  } catch (e) {
+    console.warn('Drive settings open failed:', e.message);
+  }
+}
+
 function switchSettingsView(viewId) {
     const views = ['campaignListView', 'campaignDetailView', 'pricingView', 'tutorialView', 'grokView', 'playbooksView', 'trafficHealthView', 'intelligenceView', 'apiKeysView', 'systemHealthView', 'campaignEditView'];
     views.forEach(v => {
@@ -2904,5 +2914,6 @@ if (location.hash === '#system-health') {
   switchSettingsView('systemHealthView');
 }
 </script>
+<script src="js/desktop-isolation-ui.js"></script>
 </body>
 </html>

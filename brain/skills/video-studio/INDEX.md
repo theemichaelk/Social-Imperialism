@@ -56,7 +56,7 @@ Reuses `grok-imagine`, SEO intel, campaign mastery, design compositor, prompt va
 | For Specific Audiences | teachers, dev advocates, indie hackers, content creators |
 | Tips | `pv_skill_video_tips_better_results` — charts, duration, audience, zero-key, anime |
 | How OM works | `pv_skill_video_arch_*` — agent-first flow, repo map, three-layer knowledge |
-| Supported providers | `pv_skill_video_providers_*` — full README tables + setup order (`docs/PROVIDERS.md`) |
+| Supported providers | `pv_skill_video_providers_*` — full README tables + setup order (`vendor/OpenMontage/docs/PROVIDERS.md`) |
 | Style system | `pv_skill_video_style_playbooks` — clean-professional, flat-motion, ghibli |
 | Platform profiles | `pv_skill_video_platform_output_profiles` — 8 render targets (9:16, 16:9, 1:1, 21:9) |
 | Production governance | `pv_skill_video_production_governance` — gates, audit trail, budget controls |

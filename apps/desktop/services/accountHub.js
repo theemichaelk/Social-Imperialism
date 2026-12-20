@@ -11,6 +11,10 @@ const {
   hasTelegramKeys,
   hasWhatsAppKeys,
   hasTwitchKeys,
+  hasTumblrKeys,
+  hasFlickrKeys,
+  hasMediumKeys,
+  hasBlueskyKeys,
 } = require('./keys');
 const { buildIntelligenceProfile } = require('./intelligenceProfile');
 const { usesOAuth } = require('./accountDiscovery');
@@ -23,11 +27,15 @@ function platformKeyStatus(keys) {
   return {
     Twitter: hasTwitterKeys(keys),
     LinkedIn: hasLinkedInKeys(keys) || !!keys.linkedinAccessToken,
+    'LinkedIn Company Page': hasLinkedInKeys(keys) || !!keys.linkedinAccessToken,
     Facebook: hasMetaKeys(keys),
+    'Facebook Business Page': hasMetaKeys(keys),
+    'Facebook Pages': hasMetaKeys(keys),
     Instagram: hasMetaKeys(keys),
     YouTube: hasYouTubeKeys(keys),
+    'YouTube Channel': hasYouTubeKeys(keys),
+    'Google Business': !!(keys.ytId && keys.ytSecret),
     Reddit: hasRedditKeys(keys),
-    // Only true when real credentials exist (do not force-green)
     TikTok: hasTikTokKeys(keys),
     Discord: !!(keys.discordClientId && keys.discordClientSecret) || !!keys.discordBotToken,
     Pinterest: hasPinterestKeys(keys),
@@ -37,6 +45,10 @@ function platformKeyStatus(keys) {
     Snapchat: hasSnapchatKeys(keys),
     Quora: true, // browser-session path always available
     Twitch: hasTwitchKeys(keys),
+    Tumblr: hasTumblrKeys(keys),
+    Flickr: hasFlickrKeys(keys),
+    Medium: hasMediumKeys(keys),
+    Bluesky: true, // native ATProto App Password always available
   };
 }
 
@@ -45,9 +57,14 @@ function platformOAuthReady(keys) {
   return {
     Twitter: !!(keys.twId && keys.twSecret),
     LinkedIn: !!(keys.liId && keys.liSecret),
+    'LinkedIn Company Page': !!(keys.liId && keys.liSecret),
     Facebook: !!(keys.fbId && keys.fbSecret),
+    'Facebook Business Page': !!(keys.fbId && keys.fbSecret),
+    'Facebook Pages': !!(keys.fbId && keys.fbSecret),
     Instagram: !!(keys.fbId && keys.fbSecret),
     YouTube: !!(keys.ytId && keys.ytSecret),
+    'YouTube Channel': !!(keys.ytId && keys.ytSecret),
+    'Google Business': !!(keys.ytId && keys.ytSecret),
     Reddit: !!(keys.rdId && keys.rdSecret),
     TikTok: !!(keys.tkId && keys.tkSecret),
     Discord: !!(keys.discordClientId && keys.discordClientSecret),
@@ -55,6 +72,10 @@ function platformOAuthReady(keys) {
     Threads: !!(keys.fbId && keys.fbSecret),
     Snapchat: !!(keys.snapchatClientId && keys.snapchatSecret),
     Twitch: !!(keys.twitchClientId && keys.twitchClientSecret),
+    Tumblr: !!(keys.tumblrClientId && keys.tumblrClientSecret),
+    Medium: !!(keys.mediumClientId && keys.mediumClientSecret),
+    Flickr: false,
+    Bluesky: false,
     Telegram: false,
     WhatsApp: false,
     Quora: false,
@@ -82,7 +103,13 @@ function getAccountHubStatus(store) {
     platformKeys,
     oauthReady,
     hasAnyKeys: configured > 0,
-    oauthPlatforms: ['Twitter', 'LinkedIn', 'Facebook', 'Instagram', 'YouTube', 'Reddit', 'TikTok', 'Discord', 'Pinterest', 'Threads', 'Snapchat', 'Twitch'],
+    oauthPlatforms: [
+      'Twitter', 'LinkedIn', 'LinkedIn Company Page',
+      'Facebook', 'Facebook Business Page', 'Facebook Pages', 'Instagram',
+      'YouTube', 'YouTube Channel', 'Google Business',
+      'Reddit', 'TikTok', 'Discord', 'Pinterest', 'Threads', 'Snapchat', 'Twitch',
+      'Tumblr', 'Medium',
+    ],
     connectHints: {
       LinkedIn: oauthReady.LinkedIn
         ? 'Enter your LinkedIn email (optional) and click Connect — your browser opens, details are filled when possible, then we pull every profile & company page.'
@@ -150,12 +177,17 @@ function canConnectPlatform(platform, keys) {
   if (platform === 'Pinterest') return { ok: true, method: hasPinterestKeys(keys) ? 'oauth' : 'token' };
   if (platform === 'Snapchat') return { ok: true, method: hasSnapchatKeys(keys) ? 'oauth' : 'token' };
   if (platform === 'Twitch') return { ok: true, method: hasTwitchKeys(keys) ? 'oauth' : 'token' };
+  if (platform === 'Tumblr') return { ok: true, method: hasTumblrKeys(keys) ? 'oauth' : 'token' };
+  if (platform === 'Flickr') return { ok: true, method: 'token' };
+  if (platform === 'Medium') return { ok: true, method: (keys.mediumClientId && keys.mediumClientSecret) ? 'oauth' : 'token' };
+  if (platform === 'Bluesky') return { ok: true, method: 'app_password' };
+  if (platform === 'Google Business') return { ok: true, method: 'oauth' };
   if (platform === 'Quora') return { ok: true, method: 'browser' };
 
   const status = platformKeyStatus(keys);
   if (status[platform]) return { ok: true, method: usesOAuth(platform) ? 'oauth' : 'api' };
-  if (platform === 'LinkedIn' && keys.linkedinAccessToken) return { ok: true, method: 'token' };
-  if ((platform === 'Facebook' || platform === 'Instagram' || platform === 'Threads') && keys.metaAccess) {
+  if ((platform === 'LinkedIn' || platform === 'LinkedIn Company Page') && keys.linkedinAccessToken) return { ok: true, method: 'token' };
+  if (['Facebook', 'Facebook Business Page', 'Facebook Pages', 'Instagram', 'Threads'].includes(platform) && keys.metaAccess) {
     return { ok: true, method: 'token' };
   }
   if (platform === 'YouTube' && keys.youtubeApiKey) return { ok: true, method: 'api_key' };

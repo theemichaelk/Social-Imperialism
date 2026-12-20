@@ -1,6 +1,7 @@
 const { withTimeout } = require('./asyncUtils');
-const { summarizeEngageability } = require('../../../packages/core/src/postEngageability');
-const { decodeHtmlEntities } = require('../../../packages/core/src/textUtils');
+const { coreRequire } = require('../coreRequire');
+const { summarizeEngageability } = coreRequire('src/postEngageability');
+const { decodeHtmlEntities } = coreRequire('src/textUtils');
 
 function registerBrowsePostsHandlers({ ipcMain, store, resolveKeys, buildApiMetrics, fetchTrendingTopics }) {
   const channels = ['get-browse-posts-live'];

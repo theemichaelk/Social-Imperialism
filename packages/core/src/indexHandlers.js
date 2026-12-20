@@ -333,7 +333,10 @@ function registerIndexHandlers(deps) {
       formatIntelligenceEnabled: false, formatTemplateIds: [], formatKeywords: [],
       formatKeywordSource: 'both', formatPostsPerRun: 1, formatGenerateImages: true,
     };
-    try { return { ...defaults, ...JSON.parse(store.getItem('autoContentSettings') || '{}') }; } catch (e) { return defaults; }
+    let settings = defaults;
+    try { settings = { ...defaults, ...JSON.parse(store.getItem('autoContentSettings') || '{}') }; } catch (e) { /* defaults */ }
+    const lastRun = parseInt(store.getItem('autoContentLastRun') || '0', 10) || 0;
+    return { ...settings, lastRun, autoContentLastRun: lastRun };
   });
   ipcMain.handle('save-auto-content-settings', (event, settings) => {
     store.setItem('autoContentSettings', JSON.stringify(settings || {}));

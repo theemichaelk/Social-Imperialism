@@ -7,14 +7,20 @@ const quora = require('./platforms/quora');
 const nodriverBridge = require('./nodriverBridge');
 
 async function launchHeadlessStealthPage(userAgent = SEARCH_UA) {
-  const ready = await nodriverBridge.isReady();
-  if (!ready) return null;
   try {
-    const { browser, page } = await nodriverBridge.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled'],
-      defaultViewport: { width: 1280, height: 900 },
-    });
+    const ready = await Promise.race([
+      nodriverBridge.isReady(),
+      new Promise((r) => setTimeout(() => r(false), 5000)),
+    ]);
+    if (!ready) return null;
+    const { browser, page } = await Promise.race([
+      nodriverBridge.launch({
+        headless: true,
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled'],
+        defaultViewport: { width: 1280, height: 900 },
+      }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('nodriver launch timeout')), 10000)),
+    ]);
     await page.setUserAgent(userAgent);
     return { browser, page };
   } catch (e) {
@@ -220,8 +226,8 @@ function applyMetricsToEntry(entry, data) {
 async function scrapeQuestionMetrics(url, page = null) {
   if (page) {
     try {
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 35000 });
-      await new Promise((r) => setTimeout(r, 1200));
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 9000 });
+      await new Promise((r) => setTimeout(r, 800));
       const data = await page.evaluate(METRICS_PAGE_SCRIPT);
       return {
         title: data.title,
@@ -270,8 +276,11 @@ async function enrichQuestionsBatch(entries, maxEnrich = DEFAULT_ENRICH_MAX) {
   const launched = await launchHeadlessStealthPage(SEARCH_UA);
   if (!launched) return entries;
   const { browser, page } = launched;
+  const startedAt = Date.now();
+  const ENRICH_BUDGET_MS = 14000;
   try {
     for (const entry of targets) {
+      if (Date.now() - startedAt > ENRICH_BUDGET_MS) break;
       try {
         const data = await scrapeQuestionMetrics(entry.url, page);
         applyMetricsToEntry(entry, data ? {
@@ -384,9 +393,9 @@ async function scrapeViaBraveBrowser(keyword, limit = 20, queryOverride = null) 
   try {
     await page.goto(`https://search.brave.com/search?q=${encodeURIComponent(query)}`, {
       waitUntil: 'domcontentloaded',
-      timeout: 45000,
+      timeout: 12000,
     });
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, 1200));
     const html = await page.content();
     await browser.close();
     return extractQuoraItemsFromHtml(html, limit);
@@ -400,23 +409,29 @@ async function scrapeViaBraveBrowser(keyword, limit = 20, queryOverride = null) 
 async function searchQuoraQuestions(keyword, limit = 25) {
   const seen = new Set();
   const items = [];
-
-  const providers = [
-    () => scrapeViaBraveSearch(keyword, limit),
-    () => scrapeViaBraveBrowser(keyword, limit),
-    () => scrapeViaMojeekSearch(keyword, limit),
-    () => scrapeViaBraveBrowser(keyword, limit, `${keyword} quora`),
-  ];
-
-  for (const provider of providers) {
-    if (items.length >= limit) break;
-    const hits = await provider();
-    for (const hit of hits) {
+  const collect = (hits) => {
+    for (const hit of (hits || [])) {
       if (items.length >= limit) break;
-      if (seen.has(hit.url)) continue;
+      if (!hit?.url || seen.has(hit.url)) continue;
       seen.add(hit.url);
       items.push(hit);
     }
+  };
+
+  // Run fast HTTP search providers in parallel first
+  const fastResults = await Promise.allSettled([
+    scrapeViaBraveSearch(keyword, limit, { allowBrowserFallback: false }),
+    scrapeViaMojeekSearch(keyword, limit, { allowBrowserFallback: false }),
+    scrapeViaDuckDuckGo(keyword, limit),
+  ]);
+  for (const r of fastResults) {
+    if (r.status === 'fulfilled') collect(r.value);
+  }
+
+  // Only invoke a single bounded headless browser lookup if fast HTTP returned too few results
+  if (items.length < Math.min(limit, 5)) {
+    const browserHits = await scrapeViaBraveBrowser(keyword, limit);
+    collect(browserHits);
   }
 
   return items;
@@ -468,7 +483,7 @@ async function scrapeViaMojeekBrowser(keyword, limit = 20) {
   }
 }
 
-async function scrapeViaMojeekSearch(keyword, limit = 20) {
+async function scrapeViaMojeekSearch(keyword, limit = 20, { allowBrowserFallback = true } = {}) {
   try {
     const res = await axios.get('https://www.mojeek.com/search', {
       params: { q: `site:quora.com ${keyword}` },
@@ -477,17 +492,17 @@ async function scrapeViaMojeekSearch(keyword, limit = 20) {
         Accept: 'text/html',
         'Accept-Language': 'en-US,en;q=0.9',
       },
-      timeout: 25000,
+      timeout: 10000,
     });
     const items = parseMojeekHtml(String(res.data || ''), limit);
     if (items.length) return items;
   } catch (e) {
     console.warn('Quora Mojeek search:', e.message);
   }
-  return scrapeViaMojeekBrowser(keyword, limit);
+  return allowBrowserFallback ? scrapeViaMojeekBrowser(keyword, limit) : [];
 }
 
-async function scrapeViaBraveSearch(keyword, limit = 20) {
+async function scrapeViaBraveSearch(keyword, limit = 20, { allowBrowserFallback = true } = {}) {
   const query = `site:quora.com ${keyword}`;
   try {
     const res = await axios.get('https://search.brave.com/search', {
@@ -497,7 +512,7 @@ async function scrapeViaBraveSearch(keyword, limit = 20) {
         Accept: 'text/html',
         'Accept-Language': 'en-US,en;q=0.9',
       },
-      timeout: 25000,
+      timeout: 10000,
       validateStatus: (status) => status < 500,
     });
     if (res.status === 200) {
@@ -508,7 +523,7 @@ async function scrapeViaBraveSearch(keyword, limit = 20) {
   } catch (e) {
     console.warn('Quora Brave search:', e.message);
   }
-  return scrapeViaBraveBrowser(keyword, limit, query);
+  return allowBrowserFallback ? scrapeViaBraveBrowser(keyword, limit, query) : [];
 }
 
 async function scrapeViaDuckDuckGo(keyword, limit = 20) {
@@ -519,7 +534,7 @@ async function scrapeViaDuckDuckGo(keyword, limit = 20) {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         Accept: 'text/html',
       },
-      timeout: 25000,
+      timeout: 10000,
     });
     const html = String(res.data || '');
     const items = [];
@@ -594,7 +609,7 @@ async function scrapeQuestions(keyword, keys, options = {}) {
           api_key: keys.serpApiKey,
           num: Math.min(limit, 20),
         },
-        timeout: 25000,
+        timeout: 12000,
       });
       const organic = res.data?.organic_results || [];
       for (let i = 0; i < organic.length; i++) {

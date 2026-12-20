@@ -8,29 +8,42 @@ const { linkAllDiscoveredAccounts } = require('./accountAutomation');
 const { encryptCredential, looksLikeLoginPassword, wantsYouTubeGoogleSignIn } = require('./credentialAuth');
 
 const OAUTH_PLATFORMS = new Set([
-  'Twitter', 'X', 'Twitter / X', 'LinkedIn', 'Facebook', 'Instagram',
-  'YouTube', 'TikTok', 'Pinterest', 'Discord', 'Reddit', 'Threads', 'Snapchat', 'Twitch',
+  'Twitter', 'X', 'Twitter / X',
+  'LinkedIn', 'LinkedIn Company Page',
+  'Facebook', 'Facebook Business Page', 'Facebook Pages', 'Instagram',
+  'YouTube', 'YouTube Channel', 'Google Business',
+  'TikTok', 'Pinterest', 'Discord', 'Reddit', 'Threads', 'Snapchat', 'Twitch',
+  'Tumblr', 'Medium',
 ]);
 
-const TOKEN_ONLY_PLATFORMS = new Set(['Telegram', 'WhatsApp']);
+const TOKEN_ONLY_PLATFORMS = new Set(['Telegram', 'WhatsApp', 'Bluesky', 'Flickr']);
 
 const CONNECT_HINTS = {
-  Twitter: 'X does not use email/password here. Add Client ID + Secret in Settings → API, then use the OAuth tab to sign in with your @handle.',
-  X: 'X does not use email/password here. Add Client ID + Secret in Settings → API, then use the OAuth tab to sign in with your @handle.',
-  'Twitter / X': 'X does not use email/password here. Add Client ID + Secret in Settings → API, then use the OAuth tab to sign in with your @handle.',
-  TikTok: 'Settings > API: TikTok Client Key/Secret, then OAuth tab.',
-  Pinterest: 'Settings > API: Pinterest App ID/Secret, then OAuth tab.',
-  Snapchat: 'Settings > API: Snapchat Client ID/Secret, then OAuth tab.',
+  Twitter: 'Add X Client ID + Secret in Settings → API for OAuth, or paste access token / save login for browser connect.',
+  X: 'Add X Client ID + Secret in Settings → API for OAuth, or paste access token / save login for browser connect.',
+  'Twitter / X': 'Add X Client ID + Secret in Settings → API for OAuth, or paste access token / save login for browser connect.',
+  TikTok: 'Settings → API: TikTok Client Key/Secret for OAuth, or email + password for browser connect.',
+  Pinterest: 'Settings → API: Pinterest App ID/Secret for OAuth, or email + password for browser connect.',
+  Snapchat: 'Settings → API: Snapchat Client ID/Secret for OAuth, or email + password for browser connect.',
   Telegram: 'Password = @BotFather bot token. Username = @channel or chat ID (optional).',
-  WhatsApp: 'Email = Phone Number ID. Password = Meta Business Access Token.',
-  Facebook: 'Settings > API: Meta App ID/Secret, or paste access token as password.',
-  Instagram: 'Uses Meta app credentials — connect via OAuth.',
-  Threads: 'Uses Meta app credentials — connect via OAuth.',
-  Twitch: 'Settings > API: Twitch Client ID/Secret, then OAuth tab. Redirect URI: social-imperialism://oauth-callback',
-  YouTube: 'Credentials tab: enter your Google email + password to sign in and pull every channel on that account. Add redirect URI http://127.0.0.1:42813/oauth/callback in Google Cloud and add yourself as a test user.',
-  Quora: 'Username = Quora profile handle. SerpAPI key in Settings enables Q&A discovery. Answers queue to Content Hub for copy/post.',
-  Reddit: 'Add redirect URI http://127.0.0.1:42813/oauth/callback in your Reddit app (reddit.com/prefs/apps), then use OAuth tab here.',
-  LinkedIn: 'OAuth: add LinkedIn Client ID + Secret in Integrations, then OAuth Connect. Token path: paste access token (AQW…) as password — not your LinkedIn website password.',
+  WhatsApp: 'Email = Phone Number ID. Password = Meta Business Access Token (EAA…).',
+  Facebook: 'Settings → API: Meta App ID/Secret for OAuth, or paste Meta access token (EAA…), or email + password.',
+  'Facebook Business Page': 'Meta App ID/Secret via OAuth pulls Business Suite pages, or paste Meta Business token (EAA…), or save login.',
+  'Facebook Pages': 'Meta App ID/Secret via OAuth pulls all managed Facebook Pages, or paste Meta Page token (EAA…), or save login.',
+  Instagram: 'Connects via Meta Business Login (Graph v21.0) with Meta App ID/Secret, or paste Meta access token (EAA…), or save login.',
+  Threads: 'Uses Meta/Threads app credentials via OAuth (graph.threads.net), or paste token / save login.',
+  Twitch: 'Settings → API: Twitch Client ID/Secret for OAuth, or email + password for browser connect.',
+  YouTube: 'Google OAuth pulls every YouTube Channel on your Google account, or paste a Google API key + @handle.',
+  'YouTube Channel': 'Google OAuth pulls every YouTube Channel on your Google account, or paste a Google API key + @handle.',
+  'Google Business': 'Google OAuth (business.manage) pulls Google Business Profile locations, or save login for browser connect.',
+  Quora: 'Enter Quora email + password to link your Q&A session. Answers queue cleanly for publishing.',
+  Reddit: 'Add Reddit Client ID + Secret in Integrations for OAuth or username + password grant.',
+  LinkedIn: 'LinkedIn OAuth (Client ID + Secret) pulls your profile + company pages, or paste AQW… token / save login.',
+  'LinkedIn Company Page': 'LinkedIn OAuth (Organization Admin scope) pulls all LinkedIn Company Pages you manage, or paste AQW… token.',
+  Tumblr: 'Tumblr OAuth 2.0 pulls all Tumblr blogs on your account, or paste a Tumblr Bearer token / save login.',
+  Flickr: 'Enter your Flickr username or email + Flickr API key / token (or save FLICKR_API_KEY in Integrations).',
+  Medium: 'Paste your Medium Integration Token (from Medium → Settings → Security & Apps) to pull your profile & publications, or use OAuth.',
+  Bluesky: 'Enter your Bluesky handle (e.g. brand.bsky.social) + App Password from Bluesky Settings → App Passwords.',
 };
 
 function validateConnectInput(platform, { email, password, username, method }, keys = {}) {
@@ -212,9 +225,14 @@ function testKeyResolution(globalKeys) {
   const checks = {
     Twitter: !!(keys.twId && keys.twSecret) || !!keys.twBearer,
     LinkedIn: !!(keys.liId && keys.liSecret) || !!keys.linkedinAccessToken,
+    'LinkedIn Company Page': !!(keys.liId && keys.liSecret) || !!keys.linkedinAccessToken,
     Facebook: !!(keys.fbId && keys.fbSecret) || !!keys.metaAccess,
+    'Facebook Business Page': !!(keys.fbId && keys.fbSecret) || !!keys.metaAccess,
+    'Facebook Pages': !!(keys.fbId && keys.fbSecret) || !!keys.metaAccess,
     Instagram: !!(keys.fbId && keys.fbSecret) || !!keys.metaAccess,
     YouTube: !!(keys.ytId && keys.ytSecret) || !!keys.youtubeApiKey,
+    'YouTube Channel': !!(keys.ytId && keys.ytSecret) || !!keys.youtubeApiKey,
+    'Google Business': !!(keys.ytId && keys.ytSecret),
     Reddit: !!(keys.rdId && keys.rdSecret),
     TikTok: !!(keys.tkId && keys.tkSecret),
     Pinterest: !!(keys.pinterestAppId && keys.pinterestSecret),
@@ -224,6 +242,10 @@ function testKeyResolution(globalKeys) {
     WhatsApp: !!(keys.whatsappAccessToken && keys.whatsappPhoneNumberId) || !!keys.metaAccess,
     Threads: !!(keys.fbId && keys.fbSecret) || !!keys.metaAccess,
     Twitch: !!(keys.twitchClientId && keys.twitchClientSecret),
+    Tumblr: !!(keys.tumblrClientId && keys.tumblrClientSecret) || !!keys.tumblrAccessToken,
+    Flickr: !!(keys.flickrKey || keys.flickrKey2),
+    Medium: !!keys.mediumToken || !!(keys.mediumClientId && keys.mediumClientSecret),
+    Bluesky: true,
     Quora: true,
   };
   return { keys, checks };

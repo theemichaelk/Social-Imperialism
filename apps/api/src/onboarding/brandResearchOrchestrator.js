@@ -403,7 +403,7 @@ async function researchBrandFromDomain(projectId, organizationId, input = {}) {
       args: [brand],
     });
     const rawKw = Array.isArray(kw) ? kw : (kw?.keywords || []);
-    const { normalizeKeywordTerms } = require('../../../apps/desktop/services/keywordResearch');
+    const { normalizeKeywordTerms } = require('../../../desktop/services/keywordResearch');
     keywordTerms = normalizeKeywordTerms(rawKw);
     steps.push({ step: 'generate-keywords', ok: keywordTerms.length > 0, count: keywordTerms.length });
   } catch (e) {

@@ -414,16 +414,12 @@ button.btn-login:hover {
     });
   });
 
-  ipcRenderer.invoke('get-saas-session').then((session) => {
+  ipcRenderer.invoke('get-saas-session').then(async (session) => {
     if (session?.token) {
-      ipcRenderer.invoke('get-saas-api-url').then(async (apiUrl) => {
-        try {
-          const res = await fetch(`${apiUrl}/api/auth/me`, {
-            headers: { Authorization: `Bearer ${session.token}` },
-          });
-          if (res.ok) window.location.href = 'dashboard.html';
-        } catch (_) { /* stay on login */ }
-      });
+      try {
+        const ok = await authSession.verifySessionToken(session.token);
+        if (ok) window.location.href = 'dashboard.html';
+      } catch (_) { /* stay on login */ }
     }
   });
 
@@ -441,9 +437,8 @@ button.btn-login:hover {
       showError(emailCheck.message);
       return;
     }
-    const passwordCheck = authSession.validatePassword(password);
-    if (!passwordCheck.ok) {
-      showError(passwordCheck.message);
+    if (!String(password || '').trim()) {
+      showError('Password is required.');
       return;
     }
 

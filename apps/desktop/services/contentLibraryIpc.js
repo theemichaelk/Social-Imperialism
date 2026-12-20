@@ -1,5 +1,6 @@
 const axios = require('axios');
-const { decodeHtmlEntities, stripHtmlForDisplay } = require('../../../packages/core/src/textUtils');
+const { coreRequire } = require('../coreRequire');
+const { decodeHtmlEntities, stripHtmlForDisplay } = coreRequire('src/textUtils');
 
 function libraryKey(store) {
   const activeId = store.getItem('activeCampaignId') || 'default';

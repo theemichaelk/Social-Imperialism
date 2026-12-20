@@ -86,6 +86,7 @@ h1 { margin: 0; color: #f1f5f9; font-size: 1.6rem; display: flex; align-items: c
       <div class="subtitle">Build custom engagement lists, generate comments with AI, and engage directly with your audience.</div>
     </div>
     <div style="display: flex; gap: 10px;">
+      <button class="secondary-btn" onclick="openWebsiteInbox()"><i class="fas fa-star"></i> Stars and inbox</button>
       <span style="background: rgba(10, 102, 194, 0.1); color: #0A66C2; padding: 0.5rem 1rem; border-radius: 6px; font-weight: 600; border: 1px solid rgba(10, 102, 194, 0.3); font-size: 0.9rem;"><i class="fas fa-check-circle"></i> API Compliant</span>
     </div>
   </div>
@@ -134,6 +135,11 @@ h1 { margin: 0; color: #f1f5f9; font-size: 1.6rem; display: flex; align-items: c
 
 <script>
 const { ipcRenderer, shell } = require('electron');
+const { openSaasModule } = require('./sidebar-nav');
+
+function openWebsiteInbox() {
+  openSaasModule('/engagement');
+}
 
 let allLists = [];
 let selectedListId = null;
@@ -461,5 +467,6 @@ async function postComment(postIndex) {
 
 document.addEventListener('DOMContentLoaded', loadLists);
 </script>
+<script src="js/desktop-isolation-ui.js"></script>
 </body>
 </html>

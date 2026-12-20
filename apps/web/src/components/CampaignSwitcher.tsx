@@ -21,7 +21,17 @@ export function CampaignSwitcher({ onSwitch }: { onSwitch?: (id: string) => void
     if (id && !id.startsWith('camp_')) setProjectId(id);
   }, []);
 
-  useEffect(() => { load().catch(console.error); }, [load]);
+  useEffect(() => {
+    let mounted = true;
+    load().catch((err) => {
+      if (!mounted) return;
+      if (err instanceof TypeError && /Failed to fetch/i.test(err.message)) return;
+      console.warn('[CampaignSwitcher]', (err as Error)?.message || err);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [load]);
 
   useEffect(() => {
     const onChanged = (ev: Event) => {

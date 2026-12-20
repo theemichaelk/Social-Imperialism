@@ -25,8 +25,27 @@ services:
       start_period: 5s
     restart: unless-stopped
 
+  postgres:
+    image: postgres:16-alpine
+    container_name: si-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: si
+      POSTGRES_PASSWORD: si_local_dev
+      POSTGRES_DB: socialimperialism
+    volumes:
+      - si-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U si -d socialimperialism"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   # Optional UI: clone https://github.com/floci-io/floci-ui and run `docker compose up`
   # (full stack: UI :4500 + API :4501 + Floci :4566). SI only needs the floci service above.
 
 volumes:
   si-floci-data:
+  si-postgres-data:

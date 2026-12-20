@@ -28,6 +28,11 @@ function checkRate(req) {
   const key = rateKey(req);
   const max = req.partner ? RATE_MAX_PARTNER : (req.user?.userId ? RATE_MAX_AUTH : RATE_MAX_ANON);
   const now = Date.now();
+  if (rateMap.size > 5000) {
+    for (const [k, v] of rateMap) {
+      if (now - v.start > RATE_WINDOW_MS) rateMap.delete(k);
+    }
+  }
   let entry = rateMap.get(key);
   if (!entry || now - entry.start > RATE_WINDOW_MS) {
     entry = { start: now, count: 0 };
@@ -173,6 +178,7 @@ async function sovereignAuthFailureCapture(req, reason) {
       userContext: { userId: user.id, orgId: membership.organizationId, email: user.email },
       autoContain: false,
     });
+    await store.flush?.().catch(() => {});
   } catch (e) {
     console.warn('[sovereign] auth capture store failed:', e.message);
   }

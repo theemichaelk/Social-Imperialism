@@ -52,6 +52,13 @@ function getIpcRenderer() {
   }
 }
 
+const DEFAULT_API_CANDIDATES = [
+  'https://socialimperialism.com',
+  'https://www.socialimperialism.com',
+  'http://localhost:4000',
+];
+let cachedReachableApiUrl = null;
+
 async function fetchWithTimeout(url, options, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -60,18 +67,66 @@ async function fetchWithTimeout(url, options, timeoutMs) {
     return response;
   } catch (error) {
     if (error && error.name === 'AbortError') {
-      throw new Error('Connection timed out. Check your internet and try again.');
+      const err = new Error('Connection timed out. Check your internet and try again.');
+      err.isNetworkError = true;
+      throw err;
     }
-    throw new Error('Could not reach the authentication server. Check your connection.');
+    const err = new Error('Could not reach the authentication server. Check your connection.');
+    err.isNetworkError = true;
+    throw err;
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function getApiUrl() {
+async function getApiCandidates() {
   const ipc = getIpcRenderer();
-  if (!ipc) return null;
-  return ipc.invoke('get-saas-api-url');
+  let list = [];
+  if (ipc) {
+    try {
+      const fromMain = await ipc.invoke('get-saas-api-candidates');
+      if (Array.isArray(fromMain)) list = list.concat(fromMain);
+    } catch { /* older main fallback */ }
+    try {
+      const single = await ipc.invoke('get-saas-api-url');
+      if (single) list.unshift(single);
+    } catch { /* ignore */ }
+  }
+  const merged = [
+    ...(cachedReachableApiUrl ? [cachedReachableApiUrl] : []),
+    ...list,
+    ...DEFAULT_API_CANDIDATES,
+  ]
+    .filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim()))
+    .map((u) => u.trim().replace(/\/$/, ''))
+    // Never prioritize defunct api.socialimperialism.com subdomain ahead of live socialimperialism.com
+    .filter((u) => !/^https?:\/\/api\.socialimperialism\.com$/i.test(u));
+  return Array.from(new Set(merged));
+}
+
+async function getApiUrl() {
+  const candidates = await getApiCandidates();
+  return candidates[0] || 'https://socialimperialism.com';
+}
+
+async function fetchAuthWithFailover(endpointPath, options, timeoutMs = AUTH_TIMEOUT_MS) {
+  const candidates = await getApiCandidates();
+  let lastError = null;
+  for (const base of candidates) {
+    try {
+      const res = await fetchWithTimeout(`${base}${endpointPath}`, options, timeoutMs);
+      // Treat 502/503/504 gateway errors as transient origin failures so we can try next candidate
+      if (res.status >= 502 && res.status <= 504 && base !== candidates[candidates.length - 1]) {
+        lastError = new Error(`Server temporarily unavailable (${res.status})`);
+        continue;
+      }
+      cachedReachableApiUrl = base;
+      return res;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error('Could not reach the authentication server. Check your connection.');
 }
 
 async function getStoredSession() {
@@ -95,10 +150,8 @@ async function saveStoredSession(data) {
 async function verifySessionToken(token) {
   if (!token) return false;
   try {
-    const apiUrl = await getApiUrl();
-    if (!apiUrl) return false;
-    const response = await fetchWithTimeout(
-      `${apiUrl}/api/auth/me`,
+    const response = await fetchAuthWithFailover(
+      '/api/auth/me',
       { headers: { Authorization: `Bearer ${token}` } },
       AUTH_TIMEOUT_MS,
     );
@@ -158,15 +211,13 @@ async function login(email, password) {
   if (!emailCheck.ok) {
     return { ok: false, error: emailCheck.message };
   }
-  const passwordCheck = validatePassword(password);
-  if (!passwordCheck.ok) {
-    return { ok: false, error: passwordCheck.message };
+  if (!String(password || '').trim()) {
+    return { ok: false, error: 'Password is required.' };
   }
 
   try {
-    const apiUrl = await getApiUrl();
-    const response = await fetchWithTimeout(
-      `${apiUrl}/api/auth/login`,
+    const response = await fetchAuthWithFailover(
+      '/api/auth/login',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -200,9 +251,8 @@ async function logout() {
     const session = await getStoredSession();
     if (session?.token) {
       try {
-        const apiUrl = await getApiUrl();
-        await fetchWithTimeout(
-          `${apiUrl}/api/auth/logout`,
+        await fetchAuthWithFailover(
+          '/api/auth/logout',
           {
             method: 'POST',
             headers: {

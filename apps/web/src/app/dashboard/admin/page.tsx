@@ -1,31 +1,42 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageShell } from '@/components/PageShell';
-import { SectionLivePanel } from '@/components/SectionLivePanel';
-import { AdminDirectoryPanel } from '@/components/AdminDirectoryPanel';
-import { AdminTrafficPanel } from '@/components/AdminTrafficPanel';
-import { LiveGuideRedirectPanel } from '@/components/LiveGuideRedirectPanel';
-import { checkPlatformAdmin } from '@/lib/adminAccess';
+import { AdminExecutiveShell } from '@/components/AdminExecutiveShell';
+import { checkPlatformAdminDetailed, type AdminCheckStatus } from '@/lib/adminAccess';
 
 export default function DashboardAdminPage() {
   const router = useRouter();
-  const [authorized, setAuthorized] = useState<boolean | null>(null);
+  const [status, setStatus] = useState<'loading' | AdminCheckStatus>('loading');
+  const [errorMsg, setErrorMsg] = useState('');
 
-  useEffect(() => {
-    checkPlatformAdmin()
-      .then((ok) => {
-        if (!ok) {
-          router.replace('/dashboard/users');
-          return;
-        }
-        setAuthorized(true);
-      })
-      .catch(() => router.replace('/login'));
+  const verify = useCallback(async () => {
+    setStatus('loading');
+    setErrorMsg('');
+    const res = await checkPlatformAdminDetailed();
+    if (res.status === 'unauthenticated') {
+      router.replace('/login?returnTo=%2Fdashboard%2Fadmin');
+      return;
+    }
+    if (res.status === 'forbidden') {
+      router.replace('/dashboard/users');
+      return;
+    }
+    if (res.status === 'error') {
+      setErrorMsg(res.message || 'Could not verify administrator access right now.');
+    }
+    setStatus(res.status);
   }, [router]);
 
-  if (authorized !== true) {
+  useEffect(() => {
+    verify().catch(() => {
+      setStatus('error');
+      setErrorMsg('Could not verify administrator access right now.');
+    });
+  }, [verify]);
+
+  if (status === 'loading') {
     return (
       <div className="dash-loading" style={{ minHeight: '40vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>Verifying administrator access…</p>
@@ -33,19 +44,29 @@ export default function DashboardAdminPage() {
     );
   }
 
+  if (status === 'error') {
+    return (
+      <div style={{ minHeight: '40vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 }}>
+        <p style={{ color: '#fca5a5', fontSize: '0.95rem', margin: 0 }}>{errorMsg}</p>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => verify()}>
+          Retry Admin Access Check
+        </button>
+      </div>
+    );
+  }
+
+  if (status !== 'authorized') {
+    return null;
+  }
+
   return (
     <>
       <PageShell
         title="Admin Directory"
-        subtitle="Platform-wide view — traffic (GSC + GA4), users, organizations, and campaigns"
+        subtitle="Executive command shell — live MRR, subscriptions, traffic (GSC + GA4), users, and campaigns"
         eyebrow="Dashboard / Admin"
       />
-      <SectionLivePanel section="dashboard-admin" />
-      <LiveGuideRedirectPanel />
-      <div style={{ marginBottom: 20 }}>
-        <AdminTrafficPanel />
-      </div>
-      <AdminDirectoryPanel />
+      <AdminExecutiveShell />
     </>
   );
 }

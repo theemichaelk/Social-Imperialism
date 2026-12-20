@@ -1,11 +1,40 @@
 import './globals.css';
+import './imperial-suite.css';
+import { Exo_2, JetBrains_Mono, Orbitron } from 'next/font/google';
 import { AppShell } from '@/components/AppShell';
 import { SiteTrackingHead } from '@/components/SiteTrackingHead';
 import { SiteTrackingBody } from '@/components/SiteTrackingBody';
 
+const fontDisplay = Orbitron({
+  subsets: ['latin'],
+  weight: ['500', '600', '700', '800'],
+  display: 'swap',
+  variable: '--font-orbitron-file',
+  preload: false,
+  adjustFontFallback: true,
+});
+
+const fontBody = Exo_2({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  display: 'swap',
+  variable: '--font-exo-file',
+  preload: true,
+  adjustFontFallback: true,
+});
+
+const fontMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+  display: 'swap',
+  variable: '--font-jetbrains-file',
+  preload: false,
+  adjustFontFallback: true,
+});
+
 export const metadata = {
   title: 'Social Imperialism — AI Social Media Automation',
-  description: 'Discover, engage, publish, and automate across 14+ platforms from one mission control dashboard.',
+  description: 'Discover, engage, publish, and automate across 23 social platforms, 29 modules, Document & Vision OCR, 60fps Code-Motion Video Studio, and Isolated Multi-Account Orchestration from one command center.',
   icons: { icon: '/logo.png', apple: '/logo.png' },
   alternates: {
     types: {
@@ -24,7 +53,7 @@ export const viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${fontDisplay.variable} ${fontBody.variable} ${fontMono.variable}`}>
       <head>
         <SiteTrackingHead />
         <style
@@ -34,7 +63,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){function s(){document.querySelectorAll(".nav-link-features,.nav-link-hint,.nav-link-features-summary,.nav-link-features-list").forEach(function(e){e.remove()});document.querySelectorAll(".nav-link-wrap > *:not(.nav-link)").forEach(function(e){e.remove()});document.querySelectorAll(".nav-link-text").forEach(function(w){w.querySelectorAll(":scope > *:not(.nav-link-label)").forEach(function(e){e.remove()});});}s();document.addEventListener("DOMContentLoaded",s);if(typeof MutationObserver!=="undefined"){new MutationObserver(s).observe(document.documentElement,{childList:true,subtree:true});}})();`,
+            __html: `(function(){function s(){document.querySelectorAll(".nav-link-features,.nav-link-hint,.nav-link-features-summary,.nav-link-features-list").forEach(function(e){e.remove()});document.querySelectorAll(".nav-link-wrap > *:not(.nav-link)").forEach(function(e){e.remove()});document.querySelectorAll(".nav-link-text").forEach(function(w){w.querySelectorAll(":scope > *:not(.nav-link-label)").forEach(function(e){e.remove()});});}if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",s);}else{s();}})();`,
           }}
         />
       </head>

@@ -1,0 +1,9 @@
+{
+  "name": "@si/cli",
+  "version": "1.2.44",
+  "private": true,
+  "description": "Social Imperialism Command-Line Interface for AI Video, Campaigns, and Scheduling",
+  "bin": {
+    "si": "bin/si.js"
+  }
+}

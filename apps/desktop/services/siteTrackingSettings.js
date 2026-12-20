@@ -3,6 +3,25 @@
  */
 const STORE_KEY = 'org_siteTrackingSettings';
 const LEGACY_STORE_KEY = 'siteTrackingSettings';
+const PUBLIC_TRACKING_CACHE_MS = 60000;
+let publicTrackingCache = null;
+let publicTrackingCacheAt = 0;
+
+function readPublicTrackingCache() {
+  if (!publicTrackingCache) return null;
+  if (Date.now() - publicTrackingCacheAt > PUBLIC_TRACKING_CACHE_MS) return null;
+  return publicTrackingCache;
+}
+
+function writePublicTrackingCache(value) {
+  publicTrackingCache = value;
+  publicTrackingCacheAt = Date.now();
+}
+
+function clearPublicTrackingCache() {
+  publicTrackingCache = null;
+  publicTrackingCacheAt = 0;
+}
 
 const DEFAULT_PAGES = [
   { id: 'page_home', path: '/', title: 'Homepage', type: 'marketing', enabled: true },
@@ -125,6 +144,7 @@ function saveSiteTrackingSettings(store, payload) {
   const serialized = JSON.stringify(next);
   store.setItem(STORE_KEY, serialized);
   store.setItem(LEGACY_STORE_KEY, serialized);
+  clearPublicTrackingCache();
   return { success: true, settings: next };
 }
 
@@ -222,6 +242,9 @@ module.exports = {
   emptySettings,
   getSiteTrackingSettings,
   saveSiteTrackingSettings,
+  readPublicTrackingCache,
+  writePublicTrackingCache,
+  clearPublicTrackingCache,
   getPublicSiteTrackingPayload,
   getSitePagesCatalog,
   normalizePath,

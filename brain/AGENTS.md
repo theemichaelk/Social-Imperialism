@@ -17,6 +17,8 @@
 | `campaign-mastery` | Campaign Mastery A→Z | [features/CAMPAIGN_MASTERY.md](./features/CAMPAIGN_MASTERY.md) | Dashboard mastery panel, `theeMichaelMasteryExpert` |
 | `onboarding-intelligence` | Onboarding Intelligence | [features/ONBOARDING_INTELLIGENCE.md](./features/ONBOARDING_INTELLIGENCE.md) | `/onboarding`, brand research orchestrator |
 | `imperial-video-studio` | Imperial Video Studio | [features/IMPERIAL_VIDEO_STUDIO.md](./features/IMPERIAL_VIDEO_STUDIO.md) | `/video-studio`, 12 pipelines, production board |
+| `superpowers-engine` | Imperial Campaign Command & Self-Heal Engine | [features/SUPERPOWERS_ENGINE.md](./features/SUPERPOWERS_ENGINE.md) | `/campaign-manager`, `/design-studio`, `/content-hub`, `/dashboard/issues` |
+| `specialist-agents` | Social Imperialism Specialist Engine | [features/SPECIALIST_AGENTS_ENGINE.md](./features/SPECIALIST_AGENTS_ENGINE.md) | Human Voice Guard (`/content-hub`, `/history`), 10-Specialist SEO War Room (`/seo-tools`), Cited Social Evidence (`/browse-posts`, `/reddit-ai`, `/quora-traffic`), Weekly Growth Story (`/dashboard`), Admin Incident Runbook (`/dashboard/issues`) |
 
 ## Search routing keywords
 

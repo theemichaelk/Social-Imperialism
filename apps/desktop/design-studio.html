@@ -22,6 +22,16 @@
       <button class="neo-btn" style="margin-top:8px" onclick="generateFromAssets()">Generate from Library</button>
     </div>
     <div class="neo-card">
+      <h3><i class="fas fa-vector-square"></i> Freeform canvas</h3>
+      <p style="color:#8ba3c7;font-size:0.8rem">Type a sentence from the campaign brief. Export a PNG or play the sentence as a moving clip. Drag and undo stay on the website canvas. Layout templates above stay as they are.</p>
+      <textarea class="neo-textarea" id="freeformText" rows="3">One sentence from the campaign brief. Placed where the eye lands.</textarea>
+      <input type="file" id="freeformPhoto" accept="image/*" style="margin-top:8px">
+      <button class="neo-btn primary" style="margin-top:8px" onclick="exportFreeform()">Export PNG</button>
+      <button class="neo-btn" style="margin-top:8px" onclick="exportFreeformMotion()">Play the sentence</button>
+      <button class="neo-btn" style="margin-top:8px" onclick="openWebsiteCanvas()">Open website canvas</button>
+      <p id="freeformNote" style="color:#8ba3c7;font-size:0.78rem"></p>
+    </div>
+    <div class="neo-card">
       <h3><i class="fas fa-images"></i> Library Assets</h3>
       <div id="assetPick" class="neo-asset-grid" style="max-height:320px;overflow-y:auto"></div>
     </div>
@@ -90,6 +100,36 @@ async function renderPost() {
   if (!res.success) { showToast(res.error || 'Render failed'); return; }
   document.getElementById('preview').innerHTML = `<pre style="white-space:pre-wrap">${escapeHtml(JSON.stringify(res.post, null, 2))}</pre>`;
   showToast('Post ready — schedule from Create or Calendar');
+}
+
+function openWebsiteCanvas() {
+  if (typeof openSaasModule === 'function') openSaasModule('/design-studio');
+}
+
+async function exportFreeform() {
+  const text = document.getElementById('freeformText').value;
+  const photo = document.getElementById('freeformPhoto').files && document.getElementById('freeformPhoto').files[0];
+  const res = await ipcRenderer.invoke('lab-freeform-png', {
+    text,
+    x: 80,
+    y: 180,
+    imagePath: photo && photo.path ? photo.path : '',
+  });
+  const note = document.getElementById('freeformNote');
+  note.textContent = res && res.ok ? `Saved ${res.outputPath}` : ((res && res.note) || 'PNG export failed.');
+}
+
+async function exportFreeformMotion() {
+  const text = document.getElementById('freeformText').value;
+  const photo = document.getElementById('freeformPhoto').files && document.getElementById('freeformPhoto').files[0];
+  const res = await ipcRenderer.invoke('lab-freeform-motion', {
+    text,
+    x: 80,
+    y: 180,
+    imagePath: photo && photo.path ? photo.path : '',
+  });
+  const note = document.getElementById('freeformNote');
+  note.textContent = res && res.ok ? `Moving clip saved ${res.outputPath}` : ((res && res.note) || 'Motion export failed.');
 }
 
 async function generateFromAssets() {

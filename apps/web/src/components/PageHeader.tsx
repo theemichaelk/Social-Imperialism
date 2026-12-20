@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { NAV_SECTIONS } from '@/lib/nav';
 import { getPageFocus } from '@/lib/pageFocus';
@@ -31,27 +31,40 @@ export function PageHeader({
   const focus = getPageFocus(pathname);
   const sectionLabel = eyebrow || navEyebrow(pathname);
   const resolvedSubtitle = subtitle ?? (useFocusSubtitle ? focus?.subtitle : undefined);
+  const [showSubtitle, setShowSubtitle] = useState(false);
 
   return (
-    <header className="page-header dash-page-header">
+    <header className="page-header dash-page-header dash-page-header-compact">
       <div className="dash-page-header-inner">
         <span className="fi-corner tl" aria-hidden />
         <span className="fi-corner tr" aria-hidden />
         <span className="fi-corner bl" aria-hidden />
         <span className="fi-corner br" aria-hidden />
-        <div className="dash-page-header-scan" aria-hidden />
         <div className="dash-page-header-content">
-          <span className="home-section-eyebrow">{sectionLabel}</span>
           <div className="dash-page-header-row">
-            <div>
-              <h1 className="page-title dash-gradient-title">{title}</h1>
-              {resolvedSubtitle && <p className="page-sub">{resolvedSubtitle}</p>}
+            <div className="dash-page-header-title-group">
+              <span className="home-section-eyebrow dash-eyebrow-compact">{sectionLabel}</span>
+              <h1 className="page-title dash-gradient-title dash-title-compact">{title}</h1>
+              {resolvedSubtitle && (
+                <button
+                  type="button"
+                  className={`dash-info-toggle ${showSubtitle ? 'is-open' : ''}`}
+                  onClick={() => setShowSubtitle((v) => !v)}
+                  aria-expanded={showSubtitle}
+                  title={resolvedSubtitle}
+                >
+                  {showSubtitle ? 'Hide info' : 'Info'}
+                </button>
+              )}
             </div>
             <div className="dash-page-header-actions">
               {actions}
               <LivePulse label="ONLINE" />
             </div>
           </div>
+          {resolvedSubtitle && showSubtitle && (
+            <p className="page-sub dash-sub-expanded">{resolvedSubtitle}</p>
+          )}
         </div>
       </div>
     </header>

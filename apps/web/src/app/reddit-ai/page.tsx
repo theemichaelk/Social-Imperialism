@@ -5,15 +5,17 @@ import Link from 'next/link';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
+import { SocialEvidencePanel } from '@/components/SocialEvidencePanel';
+import { LocalMapsIntelligencePanel } from '@/components/LocalMapsIntelligencePanel';
 
 const MODULES = [
-  { id: 'growth-strategist', name: 'Reddit Growth Strategist', color: '#22c55e', icon: '🎯', tagline: 'Expert Reddit growth strategist & community manager — 90/10 manual engagement playbook for your brand.', benefits: ['Subreddit map', '30-day roadmap', 'Compliance checklist', 'Comment frameworks'] },
-  { id: 'subreddit-ascent', name: 'Subreddit Ascent', color: '#f97316', icon: '🚀', tagline: 'Organic Reddit presence — browse, vote, comment on autopilot.', benefits: ['Effortless growth', 'Genuine engagement', 'Increased visibility'] },
-  { id: 'thread-weaver', name: 'Thread Weaver', color: '#38bdf8', icon: '💬', tagline: 'Turn Reddit threads into targeted traffic with AI-crafted comments.', benefits: ['Targeted traffic', 'Real discussions', 'Brand visibility'] },
-  { id: 'front-page-forge', name: 'Front Page Forge', color: '#ef4444', icon: '🔥', tagline: 'Forge scroll-stopping titles engineered for Reddit visibility.', benefits: ['More traffic', 'Thought leadership', 'Faster creation'] },
-  { id: 'inbox-echo', name: 'Inbox Echo', color: '#a78bfa', icon: '📥', tagline: 'AI engagement manager — thoughtful replies when you are away.', benefits: ['Auto replies', 'Stay in the loop', 'Full control'] },
-  { id: 'headline-bridge', name: 'Headline Bridge', color: '#10b981', icon: '📰', tagline: 'Bridge breaking news to Medium thought-leadership articles.', benefits: ['Timely articles', 'News-to-narrative', '24/7 content'] },
-  { id: 'momentum-lens', name: 'Momentum Lens', color: '#f59e0b', icon: '📈', tagline: 'Spot rising trends and spin them into campaign angles.', benefits: ['Beat competitors', 'Timely campaigns', 'Hidden niches'] },
+  { id: 'growth-strategist', name: 'Reddit Growth Strategist', color: '#22c55e', icon: 'RG', tagline: 'Expert Reddit growth strategist & community manager — 90/10 manual engagement playbook for your brand.', benefits: ['Subreddit map', '30-day roadmap', 'Compliance checklist', 'Comment frameworks'] },
+  { id: 'subreddit-ascent', name: 'Subreddit Ascent', color: '#f97316', icon: 'SA', tagline: 'Organic Reddit presence — browse, vote, comment on autopilot.', benefits: ['Effortless growth', 'Genuine engagement', 'Increased visibility'] },
+  { id: 'thread-weaver', name: 'Thread Weaver', color: '#38bdf8', icon: 'TW', tagline: 'Turn Reddit threads into targeted traffic with AI-crafted comments.', benefits: ['Targeted traffic', 'Real discussions', 'Brand visibility'] },
+  { id: 'front-page-forge', name: 'Front Page Forge', color: '#ef4444', icon: 'FP', tagline: 'Forge scroll-stopping titles engineered for Reddit visibility.', benefits: ['More traffic', 'Thought leadership', 'Faster creation'] },
+  { id: 'inbox-echo', name: 'Inbox Echo', color: '#a78bfa', icon: 'IE', tagline: 'AI engagement manager — thoughtful replies when you are away.', benefits: ['Auto replies', 'Stay in the loop', 'Full control'] },
+  { id: 'headline-bridge', name: 'Headline Bridge', color: '#10b981', icon: 'HB', tagline: 'Bridge breaking news to Medium thought-leadership articles.', benefits: ['Timely articles', 'News-to-narrative', '24/7 content'] },
+  { id: 'momentum-lens', name: 'Momentum Lens', color: '#f59e0b', icon: 'ML', tagline: 'Spot rising trends and spin them into campaign angles.', benefits: ['Beat competitors', 'Timely campaigns', 'Hidden niches'] },
 ];
 
 const MODULE_UI: Record<string, {
@@ -282,6 +284,8 @@ export default function RedditAiPage() {
 
       <SectionLivePanel section="reddit-ai" accountPlatform="Reddit" />
 
+      <SocialEvidencePanel source="reddit" />
+
       {msg && (
         <div className="card" style={{ marginBottom: 12, borderColor: msgIsError ? '#f59e0b' : '#10b981' }}>
           <p style={{ margin: 0, fontSize: '0.9rem' }}>{msg}</p>
@@ -417,6 +421,8 @@ export default function RedditAiPage() {
           </>
         )}
       </div>
+
+      <LocalMapsIntelligencePanel />
     </div>
   );
 }

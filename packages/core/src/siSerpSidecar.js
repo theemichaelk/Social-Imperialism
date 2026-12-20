@@ -10,6 +10,8 @@ const { pickBaseUrl } = require('./siSerpClient');
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 let ensureInFlight = null;
 let lastEnsureAt = 0;
+let lastFailedAt = 0;
+const FAIL_COOLDOWN_MS = parseInt(process.env.SI_SERP_FAIL_COOLDOWN_MS || '120000', 10);
 
 function autostartEnabled() {
   const flag = (process.env.SI_SERP_AUTOSTART || process.env.OPENSERP_AUTOSTART || 'true').trim().toLowerCase();
@@ -24,7 +26,7 @@ function isLocalBaseUrl(baseUrl) {
   }
 }
 
-async function probeHealth(baseUrl, timeoutMs = 5000) {
+async function probeHealth(baseUrl, timeoutMs = 1500) {
   try {
     const res = await axios.get(`${baseUrl.replace(/\/$/, '')}/health`, { timeout: timeoutMs });
     return res.status === 200;
@@ -74,7 +76,7 @@ function spawnSidecarStart() {
   throw new Error('OpenSERP start script/binary missing - run: npm run si-serp:setup');
 }
 
-async function waitForHealthy(baseUrl, attempts = 24, intervalMs = 1500) {
+async function waitForHealthy(baseUrl, attempts = 10, intervalMs = 1000) {
   for (let i = 0; i < attempts; i++) {
     if (await probeHealth(baseUrl)) return;
     await new Promise((r) => setTimeout(r, intervalMs));
@@ -91,9 +93,16 @@ async function ensureSiSerpSidecar(keys = {}) {
   const base = pickBaseUrl(keys) || (process.env.SI_SERP_BASE_URL || process.env.OPENSERP_BASE_URL || '').trim().replace(/\/$/, '');
   if (!base || !isLocalBaseUrl(base)) return;
 
-  if (await probeHealth(base)) return;
+  if (await probeHealth(base)) {
+    lastFailedAt = 0;
+    return;
+  }
 
   const now = Date.now();
+  if (lastFailedAt && (now - lastFailedAt) < FAIL_COOLDOWN_MS) {
+    throw new Error(`OpenSERP unavailable at ${base} (cooldown active)`);
+  }
+
   if (now - lastEnsureAt < 5000 && ensureInFlight) {
     await ensureInFlight;
     return;
@@ -102,8 +111,14 @@ async function ensureSiSerpSidecar(keys = {}) {
   if (!ensureInFlight) {
     lastEnsureAt = now;
     ensureInFlight = (async () => {
-      spawnSidecarStart();
-      await waitForHealthy(base);
+      try {
+        spawnSidecarStart();
+        await waitForHealthy(base);
+        lastFailedAt = 0;
+      } catch (e) {
+        lastFailedAt = Date.now();
+        throw e;
+      }
     })().finally(() => {
       ensureInFlight = null;
     });

@@ -110,7 +110,7 @@ Persistent requirement for all past, current, and future modules — every actio
 | Welcome email drip | `leadCaptureService` + scheduler | — |
 | Predictive motivation | — | `PredictiveMotivationPanel` on dashboard |
 
-**IPC handlers:** **427** (verify via `npm run audit:accuracy`)
+**IPC handlers:** **444** (verify via `npm run audit:accuracy`)
 
 ## Imperialism Brain extensions (July 2026)
 
@@ -158,7 +158,7 @@ Does **not** remove SerpAPI keys or THEE_MICHAEL SEO REST routes — additive pr
 | Approval gates | THEE_MICHAEL notification ledger | Script/assets gates |
 | Compose & publish | `run-imperial-video-compose` | → Content Hub Media |
 
-**IPC handlers:** **427** (verify via `npm run audit:accuracy`)
+**IPC handlers:** **444** (verify via `npm run audit:accuracy`)
 
 ## Design Studio — Imperialism Design Compositor (July 2026)
 
@@ -173,6 +173,43 @@ Does **not** remove SerpAPI keys or THEE_MICHAEL SEO REST routes — additive pr
 | Subtitle export | `export-design-subtitles` | VTT / SRT captions tab |
 | Format recreation | `recreate-from-format-template` | Saved formats panel |
 | Grok visuals | `grok-imagine` | Grok toolbar |
+
+## Social Imperialism Smart Memory & Blueprint Brain
+
+**Brain:** [features/PINECONE_SMART_MEMORY.md](./features/PINECONE_SMART_MEMORY.md)
+
+| Capability | IPC / Core | Web |
+|------------|------------|-----|
+| Status & brand stats | `get-pinecone-status` | Integrations → `PineconeMemoryPanel` |
+| Auto + manual brand sync | `sync-pinecone-brand-memory` | Integrations, Content Library, auto-sync on save |
+| Semantic search by meaning | `search-pinecone-memory` | Content Library, Prompt Vault ("Find by Idea"), Integrations |
+| Post freshness / duplicate guard | `check-pinecone-duplicate` | Content Hub → Quick Post |
+| Blueprint Q&A with citations | `ask-pinecone-brain` | Imperialism Brain Live Support + Integrations |
+| Grounded AI replies & Q&A | `buildBrandMemoryContext` | `draft-post-reply`, `composeAnswer` |
+| Self-Heal memory | `recordSelfHealMemory` / `findSimilarSelfHealFixes` | Daily Self-Heal audits |
+
+## Superpowers Engine
+
+**Brain:** [features/SUPERPOWERS_ENGINE.md](./features/SUPERPOWERS_ENGINE.md)
+
+| Capability | IPC / Core | Web |
+|------------|------------|-----|
+| Guided 7-day Campaign Blueprint | `run-superpowers-campaign-brainstorm`, `get-superpowers-campaign-blueprint` | Campaign Manager → `SuperpowersCampaignPanel` |
+| Side-by-side 3 Visual Directions | `generate-visual-layout-options` | Design Studio & Content Hub Quick Post → `VisualOptionPicker` |
+| One-click Campaign Diagnostics | `diagnose-campaign-health` | Campaign Manager → `SuperpowersCampaignPanel` |
+| 4-Phase Root-Cause Self-Heal | `run-four-phase-diagnosis` | Issue Control Plane (`/dashboard/issues`) → `FourPhaseDiagnosisPanel` |
+
+## Social Imperialism Specialist Engine
+
+**Brain:** [features/SPECIALIST_AGENTS_ENGINE.md](./features/SPECIALIST_AGENTS_ENGINE.md)
+
+| Capability | IPC / Core | Web |
+|------------|------------|-----|
+| Human Voice Guard & 1-Click Humanize | `audit-human-voice`, `humanize-copy` | Content Hub Quick Post & AI Replies → `HumanVoiceGuardPanel` |
+| 10-Specialist SEO War Room | `list-seo-specialists`, `run-seo-specialist` | SEO Tools → `SeoWarRoomPanel` |
+| Cited Social Evidence Briefs | `build-social-evidence-report` | Browse Posts, Reddit AI, Quora Ops → `SocialEvidencePanel` |
+| Weekly Growth Story & Sales Follow-Up | `generate-weekly-growth-story` | Dashboard → `WeeklyGrowthStoryPanel` |
+| Admin Incident Runbook & Signed Audit Trail | `run-admin-incident-runbook` | Issue Control (`/dashboard/issues`) → `AdminIncidentRunbookPanel` |
 
 ## Settings & integrations (existing)
 

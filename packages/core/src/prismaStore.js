@@ -55,8 +55,6 @@ class PrismaStore {
 
   getItem(key) {
     if (this._cache.has(key)) return this._cache.get(key);
-    // Sync facade: block until loaded (desktop services expect sync API)
-    const { execSync } = require('child_process');
     throw new Error(`PrismaStore.getItem("${key}") called synchronously — use AsyncPrismaStore or preload()`);
   }
 
@@ -77,7 +75,9 @@ class PrismaStore {
 
   _scheduleFlush() {
     if (this._flushTimer) return;
-    this._flushTimer = setImmediate(() => this.flush());
+    this._flushTimer = setImmediate(() => {
+      this.flush().catch((e) => console.error('[PrismaStore] flush error:', e.message));
+    });
   }
 
   async flush() {

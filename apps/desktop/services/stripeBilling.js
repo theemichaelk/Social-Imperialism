@@ -68,10 +68,35 @@ async function verifyCheckoutSession(secretKey, sessionId) {
     paid,
     planId: session.metadata?.plan_id || null,
     customerEmail: session.customer_details?.email || session.customer_email || '',
+    customerId: typeof session.customer === 'object' ? session.customer?.id : session.customer || null,
     subscriptionId: typeof session.subscription === 'object' ? session.subscription?.id : session.subscription,
     amountTotal: session.amount_total,
     currency: session.currency,
     rawStatus: session.payment_status || session.status,
+  };
+}
+
+async function createBillingPortalSession({ secretKey, customerId, billingEmail, returnUrl }) {
+  if (!secretKey) throw new Error('Stripe secret key not configured');
+  let resolvedCustomerId = customerId || '';
+  if (!resolvedCustomerId && billingEmail) {
+    const list = await stripeRequest(secretKey, 'GET', '/customers', {
+      email: String(billingEmail).trim().toLowerCase(),
+      limit: 1,
+    });
+    resolvedCustomerId = list?.data?.[0]?.id || '';
+  }
+  if (!resolvedCustomerId) {
+    throw new Error('No Stripe customer profile found for this subscription yet. Complete a Stripe checkout first or contact support.');
+  }
+  const session = await stripeRequest(secretKey, 'POST', '/billing_portal/sessions', {
+    customer: resolvedCustomerId,
+    return_url: returnUrl,
+  });
+  return {
+    portalUrl: session.url,
+    sessionId: session.id,
+    customerId: resolvedCustomerId,
   };
 }
 
@@ -115,5 +140,6 @@ module.exports = {
   testStripeConnection,
   createSubscriptionCheckout,
   verifyCheckoutSession,
+  createBillingPortalSession,
   constructWebhookEvent,
 };

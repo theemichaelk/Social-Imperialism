@@ -26,3 +26,19 @@
 - App only: `npm run dev:app`. Docs: `docs/FLOCI_LOCAL.md`
 - Amplify = go-live only, not day-to-day dev.
 - UI console optional: clone [floci-ui](https://github.com/floci-io/floci-ui) → `docker compose up`
+
+## Social Imperialism Smart Memory (dedicated to Social Imperialism only)
+- Integrated index: `social-imperialism` (`llama-text-embed-v2`, per-brand namespaces `brand_<projectId>`, `selfheal_<projectId>`)
+- Blueprint Brain: `social-imperialism-brain` (all `.md` guides, specs, plans & `.agents/skills` synced locally)
+- Strict data isolation: never touch external projects or external data indexes.
+
+## Social Imperialism Command Engine
+- Backend: `packages/core/src/superpowersEngine.js` (5 IPC handlers, registered in `handlerRegistry.js` + `apps/desktop/index.js`)
+- UI: `SuperpowersCampaignPanel.tsx` (`/campaign-manager`), `VisualOptionPicker.tsx` (`/design-studio` & `/content-hub`), `FourPhaseDiagnosisPanel.tsx` (`/dashboard/issues`)
+- Local playbooks & specs: `.agents/skills/social-imperialism-superpowers/`, `si-root-cause-debug/`, `si-campaign-superpowers/`, `docs/specs/`, `docs/plans/`
+- Gemini models: `gemini-3-flash-preview` / `gemini-3.1-flash-lite-preview` (updated in `apps/desktop/saasAi.js` & `apps/desktop/index.js`)
+
+## Social Imperialism Specialist Engine (100% Self-Contained)
+- Backend: `packages/core/src/specialistAgentsEngine.js` (7 IPC handlers, registered in `handlerRegistry.js` + `apps/desktop/index.js`; total 444 handlers)
+- UI: `HumanVoiceGuardPanel.tsx` (`/content-hub`, `/history`), `SeoWarRoomPanel.tsx` (`/seo-tools`), `SocialEvidencePanel.tsx` (`/browse-posts`, `/reddit-ai`, `/quora-traffic`), `WeeklyGrowthStoryPanel.tsx` (`/dashboard`), `AdminIncidentRunbookPanel.tsx` (`/dashboard/issues`)
+- Curated playbooks synced to Blueprint Brain: `.agents/skills/si-human-voice-guard/`, `si-seo-war-room/`, `si-social-evidence-research/`, `si-growth-storytelling-sales/`, `si-admin-ops-governance/`

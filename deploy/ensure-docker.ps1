@@ -36,7 +36,7 @@ if (-not $exe) {
   exit 1
 }
 
-Write-Host "[docker] starting Docker Desktop (first launch can take 1–3 minutes)..."
+Write-Host "[docker] starting Docker Desktop (first launch can take 1-3 minutes)..."
 Start-Process -FilePath $exe -ErrorAction SilentlyContinue | Out-Null
 
 $deadline = (Get-Date).AddSeconds($TimeoutSec)

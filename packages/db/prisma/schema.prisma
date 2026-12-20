@@ -52,9 +52,10 @@ model Organization {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  members  OrganizationMember[]
-  projects Project[]
-  settings OrgSetting[]
+  members         OrganizationMember[]
+  projects        Project[]
+  settings        OrgSetting[]
+  liveDataUsages  LiveDataUsageRecord[]
 }
 
 model OrganizationMember {
@@ -104,6 +105,29 @@ model Project {
   campaigns           Campaign[]
   platformIssues      PlatformIssue[]
   issueLedger         PlatformIssueLedger[]
+  contentCategories   ContentCategory[]
+  automationRecipes   AutomationRecipe[]
+  approvalRequests    ApprovalRequest[]
+  inboxThreads        InboxThread[]
+  savedReplies        SavedReply[]
+  discoveryFeeds      DiscoveryFeed[]
+  mediaFolders        MediaFolder[]
+  mediaAssets         MediaAsset[]
+  competitors         CompetitorProfile[]
+  bioPages            BioPage[]
+  shortLinks          ShortLink[]
+  reportSchedules     ReportSchedule[]
+  brandDna            BrandDna?
+  brandLayouts        BrandLayout[]
+  videoStudioProjects   VideoStudioProject[]
+  videoAnalytics        VideoAnalyticsEntry[]
+  campaignBatchPosts    CampaignBatchPost[]
+  webhookEndpoints      WebhookEndpoint[]
+  isolatedProfiles      IsolatedProfileRecord[]
+  groupRoomMessages     GroupRoomMessageRecord[]
+  approvalCards         ApprovalCardRecord[]
+  documentOcrScans      DocumentOcrScanRecord[]
+  liveDataUsages        LiveDataUsageRecord[]
 }
 
 /// Active runtime defect / web-augmented repair ticket (THEE_MICHAEL Issue Control Plane)
@@ -300,6 +324,7 @@ model ProjectSetting {
   @@index([projectId])
 }
 
+
 model SocialAccount {
   id              String   @id @default(cuid())
   projectId       String
@@ -376,4 +401,562 @@ model Job {
   updatedAt DateTime @updatedAt
 
   @@index([status, runAt])
+}
+
+// ---------------------------------------------------------------------------
+// Imperial Unified Social Management Suite (Additive Models)
+// ---------------------------------------------------------------------------
+
+model ContentCategory {
+  id                   String   @id @default(cuid())
+  projectId            String
+  name                 String
+  color                String   @default("#38bdf8")
+  description          String?
+  isEvergreen          Boolean  @default(false)
+  recycleIntervalHours Int      @default(168)
+  queueSlots           String?  @db.Text // JSON array of { dayOfWeek: 0-6, time: "09:00" }
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+
+model AutomationRecipe {
+  id              String    @id @default(cuid())
+  projectId       String
+  name            String
+  recipeType      String    // rss_to_social | evergreen_recycle | blog_to_social | youtube_to_social
+  sourceUrl       String?
+  categoryId      String?
+  platforms       String    @db.Text // JSON array of platforms
+  keywordsInclude String?
+  keywordsExclude String?
+  hashtags        String?
+  firstComment    String?
+  utmParams       String?   // JSON { source, medium, campaign }
+  scheduleMode    String    @default("queue") // queue | immediate | approval
+  enabled         Boolean   @default(true)
+  lastRunAt       DateTime?
+  runCount        Int       @default(0)
+  lastResult      String?   @db.Text
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, enabled])
+}
+
+/// Relational storage for Multi-Account Isolation & DeepSleep Engine
+model IsolatedProfileRecord {
+  id             String   @id
+  projectId      String
+  handle         String
+  displayName    String
+  platform       String
+  partitionId    String
+  mediaDir       String
+  role           String   @default("operator")
+  sleepState     String   @default("active")
+  ramEstMb       Int      @default(118)
+  proxyCountry   String   @default("DIRECT")
+  proxyScheme    String?
+  leakGuardState String   @default("direct")
+  healthStatus   String   @default("ok")
+  healthScore    Int      @default(92)
+  metadataJson   String?  @db.Text
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, sleepState])
+  @@index([projectId, handle])
+}
+
+/// Relational storage for Multi-Account Group Room @mention messages
+model GroupRoomMessageRecord {
+  id                String   @id
+  projectId         String
+  roomId            String
+  senderProfileId   String?
+  senderHandle      String
+  senderPlatform    String
+  proxyCountry      String   @default("DIRECT")
+  text              String   @db.Text
+  wokeFromDeepSleep Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, roomId, createdAt])
+}
+
+/// Relational storage for Cross-Room Account-Badged Approval Cards
+model ApprovalCardRecord {
+  id           String    @id
+  projectId    String
+  roomId       String
+  profileId    String
+  handle       String
+  platform     String
+  proxyCountry String    @default("DIRECT")
+  actionType   String
+  summary      String    @db.Text
+  status       String    @default("pending")
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status, createdAt])
+}
+
+/// Relational storage for Imperial Document & Vision OCR scans
+model DocumentOcrScanRecord {
+  id               String    @id
+  projectId        String
+  fileName         String
+  mimeType         String
+  mode             String    @default("standard")
+  engineTier       String    @default("cloud_vision")
+  detectedLanguage String    @default("en")
+  qualityScore     Int       @default(90)
+  documentType     String    @default("general")
+  tablesCount      Int       @default(0)
+  markdown         String    @db.Text
+  structuredJson   String?   @db.Text
+  sentToBrandAt    DateTime?
+  createdAt        DateTime  @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, mode, createdAt])
+}
+
+model ApprovalRequest {
+  id              String    @id @default(cuid())
+  projectId       String
+  scheduledPostId String?
+  shareToken      String    @unique
+  title           String
+  content         String    @db.Text
+  mediaUrl        String?
+  platforms       String    @db.Text // JSON array
+  firstComment    String?
+  scheduledFor    DateTime?
+  status          String    @default("pending") // pending | approved | changes_requested
+  requestedBy     String?
+  reviewerEmail   String?
+  decidedBy       String?
+  decidedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  project  Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  comments ApprovalComment[]
+
+  @@index([projectId, status])
+}
+
+model ApprovalComment {
+  id         String   @id @default(cuid())
+  approvalId String
+  authorName String
+  authorRole String   @default("reviewer") // team | client | reviewer
+  body       String   @db.Text
+  createdAt  DateTime @default(now())
+
+  approval ApprovalRequest @relation(fields: [approvalId], references: [id], onDelete: Cascade)
+
+  @@index([approvalId, createdAt])
+}
+
+model InboxThread {
+  id            String   @id @default(cuid())
+  projectId     String
+  platform      String
+  accountHandle String?
+  threadType    String   @default("comment") // comment | dm | mention
+  contactName   String
+  contactHandle String?
+  status        String   @default("open") // open | snoozed | resolved
+  assigneeEmail String?
+  tags          String?  // JSON array
+  sentiment     String   @default("neutral") // positive | neutral | negative
+  postRef       String?
+  lastMessageAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project  Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  messages InboxMessage[]
+
+  @@index([projectId, status])
+  @@index([projectId, platform])
+}
+
+model InboxMessage {
+  id         String   @id @default(cuid())
+  threadId   String
+  direction  String   @default("inbound") // inbound | outbound | internal_note
+  senderName String
+  body       String   @db.Text
+  createdAt  DateTime @default(now())
+
+  thread InboxThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+}
+
+model SavedReply {
+  id        String   @id @default(cuid())
+  projectId String
+  title     String
+  shortcut  String?
+  category  String   @default("General")
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+
+model DiscoveryFeed {
+  id            String    @id @default(cuid())
+  projectId     String
+  name          String
+  folder        String    @default("General")
+  query         String
+  sourceType    String    @default("news") // news | rss | video | influencer
+  rssUrl        String?
+  itemsJson     String?   @db.Text
+  lastFetchedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, folder])
+}
+
+model MediaFolder {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  color     String   @default("#38bdf8")
+  createdAt DateTime @default(now())
+
+  project Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assets  MediaAsset[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+
+model MediaAsset {
+  id        String   @id @default(cuid())
+  projectId String
+  folderId  String?
+  name      String
+  url       String   @db.Text
+  mimeType  String?
+  assetType String   @default("image") // image | video | audio | template
+  tags      String?  // JSON array
+  sizeBytes Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  folder  MediaFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, assetType])
+}
+
+model CompetitorProfile {
+  id                String    @id @default(cuid())
+  projectId         String
+  name              String
+  platform          String
+  handle            String
+  followers         Int       @default(0)
+  followerGrowthPct Float     @default(0)
+  postsPerWeek      Float     @default(0)
+  avgEngagementRate Float     @default(0)
+  topFormat         String    @default("Short Video")
+  topPostsJson      String?   @db.Text
+  lastSyncedAt      DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, platform, handle])
+  @@index([projectId])
+}
+
+
+model BioPage {
+  id              String   @id @default(cuid())
+  projectId       String
+  slug            String   @unique
+  title           String
+  bio             String?  @db.Text
+  avatarUrl       String?
+  themeJson       String?  @db.Text // JSON { bg, accent, text, buttonStyle }
+  socialLinksJson String?  @db.Text // JSON array of { platform, url }
+  viewsCount      Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  project Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  links   BioLink[]
+
+  @@index([projectId])
+}
+
+
+model BioLink {
+  id           String   @id @default(cuid())
+  bioPageId    String
+  label        String
+  url          String
+  icon         String?
+  thumbnailUrl String?
+  sortOrder    Int      @default(0)
+  enabled      Boolean  @default(true)
+  clicksCount  Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  bioPage BioPage @relation(fields: [bioPageId], references: [id], onDelete: Cascade)
+
+  @@index([bioPageId, sortOrder])
+}
+
+model ShortLink {
+  id            String    @id @default(cuid())
+  projectId     String
+  code          String    @unique
+  title         String?
+  targetUrl     String    @db.Text
+  utmSource     String?
+  utmMedium     String?
+  utmCampaign   String?
+  clicksCount   Int       @default(0)
+  lastClickedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+
+model ReportSchedule {
+  id             String    @id @default(cuid())
+  projectId      String
+  name           String
+  brandName      String    @default("Social Imperialism")
+  brandLogoUrl   String?
+  brandColor     String    @default("#38bdf8")
+  recipientsJson String    @db.Text // JSON array of emails
+  cadence        String    @default("weekly") // weekly | monthly
+  sectionsJson   String    @db.Text // JSON array of sections
+  enabled        Boolean   @default(true)
+  lastSentAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+// ---------------------------------------------------------------------------
+// Imperial Brand-Token Layouts, Talking-Head/Avatar Video Lab, Analytics & Webhooks
+// ---------------------------------------------------------------------------
+
+model BrandDna {
+  id                       String   @id @default(cuid())
+  projectId                String   @unique
+  websiteUrl               String?
+  brandName                String   @default("Social Imperialism")
+  logoUrl                  String?
+  logoBackground           String   @default("none") // none | white | black
+  useLogoOnPost            Boolean  @default(true)
+  paletteJson              String   @db.Text // JSON ["#38bdf8","#0a1530","#f5c04a"]
+  titleFont                String   @default("Inter")
+  bodyFont                 String   @default("Inter")
+  aspectRatio              String   @default("4:5") // 4:5 | 1:1
+  musicMood                String   @default("Inspiring")
+  voiceTone                String   @default("authoritative")
+  audience                 String?  @db.Text
+  productsJson             String?  @db.Text
+  topicsJson               String?  @db.Text
+  rotatingCtasJson         String?  @db.Text
+  captionPrompt            String?  @db.Text
+  carouselPrompt           String?  @db.Text
+  memoryJson               String?  @db.Text
+  defaultAiVideoDisclosure Boolean  @default(true)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model BrandLayout {
+  id          String   @id @default(cuid())
+  projectId   String
+  slug        String
+  name        String
+  description String?
+  family      String   // photo_split | full_overlay | text_card | carousel | kinetic_video
+  format      String   @default("graphic") // graphic | carousel | video
+  mediaMode   String   @default("uses_pictures") // uses_pictures | text_only
+  isUsing     Boolean  @default(true)
+  isBuiltin   Boolean  @default(true)
+  aspectRatio String   @default("4:5")
+  slideCount  Int      @default(1)
+  layersJson  String   @db.Text
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, slug])
+  @@index([projectId, isUsing])
+}
+
+model VideoStudioProject {
+  id             String   @id @default(cuid())
+  projectId      String
+  title          String
+  mode           String   @default("talking_head") // talking_head | audiogram | url_to_video | avatar_ad | viral_format
+  formatTemplate String   @default("standard") // standard | tier_list | green_screen | do_dont | buy_pass
+  funnelStage    String   @default("TOFU") // TOFU | MOFU | BOFU
+  sourceUrl      String?
+  scriptText     String   @db.Text
+  transcriptJson String?  @db.Text
+  brollJson      String?  @db.Text
+  captionStyle   String   @default("imperial_gold")
+  avatarId       String?
+  voiceId        String?
+  aspectRatio    String   @default("9:16")
+  isAiGenerated  Boolean  @default(true)
+  outputUrl      String?
+  status         String   @default("draft") // draft | rendering | ready
+  metadataJson   String?  @db.Text
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, mode])
+}
+
+model VideoAnalyticsEntry {
+  id              String   @id @default(cuid())
+  projectId       String
+  videoProjectId  String?
+  scheduledPostId String?
+  platform        String
+  title           String
+  hookText        String?
+  formatTemplate  String   @default("standard")
+  funnelStage     String   @default("TOFU")
+  isAiGenerated   Boolean  @default(false)
+  views           Int      @default(0)
+  watchTimeSec    Int      @default(0)
+  retentionPct    Float    @default(0)
+  hookRatePct     Float    @default(0)
+  likes           Int      @default(0)
+  comments        Int      @default(0)
+  shares          Int      @default(0)
+  followersGained Int      @default(0)
+  publishedAt     DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, platform])
+}
+
+model CampaignBatchPost {
+  id            String    @id @default(cuid())
+  projectId     String
+  batchId       String
+  websiteUrl    String?
+  layoutSlug    String?
+  title         String
+  caption       String    @db.Text
+  hashtags      String?
+  firstComment  String?
+  mediaUrl      String?
+  platform      String    @default("instagram")
+  format        String    @default("graphic")
+  funnelStage   String    @default("TOFU")
+  isAiGenerated Boolean   @default(false)
+  scheduledFor  DateTime?
+  status        String    @default("pending") // pending | approved | scheduled | skipped
+  slideDataJson String?   @db.Text
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, batchId])
+  @@index([projectId, status])
+}
+
+model WebhookEndpoint {
+  id              String    @id @default(cuid())
+  projectId       String
+  name            String
+  url             String
+  secret          String
+  eventsJson      String    @db.Text // JSON array of event names
+  enabled         Boolean   @default(true)
+  lastTriggeredAt DateTime?
+  lastStatus      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, enabled])
+}
+
+/// Relational spend & COGS ledger for Social Imperialism Live Data Gateway
+model LiveDataUsageRecord {
+  id             String   @id @default(cuid())
+  organizationId String
+  projectId      String?
+  planTier       String   @default("starter")
+  capability     String   // seo_pulse | lead_enrich | viral_ads | web_extract | custom
+  routingTier    String   @default("METERED_GATEWAY") // OWN_KEY_FREE | METERED_GATEWAY | LOCAL_SYNTHESIS
+  costMicroUsd   Int      @default(0)
+  maxCapMicroUsd Int      @default(50000)
+  gatewayCallId  String?
+  status         String   @default("ok") // ok | cap_blocked | fallback | error
+  querySummary   String?
+  latencyMs      Int      @default(0)
+  monthKey       String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, monthKey, createdAt])
+  @@index([capability, createdAt])
 }
