@@ -1754,18 +1754,14 @@ router.post('/storage/drive/disconnect', async (req, res) => {
 router.get('/storage/drive/picker-config', async (req, res) => {
   try {
     const project = await getProject(req);
-    const orgId = project.organizationId;
-    const hub = await storageHub.readHub(orgId);
-    const defaultConn = hub.defaultId ? (hub.connections || []).find((item) => item.id === hub.defaultId) : null;
-    if (!defaultConn || defaultConn.provider !== 'google_drive' || defaultConn.healthy !== true) {
+    const google = await storageHub.getDefaultGoogleToken(project.organizationId);
+    if (!google) {
       return res.status(403).json({ error: 'Connect a healthy Google Drive as the workspace default to use Google Picker.' });
     }
-    const { creds } = await storageHub.withSaved(orgId, defaultConn.id);
-    const accessToken = await storageHub.googleAccessToken(creds);
     res.json({
       apiKey: process.env.GOOGLE_PICKER_API_KEY || '',
       appId: process.env.GOOGLE_PICKER_APP_ID || '',
-      accessToken,
+      accessToken: google.accessToken,
     });
   } catch (e) {
     sendStorageError(res, e);
@@ -1779,26 +1775,52 @@ router.post('/storage/drive/import', async (req, res) => {
       return res.status(400).json({ error: 'Choose a Google Drive file first (fileId is required).' });
     }
     const project = await getProject(req);
-    const row = await driveRow(project.organizationId);
-    const saved = safeJsonParse(row?.value, {});
-    if (!saved.token || saved.healthy !== true) {
-      return res.status(400).json({ error: 'Google Drive is not a healthy connection. No library file was saved.' });
-    }
-    const { value: token, needsRewrap } = openString(saved.token);
-    if (needsRewrap) {
-      saved.token = sealString(token);
-      await prisma.orgSetting.update({
-        where: { organizationId_key: { organizationId: project.organizationId, key: 'google_drive' } },
-        data: { value: JSON.stringify(saved) },
-      });
+    const orgId = project.organizationId;
+    const google = await storageHub.getDefaultGoogleToken(orgId);
+    let token = google?.accessToken || null;
+    let legacySaved = null;
+    if (!token) {
+      const row = await driveRow(orgId);
+      legacySaved = safeJsonParse(row?.value, {});
+      if (!legacySaved.token || legacySaved.healthy !== true) {
+        return res.status(400).json({ error: 'Google Drive is not a healthy connection. No library file was saved.' });
+      }
+      const { value, needsRewrap } = openString(legacySaved.token);
+      token = value;
+      if (needsRewrap) {
+        legacySaved.token = sealString(token);
+        await prisma.orgSetting.update({
+          where: { organizationId_key: { organizationId: orgId, key: 'google_drive' } },
+          data: { value: JSON.stringify(legacySaved) },
+        });
+      }
     }
     const fileUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
     const response = await fetch(fileUrl, { headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) {
-      await prisma.orgSetting.update({
-        where: { organizationId_key: { organizationId: project.organizationId, key: 'google_drive' } },
-        data: { value: JSON.stringify({ ...saved, healthy: false }) },
-      });
+      if (google?.connectionId) {
+        const hub = await storageHub.readHub(orgId);
+        const conn = (hub.connections || []).find((item) => item.id === google.connectionId);
+        if (conn) {
+          conn.healthy = false;
+          conn.status = 'error';
+          conn.note = `Drive import failed (${response.status}).`;
+          conn.lastError = conn.note;
+          await storageHub.writeHub(orgId, hub);
+        }
+        const existingMirror = await driveRow(orgId);
+        if (existingMirror) {
+          await prisma.orgSetting.update({
+            where: { organizationId_key: { organizationId: orgId, key: 'google_drive' } },
+            data: { value: JSON.stringify({ ...safeJsonParse(existingMirror.value, {}), healthy: false }) },
+          });
+        }
+      } else {
+        await prisma.orgSetting.update({
+          where: { organizationId_key: { organizationId: orgId, key: 'google_drive' } },
+          data: { value: JSON.stringify({ ...legacySaved, healthy: false }) },
+        });
+      }
       return res.status(502).json({ error: `Drive import failed (${response.status}). The connection was marked not healthy. No library file was saved.` });
     }
     const name = 'Drive import';

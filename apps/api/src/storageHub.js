@@ -204,6 +204,23 @@ async function googleAccessToken(creds) {
   return creds.accessToken;
 }
 
+async function getDefaultGoogleToken(orgId) {
+  const hub = await readHub(orgId);
+  const defaultConn = hub.defaultId ? (hub.connections || []).find((item) => item.id === hub.defaultId) : null;
+  if (!defaultConn || defaultConn.provider !== 'google_drive' || defaultConn.healthy !== true) {
+    return null;
+  }
+  const { hub: freshHub, row, creds } = await withSaved(orgId, defaultConn.id);
+  const accessToken = await googleAccessToken(creds);
+  if (accessToken && accessToken !== creds.accessToken) {
+    const updatedCreds = { ...creds, accessToken };
+    row.secret = seal(updatedCreds);
+    await writeHub(orgId, freshHub);
+    await mirrorGoogleDrive(orgId, updatedCreds, { healthy: true, email: row.email || null });
+  }
+  return { accessToken, connectionId: row.id, email: row.email || null };
+}
+
 async function testCredentials(providerId, creds) {
   if (providerId === 'google_drive') {
     const accessToken = await googleAccessToken(creds);
@@ -635,4 +652,5 @@ module.exports = {
   startOAuth,
   finishOAuth,
   googleAccessToken,
+  getDefaultGoogleToken,
 };

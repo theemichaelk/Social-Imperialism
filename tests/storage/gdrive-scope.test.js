@@ -470,3 +470,142 @@ test('GET /api/suite/storage/drive/picker-config returns 403 unless default conn
     }
   });
 });
+
+test('POST /api/suite/storage/drive/import refreshes token via healthy default storageHub google_drive connection over stale driveRow', async () => {
+  await withEnv({
+    STORAGE_ENCRYPTION_KEY: 'gdrive-scope-test-key-0123456789abcdef',
+    MEDIA_LINK_SECRET: 'gdrive-scope-media-secret-0123456789abcdef',
+    API_PUBLIC_URL: 'https://api.example.test',
+  }, async () => {
+    const store = makeOrgSettingStore();
+    const beforeFiles = new Set(fs.existsSync(STUDIO_RENDERS_DIR) ? fs.readdirSync(STUDIO_RENDERS_DIR) : []);
+    const createdFiles = [];
+    const fetchCalls = [];
+    const origFetch = globalThis.fetch;
+
+    globalThis.fetch = async (url, init = {}) => {
+      const href = String(url);
+      if (href.startsWith('http://127.0.0.1:')) return origFetch(url, init);
+      const auth = init?.headers?.Authorization || init?.headers?.authorization || null;
+      fetchCalls.push({ url: href, auth });
+
+      if (href === 'https://oauth2.googleapis.com/token') {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { access_token: 'refreshed-import-token' };
+          },
+        };
+      }
+      if (href === 'https://www.googleapis.com/drive/v3/files/file_refresh_1?alt=media') {
+        assert.equal(auth, 'Bearer refreshed-import-token');
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (name) => (name.toLowerCase() === 'content-type' ? 'image/png' : null) },
+          async arrayBuffer() {
+            return Uint8Array.from([137, 80, 78, 71]).buffer;
+          },
+        };
+      }
+      // Google Drive adapter folder lookup / create / multipart upload during copyRenderToOrgStorage
+      if (href.startsWith('https://www.googleapis.com/drive/v3/files?q=')) {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { files: [{ id: 'folder_1', name: 'folder' }] };
+          },
+        };
+      }
+      if (href.startsWith('https://www.googleapis.com/upload/drive/v3/files')) {
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { id: 'uploaded_file_1', name: 'Drive import' };
+          },
+        };
+      }
+      throw new Error(`Unexpected fetch: ${href}`);
+    };
+
+    try {
+      await withMockedPrisma(store, async () => {
+        // Stale mirrored driveRow token
+        await store.upsert({
+          where: { organizationId_key: { organizationId: 'org_imp_refresh', key: 'google_drive' } },
+          create: {
+            organizationId: 'org_imp_refresh',
+            key: 'google_drive',
+            value: JSON.stringify({ token: sealString('stale-mirrored-token'), healthy: true, email: 'd@example.com' }),
+          },
+          update: {},
+        });
+        // Healthy default Google Drive connection in storageHub with refresh credentials
+        await storageHub.writeHub('org_imp_refresh', {
+          defaultId: 'sto_gd_refresh',
+          connections: [
+            {
+              id: 'sto_gd_refresh',
+              provider: 'google_drive',
+              label: 'Google Drive',
+              healthy: true,
+              status: 'connected',
+              email: 'd@example.com',
+              scope: EXPECTED_GOOGLE_SCOPE,
+              secret: seal({
+                accessToken: 'stale-hub-token',
+                refreshToken: 'refresh-tok-secret',
+                clientId: 'cid-123',
+                clientSecret: 'csecret-456',
+              }),
+            },
+          ],
+        });
+
+        await withSuiteServer('org_imp_refresh', async (baseUrl) => {
+          const res = await fetch(`${baseUrl}/api/suite/storage/drive/import`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fileId: 'file_refresh_1' }),
+          });
+          assert.equal(res.status, 200);
+          const body = await res.json();
+          assert.equal(body.ok, true);
+          assert.equal(body.asset.mimeType, 'image/png');
+          assert.equal(body.asset.sizeBytes, 4);
+
+          const tokenCall = fetchCalls.find((c) => c.url === 'https://oauth2.googleapis.com/token');
+          const downloadCall = fetchCalls.find((c) => c.url === 'https://www.googleapis.com/drive/v3/files/file_refresh_1?alt=media');
+          assert.ok(tokenCall, 'Expected token refresh call');
+          assert.ok(downloadCall, 'Expected Drive alt=media download call');
+          assert.equal(downloadCall.auth, 'Bearer refreshed-import-token');
+
+          // Confirm refreshed token was persisted back into storageHub and mirrored driveRow
+          const { creds } = await storageHub.withSaved('org_imp_refresh', 'sto_gd_refresh');
+          assert.equal(creds.accessToken, 'refreshed-import-token');
+          const mirrored = await store.findUnique({
+            where: { organizationId_key: { organizationId: 'org_imp_refresh', key: 'google_drive' } },
+          });
+          const { openString } = require(path.join(ROOT, 'apps/api/src/storage/crypto'));
+          assert.equal(openString(JSON.parse(mirrored.value).token).value, 'refreshed-import-token');
+
+          if (fs.existsSync(STUDIO_RENDERS_DIR)) {
+            for (const entry of fs.readdirSync(STUDIO_RENDERS_DIR)) {
+              if (!beforeFiles.has(entry) && entry.startsWith('drive-') && entry.endsWith('Drive_import')) {
+                createdFiles.push(path.join(STUDIO_RENDERS_DIR, entry));
+              }
+            }
+          }
+        });
+      });
+    } finally {
+      globalThis.fetch = origFetch;
+      for (const f of createdFiles) {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      }
+    }
+  });
+});
