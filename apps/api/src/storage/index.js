@@ -116,12 +116,13 @@ function resolveDeps(deps = {}) {
  * @returns {{ kind: 'connection', row: object } | { kind: 'platform' } | { kind: 'unavailable', row: object }}
  */
 function pickMediaConnection(hub) {
-  if (!hub || !hub.defaultId || !Array.isArray(hub.connections)) {
+  if (!hub || !hub.defaultId) {
     return { kind: 'platform' };
   }
-  const row = hub.connections.find((c) => c && c.id === hub.defaultId);
+  const connections = Array.isArray(hub.connections) ? hub.connections : [];
+  const row = connections.find((c) => c && c.id === hub.defaultId);
   if (!row) {
-    return { kind: 'platform' };
+    return { kind: 'unavailable', row: null };
   }
   if (row.healthy === true && row.status !== 'error' && row.status !== 'revoked') {
     return { kind: 'connection', row };
@@ -160,15 +161,34 @@ async function markConnection(orgId, connectionId, { ok, error } = {}, deps = {}
   return row;
 }
 
-async function persistRefreshedToken(orgId, connectionId, newAccessToken, deps = {}) {
-  if (!newAccessToken) return;
-  const d = resolveDeps(deps);
+async function persistRefreshedToken(orgId, connectionId, refreshed, maybeRefreshToken, deps = {}) {
+  let newAccessToken;
+  let newRefreshToken;
+  let resolvedDeps = deps;
+  if (refreshed && typeof refreshed === 'object') {
+    newAccessToken = refreshed.accessToken;
+    newRefreshToken = refreshed.refreshToken;
+    if (maybeRefreshToken && typeof maybeRefreshToken === 'object') {
+      resolvedDeps = maybeRefreshToken;
+    }
+  } else {
+    newAccessToken = refreshed;
+    if (typeof maybeRefreshToken === 'string') {
+      newRefreshToken = maybeRefreshToken;
+    } else if (maybeRefreshToken && typeof maybeRefreshToken === 'object') {
+      resolvedDeps = maybeRefreshToken;
+    }
+  }
+  if (!newAccessToken && !newRefreshToken) return;
+  const d = resolveDeps(resolvedDeps);
   const saved = await d.withSaved(orgId, connectionId);
   const hub = saved.hub || await d.readHub(orgId);
   const row = (hub?.connections || []).find((c) => c && c.id === connectionId) || saved.row;
   if (!hub || !row) return;
 
-  const updatedCreds = { ...(saved.creds || {}), accessToken: String(newAccessToken) };
+  const updatedCreds = { ...(saved.creds || {}) };
+  if (newAccessToken) updatedCreds.accessToken = String(newAccessToken);
+  if (newRefreshToken) updatedCreds.refreshToken = String(newRefreshToken);
   row.secret = d.seal(updatedCreds);
   await d.writeHub(orgId, hub);
 }
@@ -205,8 +225,8 @@ async function resolveInternal(orgId, deps = {}) {
   const creds = saved.creds || {};
   const secrets = collectCredSecrets(creds);
   const adapter = d.getAdapter(row.provider, creds, {
-    onTokenRefreshed: async (newAccessToken) => {
-      await persistRefreshedToken(orgId, row.id, newAccessToken, deps);
+    onTokenRefreshed: async (newAccessToken, newRefreshToken) => {
+      await persistRefreshedToken(orgId, row.id, newAccessToken, newRefreshToken, deps);
     },
   });
 
@@ -337,8 +357,8 @@ async function openMedia(orgId, ref, deps = {}) {
 
   const secrets = collectCredSecrets(creds);
   const adapter = d.getAdapter(row.provider, creds, {
-    onTokenRefreshed: async (newAccessToken) => {
-      await persistRefreshedToken(orgId, row.id, newAccessToken, deps);
+    onTokenRefreshed: async (newAccessToken, newRefreshToken) => {
+      await persistRefreshedToken(orgId, row.id, newAccessToken, newRefreshToken, deps);
     },
   });
 

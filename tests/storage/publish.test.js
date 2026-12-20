@@ -263,3 +263,94 @@ test('executePublishPost throws cleanly when minting a raw sto: ref without an o
     }
   );
 });
+
+test('contentStudioIpc publishNow and automationEngine Publish node normalize media via normalizePublishMedia', async () => {
+  await withEnv(
+    {
+      MEDIA_LINK_SECRET: 'publish-test-secret-0123456789abcdef',
+      API_PUBLIC_URL: 'https://api.example.test',
+    },
+    async () => {
+      const { normalizePublishMedia } = require(path.join(ROOT, 'apps/desktop/services/calendarIpc'));
+      assert.equal(typeof normalizePublishMedia, 'function');
+
+      const { registerContentStudioHandlers } = require(path.join(ROOT, 'apps/desktop/services/contentStudioIpc'));
+      const contentStudio = require(path.join(ROOT, 'apps/desktop/services/contentStudio'));
+      const publisher = require(path.join(ROOT, 'apps/desktop/services/publisher'));
+      const automationEngine = require(path.join(ROOT, 'apps/desktop/services/automationEngine'));
+
+      const ref = makeRef('sto_studio', 'Social Imperialism/Proj/media/cs.png');
+      const expiredUrl = mintMediaUrl({ orgId: 'org_studio', ref, now: Date.now() - 2 * 86400 * 1000 });
+
+      const store = createFakeStore(
+        {
+          activeCampaignId: 'camp_1',
+          linkedAccounts_camp_1: JSON.stringify([{ id: 'acc_1', platform: 'Twitter' }]),
+        },
+        { orgId: 'org_studio' }
+      );
+      const { ipcMain, handlers } = createFakeIpc();
+      const studioPublished = [];
+      const origGen = contentStudio.generateContentBatch;
+      contentStudio.generateContentBatch = async () => ({
+        success: true,
+        count: 1,
+        items: [{ accountId: 'acc_1', platform: 'Twitter', content: 'hi', mediaUrl: expiredUrl }],
+      });
+      try {
+        registerContentStudioHandlers({
+          ipcMain,
+          store,
+          publishPost: async (postData) => {
+            studioPublished.push(postData);
+            return { success: true };
+          },
+        });
+        const res = await handlers['run-content-studio'](null, { scheduleConfig: { mode: 'now' } });
+        assert.equal(res.published.length, 1);
+        assert.equal(studioPublished.length, 1);
+        assert.notEqual(studioPublished[0].mediaUrl, expiredUrl);
+        assert.deepEqual(
+          verifyMediaToken(new URL(studioPublished[0].mediaUrl).searchParams.get('t')),
+          { orgId: 'org_studio', ref }
+        );
+      } finally {
+        contentStudio.generateContentBatch = origGen;
+      }
+
+      const origPublishPost = publisher.publishPost;
+      const autoPublished = [];
+      publisher.publishPost = async (postData) => {
+        autoPublished.push(postData);
+        return { success: true };
+      };
+      // automationEngine captured publishPost at require time; reload with stubbed publisher
+      const autoPath = require.resolve(path.join(ROOT, 'apps/desktop/services/automationEngine'));
+      delete require.cache[autoPath];
+      const freshAutomation = require(autoPath);
+      try {
+        await freshAutomation.executeActionNode(
+          { id: 'n2', type: 'action', title: 'Publish Post', config: { account: 'acc_1' } },
+          { content: 'flow post', mediaUrl: ref, platform: 'Twitter' },
+          {
+            store,
+            generateAI: async () => '',
+            sendNotification: async () => {},
+            keys: {},
+            campaign: { brandName: 'Brand' },
+            linkedAccounts: [{ id: 'acc_1', platform: 'Twitter' }],
+          }
+        );
+        assert.equal(autoPublished.length, 1);
+        assert.deepEqual(
+          verifyMediaToken(new URL(autoPublished[0].mediaUrl).searchParams.get('t')),
+          { orgId: 'org_studio', ref }
+        );
+      } finally {
+        publisher.publishPost = origPublishPost;
+        delete require.cache[autoPath];
+      }
+      void automationEngine;
+    }
+  );
+});

@@ -6,13 +6,21 @@ const {
   StorageNotFoundError,
 } = require('../errors');
 const {
-  normalizeSegments,
+  normalizeSegments: normalizeRawSegments,
   readHeader,
   normalizeBuffer,
   toNodeReadable,
   isTypedStorageError,
   createSecretScrubber,
 } = require('./restHelpers');
+
+function normalizeSegments(input) {
+  const segments = normalizeRawSegments(input);
+  if (segments.some((seg) => seg === '..')) {
+    throw new Error('Path traversal segment ("..") is not allowed.');
+  }
+  return segments;
+}
 
 const PROPFIND_BODY = [
   '<?xml version="1.0" encoding="utf-8"?>',
@@ -257,8 +265,8 @@ function createAdapter(creds = {}, deps = {}) {
   }
 
   async function list(prefix, { limit = 100, cursor } = {}) {
+    const segments = normalizeSegments(prefix);
     try {
-      const segments = normalizeSegments(prefix);
       const targetUrl = buildUrl(segments);
       const res = await davFetch(
         targetUrl,

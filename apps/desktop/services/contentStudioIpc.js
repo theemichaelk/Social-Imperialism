@@ -1,4 +1,5 @@
 const contentStudio = require('./contentStudio');
+const { normalizePublishMedia } = require('./calendarIpc');
 const fs = require('fs');
 const path = require('path');
 
@@ -191,14 +192,14 @@ function registerContentStudioHandlers({
         for (const item of normalizedItems) {
           if (publishPost) {
             try {
-              const res = await publishPost({
+              const res = await publishPost(normalizePublishMedia({
                 accountId: item.accountId,
                 platform: item.platform,
                 content: item.content,
                 mediaUrl: item.mediaUrl,
                 hasMedia: !!item.mediaUrl,
                 isVideo: !!item.isVideo,
-              });
+              }, store));
               published.push({ item, res });
             } catch (e) {
               published.push({ item, error: e.message });

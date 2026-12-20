@@ -39,6 +39,7 @@ const {
   sendStorageUnavailableIfApplicable,
 } = require('../storage/renderCopy');
 const { requireStorageManager } = require('../storage/access');
+const { refreshMediaUrl } = require('../storage/links');
 
 const MEDIA_UPLOAD_DIR = path.join(__dirname, '../../tmp/studio-renders');
 fs.mkdirSync(MEDIA_UPLOAD_DIR, { recursive: true });
@@ -1117,7 +1118,7 @@ router.get('/media/assets', async (req, res) => {
     const assets = await prisma.mediaAsset.findMany({ where, orderBy: { createdAt: 'desc' }, take: 200 });
     res.json({
       ok: true,
-      assets: assets.map((a) => ({ ...a, tags: safeJsonParse(a.tags, []) })),
+      assets: assets.map((a) => ({ ...a, url: refreshMediaUrl(a.url), tags: safeJsonParse(a.tags, []) })),
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -1754,14 +1755,22 @@ router.post('/storage/drive/disconnect', requireStorageManager, async (req, res)
 
 router.get('/storage/drive/picker-config', requireStorageManager, async (req, res) => {
   try {
+    const apiKey = process.env.GOOGLE_PICKER_API_KEY || '';
+    const appId = process.env.GOOGLE_PICKER_APP_ID || '';
+    if (!apiKey || !appId) {
+      return res.status(503).json({ error: 'Google Picker is not configured on this server (missing GOOGLE_PICKER_API_KEY or GOOGLE_PICKER_APP_ID).' });
+    }
     const project = await getProject(req);
     const google = await storageHub.getDefaultGoogleToken(project.organizationId);
     if (!google) {
       return res.status(403).json({ error: 'Connect a healthy Google Drive as the workspace default to use Google Picker.' });
     }
+    if (!storageHub.hasDriveFileScope(google.scope)) {
+      return res.status(403).json({ error: 'Reconnect Google Drive to grant drive.file access before using Google Picker.' });
+    }
     res.json({
-      apiKey: process.env.GOOGLE_PICKER_API_KEY || '',
-      appId: process.env.GOOGLE_PICKER_APP_ID || '',
+      apiKey,
+      appId,
       accessToken: google.accessToken,
     });
   } catch (e) {
@@ -1799,30 +1808,44 @@ router.post('/storage/drive/import', requireStorageManager, async (req, res) => 
     const fileUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
     const response = await fetch(fileUrl, { headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) {
-      if (google?.connectionId) {
-        const hub = await storageHub.readHub(orgId);
-        const conn = (hub.connections || []).find((item) => item.id === google.connectionId);
-        if (conn) {
-          conn.healthy = false;
-          conn.status = 'error';
-          conn.note = `Drive import failed (${response.status}).`;
-          conn.lastError = conn.note;
-          await storageHub.writeHub(orgId, hub);
-        }
-        const existingMirror = await driveRow(orgId);
-        if (existingMirror) {
+      const errPayload = await response.json().catch(() => null);
+      const reason = String(errPayload?.error?.errors?.[0]?.reason || '');
+      const isTransient403 = response.status === 403 && (
+        reason === 'rateLimitExceeded'
+        || reason === 'userRateLimitExceeded'
+        || reason === 'dailyLimitExceeded'
+        || reason === 'storageQuotaExceeded'
+      );
+      const shouldMarkUnhealthy = response.status === 401 || (response.status === 403 && !isTransient403);
+      if (shouldMarkUnhealthy) {
+        if (google?.connectionId) {
+          const hub = await storageHub.readHub(orgId);
+          const conn = (hub.connections || []).find((item) => item.id === google.connectionId);
+          if (conn) {
+            conn.healthy = false;
+            conn.status = 'error';
+            conn.note = `Drive import failed (${response.status}).`;
+            conn.lastError = conn.note;
+            await storageHub.writeHub(orgId, hub);
+          }
+          const existingMirror = await driveRow(orgId);
+          if (existingMirror) {
+            await prisma.orgSetting.update({
+              where: { organizationId_key: { organizationId: orgId, key: 'google_drive' } },
+              data: { value: JSON.stringify({ ...safeJsonParse(existingMirror.value, {}), healthy: false }) },
+            });
+          }
+        } else {
           await prisma.orgSetting.update({
             where: { organizationId_key: { organizationId: orgId, key: 'google_drive' } },
-            data: { value: JSON.stringify({ ...safeJsonParse(existingMirror.value, {}), healthy: false }) },
+            data: { value: JSON.stringify({ ...legacySaved, healthy: false }) },
           });
         }
-      } else {
-        await prisma.orgSetting.update({
-          where: { organizationId_key: { organizationId: orgId, key: 'google_drive' } },
-          data: { value: JSON.stringify({ ...legacySaved, healthy: false }) },
-        });
+        return res.status(502).json({ error: `Drive import failed (${response.status}). The connection was marked not healthy. No library file was saved.` });
       }
-      return res.status(502).json({ error: `Drive import failed (${response.status}). The connection was marked not healthy. No library file was saved.` });
+      return res.status(response.status === 404 ? 404 : 502).json({
+        error: `Drive import failed (${response.status}). No library file was saved.`,
+      });
     }
     const name = 'Drive import';
     const mimeType = response.headers.get('content-type') || 'application/octet-stream';

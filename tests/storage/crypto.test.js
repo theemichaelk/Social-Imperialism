@@ -100,7 +100,7 @@ test('open throws on tampered or malformed payload', () => {
   });
 });
 
-test('assertKeyConfigured enforces key presence in production only', () => {
+test('assertKeyConfigured enforces key presence in production aligned with media link signing', () => {
   assert.throws(
     () => assertKeyConfigured({ NODE_ENV: 'production' }),
     /STORAGE_ENCRYPTION_KEY/
@@ -109,11 +109,22 @@ test('assertKeyConfigured enforces key presence in production only', () => {
     () => assertKeyConfigured({ NODE_ENV: 'production', STORAGE_ENCRYPTION_KEY: '   ' }),
     /STORAGE_ENCRYPTION_KEY/
   );
+  // JWT_SECRET alone must fail fast in production because getMediaLinkSecret()
+  // requires MEDIA_LINK_SECRET or STORAGE_ENCRYPTION_KEY and would crash on first upload.
+  assert.throws(
+    () => assertKeyConfigured({ NODE_ENV: 'production', JWT_SECRET: 'prod-jwt-secret' }),
+    /STORAGE_ENCRYPTION_KEY/
+  );
+  // MEDIA_LINK_SECRET alone must also fail fast so crypto.js does not fall back to the dev secret.
+  assert.throws(
+    () => assertKeyConfigured({ NODE_ENV: 'production', MEDIA_LINK_SECRET: 'prod-media-secret' }),
+    /STORAGE_ENCRYPTION_KEY/
+  );
   assert.doesNotThrow(() =>
     assertKeyConfigured({ NODE_ENV: 'production', STORAGE_ENCRYPTION_KEY: 'prod-storage-key' })
   );
   assert.doesNotThrow(() =>
-    assertKeyConfigured({ NODE_ENV: 'production', JWT_SECRET: 'prod-jwt-secret' })
+    assertKeyConfigured({ NODE_ENV: 'production', MEDIA_LINK_SECRET: 'prod-media-secret', JWT_SECRET: 'prod-jwt-secret' })
   );
   assert.doesNotThrow(() => assertKeyConfigured({ NODE_ENV: 'development' }));
   assert.doesNotThrow(() => assertKeyConfigured({}));

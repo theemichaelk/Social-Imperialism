@@ -762,3 +762,54 @@ test('upload-to-s3 and POST /api/upload preserve full legacy s3.uploadDataUrl sh
     await closeServer(server);
   }
 });
+
+test('get-content-library requires conn.healthy === true and importWebsiteToLibrary rethrows STORAGE_UNAVAILABLE', async () => {
+  const ref = makeRef('sto_unknown_health', 'Social Imperialism/Proj/media/x.png');
+  const store = createFakeStore(
+    {
+      activeCampaignId: 'camp_1',
+      contentLibrary_camp_1: JSON.stringify([
+        { id: 'a1', name: 'x', type: 'image', url: '', storage: { ref, provider: 'google_drive' } },
+      ]),
+    },
+    { orgId: 'org_health_strict' }
+  );
+  const { ipcMain, handlers } = createFakeIpc();
+  registerContentLibraryHandlers({
+    ipcMain,
+    store,
+    generateAI: async () => '',
+    isRef,
+    mintMediaUrl,
+    readHub: async () => ({
+      defaultId: 'sto_unknown_health',
+      connections: [{ id: 'sto_unknown_health', provider: 'google_drive', status: 'connected' }],
+    }),
+  });
+  const listed = await handlers['get-content-library']();
+  assert.equal(listed.assets[0].url, '');
+  assert.equal(listed.assets[0].storageMissing, true);
+
+  const origGet = axios.get;
+  axios.get = async () => ({
+    data: '<html><head><meta property="og:image" content="data:image/png;base64,iVBORw0KGgo="></head><body>hello</body></html>',
+  });
+  try {
+    await assert.rejects(
+      () => importWebsiteToLibrary(
+        store,
+        null,
+        { url: 'https://example.com' },
+        {
+          isRef,
+          storeMedia: async () => {
+            throw new StorageUnavailableError();
+          },
+        }
+      ),
+      (err) => err?.code === 'STORAGE_UNAVAILABLE'
+    );
+  } finally {
+    axios.get = origGet;
+  }
+});

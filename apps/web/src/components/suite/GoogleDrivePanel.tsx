@@ -195,13 +195,13 @@ export default function GoogleDrivePanel() {
     ),
   );
 
-  async function connectSignIn(targetProvider = provider) {
+  async function connectSignIn(targetProvider = provider, hintOverride?: string) {
     setBusy(true);
     setMsg(null);
     try {
       const res = await suiteFetch<{ url: string }>('/storage/oauth/start', {
         method: 'POST',
-        body: JSON.stringify({ provider: targetProvider, loginHint }),
+        body: JSON.stringify({ provider: targetProvider, loginHint: hintOverride ?? loginHint }),
       });
       window.location.assign(res.url);
     } catch (err) {
@@ -376,7 +376,7 @@ export default function GoogleDrivePanel() {
                   </button>
                 )}
                 {item.provider === 'google_drive' && item.needsReconnect && hub?.oauth?.google_drive && (
-                  <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => connectSignIn('google_drive')}>
+                  <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => connectSignIn('google_drive', item.email ?? '')}>
                     Reconnect Google Drive
                   </button>
                 )}

@@ -278,6 +278,54 @@ describe('OneDrive adapter', () => {
       }
     );
   });
+
+  it('forwards rotated refresh_token on 401 refresh and rejects invalid cursor origin', async () => {
+    const refreshedCalls = [];
+    const seenRefreshTokens = [];
+    let step = 0;
+    const fakeFetch = async (url, init = {}) => {
+      if (url === 'https://login.microsoftonline.com/common/oauth2/v2.0/token') {
+        const params = new URLSearchParams(String(init.body));
+        seenRefreshTokens.push(params.get('refresh_token'));
+        step += 1;
+        return jsonResponse(200, {
+          access_token: `OD_ACCESS_${step}`,
+          refresh_token: `OD_REFRESH_${step}`,
+        });
+      }
+      if (init.headers?.Authorization === 'Bearer OD_ACCESS_1' && url.includes('/items/item_2')) {
+        return jsonResponse(401, { error: { message: 'expired 1' } });
+      }
+      if (init.headers?.Authorization === 'Bearer OD_ACCESS_SECRET_123') {
+        return jsonResponse(401, { error: { message: 'expired 0' } });
+      }
+      return jsonResponse(204, {});
+    };
+
+    const adapter = onedrive.createAdapter(odCreds(), {
+      fetch: fakeFetch,
+      onTokenRefreshed: (access, refresh) => refreshedCalls.push({ access, refresh }),
+    });
+    await adapter.remove('item_1');
+    await adapter.remove('item_2');
+    assert.deepEqual(seenRefreshTokens, ['OD_REFRESH_SECRET_456', 'OD_REFRESH_1']);
+    assert.deepEqual(refreshedCalls, [
+      { access: 'OD_ACCESS_1', refresh: 'OD_REFRESH_1' },
+      { access: 'OD_ACCESS_2', refresh: 'OD_REFRESH_2' },
+    ]);
+
+    for (const badCursor of [
+      'https://evil.example.com/steal',
+      'https://graph.microsoft.com.evil.example/v1.0/me',
+      'http://graph.microsoft.com/v1.0/me',
+      'not-a-url',
+    ]) {
+      await assert.rejects(
+        () => adapter.list('Social Imperialism', { cursor: badCursor }),
+        (err) => err instanceof StorageUnavailableError
+      );
+    }
+  });
 });
 
 describe('Dropbox adapter', () => {
@@ -433,6 +481,26 @@ describe('Dropbox adapter', () => {
     assert.equal(link, 'https://dl.dropboxusercontent.com/apitl/1/ok');
     assert.equal(refreshCount, 1);
     assert.deepEqual(refreshed, ['DBX_NEW_ACCESS_999']);
+
+    const rotCalls = [];
+    const rotFetch = async (url, init = {}) => {
+      if (url === 'https://api.dropboxapi.com/oauth2/token') {
+        return jsonResponse(200, {
+          access_token: 'DBX_ROT_ACCESS',
+          refresh_token: 'DBX_ROT_REFRESH',
+        });
+      }
+      if (init.headers?.Authorization === 'Bearer DBX_ACCESS_SECRET_123') {
+        return jsonResponse(401, { error_summary: 'expired_access_token/...' });
+      }
+      return jsonResponse(200, { link: 'https://dl.dropboxusercontent.com/apitl/1/rot' });
+    };
+    const rotAdapter = dropbox.createAdapter(dbxCreds(), {
+      fetch: rotFetch,
+      onTokenRefreshed: (access, refresh) => rotCalls.push({ access, refresh }),
+    });
+    assert.equal(await rotAdapter.link('/Social Imperialism/a.png'), 'https://dl.dropboxusercontent.com/apitl/1/rot');
+    assert.deepEqual(rotCalls, [{ access: 'DBX_ROT_ACCESS', refresh: 'DBX_ROT_REFRESH' }]);
 
     const badFetch = async () => jsonResponse(401, {
       error_summary: `invalid_access_token DBX_ACCESS_SECRET_123 ${expectedBasic}`,
@@ -722,5 +790,17 @@ describe('WebDAV adapter', () => {
         return true;
       }
     );
+  });
+
+  it('rejects ".." path traversal segments across put, get, remove, and list', async () => {
+    const adapter = webdav.createAdapter(davCreds(), {
+      fetch: async () => {
+        throw new Error('fetch should not be called on traversal path');
+      },
+    });
+    await assert.rejects(() => adapter.put({ buffer: Buffer.from('x'), contentType: 'text/plain', path: ['Social Imperialism', '..', 'etc', 'passwd'] }), /\.\./);
+    await assert.rejects(() => adapter.get('Social Imperialism/../secret.txt'), /\.\./);
+    await assert.rejects(() => adapter.remove('../secret.txt'), /\.\./);
+    await assert.rejects(() => adapter.list('Social Imperialism/..'), /\.\./);
   });
 });

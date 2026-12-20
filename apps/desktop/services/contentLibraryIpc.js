@@ -174,7 +174,7 @@ async function hydrateLibraryAssetsForOrg(store, assets, deps = {}) {
 
     const parsed = parseRefFn(ref);
     const conn = hubAvailable && parsed ? connections.get(parsed.connectionId) : null;
-    if (!conn || conn.healthy === false || conn.status === 'error' || conn.status === 'revoked' || !mintMediaUrlFn) {
+    if (!conn || conn.healthy !== true || conn.status === 'error' || conn.status === 'revoked' || !mintMediaUrlFn) {
       return { ...asset, url: '', storageMissing: true };
     }
 
@@ -296,6 +296,7 @@ async function importWebsiteToLibrary(store, generateAI, { url } = {}, deps = {}
     saveLibrary(store, [...assets, ...lib].slice(0, 500));
     return { success: true, assets, count: getLibrary(store).length, domain, title };
   } catch (e) {
+    if (e?.code === 'STORAGE_UNAVAILABLE') throw e;
     return { success: false, error: e.message || 'Could not fetch website' };
   }
 }

@@ -22,6 +22,7 @@ const {
   copyRenderToOrgStorage,
   sendStorageUnavailableIfApplicable,
 } = require('../storage/renderCopy');
+const { refreshMediaUrl } = require('../storage/links');
 const steps = require('@si/core/src/imperialVideoLabSteps');
 
 const router = express.Router();
@@ -52,6 +53,7 @@ function readMeta(row) {
 function projectView(row) {
   return {
     ...row,
+    outputUrl: row.outputUrl ? refreshMediaUrl(row.outputUrl) : row.outputUrl,
     transcript: safeJsonParse(row.transcriptJson, []),
     broll: safeJsonParse(row.brollJson, []),
     metadata: readMeta(row),
@@ -578,7 +580,7 @@ router.get('/video/avatars', async (req, res) => {
     });
     res.json({
       ok: true,
-      avatars: rows.map((row) => ({ ...row, tags: safeJsonParse(row.tags, {}) })),
+      avatars: rows.map((row) => ({ ...row, url: refreshMediaUrl(row.url), tags: safeJsonParse(row.tags, {}) })),
     });
   } catch (e) {
     res.status(500).json({ error: e.message });

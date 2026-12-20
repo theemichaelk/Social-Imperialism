@@ -430,3 +430,22 @@ test('test() returns ok: false without leaking secrets on auth failure, and 401 
   assert.ok(typeof check.error === 'string' && check.error.length > 0);
   assert.ok(!check.error.includes('ACCESS_SECRET_123'));
 });
+
+test('403 storageQuotaExceeded maps to StorageUnavailableError rather than StorageAuthError', async () => {
+  const quotaFetch = async () => jsonResponse(403, {
+    error: {
+      code: 403,
+      message: 'The user has exceeded their Drive storage quota.',
+      errors: [{ reason: 'storageQuotaExceeded', message: 'Quota exceeded' }],
+    },
+  });
+  const adapter = createAdapter(baseCreds(), { fetch: quotaFetch });
+  await assert.rejects(
+    () => adapter.put({
+      buffer: Buffer.from('abc'),
+      contentType: 'text/plain',
+      path: ['Social Imperialism', 'a.txt'],
+    }),
+    (err) => err instanceof StorageUnavailableError && !(err instanceof StorageAuthError)
+  );
+});

@@ -192,13 +192,19 @@ function createOAuthFetcher({
 
       accessToken = String(data.access_token);
       addSecret(accessToken);
+      let rotatedRefreshToken = null;
       if (data.refresh_token) {
         refreshToken = String(data.refresh_token);
+        rotatedRefreshToken = refreshToken;
         addSecret(refreshToken);
       }
 
       if (typeof onTokenRefreshed === 'function') {
-        await onTokenRefreshed(accessToken);
+        if (rotatedRefreshToken) {
+          await onTokenRefreshed(accessToken, rotatedRefreshToken);
+        } else {
+          await onTokenRefreshed(accessToken);
+        }
       }
       return accessToken;
     })().finally(() => {

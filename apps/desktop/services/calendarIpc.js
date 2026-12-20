@@ -503,4 +503,4 @@ function registerCalendarHandlers({
   return { executePublishPost, processDueScheduledPosts, normalizeScheduleIso, getDueAtMs };
 }
 
-module.exports = { registerCalendarHandlers, normalizeScheduleIso, getDueAtMs };
+module.exports = { registerCalendarHandlers, normalizeScheduleIso, getDueAtMs, normalizePublishMedia };

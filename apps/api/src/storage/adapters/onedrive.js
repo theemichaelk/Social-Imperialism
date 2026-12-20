@@ -177,7 +177,17 @@ function createAdapter(creds = {}, deps = {}) {
       const top = Math.min(Math.max(1, Number(limit) || 100), 1000);
       let url;
       if (cursor) {
-        url = String(cursor);
+        const candidate = String(cursor);
+        let parsedCursor;
+        try {
+          parsedCursor = new URL(candidate);
+        } catch {
+          throw new StorageUnavailableError('Invalid OneDrive pagination cursor.');
+        }
+        if (parsedCursor.origin !== 'https://graph.microsoft.com') {
+          throw new StorageUnavailableError('Invalid OneDrive pagination cursor origin.');
+        }
+        url = candidate;
       } else {
         const segments = normalizeSegments(prefix);
         url = segments.length === 0

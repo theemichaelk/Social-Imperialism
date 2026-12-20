@@ -4,8 +4,8 @@
  */
 const crypto = require('crypto');
 const { prisma } = require('@si/db');
-const { S3Client, HeadBucketCommand } = require('@aws-sdk/client-s3');
 const { seal, open, sealString } = require('./storage/crypto');
+const { getAdapter } = require('./storage/adapters');
 
 const HUB_KEY = 'storage_hub';
 const OAUTH_PREFIX = 'storage_oauth:';
@@ -199,6 +199,11 @@ async function googleAccessToken(creds) {
     });
     const json = await response.json().catch(() => ({}));
     if (response.ok && json.access_token) return json.access_token;
+    const rawMsg = json.error_description || json.error || `Google token refresh failed (${response.status}).`;
+    const err = new Error(scrubCredsText(rawMsg, creds));
+    err.status = json.error === 'invalid_grant' || response.status === 400 || response.status === 401 || response.status === 403 ? 401 : 502;
+    if (json.error) err.code = json.error;
+    throw err;
   }
   if (!creds.accessToken) throw new Error('Google Drive has no token to test.');
   return creds.accessToken;
@@ -218,83 +223,69 @@ async function getDefaultGoogleToken(orgId) {
     await writeHub(orgId, freshHub);
     await mirrorGoogleDrive(orgId, updatedCreds, { healthy: true, email: row.email || null });
   }
-  return { accessToken, connectionId: row.id, email: row.email || null };
+  return { accessToken, connectionId: row.id, email: row.email || null, scope: row.scope || null };
 }
 
 async function testCredentials(providerId, creds) {
-  if (providerId === 'google_drive') {
-    const accessToken = await googleAccessToken(creds);
-    const response = await fetch('https://www.googleapis.com/drive/v3/about?fields=user', {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (!response.ok) {
-      return { healthy: false, email: null, note: `Google Drive refused the sign-in (${response.status}). Nothing was marked healthy.` };
-    }
-    const body = await response.json();
-    return { healthy: true, email: body?.user?.emailAddress || null, note: null, accessToken };
-  }
-
-  if (providerId === 'onedrive') {
-    const response = await fetch('https://graph.microsoft.com/v1.0/me', {
-      headers: { Authorization: `Bearer ${creds.accessToken}` },
-    });
-    if (!response.ok) return { healthy: false, email: null, note: `OneDrive refused the sign-in (${response.status}). Nothing was marked healthy.` };
-    const body = await response.json();
-    return { healthy: true, email: body.mail || body.userPrincipalName || null, note: null };
-  }
-
-  if (providerId === 'dropbox') {
-    const response = await fetch('https://api.dropboxapi.com/2/users/get_current_account', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${creds.accessToken}` },
-    });
-    if (!response.ok) return { healthy: false, email: null, note: `Dropbox refused the sign-in (${response.status}). Nothing was marked healthy.` };
-    const body = await response.json();
-    return { healthy: true, email: body.email || null, note: null };
-  }
-
-  if (providerId === 'box') {
-    const response = await fetch('https://api.box.com/2.0/users/me', {
-      headers: { Authorization: `Bearer ${creds.accessToken}` },
-    });
-    if (!response.ok) return { healthy: false, email: null, note: `Box refused the sign-in (${response.status}). Nothing was marked healthy.` };
-    const body = await response.json();
-    return { healthy: true, email: body.login || null, note: null };
-  }
-
-  if (providerId === 'amazon_s3' || providerId === 's3_compatible') {
-    const client = new S3Client({
-      region: creds.region || 'us-east-1',
-      endpoint: creds.endpoint || undefined,
-      forcePathStyle: !!creds.endpoint,
-      credentials: {
-        accessKeyId: creds.accessKeyId,
-        secretAccessKey: creds.secretAccessKey,
+  let refreshedAccessToken = null;
+  let refreshedRefreshToken = null;
+  let adapter;
+  try {
+    adapter = getAdapter(providerId, creds, {
+      onTokenRefreshed: async (nextAccess, nextRefresh) => {
+        if (nextAccess && typeof nextAccess === 'object') {
+          if (nextAccess.accessToken) refreshedAccessToken = String(nextAccess.accessToken);
+          if (nextAccess.refreshToken) refreshedRefreshToken = String(nextAccess.refreshToken);
+        } else {
+          if (nextAccess) refreshedAccessToken = String(nextAccess);
+          if (nextRefresh) refreshedRefreshToken = String(nextRefresh);
+        }
       },
     });
-    try {
-      await client.send(new HeadBucketCommand({ Bucket: creds.bucket }));
-      const where = creds.endpoint ? creds.endpoint : `${creds.bucket} in ${creds.region || 'us-east-1'}`;
-      return { healthy: true, email: null, detail: where, note: null };
-    } catch (err) {
-      const status = err.$metadata?.httpStatusCode;
-      return { healthy: false, email: null, note: `The bucket check failed${status ? ` (${status})` : ''}. Nothing was marked healthy.` };
-    }
+  } catch (err) {
+    return {
+      healthy: false,
+      email: null,
+      note: scrubCredsText(err?.message || 'That storage type cannot be tested yet.', creds),
+    };
   }
 
-  if (providerId === 'webdav') {
-    const headers = { Depth: '0' };
-    if (creds.username || creds.password) {
-      headers.Authorization = `Basic ${Buffer.from(`${creds.username || ''}:${creds.password || ''}`).toString('base64')}`;
-    }
-    const response = await fetch(creds.url, { method: 'PROPFIND', headers });
-    if (response.status !== 207 && response.status !== 200) {
-      return { healthy: false, email: null, note: `WebDAV refused the folder (${response.status}). Nothing was marked healthy.` };
-    }
-    return { healthy: true, email: creds.username || null, detail: creds.url, note: null };
-  }
+  const result = await adapter.test();
+  const isS3 = providerId === 'amazon_s3' || providerId === 's3_compatible';
+  const isWebdav = providerId === 'webdav';
+  const detail = isS3
+    ? (creds.endpoint ? creds.endpoint : `${creds.bucket} in ${creds.region || 'us-east-1'}`)
+    : isWebdav
+      ? (creds.url || null)
+      : null;
+  const email = isS3
+    ? null
+    : isWebdav
+      ? (creds.username || null)
+      : (result?.accountLabel || null);
+  const tokenFields = {};
+  if (refreshedAccessToken) tokenFields.accessToken = refreshedAccessToken;
+  if (refreshedRefreshToken) tokenFields.refreshToken = refreshedRefreshToken;
+  const scrubTarget = { ...creds, ...tokenFields };
 
-  return { healthy: false, email: null, note: 'That storage type cannot be tested yet.' };
+  if (!result?.ok) {
+    const rawErr = result?.error || 'The storage test failed.';
+    return {
+      healthy: false,
+      email: null,
+      detail,
+      note: scrubCredsText(`${rawErr} Nothing was marked healthy.`, scrubTarget),
+      error: scrubCredsText(rawErr, scrubTarget),
+      ...tokenFields,
+    };
+  }
+  return {
+    healthy: true,
+    email,
+    detail,
+    note: null,
+    ...tokenFields,
+  };
 }
 
 function credentialsFromBody(providerId, body) {
@@ -332,11 +323,21 @@ function credentialsFromBody(providerId, body) {
 async function rememberConnection(orgId, providerId, creds, check) {
   const provider = providerOrThrow(providerId);
   const hub = await readHub(orgId);
-  const id = `sto_${crypto.randomBytes(8).toString('hex')}`;
+  const matchEmail = check.email || null;
+  const matchDetail = check.detail || null;
+  const existing = (hub.connections || []).find(
+    (item) => item.provider === provider.id
+      && (item.email || null) === matchEmail
+      && (item.detail || null) === matchDetail
+  );
+  const id = existing?.id || `sto_${crypto.randomBytes(8).toString('hex')}`;
   const now = new Date().toISOString();
   const healthy = check.healthy === true;
-  const cleanNote = check.note ? scrubCredsText(check.note, creds) : null;
-  const rawScope = check.scope ?? creds.scope ?? null;
+  const savedCreds = { ...creds };
+  if (check.accessToken) savedCreds.accessToken = check.accessToken;
+  if (check.refreshToken) savedCreds.refreshToken = check.refreshToken;
+  const cleanNote = check.note ? scrubCredsText(check.note, savedCreds) : null;
+  const rawScope = check.scope ?? savedCreds.scope ?? null;
   const scope = typeof rawScope === 'string' && rawScope.trim() ? rawScope.trim() : null;
   const row = {
     id,
@@ -344,19 +345,25 @@ async function rememberConnection(orgId, providerId, creds, check) {
     label: provider.label,
     healthy,
     status: healthy ? 'connected' : 'error',
-    email: check.email || null,
-    detail: check.detail || null,
+    email: matchEmail,
+    detail: matchDetail,
     note: cleanNote,
     scope,
     testedAt: now,
-    lastOkAt: healthy ? now : null,
-    lastError: healthy ? null : (cleanNote || scrubCredsText(check.error, creds) || 'The storage test failed.'),
-    secret: seal(creds),
+    lastOkAt: healthy ? now : (existing?.lastOkAt || null),
+    lastError: healthy ? null : (cleanNote || scrubCredsText(check.error, savedCreds) || 'The storage test failed.'),
+    secret: seal(savedCreds),
   };
-  hub.connections = [row, ...(hub.connections || []).filter((item) => item.provider !== provider.id || item.email !== row.email || item.detail !== row.detail)];
+  hub.connections = [
+    row,
+    ...(hub.connections || []).filter((item) => (
+      item.id !== id
+      && (item.provider !== provider.id || (item.email || null) !== matchEmail || (item.detail || null) !== matchDetail)
+    )),
+  ];
   if (check.healthy && !hub.defaultId) hub.defaultId = id;
   await writeHub(orgId, hub);
-  if (provider.id === 'google_drive') await mirrorGoogleDrive(orgId, { ...creds, accessToken: check.accessToken || creds.accessToken }, check);
+  if (provider.id === 'google_drive') await mirrorGoogleDrive(orgId, savedCreds, check);
   return row;
 }
 
@@ -432,7 +439,12 @@ async function retest(orgId, id) {
   } else {
     row.lastError = cleanNote || scrubCredsText(check.error, creds) || 'The storage test failed.';
   }
-  if (check.accessToken) row.secret = seal({ ...creds, accessToken: check.accessToken });
+  if (check.accessToken || check.refreshToken) {
+    const nextCreds = { ...creds };
+    if (check.accessToken) nextCreds.accessToken = check.accessToken;
+    if (check.refreshToken) nextCreds.refreshToken = check.refreshToken;
+    row.secret = seal(nextCreds);
+  }
   if (typeof check.scope === 'string' && check.scope.trim()) row.scope = check.scope.trim();
   await writeHub(orgId, hub);
   if (row.provider === 'google_drive') await mirrorGoogleDrive(orgId, { ...creds, accessToken: check.accessToken || creds.accessToken }, check);
@@ -634,12 +646,14 @@ async function finishOAuth({ code, state, error }) {
   const creds = await exchangeCode(pending.provider, client, code, pending.redirectUri, pending.verifier);
   const check = await testCredentials(pending.provider, creds);
   const saved = await rememberConnection(row.organizationId, pending.provider, creds, check);
-  return { ...saved, provider: pending.provider };
+  const { secret: _secret, ...safeSaved } = saved;
+  return { ...safeSaved, provider: pending.provider };
 }
 
 module.exports = {
   PROVIDERS,
   isStorageState,
+  hasDriveFileScope,
   readHub,
   writeHub,
   withSaved,

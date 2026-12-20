@@ -166,12 +166,14 @@ test('finishOAuth stores Google granted scope on the connection row and clears n
   }, async () => {
     const store = makeOrgSettingStore();
     const origFetch = globalThis.fetch;
-    globalThis.fetch = async (url) => {
+    globalThis.fetch = async (url, init = {}) => {
       const href = String(url);
+      const method = init.method || 'GET';
       if (href.startsWith('https://oauth2.googleapis.com/token')) {
         return {
           ok: true,
           status: 200,
+          headers: { get: () => null },
           async json() {
             return {
               access_token: 'access-tok-1',
@@ -185,12 +187,43 @@ test('finishOAuth stores Google granted scope on the connection row and clears n
         return {
           ok: true,
           status: 200,
+          headers: { get: () => null },
           async json() {
             return { user: { emailAddress: 'drive@example.com' } };
           },
         };
       }
-      throw new Error(`Unexpected fetch: ${href}`);
+      if (href.startsWith('https://www.googleapis.com/drive/v3/files?') && method === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          async json() {
+            return { files: [{ id: 'fld_si', name: 'Social Imperialism' }] };
+          },
+        };
+      }
+      if (href.startsWith('https://www.googleapis.com/upload/drive/v3/files') && href.includes('uploadType=multipart')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          async json() {
+            return { id: 'hc_file_1' };
+          },
+        };
+      }
+      if (href === 'https://www.googleapis.com/drive/v3/files/hc_file_1' && method === 'DELETE') {
+        return {
+          ok: true,
+          status: 204,
+          headers: { get: () => null },
+          async json() {
+            return {};
+          },
+        };
+      }
+      throw new Error(`Unexpected fetch: ${method} ${href}`);
     };
     try {
       await withMockedPrisma(store, async () => {
@@ -198,6 +231,7 @@ test('finishOAuth stores Google granted scope on the connection row and clears n
         const state = new URL(started.url).searchParams.get('state');
         const saved = await storageHub.finishOAuth({ code: 'auth-code-1', state });
         assert.equal(saved.scope, EXPECTED_GOOGLE_SCOPE);
+        assert.equal(saved.secret, undefined);
 
         const listed = await storageHub.listForOrg('org_finish');
         assert.equal(listed.connections.length, 1);
@@ -613,6 +647,220 @@ test('POST /api/suite/storage/drive/import refreshes token via healthy default s
       for (const f of createdFiles) {
         if (fs.existsSync(f)) fs.unlinkSync(f);
       }
+    }
+  });
+});
+
+test('GET /api/suite/storage/drive/picker-config checks env vars before token refresh and requires drive.file scope', async () => {
+  await withEnv({
+    STORAGE_ENCRYPTION_KEY: 'gdrive-scope-test-key-0123456789abcdef',
+    GOOGLE_PICKER_API_KEY: '',
+    GOOGLE_PICKER_APP_ID: '',
+  }, async () => {
+    const store = makeOrgSettingStore();
+    const origFetch = globalThis.fetch;
+    let externalFetchCalled = false;
+    globalThis.fetch = async (url, init) => {
+      const href = String(url);
+      if (href.startsWith('http://127.0.0.1:')) return origFetch(url, init);
+      externalFetchCalled = true;
+      throw new Error(`Unexpected external fetch: ${href}`);
+    };
+    try {
+      await withMockedPrisma(store, async () => {
+        await storageHub.writeHub('org_picker_env', {
+          defaultId: 'sto_gd_env',
+          connections: [
+            {
+              id: 'sto_gd_env',
+              provider: 'google_drive',
+              label: 'Google Drive',
+              healthy: true,
+              status: 'connected',
+              scope: EXPECTED_GOOGLE_SCOPE,
+              secret: seal({
+                accessToken: 'stale-tok',
+                refreshToken: 'ref-tok',
+                clientId: 'cid',
+                clientSecret: 'csec',
+              }),
+            },
+          ],
+        });
+        await withSuiteServer('org_picker_env', async (baseUrl) => {
+          const res = await fetch(`${baseUrl}/api/suite/storage/drive/picker-config`);
+          assert.equal(res.status, 503);
+          assert.equal(externalFetchCalled, false);
+        });
+      });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  await withEnv({
+    STORAGE_ENCRYPTION_KEY: 'gdrive-scope-test-key-0123456789abcdef',
+    GOOGLE_PICKER_API_KEY: 'pk_test_api_key',
+    GOOGLE_PICKER_APP_ID: '123456789012',
+  }, async () => {
+    const store = makeOrgSettingStore();
+    await withMockedPrisma(store, async () => {
+      await storageHub.writeHub('org_picker_noscope', {
+        defaultId: 'sto_gd_noscope',
+        connections: [
+          {
+            id: 'sto_gd_noscope',
+            provider: 'google_drive',
+            label: 'Google Drive',
+            healthy: true,
+            status: 'connected',
+            scope: 'https://www.googleapis.com/auth/drive',
+            secret: seal({ accessToken: 'tok-ok' }),
+          },
+        ],
+      });
+      await withSuiteServer('org_picker_noscope', async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/suite/storage/drive/picker-config`);
+        assert.equal(res.status, 403);
+        const body = await res.json();
+        assert.match(String(body.error || ''), /drive\.file/i);
+      });
+    });
+  });
+});
+
+test('POST /api/suite/storage/drive/import preserves healthy connection on 404/429/500/rate-limit 403 and marks unhealthy on 401/auth 403', async () => {
+  await withEnv({
+    STORAGE_ENCRYPTION_KEY: 'gdrive-scope-test-key-0123456789abcdef',
+  }, async () => {
+    const cases = [
+      { name: '404 missing file', status: 404, body: { error: { message: 'not found' } }, expectHealthy: true, expectHttp: 404 },
+      { name: '429 rate limit', status: 429, body: { error: { message: 'too many requests' } }, expectHealthy: true, expectHttp: 502 },
+      { name: '500 backend error', status: 500, body: { error: { message: 'internal error' } }, expectHealthy: true, expectHttp: 502 },
+      { name: '403 rateLimitExceeded', status: 403, body: { error: { errors: [{ reason: 'rateLimitExceeded' }] } }, expectHealthy: true, expectHttp: 502 },
+      { name: '403 storageQuotaExceeded', status: 403, body: { error: { errors: [{ reason: 'storageQuotaExceeded' }] } }, expectHealthy: true, expectHttp: 502 },
+      { name: '401 unauthorized', status: 401, body: { error: { message: 'invalid credentials' } }, expectHealthy: false, expectHttp: 502 },
+      { name: '403 access denied', status: 403, body: { error: { errors: [{ reason: 'forbidden' }] } }, expectHealthy: false, expectHttp: 502 },
+    ];
+
+    for (const tc of cases) {
+      const store = makeOrgSettingStore();
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        const href = String(url);
+        if (href.startsWith('http://127.0.0.1:')) return origFetch(url, init);
+        return {
+          ok: false,
+          status: tc.status,
+          headers: { get: () => 'application/json' },
+          async json() {
+            return tc.body;
+          },
+        };
+      };
+      try {
+        await withMockedPrisma(store, async () => {
+          await storageHub.writeHub('org_imp_status', {
+            defaultId: 'sto_gd_status',
+            connections: [
+              {
+                id: 'sto_gd_status',
+                provider: 'google_drive',
+                label: 'Google Drive',
+                healthy: true,
+                status: 'connected',
+                scope: EXPECTED_GOOGLE_SCOPE,
+                secret: seal({ accessToken: 'tok-status' }),
+              },
+            ],
+          });
+          await withSuiteServer('org_imp_status', async (baseUrl) => {
+            const res = await fetch(`${baseUrl}/api/suite/storage/drive/import`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ fileId: 'file_err' }),
+            });
+            assert.equal(res.status, tc.expectHttp, `HTTP status mismatch for ${tc.name}`);
+            const hub = await storageHub.readHub('org_imp_status');
+            assert.equal(hub.connections[0].healthy, tc.expectHealthy, `healthy mismatch for ${tc.name}`);
+          });
+        });
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    }
+  });
+});
+
+test('GET media/assets, studio video/projects, and studio video/avatars refresh expired signed media URLs on read', async () => {
+  await withEnv({
+    STORAGE_ENCRYPTION_KEY: 'gdrive-scope-test-key-0123456789abcdef',
+    MEDIA_LINK_SECRET: 'gdrive-scope-refresh-secret-0123456789ab',
+    API_PUBLIC_URL: 'https://api.example.test',
+  }, async () => {
+    const { makeRef } = require(path.join(ROOT, 'apps/api/src/storage/refs'));
+    const { mintMediaUrl, verifyMediaToken } = require(path.join(ROOT, 'apps/api/src/storage/links'));
+    const studioRouter = require(path.join(ROOT, 'apps/api/src/routes/imperialStudioApi'));
+    const ref = makeRef('sto_refresh', 'Social Imperialism/Proj/media/item.png');
+    const expiredUrl = mintMediaUrl({ orgId: 'org_refresh_get', ref, ttlSeconds: 1, now: Date.now() - 10_000 });
+    const origAssetFindMany = prisma.mediaAsset.findMany;
+    const origVideoFindMany = prisma.videoStudioProject.findMany;
+    const store = makeOrgSettingStore();
+
+    try {
+      await withMockedPrisma(store, async () => {
+        prisma.mediaAsset.findMany = async () => ([
+          { id: 'a1', name: 'img', url: expiredUrl, tags: '[]', assetType: 'image' },
+        ]);
+        prisma.videoStudioProject.findMany = async () => ([
+          { id: 'v1', title: 'vid', outputUrl: expiredUrl, transcriptJson: '[]', brollJson: '[]', metadataJson: '{}' },
+        ]);
+
+        const app = express();
+        app.use(express.json());
+        app.use((req, _res, next) => {
+          req.user = { userId: 'u1', orgId: 'org_refresh_get', email: 't@example.com' };
+          next();
+        });
+        app.use('/api/suite', imperialSuiteRouter);
+        app.use('/api/studio', studioRouter);
+        const server = http.createServer(app);
+        await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const baseUrl = `http://127.0.0.1:${server.address().port}`;
+        try {
+          const assetsRes = await fetch(`${baseUrl}/api/suite/media/assets`);
+          assert.equal(assetsRes.status, 200);
+          const assetsJson = await assetsRes.json();
+          assert.notEqual(assetsJson.assets[0].url, expiredUrl);
+          assert.deepEqual(
+            verifyMediaToken(new URL(assetsJson.assets[0].url).searchParams.get('t')),
+            { orgId: 'org_refresh_get', ref }
+          );
+
+          const projectsRes = await fetch(`${baseUrl}/api/studio/video/projects`);
+          assert.equal(projectsRes.status, 200);
+          const projectsJson = await projectsRes.json();
+          assert.notEqual(projectsJson.projects[0].outputUrl, expiredUrl);
+          assert.deepEqual(
+            verifyMediaToken(new URL(projectsJson.projects[0].outputUrl).searchParams.get('t')),
+            { orgId: 'org_refresh_get', ref }
+          );
+
+          const avatarsRes = await fetch(`${baseUrl}/api/studio/video/avatars`);
+          assert.equal(avatarsRes.status, 200);
+          const avatarsJson = await avatarsRes.json();
+          assert.notEqual(avatarsJson.avatars[0].url, expiredUrl);
+          assert.deepEqual(
+            verifyMediaToken(new URL(avatarsJson.avatars[0].url).searchParams.get('t')),
+            { orgId: 'org_refresh_get', ref }
+          );
+        } finally {
+          await new Promise((resolve) => server.close(resolve));
+        }
+      });
+    } finally {
+      prisma.mediaAsset.findMany = origAssetFindMany;
+      prisma.videoStudioProject.findMany = origVideoFindMany;
     }
   });
 });

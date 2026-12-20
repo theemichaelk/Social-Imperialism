@@ -202,6 +202,7 @@ test('GET /api/suite/storage/drive/picker-config allows owner, admin, and platfo
             label: 'Google Drive',
             healthy: true,
             status: 'connected',
+            scope: 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email',
             secret: seal({ accessToken: 'tok-picker-ok' }),
           },
         ],
@@ -342,6 +343,15 @@ test('GET /api/admin/storage-status requires platform admin and returns redacted
             status: 'error',
             lastOkAt: '2026-12-19T00:00:00.000Z',
             lastError: 'AccessDenied (403)',
+          },
+          {
+            orgId: 'org_empty',
+            orgName: 'Empty Org',
+            provider: null,
+            accountLabel: null,
+            status: 'none',
+            lastOkAt: null,
+            lastError: null,
           },
         ]);
       });

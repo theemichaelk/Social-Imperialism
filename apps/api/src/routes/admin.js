@@ -599,16 +599,30 @@ router.get('/storage-status', async (_req, res) => {
     const rows = [];
     for (const org of organizations) {
       const setting = (org.settings || []).find((s) => s.key === 'storage_hub');
-      if (!setting?.value) continue;
-      let hub;
-      try {
-        hub = JSON.parse(setting.value);
-      } catch {
+      let hub = null;
+      if (setting?.value) {
+        try {
+          hub = JSON.parse(setting.value);
+        } catch {
+          continue;
+        }
+      }
+      const connections = Array.isArray(hub?.connections)
+        ? hub.connections.filter((conn) => conn && typeof conn === 'object')
+        : [];
+      if (connections.length === 0) {
+        rows.push({
+          orgId: org.id,
+          orgName: org.name,
+          provider: null,
+          accountLabel: null,
+          status: 'none',
+          lastOkAt: null,
+          lastError: null,
+        });
         continue;
       }
-      const connections = Array.isArray(hub?.connections) ? hub.connections : [];
       for (const conn of connections) {
-        if (!conn || typeof conn !== 'object') continue;
         const pub = publicConnection(conn, hub);
         rows.push({
           orgId: org.id,

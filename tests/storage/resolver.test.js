@@ -80,6 +80,24 @@ test('pickMediaConnection returns unavailable (never platform) when default is u
   assert.deepEqual(res2.row, errorStatusRow);
 });
 
+test('pickMediaConnection returns unavailable (row: null) when defaultId is non-null and missing', () => {
+  assert.deepEqual(
+    pickMediaConnection({ defaultId: 'sto_missing', connections: [] }),
+    { kind: 'unavailable', row: null }
+  );
+  assert.deepEqual(
+    pickMediaConnection({
+      defaultId: 'sto_missing',
+      connections: [{ id: 'sto_other', provider: 'box', healthy: true, status: 'connected' }],
+    }),
+    { kind: 'unavailable', row: null }
+  );
+  assert.deepEqual(
+    pickMediaConnection({ defaultId: 'sto_missing' }),
+    { kind: 'unavailable', row: null }
+  );
+});
+
 test('makeRef and parseRef round-trip a Drive id and an S3 key with slashes', () => {
   const driveRef = makeRef('sto_drive1', '1A2B3C_xyz-99');
   assert.equal(driveRef.startsWith('sto:sto_drive1:'), true);
@@ -395,6 +413,60 @@ test('onTokenRefreshed re-seals updated accessToken via writeHub', async () => {
   assert.equal(updatedCreds.refreshToken, 'ref-tok');
 });
 
+test('onTokenRefreshed persists rotated refreshToken for both two-arg and object forms', async () => {
+  const initialCreds = { accessToken: 'old-tok', refreshToken: 'old-ref', clientId: 'cid', clientSecret: 'csec' };
+  const store = makeMemoryHubStore({
+    defaultId: 'sto_od',
+    connections: [{
+      id: 'sto_od',
+      provider: 'onedrive',
+      healthy: true,
+      status: 'connected',
+      secret: seal(initialCreds),
+    }],
+  });
+
+  const makeDeps = (invoke) => ({
+    readHub: store.readHub,
+    writeHub: store.writeHub,
+    withSaved: async (_orgId, id) => {
+      const hub = await store.readHub();
+      const row = hub.connections.find((c) => c.id === id);
+      return { hub, row, creds: open(row.secret).value };
+    },
+    getAdapter: (_provider, _creds, adapterDeps) => ({
+      async put() {
+        await invoke(adapterDeps.onTokenRefreshed);
+        return { key: 'f1', sizeBytes: 2 };
+      },
+    }),
+  });
+
+  await storeMedia({
+    orgId: 'org_rot',
+    projectName: 'Proj',
+    filename: '1.txt',
+    buffer: Buffer.from('hi'),
+    contentType: 'text/plain',
+  }, makeDeps((cb) => cb('new-tok-1', 'new-ref-1')));
+
+  let updated = open(store.state.connections[0].secret).value;
+  assert.equal(updated.accessToken, 'new-tok-1');
+  assert.equal(updated.refreshToken, 'new-ref-1');
+
+  await storeMedia({
+    orgId: 'org_rot',
+    projectName: 'Proj',
+    filename: '2.txt',
+    buffer: Buffer.from('hi'),
+    contentType: 'text/plain',
+  }, makeDeps((cb) => cb({ accessToken: 'new-tok-2', refreshToken: 'new-ref-2' })));
+
+  updated = open(store.state.connections[0].secret).value;
+  assert.equal(updated.accessToken, 'new-tok-2');
+  assert.equal(updated.refreshToken, 'new-ref-2');
+});
+
 test('markConnection scrubs Bearer tokens from lastError', async () => {
   const store = makeMemoryHubStore({
     defaultId: 'sto_sec',
@@ -455,13 +527,25 @@ test('storageHub exports readHub, writeHub, withSaved and populates status/lastO
       stored = update.value;
       return { value: stored };
     };
-    globalThis.fetch = async () => ({
-      ok: true,
-      status: 200,
-      async json() {
-        return { login: 'owner@example.com' };
-      },
-    });
+    const fetchCalls = [];
+    globalThis.fetch = async (url, init = {}) => {
+      const href = String(url);
+      const method = init.method || 'GET';
+      fetchCalls.push(`${method} ${href}`);
+      if (href === 'https://api.box.com/2.0/users/me') {
+        return { ok: true, status: 200, headers: { get: () => null }, async json() { return { login: 'owner@example.com' }; } };
+      }
+      if (href.startsWith('https://api.box.com/2.0/folders/0/items')) {
+        return { ok: true, status: 200, headers: { get: () => null }, async json() { return { entries: [{ id: 'box_si', name: 'Social Imperialism', type: 'folder' }] }; } };
+      }
+      if (href === 'https://upload.box.com/api/2.0/files/content' && method === 'POST') {
+        return { ok: true, status: 201, headers: { get: () => null }, async json() { return { entries: [{ id: 'box_hc_1', name: '.si-healthcheck', size: 2 }] }; } };
+      }
+      if (href === 'https://api.box.com/2.0/files/box_hc_1' && method === 'DELETE') {
+        return { ok: true, status: 204, headers: { get: () => null }, async json() { return {}; } };
+      }
+      throw new Error(`Unexpected fetch: ${method} ${href}`);
+    };
 
     const saved = await storageHub.saveManual('org_hub_test', {
       provider: 'box',
@@ -472,6 +556,8 @@ test('storageHub exports readHub, writeHub, withSaved and populates status/lastO
     assert.equal(saved.connection.lastError, null);
     assert.equal(saved.connection.usedForMedia, true);
     assert.equal(saved.connection.isDefault, true);
+    assert.ok(fetchCalls.some((c) => c === 'POST https://upload.box.com/api/2.0/files/content'));
+    assert.ok(fetchCalls.some((c) => c === 'DELETE https://api.box.com/2.0/files/box_hc_1'));
 
     const listed = await storageHub.listForOrg('org_hub_test');
     assert.equal(listed.connections.length, 1);
@@ -481,6 +567,7 @@ test('storageHub exports readHub, writeHub, withSaved and populates status/lastO
     globalThis.fetch = async () => ({
       ok: false,
       status: 401,
+      headers: { get: () => null },
       async json() {
         return {};
       },
@@ -494,6 +581,90 @@ test('storageHub exports readHub, writeHub, withSaved and populates status/lastO
   } finally {
     prisma.orgSetting.findUnique = origFindUnique;
     prisma.orgSetting.upsert = origUpsert;
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('rememberConnection via saveManual reuses matching connection id and keeps defaultId intact on reconnect', async () => {
+  const { prisma } = require('@si/db');
+  const origFindUnique = prisma.orgSetting.findUnique;
+  const origUpsert = prisma.orgSetting.upsert;
+  const origFetch = globalThis.fetch;
+  let stored = null;
+
+  try {
+    prisma.orgSetting.findUnique = async () => (stored ? { value: stored } : null);
+    prisma.orgSetting.upsert = async ({ update }) => {
+      stored = update.value;
+      return { value: stored };
+    };
+    globalThis.fetch = async (url, init = {}) => {
+      const href = String(url);
+      const method = init.method || 'GET';
+      if (href === 'https://api.box.com/2.0/users/me') {
+        return { ok: true, status: 200, headers: { get: () => null }, async json() { return { login: 'same@example.com' }; } };
+      }
+      if (href.startsWith('https://api.box.com/2.0/folders/0/items')) {
+        return { ok: true, status: 200, headers: { get: () => null }, async json() { return { entries: [{ id: 'box_si', name: 'Social Imperialism', type: 'folder' }] }; } };
+      }
+      if (href === 'https://upload.box.com/api/2.0/files/content' && method === 'POST') {
+        return { ok: true, status: 201, headers: { get: () => null }, async json() { return { entries: [{ id: 'box_hc_2', name: '.si-healthcheck', size: 2 }] }; } };
+      }
+      if (href === 'https://api.box.com/2.0/files/box_hc_2' && method === 'DELETE') {
+        return { ok: true, status: 204, headers: { get: () => null }, async json() { return {}; } };
+      }
+      throw new Error(`Unexpected fetch: ${method} ${href}`);
+    };
+
+    const first = await storageHub.saveManual('org_reconn', {
+      provider: 'box',
+      accessToken: 'box-tok-first',
+    });
+    const second = await storageHub.saveManual('org_reconn', {
+      provider: 'box',
+      accessToken: 'box-tok-second',
+    });
+    assert.equal(second.connection.id, first.connection.id);
+    const hub = JSON.parse(stored);
+    assert.equal(hub.defaultId, first.connection.id);
+    assert.equal(hub.connections.length, 1);
+    assert.equal(open(hub.connections[0].secret).value.accessToken, 'box-tok-second');
+  } finally {
+    prisma.orgSetting.findUnique = origFindUnique;
+    prisma.orgSetting.upsert = origUpsert;
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('googleAccessToken throws on invalid_grant instead of returning stale accessToken', async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 400,
+    async json() {
+      return {
+        error: 'invalid_grant',
+        error_description: 'Token revoked for SECRET_CLIENT_XYZ',
+      };
+    },
+  });
+  try {
+    await assert.rejects(
+      () => storageHub.googleAccessToken({
+        accessToken: 'stale-access-tok',
+        refreshToken: 'refresh-tok-123',
+        clientId: 'client-id-123',
+        clientSecret: 'SECRET_CLIENT_XYZ',
+      }),
+      (err) => {
+        assert.equal(err.status, 401);
+        assert.equal(err.code, 'invalid_grant');
+        assert.equal(err.message.includes('SECRET_CLIENT_XYZ'), false);
+        assert.equal(err.message.includes('[redacted]'), true);
+        return true;
+      }
+    );
+  } finally {
     globalThis.fetch = origFetch;
   }
 });

@@ -15,10 +15,11 @@ const DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 const DRIVE_ABOUT_URL = 'https://www.googleapis.com/drive/v3/about?fields=user';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
-const RATE_LIMIT_REASONS = new Set([
+const UNAVAILABLE_403_REASONS = new Set([
   'rateLimitExceeded',
   'userRateLimitExceeded',
   'dailyLimitExceeded',
+  'storageQuotaExceeded',
 ]);
 
 function escapeDriveQueryValue(value) {
@@ -137,7 +138,7 @@ function createAdapter(creds = {}, deps = {}) {
       throw new StorageAuthError(message);
     }
     if (res.status === 403) {
-      if (RATE_LIMIT_REASONS.has(reason)) {
+      if (UNAVAILABLE_403_REASONS.has(reason)) {
         throw new StorageUnavailableError(message);
       }
       throw new StorageAuthError(message);

@@ -82,11 +82,17 @@ function open(payload) {
 }
 
 /**
- * Ensures production deployments configure STORAGE_ENCRYPTION_KEY (or legacy JWT_SECRET).
+ * Ensures production deployments configure STORAGE_ENCRYPTION_KEY (or both
+ * MEDIA_LINK_SECRET and JWT_SECRET) so neither credential sealing nor media
+ * link signing falls back or crashes mid-request.
  */
 function assertKeyConfigured(env = process.env) {
-  if (env.NODE_ENV === 'production' && !hasNonEmpty(env.STORAGE_ENCRYPTION_KEY) && !hasNonEmpty(env.JWT_SECRET)) {
-    throw new Error('STORAGE_ENCRYPTION_KEY or JWT_SECRET must be set when NODE_ENV=production.');
+  if (env.NODE_ENV !== 'production') return;
+  const hasStorageKey = hasNonEmpty(env.STORAGE_ENCRYPTION_KEY);
+  const hasMediaKey = hasNonEmpty(env.MEDIA_LINK_SECRET);
+  const hasJwtSecret = hasNonEmpty(env.JWT_SECRET);
+  if (!hasStorageKey && !(hasMediaKey && hasJwtSecret)) {
+    throw new Error('STORAGE_ENCRYPTION_KEY must be set when NODE_ENV=production (or set both MEDIA_LINK_SECRET and JWT_SECRET).');
   }
 }
 

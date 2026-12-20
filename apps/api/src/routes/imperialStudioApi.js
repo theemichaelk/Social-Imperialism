@@ -36,6 +36,7 @@ const {
   copyRenderToOrgStorage,
   sendStorageUnavailableIfApplicable,
 } = require('../storage/renderCopy');
+const { refreshMediaUrl } = require('../storage/links');
 const labSteps = require('./imperialLabStepsApi');
 const {
   getProviderStatus,
@@ -370,6 +371,7 @@ router.get('/video/projects', async (req, res) => {
       ok: true,
       projects: items.map((v) => ({
         ...v,
+        outputUrl: v.outputUrl ? refreshMediaUrl(v.outputUrl) : v.outputUrl,
         transcript: safeJsonParse(v.transcriptJson, []),
         broll: safeJsonParse(v.brollJson, []),
         metadata: safeJsonParse(v.metadataJson, {}),
