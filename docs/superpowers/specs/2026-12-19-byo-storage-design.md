@@ -105,7 +105,7 @@ Folder creation for `Social Imperialism/<Project>/<folder>` happens inside `put`
 
 ### 5.4 Serving files
 
-- New route `GET /api/media/content?ref=…` (auth + org check) streams the file through the adapter. The app's previews use this.
+- Previews: when the library or any list is read, each stored asset's `url` is filled with a freshly minted signed link (below). *Plan-time change:* the web app authenticates with a Bearer token, which `<img>`/`<video>` tags cannot send, so an auth-only preview route would not load; signed 24-hour links keep the UI unchanged.
 - New route `GET /api/media/public?token=…` accepts a **signed, expiring token** (HMAC with a server secret, encodes org + connection + key) without login, for social platforms that must fetch media by URL. *My call:* the token is minted **at publish time** (not at schedule time) and lives **24 hours**, which covers platforms that fetch and process video asynchronously (Instagram, TikTok). Publishing code that currently passes `mediaUrl` swaps a `storage` reference for a freshly minted public URL just before calling the platform.
 - S3-compatible connections may return a native presigned URL from `link()` instead of streaming.
 
