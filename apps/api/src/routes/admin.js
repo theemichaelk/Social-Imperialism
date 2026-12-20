@@ -581,4 +581,50 @@ router.post('/live-data-gateway/test', async (_req, res) => {
   }
 });
 
+/** Admin: cross-org BYO storage connection health overview (no secrets). */
+router.get('/storage-status', async (_req, res) => {
+  try {
+    const { publicConnection } = require('../storageHub');
+    const organizations = await prisma.organization.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        settings: {
+          where: { key: 'storage_hub' },
+          select: { key: true, value: true },
+        },
+      },
+    });
+    const rows = [];
+    for (const org of organizations) {
+      const setting = (org.settings || []).find((s) => s.key === 'storage_hub');
+      if (!setting?.value) continue;
+      let hub;
+      try {
+        hub = JSON.parse(setting.value);
+      } catch {
+        continue;
+      }
+      const connections = Array.isArray(hub?.connections) ? hub.connections : [];
+      for (const conn of connections) {
+        if (!conn || typeof conn !== 'object') continue;
+        const pub = publicConnection(conn, hub);
+        rows.push({
+          orgId: org.id,
+          orgName: org.name,
+          provider: pub.provider || null,
+          accountLabel: pub.email || pub.detail || pub.label || pub.provider || null,
+          status: pub.status,
+          lastOkAt: pub.lastOkAt,
+          lastError: pub.lastError,
+        });
+      }
+    }
+    res.json(rows);
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Storage status overview failed.' });
+  }
+});
+
 module.exports = router;

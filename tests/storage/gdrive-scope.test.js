@@ -37,7 +37,7 @@ async function withSuiteServer(orgId, fn) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.user = { orgId, email: 'tester@example.com' };
+    req.user = { userId: 'user_owner', orgId, email: 'tester@example.com' };
     next();
   });
   app.use('/api/suite', imperialSuiteRouter);
@@ -104,6 +104,7 @@ async function withMockedPrisma(orgStore, fn) {
     upsert: prisma.orgSetting.upsert,
     update: prisma.orgSetting.update,
     deleteMany: prisma.orgSetting.deleteMany,
+    memberFindFirst: prisma.organizationMember.findFirst,
     projectFindFirst: prisma.project.findFirst,
     mediaAssetCreate: prisma.mediaAsset.create,
   };
@@ -112,6 +113,11 @@ async function withMockedPrisma(orgStore, fn) {
   prisma.orgSetting.upsert = orgStore.upsert.bind(orgStore);
   prisma.orgSetting.update = orgStore.update.bind(orgStore);
   prisma.orgSetting.deleteMany = orgStore.deleteMany.bind(orgStore);
+  prisma.organizationMember.findFirst = async ({ where }) => ({
+    role: 'owner',
+    organizationId: where.organizationId,
+    userId: where.userId,
+  });
   prisma.project.findFirst = async ({ where }) => ({
     id: 'proj_test',
     organizationId: where.organizationId,
@@ -127,6 +133,7 @@ async function withMockedPrisma(orgStore, fn) {
     prisma.orgSetting.upsert = orig.upsert;
     prisma.orgSetting.update = orig.update;
     prisma.orgSetting.deleteMany = orig.deleteMany;
+    prisma.organizationMember.findFirst = orig.memberFindFirst;
     prisma.project.findFirst = orig.projectFindFirst;
     prisma.mediaAsset.create = orig.mediaAssetCreate;
   }

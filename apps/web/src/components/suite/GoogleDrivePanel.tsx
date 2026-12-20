@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { auth } from '@/lib/api';
 import { suiteFetch } from '@/lib/suiteApi';
 
 type Provider = { id: string; label: string; kind: string; hint?: string };
@@ -9,12 +10,16 @@ type Connection = {
   provider: string;
   label: string;
   healthy: boolean;
+  status?: string;
   email?: string | null;
   detail?: string | null;
   note?: string | null;
+  lastOkAt?: string | null;
+  lastError?: string | null;
   scope?: string | null;
   needsReconnect?: boolean;
   isDefault?: boolean;
+  usedForMedia?: boolean;
 };
 type GoogleWindow = Window & {
   gapi?: {
@@ -92,6 +97,34 @@ type Hub = {
 
 const ADMIN_EMAILS = ['theesaintmichael@gmail.com', 'michaelk@tsbrenterprises.com'];
 
+function formatTimestamp(value?: string | null): string {
+  if (!value) return 'None yet';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+}
+
+function statusBadgeStyle(status: string): React.CSSProperties {
+  if (status === 'connected') {
+    return {
+      borderColor: 'rgba(16, 185, 129, 0.5)',
+      background: 'rgba(6, 78, 59, 0.6)',
+      color: '#a7f3d0',
+    };
+  }
+  if (status === 'revoked' || status === 'error') {
+    return {
+      borderColor: 'rgba(239, 68, 68, 0.55)',
+      background: 'rgba(127, 29, 29, 0.6)',
+      color: '#fecaca',
+    };
+  }
+  return {
+    borderColor: 'rgba(148, 163, 184, 0.45)',
+    background: 'rgba(30, 41, 59, 0.7)',
+    color: '#e2e8f0',
+  };
+}
+
 const fieldStyle: React.CSSProperties = {
   width: '100%',
   minHeight: 44,
@@ -106,7 +139,9 @@ const fieldStyle: React.CSSProperties = {
 export default function GoogleDrivePanel() {
   const [hub, setHub] = useState<Hub | null>(null);
   const [provider, setProvider] = useState('google_drive');
-  const [loginHint, setLoginHint] = useState(ADMIN_EMAILS[0]);
+  const [userEmail, setUserEmail] = useState('');
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const [loginHint, setLoginHint] = useState('');
   const [accessToken, setAccessToken] = useState('');
   const [accessKeyId, setAccessKeyId] = useState('');
   const [secretAccessKey, setSecretAccessKey] = useState('');
@@ -124,10 +159,41 @@ export default function GoogleDrivePanel() {
     setHub(res);
   };
 
-  useEffect(() => { void load().catch((err: Error) => setMsg(err.message)); }, []);
+  useEffect(() => {
+    void load().catch((err: Error) => setMsg(err.message));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void auth.me()
+      .then((me) => {
+        if (!active) return;
+        const email = me?.user?.email?.trim() || '';
+        const admin = !!me?.user?.isAdmin;
+        setUserEmail(email);
+        setIsPlatformAdmin(admin);
+        setLoginHint((prev) => prev || email || (admin ? ADMIN_EMAILS[0] : ''));
+      })
+      .catch(() => {
+        /* keep loginHint editable if session lookup fails */
+      });
+    return () => { active = false; };
+  }, []);
 
   const chosen = hub?.providers?.find((item) => item.id === provider);
   const canSignIn = !!hub?.oauth?.[provider];
+  const emailOptions = isPlatformAdmin
+    ? Array.from(new Set([...(userEmail ? [userEmail] : []), ...ADMIN_EMAILS]))
+    : [];
+  const defaultConnection = (hub?.connections || []).find((item) => item.usedForMedia ?? item.isDefault);
+  const defaultDisconnected = Boolean(
+    defaultConnection
+    && (
+      defaultConnection.status === 'error'
+      || defaultConnection.status === 'revoked'
+      || !defaultConnection.healthy
+    ),
+  );
 
   async function connectSignIn(targetProvider = provider) {
     setBusy(true);
@@ -251,42 +317,76 @@ export default function GoogleDrivePanel() {
       <p className="text-xs text-slate-300">
         Connect the storage this workspace should use. Google Drive, OneDrive, Dropbox, Amazon S3, any S3-compatible bucket, WebDAV, and Box are available. A connection is healthy only after its own test passes. Secrets stay encrypted on this server.
       </p>
+      {defaultDisconnected && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-500/60 bg-red-950/70 px-3 py-2.5 text-xs font-medium text-red-200"
+        >
+          Storage disconnected — reconnect to keep uploading
+        </div>
+      )}
       {(hub?.connections || []).length === 0 && (
         <p className="text-xs text-slate-300">No storage is connected for this workspace yet.</p>
       )}
       <ul className="space-y-2" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-        {(hub?.connections || []).map((item) => (
-          <li key={item.id} className="rounded-xl border border-slate-700 px-3 py-3">
-            <p className="text-sm text-white" style={{ margin: 0 }}>
-              {item.label}
-              {item.isDefault ? ' · workspace default' : ''}
-              {item.healthy ? ' · healthy' : ' · not healthy'}
-              {item.email ? ` · ${item.email}` : ''}
-            </p>
-            {item.detail && <p className="text-xs text-slate-400" style={{ margin: '4px 0 0' }}>{item.detail}</p>}
-            {item.needsReconnect && (
-              <p className="text-xs text-amber-200" style={{ margin: '4px 0 0' }}>
-                Reconnect Google Drive to switch to per-file (drive.file) access.
+        {(hub?.connections || []).map((item) => {
+          const status = item.status || (item.healthy ? 'connected' : 'error');
+          const usedForMedia = Boolean(item.usedForMedia ?? item.isDefault);
+          return (
+            <li key={item.id} className="rounded-xl border border-slate-700 px-3 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm text-white" style={{ margin: 0 }}>
+                  {item.label}
+                  {item.email ? ` · ${item.email}` : ''}
+                </p>
+                <span
+                  className="rounded-full border px-2 py-0.5 text-[11px] font-semibold"
+                  style={statusBadgeStyle(status)}
+                >
+                  {status}
+                </span>
+                {usedForMedia && (
+                  <span className="rounded-full border border-sky-400/50 bg-sky-950/70 px-2 py-0.5 text-[11px] font-semibold text-sky-200">
+                    Used for media
+                  </span>
+                )}
+                {item.needsReconnect && (
+                  <span className="rounded-full border border-amber-400/50 bg-amber-950/70 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+                    Needs reconnect
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-400" style={{ margin: '4px 0 0' }}>
+                Last successful write: {formatTimestamp(item.lastOkAt)}
               </p>
-            )}
-            {item.note && <p className="text-xs text-amber-200" style={{ margin: '4px 0 0' }}>{item.note}</p>}
-            <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
-              {item.provider === 'google_drive' && item.healthy && item.isDefault && (
-                <button type="button" className="btn primary" style={{ minHeight: 44 }} disabled={busy} onClick={openGooglePicker}>
-                  Pick from Google Drive
-                </button>
+              {item.detail && <p className="text-xs text-slate-400" style={{ margin: '4px 0 0' }}>{item.detail}</p>}
+              {item.needsReconnect && (
+                <p className="text-xs text-amber-200" style={{ margin: '4px 0 0' }}>
+                  Reconnect Google Drive to switch to per-file (drive.file) access.
+                </p>
               )}
-              {item.provider === 'google_drive' && item.needsReconnect && hub?.oauth?.google_drive && (
-                <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => connectSignIn('google_drive')}>
-                  Reconnect Google Drive
-                </button>
+              {item.lastError && item.lastError !== item.note && (
+                <p className="text-xs text-red-200" style={{ margin: '4px 0 0' }}>{item.lastError}</p>
               )}
-              <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => act('/storage/connections/test', item.id, 'Test finished.')}>Test again</button>
-              <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy || !item.healthy} onClick={() => act('/storage/connections/default', item.id, 'Workspace default updated.')}>Use for this workspace</button>
-              <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => act('/storage/connections/disconnect', item.id, 'Disconnected. The saved secret is gone.')}>Disconnect</button>
-            </div>
-          </li>
-        ))}
+              {item.note && <p className="text-xs text-amber-200" style={{ margin: '4px 0 0' }}>{item.note}</p>}
+              <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
+                {item.provider === 'google_drive' && item.healthy && item.isDefault && (
+                  <button type="button" className="btn primary" style={{ minHeight: 44 }} disabled={busy} onClick={openGooglePicker}>
+                    Pick from Google Drive
+                  </button>
+                )}
+                {item.provider === 'google_drive' && item.needsReconnect && hub?.oauth?.google_drive && (
+                  <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => connectSignIn('google_drive')}>
+                    Reconnect Google Drive
+                  </button>
+                )}
+                <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => act('/storage/connections/test', item.id, 'Test finished.')}>Test again</button>
+                <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy || !item.healthy} onClick={() => act('/storage/connections/default', item.id, 'Workspace default updated.')}>Use for this workspace</button>
+                <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => act('/storage/connections/disconnect', item.id, 'Disconnected. The saved secret is gone.')}>Disconnect</button>
+              </div>
+            </li>
+          );
+        })}
       </ul>
       <label className="text-xs text-slate-300" htmlFor="storage-provider">Storage type</label>
       <select id="storage-provider" value={provider} onChange={(e) => setProvider(e.target.value)} style={fieldStyle}>
@@ -298,9 +398,21 @@ export default function GoogleDrivePanel() {
       {chosen?.kind === 'oauth' && (
         <>
           <label className="text-xs text-slate-300" htmlFor="storage-email">Account to suggest at sign-in</label>
-          <select id="storage-email" value={loginHint} onChange={(e) => setLoginHint(e.target.value)} style={fieldStyle}>
-            {ADMIN_EMAILS.map((email) => <option key={email} value={email}>{email}</option>)}
-          </select>
+          {isPlatformAdmin ? (
+            <select id="storage-email" value={loginHint} onChange={(e) => setLoginHint(e.target.value)} style={fieldStyle}>
+              {emailOptions.map((email) => <option key={email} value={email}>{email}</option>)}
+            </select>
+          ) : (
+            <input
+              id="storage-email"
+              type="email"
+              value={loginHint}
+              onChange={(e) => setLoginHint(e.target.value)}
+              placeholder="you@company.com"
+              autoComplete="email"
+              style={fieldStyle}
+            />
+          )}
           <button type="button" className="btn primary" style={{ minHeight: 44 }} disabled={busy || !canSignIn} onClick={() => connectSignIn()}>
             {canSignIn ? `Sign in to ${chosen.label}` : `${chosen.label} sign-in is not configured`}
           </button>

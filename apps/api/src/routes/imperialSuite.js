@@ -38,6 +38,7 @@ const {
   copyRenderToOrgStorage,
   sendStorageUnavailableIfApplicable,
 } = require('../storage/renderCopy');
+const { requireStorageManager } = require('../storage/access');
 
 const MEDIA_UPLOAD_DIR = path.join(__dirname, '../../tmp/studio-renders');
 fs.mkdirSync(MEDIA_UPLOAD_DIR, { recursive: true });
@@ -1701,7 +1702,7 @@ router.get('/storage/drive', async (req, res) => {
   }
 });
 
-router.post('/storage/drive/test', async (req, res) => {
+router.post('/storage/drive/test', requireStorageManager, async (req, res) => {
   try {
     const project = await getProject(req);
     const accessToken = String(req.body?.accessToken || '').trim();
@@ -1741,7 +1742,7 @@ router.post('/storage/drive/test', async (req, res) => {
   }
 });
 
-router.post('/storage/drive/disconnect', async (req, res) => {
+router.post('/storage/drive/disconnect', requireStorageManager, async (req, res) => {
   try {
     const project = await getProject(req);
     await prisma.orgSetting.deleteMany({ where: { organizationId: project.organizationId, key: 'google_drive' } });
@@ -1768,7 +1769,7 @@ router.get('/storage/drive/picker-config', async (req, res) => {
   }
 });
 
-router.post('/storage/drive/import', async (req, res) => {
+router.post('/storage/drive/import', requireStorageManager, async (req, res) => {
   try {
     const fileId = String(req.body?.fileId || '').trim();
     if (!fileId) {
@@ -1871,7 +1872,7 @@ router.get('/storage/connections', async (req, res) => {
   }
 });
 
-router.post('/storage/connections', async (req, res) => {
+router.post('/storage/connections', requireStorageManager, async (req, res) => {
   try {
     const project = await getProject(req);
     res.json(await storageHub.saveManual(project.organizationId, req.body || {}));
@@ -1880,7 +1881,7 @@ router.post('/storage/connections', async (req, res) => {
   }
 });
 
-router.post('/storage/connections/test', async (req, res) => {
+router.post('/storage/connections/test', requireStorageManager, async (req, res) => {
   try {
     const project = await getProject(req);
     res.json(await storageHub.retest(project.organizationId, String(req.body?.id || '')));
@@ -1889,7 +1890,7 @@ router.post('/storage/connections/test', async (req, res) => {
   }
 });
 
-router.post('/storage/connections/disconnect', async (req, res) => {
+router.post('/storage/connections/disconnect', requireStorageManager, async (req, res) => {
   try {
     const project = await getProject(req);
     res.json(await storageHub.disconnect(project.organizationId, String(req.body?.id || '')));
@@ -1898,7 +1899,7 @@ router.post('/storage/connections/disconnect', async (req, res) => {
   }
 });
 
-router.post('/storage/connections/default', async (req, res) => {
+router.post('/storage/connections/default', requireStorageManager, async (req, res) => {
   try {
     const project = await getProject(req);
     res.json(await storageHub.setDefault(project.organizationId, String(req.body?.id || '')));
@@ -1907,7 +1908,7 @@ router.post('/storage/connections/default', async (req, res) => {
   }
 });
 
-router.post('/storage/oauth/start', async (req, res) => {
+router.post('/storage/oauth/start', requireStorageManager, async (req, res) => {
   try {
     const project = await getProject(req);
     res.json(await storageHub.startOAuth(project.organizationId, req.body || {}));
