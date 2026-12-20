@@ -4,7 +4,7 @@
  */
 const oauth = require('./oauth');
 const oauthFlowStore = require('./oauthFlowStore');
-const { resolveKeys, hasStoredConnectToken } = require('./keys');
+const { resolveKeys, resolveKeysFromStore, hasStoredConnectToken } = require('./keys');
 const { looksLikeLoginPassword, looksLikeAccessToken, encryptCredential } = require('./credentialAuth');
 const { discoverAccounts } = require('./accountDiscovery');
 const { linkAllDiscoveredAccounts } = require('./accountAutomation');
@@ -297,7 +297,7 @@ async function beginBrowserPlatformConnect({
 }) {
   if (!platform) return { success: false, error: 'Platform required' };
 
-  const keys = resolveKeys(rawKeys || {});
+  const keys = store ? resolveKeysFromStore(store, rawKeys) : resolveKeys(rawKeys || {});
   const oauthMap = platformOAuthReady(keys);
   const canOAuth = oauthMap[platform] === true;
   const loginEmail = (email || username || '').trim().toLowerCase() || null;
@@ -337,6 +337,7 @@ async function beginBrowserPlatformConnect({
       pkceVerifier: prepared.pkce.verifier,
       redirectUri: prepared.redirectUri,
       loginEmail,
+      userEmail: store._invokeContext?.email || null,
       proxyId: proxyId || null,
       useProxy: useProxy === true,
       browserConnect: true,
@@ -384,6 +385,7 @@ async function beginBrowserPlatformConnect({
     await oauthFlowStore.saveFlow(projectId, state, {
       platform,
       loginEmail,
+      userEmail: store._invokeContext?.email || null,
       encryptedPassword: pw ? encryptCredential(pw) : null,
       browserLoginOnly: true,
       status: 'awaiting_user_login',
@@ -466,7 +468,7 @@ async function saveCredentialLinkedAccount({
   oauthTokens = null,
 }) {
   if (!platform) return { success: false, error: 'Platform required' };
-  const keys = resolveKeys(rawKeys || {});
+  const keys = store ? resolveKeysFromStore(store, rawKeys) : resolveKeys(rawKeys || {});
   const loginEmail = (email || username || '').trim().toLowerCase();
   const handleRaw = (username || email || platform).trim();
   const handle = handleRaw.startsWith('@') ? handleRaw : (handleRaw.includes('@') ? handleRaw.split('@')[0] : handleRaw);
@@ -708,7 +710,7 @@ async function finishBrowserPlatformConnect({
     return { success: false, error: 'Authorization not complete yet — finish signing in in the browser tab' };
   }
 
-  const keys = resolveKeys(rawKeys || {});
+  const keys = store ? resolveKeysFromStore(store, rawKeys) : resolveKeys(rawKeys || {});
   const platform = flow.platform || platformHint;
   const loginEmail = (flow.loginEmail || email || username || `${String(platform).toLowerCase()}@oauth.local`).trim().toLowerCase();
 

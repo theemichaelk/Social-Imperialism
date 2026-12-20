@@ -1,5 +1,5 @@
 const {
-  resolveKeys,
+  resolveKeysFromStore,
   hasTwitterKeys,
   hasRedditKeys,
   hasLinkedInKeys,
@@ -83,7 +83,7 @@ function platformOAuthReady(keys) {
 }
 
 function getAccountHubStatus(store) {
-  const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+  const keys = resolveKeysFromStore(store);
   const activeCampaignId = store.getItem('activeCampaignId') || 'default';
   let accounts = [];
   try {

@@ -3,6 +3,7 @@
  */
 const path = require('path');
 const calendarAnalytics = require('./calendarAnalytics');
+const { resolveKeysFromStore } = require('./keys');
 
 const API_STORAGE_DIR = path.join(__dirname, '../../api/src');
 
@@ -142,7 +143,7 @@ function registerCalendarHandlers({
       isRef: options?.isRef || isRef,
     });
 
-    const globalKeys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+    const globalKeys = resolveKeysFromStore(store);
     const activeCampaignId = store.getItem('activeCampaignId') || 'default';
     const linkedAccounts = JSON.parse(store.getItem(`linkedAccounts_${activeCampaignId}`) || '[]');
 
@@ -450,7 +451,7 @@ function registerCalendarHandlers({
     const activeCampaignId = store.getItem('activeCampaignId') || 'default';
     const posts = filterScheduledByCampaign(getScheduledPostsStore(), activeCampaignId);
     const now = Date.now();
-    const globalKeys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+    const globalKeys = resolveKeysFromStore(store);
     const byPlatform = calendarAnalytics.groupScheduledByPlatform(posts);
     const dueNow = posts.filter((p) => {
       const t = getDueAtMs(p);

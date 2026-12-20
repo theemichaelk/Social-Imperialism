@@ -457,6 +457,11 @@ function resolveKeysFromStore(store, globalKeys) {
   return resolveKeys(stored, { useEnv, envOverridesUser: useEnv });
 }
 
+function resolveKeysForOAuthCallback(flow, storedKeys = {}) {
+  const admin = isPlatformAdmin(flow?.userEmail);
+  return resolveKeys(storedKeys || {}, { useEnv: admin, envOverridesUser: admin });
+}
+
 function createStoreResolveKeys(store) {
   return (globalKeys) => resolveKeysFromStore(store, globalKeys);
 }
@@ -464,6 +469,7 @@ function createStoreResolveKeys(store) {
 module.exports = {
   resolveKeys,
   resolveKeysFromStore,
+  resolveKeysForOAuthCallback,
   createStoreResolveKeys,
   getKeySources,
   getAdminEmails,

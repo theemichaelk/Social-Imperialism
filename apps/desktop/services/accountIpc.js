@@ -25,6 +25,7 @@ const oauth = require('./oauth');
 const oauthFlowStore = require('./oauthFlowStore');
 const browserPlatformConnect = require('./browserPlatformConnect');
 const { looksLikeAccessToken, looksLikeLoginPassword } = require('./credentialAuth');
+const { resolveKeysFromStore, shouldUseEnvKeys } = require('./keys');
 
 function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, openExternal, userDataPath }) {
   const channels = [
@@ -55,7 +56,7 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
   });
 
   ipcMain.handle('discover-sub-accounts', async (event, accountId) => {
-    const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+    const keys = resolveKeysFromStore(store);
     const accounts = getLinkedAccounts(store);
     const account = findAccountById(accounts, accountId);
     if (!account) return { success: false, error: 'Account not found' };
@@ -85,7 +86,7 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
   });
 
   ipcMain.handle('link-discovered-sub-accounts', async (event, accountId) => {
-    const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+    const keys = resolveKeysFromStore(store);
     let accounts = getLinkedAccounts(store);
     const account = findAccountById(accounts, accountId);
     if (!account) return { success: false, error: 'Account not found' };
@@ -130,7 +131,7 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
   });
 
   async function runConnect(payload) {
-    const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+    const keys = resolveKeysFromStore(store);
     const pw = String(payload?.password || '').trim();
     // Website login passwords → browser-first OAuth / native fill (not silent token reuse)
     if (pw && looksLikeLoginPassword(pw) && !looksLikeAccessToken(pw)) {
@@ -177,7 +178,7 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
    */
   ipcMain.handle('save-platform-login', async (event, payload) => {
     try {
-      const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+      const keys = resolveKeysFromStore(store);
       const platform = payload?.platform;
       const email = payload?.email;
       const username = payload?.username;
@@ -276,7 +277,7 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
   /** Unified browser-first connect (full tab + optional autofill + full profile pull). */
   ipcMain.handle('begin-browser-platform-connect', async (event, payload) => {
     try {
-      const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+      const keys = resolveKeysFromStore(store);
       return await browserPlatformConnect.beginBrowserPlatformConnect({
         platform: payload?.platform,
         email: payload?.email,
@@ -297,7 +298,7 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
 
   ipcMain.handle('finish-browser-platform-connect', async (event, payload) => {
     try {
-      const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+      const keys = resolveKeysFromStore(store);
       return await browserPlatformConnect.finishBrowserPlatformConnect({
         state: payload?.state,
         platform: payload?.platform,
@@ -318,7 +319,7 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
   ipcMain.handle('begin-platform-oauth', async (event, payload) => {
     try {
       // Delegate to browser-first connect so OAuth always opens a real browser tab path
-      const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+      const keys = resolveKeysFromStore(store);
       const result = await browserPlatformConnect.beginBrowserPlatformConnect({
         platform: payload?.platform,
         email: payload?.email || payload?.username,
@@ -336,12 +337,13 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
         // Fall back to classic oauth prepare if token mode unexpectedly
         const platform = payload?.platform;
         if (!platform) return { success: false, error: 'Platform required' };
+        const useEnv = shouldUseEnvKeys(store);
         const validation = validateConnectInput(platform, {
           email: payload?.email,
           password: payload?.password,
           username: payload?.username,
           method: 'oauth',
-        }, keys);
+        }, keys, { useEnv, envOverridesUser: useEnv });
         if (!validation.ok) return { success: false, error: validation.error };
         const prepared = await oauth.prepareOAuthFlow(platform, keys, {
           loginHint: validation.email || payload?.email || payload?.username,
@@ -353,6 +355,7 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
           pkceVerifier: prepared.pkce.verifier,
           redirectUri: prepared.redirectUri,
           loginEmail: validation.email,
+          userEmail: store._invokeContext?.email || null,
           proxyId: payload?.proxyId || null,
           useProxy: payload?.useProxy === true,
         });
@@ -384,7 +387,7 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
   ipcMain.handle('finish-platform-oauth-connect', async (event, payload) => {
     try {
       // Always use browser finish path: auto-link all accounts + pull full profiles
-      const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+      const keys = resolveKeysFromStore(store);
       return await browserPlatformConnect.finishBrowserPlatformConnect({
         state: payload?.state,
         platform: payload?.platform,
@@ -522,7 +525,7 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
       return { success: false, error: 'accountId, groupId, and content are required' };
     }
 
-    const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+    const keys = resolveKeysFromStore(store);
     const accounts = getLinkedAccounts(store);
     const account = findAccountById(accounts, accountId);
     if (!account) return { success: false, error: 'Account not found' };

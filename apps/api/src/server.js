@@ -202,7 +202,7 @@ app.get('/api/oauth/callback', async (req, res) => {
   try {
     const oauth = require(path.join(__dirname, '../../desktop/services/oauth'));
     const oauthFlowStore = require(path.join(__dirname, '../../desktop/services/oauthFlowStore'));
-    const { resolveKeys } = require(path.join(__dirname, '../../desktop/services/keys'));
+    const { resolveKeysForOAuthCallback } = require(path.join(__dirname, '../../desktop/services/keys'));
     const webBase = (process.env.WEB_URL || 'https://www.socialimperialism.com').replace(/\/$/, '');
     const qs = new URLSearchParams(req.query).toString();
     const callbackUrl = `${webBase}/oauth/callback${qs ? `?${qs}` : ''}`;
@@ -239,7 +239,7 @@ app.get('/api/oauth/callback', async (req, res) => {
           if (project) {
             const store = await createPrismaStore({ projectId: project.id, organizationId: project.organizationId });
             await syncProjectToStore(store, project.id);
-            const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+            const keys = resolveKeysForOAuthCallback(flow, JSON.parse(store.getItem('globalApiKeys') || '{}'));
             const tokens = await oauth.exchangeToken(
               flow.platform,
               result.code,

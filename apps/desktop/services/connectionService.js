@@ -1,7 +1,7 @@
 /**
  * Unified social platform connect — discover + link all sub-accounts.
  */
-const { resolveKeys, resolveSettingsToken, hasStoredConnectToken } = require('./keys');
+const { resolveKeys, resolveKeysFromStore, shouldUseEnvKeys, resolveSettingsToken, hasStoredConnectToken } = require('./keys');
 const { makeConnectionId } = require('./credentialAuth');
 const { discoverAccounts, usesOAuth } = require('./accountDiscovery');
 const { linkAllDiscoveredAccounts } = require('./accountAutomation');
@@ -46,11 +46,11 @@ const CONNECT_HINTS = {
   Bluesky: 'Enter your Bluesky handle (e.g. brand.bsky.social) + App Password from Bluesky Settings → App Passwords.',
 };
 
-function validateConnectInput(platform, { email, password, username, method }, keys = {}) {
+function validateConnectInput(platform, { email, password, username, method }, keys = {}, opts = {}) {
   const em = (email || '').trim();
   const pw = (password || '').trim();
   const user = (username || '').trim();
-  const resolved = resolveKeys(keys);
+  const resolved = resolveKeys(keys, opts);
   const hasStored = hasStoredConnectToken(platform, resolved);
 
   if (method === 'oauth') {
@@ -136,12 +136,18 @@ async function connectPlatform({
   store,
   integrations,
 }) {
-  const validation = validateConnectInput(platform, { email, password, username, method }, rawKeys);
+  const useEnv = store ? shouldUseEnvKeys(store) : true;
+  const validation = validateConnectInput(
+    platform,
+    { email, password, username, method },
+    rawKeys,
+    { useEnv, envOverridesUser: useEnv },
+  );
   if (!validation.ok) {
     return { success: false, error: validation.error, platform };
   }
 
-  const keys = resolveKeys(rawKeys || {});
+  const keys = store ? resolveKeysFromStore(store, rawKeys) : resolveKeys(rawKeys || {});
   const loginEmail = (validation.email || email || username || '').trim().toLowerCase();
   const connectionId = makeConnectionId(platform, loginEmail || platform);
 
