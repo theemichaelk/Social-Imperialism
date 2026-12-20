@@ -269,6 +269,7 @@ const leadsRoutes = require('./routes/leads');
 app.use('/api/leads', leadsRoutes);
 app.use('/api/public', require('./routes/publicSite').router);
 app.use('/', require('./routes/imperialPublic'));
+app.use('/api/media', require('./routes/media'));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/billing', billingRoutes);
