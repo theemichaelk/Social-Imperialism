@@ -52,24 +52,27 @@ const SAAS_API_CANDIDATES = Array.from(new Set([
   'http://localhost:4000',
 ].filter(Boolean)));
 
+const {
+  getSaasSession: readSaasSession,
+  saveSaasSession,
+  getStoredSaasSession,
+  clearSaasSession,
+} = require('./services/saasSession');
+
+function getSaasSession() {
+  return readSaasSession(store, SAAS_API_URL);
+}
+
 ipcMain.handle('get-saas-api-url', () => SAAS_API_URL);
 ipcMain.handle('get-saas-api-candidates', () => SAAS_API_CANDIDATES);
 ipcMain.handle('get-saas-web-url', () => SAAS_WEB_URL);
 ipcMain.handle('save-saas-session', (_event, session) => {
-  if (session?.token) store.setItem('saasAuthToken', session.token);
-  if (session?.project?.id) store.setItem('saasProjectId', session.project.id);
-  if (session?.user?.email) store.setItem('saasUserEmail', session.user.email);
+  saveSaasSession(store, session);
   return { ok: true };
 });
-ipcMain.handle('get-saas-session', () => ({
-  token: store.getItem('saasAuthToken') || null,
-  projectId: store.getItem('saasProjectId') || null,
-  email: store.getItem('saasUserEmail') || null,
-}));
+ipcMain.handle('get-saas-session', () => getStoredSaasSession(store));
 ipcMain.handle('clear-saas-session', () => {
-  store.removeItem('saasAuthToken');
-  store.removeItem('saasProjectId');
-  store.removeItem('saasUserEmail');
+  clearSaasSession(store);
   return { ok: true };
 });
 ipcMain.handle('open-external-url', (_event, url) => {

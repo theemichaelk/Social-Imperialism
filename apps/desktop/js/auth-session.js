@@ -144,7 +144,10 @@ async function clearStoredSession() {
 async function saveStoredSession(data) {
   const ipc = getIpcRenderer();
   if (!ipc) return;
-  await ipc.invoke('save-saas-session', data);
+  const payload = cachedReachableApiUrl && data && typeof data === 'object' && !data.apiBase
+    ? { ...data, apiBase: cachedReachableApiUrl }
+    : data;
+  await ipc.invoke('save-saas-session', payload);
 }
 
 async function verifySessionToken(token) {

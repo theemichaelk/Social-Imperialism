@@ -58,6 +58,19 @@ function registerCoreHandlers(deps) {
 
   const s3Upload = deps.s3Upload || require(path.join(desktopServicesPath, 's3Upload'));
 
+  const resolveSaasSession = async () => {
+    if (typeof deps.getSaasSession === 'function') {
+      return deps.getSaasSession();
+    }
+    let saasSessionMod;
+    try {
+      saasSessionMod = require(path.join(desktopServicesPath, 'saasSession'));
+    } catch (e) {
+      saasSessionMod = require(path.join(__dirname, '../../../apps/desktop/services/saasSession'));
+    }
+    return saasSessionMod.getSaasSession(store);
+  };
+
   const getActiveProjectName = () => {
     try {
       const camp = getCampaign();
@@ -124,6 +137,35 @@ function registerCoreHandlers(deps) {
         ref: stored?.ref ?? null,
         url: stored?.url ?? null,
       };
+    }
+    const session = await resolveSaasSession();
+    const token = typeof session?.token === 'string' ? session.token.trim() : '';
+    if (token) {
+      const apiBase = String(
+        session.apiBase || process.env.SAAS_API_URL || process.env.API_URL || 'https://socialimperialism.com'
+      ).trim().replace(/\/+$/, '');
+      const fetchFn = deps.fetch || globalThis.fetch;
+      if (typeof fetchFn !== 'function') {
+        throw new Error('fetch is not available for SaaS upload');
+      }
+      const uploadBody = { dataUrl, filename, folder };
+      if (payload?.projectId) uploadBody.projectId = payload.projectId;
+      const response = await fetchFn(`${apiBase}/api/upload`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(uploadBody),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const err = new Error(body?.error || body?.message || `Upload failed (HTTP ${response.status})`);
+        err.status = response.status;
+        if (body?.code) err.code = body.code;
+        throw err;
+      }
+      return body;
     }
     return s3Upload.uploadDataUrl(dataUrl, filename, folder);
   });
