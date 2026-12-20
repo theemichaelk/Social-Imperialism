@@ -11,6 +11,16 @@ const HUB_KEY = 'storage_hub';
 const OAUTH_PREFIX = 'storage_oauth:';
 const STATE_PREFIX = 'stg';
 const OAUTH_TTL_MS = 15 * 60 * 1000;
+const GOOGLE_DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const GOOGLE_DRIVE_OAUTH_SCOPE = `${GOOGLE_DRIVE_FILE_SCOPE} https://www.googleapis.com/auth/userinfo.email`;
+
+function hasDriveFileScope(scope) {
+  if (typeof scope !== 'string' || !scope.trim()) return false;
+  return scope
+    .trim()
+    .split(/\s+/)
+    .some((part) => part === GOOGLE_DRIVE_FILE_SCOPE || part === 'drive.file');
+}
 
 const PROVIDERS = [
   { id: 'google_drive', label: 'Google Drive', kind: 'oauth' },
@@ -132,6 +142,7 @@ function scrubCredsText(message, creds) {
 function publicConnection(row, hub = null) {
   const healthy = row.healthy === true;
   const isDefault = Boolean(hub && hub.defaultId === row.id);
+  const needsReconnect = row.provider === 'google_drive' && !hasDriveFileScope(row.scope);
   return {
     id: row.id,
     provider: row.provider,
@@ -144,6 +155,8 @@ function publicConnection(row, hub = null) {
     lastOkAt: row.lastOkAt || (healthy ? (row.testedAt || null) : null),
     lastError: row.lastError ?? (healthy ? null : (row.note || null)),
     note: row.note || null,
+    scope: row.scope || null,
+    needsReconnect,
     isDefault,
     usedForMedia: isDefault,
   };
@@ -306,6 +319,8 @@ async function rememberConnection(orgId, providerId, creds, check) {
   const now = new Date().toISOString();
   const healthy = check.healthy === true;
   const cleanNote = check.note ? scrubCredsText(check.note, creds) : null;
+  const rawScope = check.scope ?? creds.scope ?? null;
+  const scope = typeof rawScope === 'string' && rawScope.trim() ? rawScope.trim() : null;
   const row = {
     id,
     provider: provider.id,
@@ -315,6 +330,7 @@ async function rememberConnection(orgId, providerId, creds, check) {
     email: check.email || null,
     detail: check.detail || null,
     note: cleanNote,
+    scope,
     testedAt: now,
     lastOkAt: healthy ? now : null,
     lastError: healthy ? null : (cleanNote || scrubCredsText(check.error, creds) || 'The storage test failed.'),
@@ -400,6 +416,7 @@ async function retest(orgId, id) {
     row.lastError = cleanNote || scrubCredsText(check.error, creds) || 'The storage test failed.';
   }
   if (check.accessToken) row.secret = seal({ ...creds, accessToken: check.accessToken });
+  if (typeof check.scope === 'string' && check.scope.trim()) row.scope = check.scope.trim();
   await writeHub(orgId, hub);
   if (row.provider === 'google_drive') await mirrorGoogleDrive(orgId, { ...creds, accessToken: check.accessToken || creds.accessToken }, check);
   return { ok: true, connection: publicConnection(row, hub), note: row.note };
@@ -455,7 +472,7 @@ async function startOAuth(orgId, body) {
       client_id: client.clientId,
       redirect_uri: callback,
       response_type: 'code',
-      scope: 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email',
+      scope: GOOGLE_DRIVE_OAUTH_SCOPE,
       access_type: 'offline',
       prompt: 'consent select_account',
       state,
@@ -539,7 +556,13 @@ async function exchangeCode(providerId, client, code, callback, verifier) {
     });
     const json = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(json.error_description || 'Google did not return a Drive token.');
-    return { accessToken: json.access_token, refreshToken: json.refresh_token || '', clientId: client.clientId, clientSecret: client.clientSecret };
+    return {
+      accessToken: json.access_token,
+      refreshToken: json.refresh_token || '',
+      clientId: client.clientId,
+      clientSecret: client.clientSecret,
+      ...(typeof json.scope === 'string' && json.scope.trim() ? { scope: json.scope.trim() } : {}),
+    };
   }
   if (providerId === 'onedrive') {
     const body = new URLSearchParams({
@@ -611,4 +634,5 @@ module.exports = {
   setDefault,
   startOAuth,
   finishOAuth,
+  googleAccessToken,
 };

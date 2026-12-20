@@ -12,8 +12,77 @@ type Connection = {
   email?: string | null;
   detail?: string | null;
   note?: string | null;
+  scope?: string | null;
+  needsReconnect?: boolean;
   isDefault?: boolean;
 };
+type GoogleWindow = Window & {
+  gapi?: {
+    load: (name: string, opts: { callback: () => void; onerror?: (err?: unknown) => void }) => void;
+    picker?: unknown;
+  };
+  google?: {
+    picker?: {
+      PickerBuilder: new () => any;
+      DocsView: new () => any;
+      Action: { PICKED: string; CANCEL: string };
+    };
+  };
+};
+
+const GOOGLE_API_SCRIPT = 'https://apis.google.com/js/api.js';
+let pickerLoadPromise: Promise<void> | null = null;
+
+function loadGooglePickerApi(): Promise<void> {
+  const win = window as GoogleWindow;
+  if (win.google?.picker?.PickerBuilder) return Promise.resolve();
+  if (pickerLoadPromise) return pickerLoadPromise;
+
+  pickerLoadPromise = new Promise<void>((resolve, reject) => {
+    const loadPickerModule = () => {
+      if (!win.gapi?.load) {
+        pickerLoadPromise = null;
+        reject(new Error('Google API script loaded without gapi.load.'));
+        return;
+      }
+      win.gapi.load('picker', {
+        callback: () => resolve(),
+        onerror: () => {
+          pickerLoadPromise = null;
+          reject(new Error('Google Picker library failed to load.'));
+        },
+      });
+    };
+
+    if (win.gapi?.load) {
+      loadPickerModule();
+      return;
+    }
+
+    const existing = document.querySelector(`script[src="${GOOGLE_API_SCRIPT}"]`) as HTMLScriptElement | null;
+    if (existing) {
+      existing.addEventListener('load', loadPickerModule, { once: true });
+      existing.addEventListener('error', () => {
+        pickerLoadPromise = null;
+        reject(new Error('Could not load Google Picker script.'));
+      }, { once: true });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = GOOGLE_API_SCRIPT;
+    script.async = true;
+    script.defer = true;
+    script.addEventListener('load', loadPickerModule, { once: true });
+    script.addEventListener('error', () => {
+      pickerLoadPromise = null;
+      reject(new Error('Could not load Google Picker script.'));
+    }, { once: true });
+    document.head.appendChild(script);
+  });
+
+  return pickerLoadPromise;
+}
 type Hub = {
   providers: Provider[];
   oauth: Record<string, boolean>;
@@ -60,15 +129,68 @@ export default function GoogleDrivePanel() {
   const chosen = hub?.providers?.find((item) => item.id === provider);
   const canSignIn = !!hub?.oauth?.[provider];
 
-  async function connectSignIn() {
+  async function connectSignIn(targetProvider = provider) {
     setBusy(true);
     setMsg(null);
     try {
       const res = await suiteFetch<{ url: string }>('/storage/oauth/start', {
         method: 'POST',
-        body: JSON.stringify({ provider, loginHint }),
+        body: JSON.stringify({ provider: targetProvider, loginHint }),
       });
       window.location.assign(res.url);
+    } catch (err) {
+      setMsg((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  async function openGooglePicker() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const cfg = await suiteFetch<{ apiKey: string; appId: string; accessToken: string }>('/storage/drive/picker-config');
+      if (!cfg.apiKey || !cfg.appId || !cfg.accessToken) {
+        throw new Error('Google Picker is not configured on this server (missing GOOGLE_PICKER_API_KEY or GOOGLE_PICKER_APP_ID).');
+      }
+      await loadGooglePickerApi();
+      const pickerApi = (window as GoogleWindow).google?.picker;
+      if (!pickerApi?.PickerBuilder) {
+        throw new Error('Google Picker failed to initialize.');
+      }
+      const view = new pickerApi.DocsView()
+        .setIncludeFolders(false)
+        .setSelectFolderEnabled(false);
+      const picker = new pickerApi.PickerBuilder()
+        .addView(view)
+        .setOAuthToken(cfg.accessToken)
+        .setDeveloperKey(cfg.apiKey)
+        .setAppId(cfg.appId)
+        .setCallback(async (data: { action?: string; docs?: Array<{ id?: string }> }) => {
+          if (data?.action === pickerApi.Action.CANCEL) {
+            setBusy(false);
+            return;
+          }
+          if (data?.action !== pickerApi.Action.PICKED) return;
+          const fileId = data?.docs?.[0]?.id;
+          if (!fileId) {
+            setMsg('No file was selected from Google Drive.');
+            setBusy(false);
+            return;
+          }
+          try {
+            const res = await suiteFetch<{ asset?: { name?: string } }>('/storage/drive/import', {
+              method: 'POST',
+              body: JSON.stringify({ fileId }),
+            });
+            setMsg(`Imported ${res.asset?.name || 'file'} from Google Drive.`);
+          } catch (err) {
+            setMsg((err as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        })
+        .build();
+      picker.setVisible(true);
     } catch (err) {
       setMsg((err as Error).message);
       setBusy(false);
@@ -142,8 +264,23 @@ export default function GoogleDrivePanel() {
               {item.email ? ` · ${item.email}` : ''}
             </p>
             {item.detail && <p className="text-xs text-slate-400" style={{ margin: '4px 0 0' }}>{item.detail}</p>}
+            {item.needsReconnect && (
+              <p className="text-xs text-amber-200" style={{ margin: '4px 0 0' }}>
+                Reconnect Google Drive to switch to per-file (drive.file) access.
+              </p>
+            )}
             {item.note && <p className="text-xs text-amber-200" style={{ margin: '4px 0 0' }}>{item.note}</p>}
             <div className="flex flex-wrap gap-2" style={{ marginTop: 8 }}>
+              {item.provider === 'google_drive' && item.healthy && item.isDefault && (
+                <button type="button" className="btn primary" style={{ minHeight: 44 }} disabled={busy} onClick={openGooglePicker}>
+                  Pick from Google Drive
+                </button>
+              )}
+              {item.provider === 'google_drive' && item.needsReconnect && hub?.oauth?.google_drive && (
+                <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => connectSignIn('google_drive')}>
+                  Reconnect Google Drive
+                </button>
+              )}
               <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => act('/storage/connections/test', item.id, 'Test finished.')}>Test again</button>
               <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy || !item.healthy} onClick={() => act('/storage/connections/default', item.id, 'Workspace default updated.')}>Use for this workspace</button>
               <button type="button" className="btn" style={{ minHeight: 44 }} disabled={busy} onClick={() => act('/storage/connections/disconnect', item.id, 'Disconnected. The saved secret is gone.')}>Disconnect</button>
@@ -164,7 +301,7 @@ export default function GoogleDrivePanel() {
           <select id="storage-email" value={loginHint} onChange={(e) => setLoginHint(e.target.value)} style={fieldStyle}>
             {ADMIN_EMAILS.map((email) => <option key={email} value={email}>{email}</option>)}
           </select>
-          <button type="button" className="btn primary" style={{ minHeight: 44 }} disabled={busy || !canSignIn} onClick={connectSignIn}>
+          <button type="button" className="btn primary" style={{ minHeight: 44 }} disabled={busy || !canSignIn} onClick={() => connectSignIn()}>
             {canSignIn ? `Sign in to ${chosen.label}` : `${chosen.label} sign-in is not configured`}
           </button>
           <input value={accessToken} onChange={(e) => setAccessToken(e.target.value)} placeholder="Or paste an access token" autoComplete="off" style={fieldStyle} />

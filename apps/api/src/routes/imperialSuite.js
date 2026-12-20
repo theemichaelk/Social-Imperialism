@@ -1751,8 +1751,33 @@ router.post('/storage/drive/disconnect', async (req, res) => {
   }
 });
 
+router.get('/storage/drive/picker-config', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const orgId = project.organizationId;
+    const hub = await storageHub.readHub(orgId);
+    const defaultConn = hub.defaultId ? (hub.connections || []).find((item) => item.id === hub.defaultId) : null;
+    if (!defaultConn || defaultConn.provider !== 'google_drive' || defaultConn.healthy !== true) {
+      return res.status(403).json({ error: 'Connect a healthy Google Drive as the workspace default to use Google Picker.' });
+    }
+    const { creds } = await storageHub.withSaved(orgId, defaultConn.id);
+    const accessToken = await storageHub.googleAccessToken(creds);
+    res.json({
+      apiKey: process.env.GOOGLE_PICKER_API_KEY || '',
+      appId: process.env.GOOGLE_PICKER_APP_ID || '',
+      accessToken,
+    });
+  } catch (e) {
+    sendStorageError(res, e);
+  }
+});
+
 router.post('/storage/drive/import', async (req, res) => {
   try {
+    const fileId = String(req.body?.fileId || '').trim();
+    if (!fileId) {
+      return res.status(400).json({ error: 'Choose a Google Drive file first (fileId is required).' });
+    }
     const project = await getProject(req);
     const row = await driveRow(project.organizationId);
     const saved = safeJsonParse(row?.value, {});
@@ -1767,11 +1792,8 @@ router.post('/storage/drive/import', async (req, res) => {
         data: { value: JSON.stringify(saved) },
       });
     }
-    const fileId = String(req.body?.fileId || '').trim();
-    const listUrl = fileId
-      ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`
-      : 'https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id,name,mimeType)';
-    const response = await fetch(listUrl, { headers: { Authorization: `Bearer ${token}` } });
+    const fileUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
+    const response = await fetch(fileUrl, { headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) {
       await prisma.orgSetting.update({
         where: { organizationId_key: { organizationId: project.organizationId, key: 'google_drive' } },
@@ -1779,25 +1801,9 @@ router.post('/storage/drive/import', async (req, res) => {
       });
       return res.status(502).json({ error: `Drive import failed (${response.status}). The connection was marked not healthy. No library file was saved.` });
     }
-    let name = 'Drive import';
-    let mimeType = response.headers.get('content-type') || 'application/octet-stream';
-    let buffer;
-    if (!fileId) {
-      const listing = await response.json();
-      const first = listing?.files?.[0];
-      if (!first?.id) return res.status(404).json({ error: 'Drive has no file to import.' });
-      const fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${first.id}?alt=media`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!fileRes.ok) {
-        return res.status(502).json({ error: 'Drive file download failed. No library file was saved.' });
-      }
-      name = first.name || name;
-      mimeType = first.mimeType || mimeType;
-      buffer = Buffer.from(await fileRes.arrayBuffer());
-    } else {
-      buffer = Buffer.from(await response.arrayBuffer());
-    }
+    const name = 'Drive import';
+    const mimeType = response.headers.get('content-type') || 'application/octet-stream';
+    const buffer = Buffer.from(await response.arrayBuffer());
     const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
     const full = path.join(__dirname, '../../tmp/studio-renders', `drive-${Date.now()}-${safeName}`);
     fs.mkdirSync(path.dirname(full), { recursive: true });
