@@ -5,8 +5,8 @@
     "warn": 0,
     "broken": 0,
     "navSections": 23,
-    "registeredIpcCount": 370,
-    "timestamp": "2026-12-11T03:46:22.230Z"
+    "registeredIpcCount": 376,
+    "timestamp": "2026-12-20T19:31:24.530Z"
   },
   "pages": [
     {
@@ -93,7 +93,7 @@
       "file": "design-studio.html",
       "status": "ok",
       "hasSidebar": true,
-      "ipcCallCount": 4,
+      "ipcCallCount": 6,
       "missingIpc": [],
       "syntax": "OK",
       "issues": [],
@@ -153,7 +153,7 @@
       "file": "login.html",
       "status": "ok",
       "hasSidebar": false,
-      "ipcCallCount": 5,
+      "ipcCallCount": 4,
       "missingIpc": [],
       "syntax": "OK",
       "issues": [],
@@ -233,7 +233,7 @@
       "file": "video-studio.html",
       "status": "ok",
       "hasSidebar": true,
-      "ipcCallCount": 24,
+      "ipcCallCount": 27,
       "missingIpc": [],
       "syntax": "OK",
       "issues": [],
@@ -246,10 +246,7 @@
       "label": "Dashboard",
       "html": "dashboard.html",
       "hash": null,
-      "requiredKeys": [
-        "gemini",
-        "openrouter"
-      ],
+      "requiredKeys": [],
       "optionalKeys": [
         "newsApiKey",
         "serpApiKey",

@@ -81,6 +81,7 @@ function normalizePlatform(name) {
   if (compact === 'flickr') return 'Flickr';
   if (compact === 'medium') return 'Medium';
   if (compact === 'bluesky' || compact === 'bsky') return 'Bluesky';
+  if (compact === 'threads') return 'Threads';
   return n.replace(/ Communities| Groups| Fanpages?/gi, '').trim() || n;
 }
 

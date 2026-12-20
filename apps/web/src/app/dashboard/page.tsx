@@ -9,6 +9,7 @@ import { checkPlatformAdmin } from '@/lib/adminAccess';
 import { PageShell } from '@/components/PageShell';
 import { InvokePanel } from '@/components/InvokePanel';
 import { CampaignSwitcher } from '@/components/CampaignSwitcher';
+import { StudioHomeSection } from '@/components/dashboard/StudioHomeSection';
 import { BarChart, DataPanel, RingChart, SparkRow, platformBreakdown } from '@/components/DashboardViz';
 import { useIntelligence } from '@/hooks/useIntelligence';
 import { FetchProfileFilters } from '@/lib/fetchProfiles';
@@ -602,6 +603,8 @@ function DashboardPageInner() {
         onFocusTab={setTabAndUrl}
       />
 
+      <StudioHomeSection campaignName={campaign.brandName} />
+
       {/* Imperial Unified Suite Quick-Launch Strip */}
       <div className="rounded-2xl border border-sky-500/30 bg-[#071124]/95 p-4 shadow-xl" style={{ marginBottom: 16 }}>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
@@ -621,7 +624,7 @@ function DashboardPageInner() {
           <Link href="/scheduler" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">AI Video Disclosure Scheduler</Link>
           <Link href="/engagement" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">Unified Social Inbox</Link>
           <Link href="/automations" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">RSS &amp; Evergreen Recipes</Link>
-          <Link href="/settings" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">Antigravity CLI, OpenAPI &amp; Webhooks</Link>
+          <Link href="/settings" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">Sovereign CLI, OpenAPI &amp; Webhooks</Link>
         </div>
       </div>
 

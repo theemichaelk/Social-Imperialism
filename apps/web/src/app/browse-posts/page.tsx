@@ -1,5 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { buildContentHubHref, writeStudioHandoff } from '@/lib/studioHandoff';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import ContentDiscoveryPanel from '@/components/suite/ContentDiscoveryPanel';
@@ -151,6 +153,7 @@ function mergeWithHistory(live: Post[], history: Array<{
 }
 
 export default function BrowsePostsPage() {
+  const router = useRouter();
   const { settings, accounts: intelAccounts, isSurfaceEnabled } = useIntelligence();
   const [rawPosts, setRawPosts] = useState<Post[]>([]);
   const [keywords, setKeywords] = useState<Keyword[]>([]);
@@ -619,6 +622,20 @@ export default function BrowsePostsPage() {
                 <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                   <button className="btn primary" onClick={() => draftReply(p)}>Draft Reply</button>
                   <button className="btn" onClick={() => setExplorerPost(p)}>View Post</button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      writeStudioHandoff({
+                        source: "browse-posts",
+                        topic: (p.content || "").slice(0, 280),
+                        platforms: p.platform ? [p.platform.toLowerCase()] : [],
+                      });
+                      router.push(buildContentHubHref({ tab: "templates" }));
+                    }}
+                  >
+                    Remix with Video Template
+                  </button>
                   <button className="btn" onClick={() => watchPost(p)}>Watch</button>
                   {p.url && <a href={p.url} target="_blank" rel="noreferrer">View →</a>}
                 </div>

@@ -351,6 +351,10 @@ Google sign-in uses the Google app already configured for this project and sugge
 
 Proof: a signed-out call to the storage list returned 401. A Google sign-in window was opened for theesaintmichael@gmail.com. Google showed its account sign-in page. The workspace has no healthy Drive connection until that sign-in is approved. The new storage buttons were not clicked in the app. The handler list is 488 because the live data gateway's five actions are registered with the others.
 
+## Threads automation — 2026-12-20
+
+Automation recipes, the visual automation builder, and the desktop automation canvas can target Threads. A Threads post is sent only when a linked Threads account has an access token. Text is kept to 500 characters. A missing token stops the send and does not mark the post published. Likes and replies on Threads are still not available.
+
 ## How a step is allowed to start
 
 The previous step's proof was seen on the website and on the desktop app. `npm run audit:accuracy` and `npm run test:sovereign-scan` were run for any step that touched a feature index or an API handler. A step that changes a screen is also clicked through in the browser on that screen and on the next screen that shares its data.

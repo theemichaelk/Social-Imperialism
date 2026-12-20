@@ -34,8 +34,8 @@ const NAV_ITEMS = [
 ];
 
 const NAV_SECTIONS = [
-  { id: 'mission', label: 'Mission Control', ids: ['dashboard', 'browse-posts'] },
-  { id: 'create', label: 'Create & Publish', ids: ['onboarding', 'content-hub', 'content-library', 'design-studio', 'video-studio', 'brand', 'calendar', 'scheduler'] },
+  { id: 'mission', label: 'Mission Control', ids: ['dashboard'] },
+  { id: 'create', label: 'Create & Publish', ids: ['onboarding', 'content-hub', 'browse-posts', 'content-library', 'design-studio', 'video-studio', 'brand', 'calendar', 'scheduler'] },
   { id: 'discovery', label: 'Discovery & Replies', ids: ['prompt-vault', 'engagement', 'history', 'keywords', 'seo-tools'] },
   { id: 'labs', label: 'Growth Labs', ids: ['reddit-ai', 'quora-traffic'] },
   { id: 'automation', label: 'Automation', ids: ['automations', 'rules'] },

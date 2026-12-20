@@ -52,11 +52,11 @@ export function findActiveNavSectionId(ctx: NavActiveContext): string | undefine
 export const NAV_SECTIONS: NavSection[] = [
   { id: 'mission', label: 'Dashboard', items: [
     { id: 'dashboard', href: '/dashboard', icon: '🏠', label: 'Dashboard', hint: 'Overview, KPIs, live analytics, recent activity' },
-    { id: 'browse-posts', href: '/browse-posts', icon: '🧭', label: 'Browse Posts', hint: 'Discovery feeds, trending articles, viral post inspiration' },
   ]},
   { id: 'create', label: 'Create & Publish', items: [
     { id: 'onboarding', href: '/onboarding', icon: '🚀', label: 'Setup Wizard', hint: 'Website-to-Brand DNA onboarding, 30-day campaign generator' },
-    { id: 'content-hub', href: '/content-hub', icon: '✏️', label: 'Create', hint: 'Post Composer, Gemini AI writer, image/video upload, first comment, platform settings' },
+    { id: 'content-hub', href: '/content-hub', icon: '✏️', label: 'Create', hint: 'Post Composer, Imperial AI writer, image/video upload, first comment, platform settings' },
+    { id: 'browse-posts', href: '/browse-posts', icon: '🧭', label: 'Browse Posts', hint: 'Discovery feeds, trending articles, viral post inspiration' },
     { id: 'content-library', href: '/content-library', icon: '📁', label: 'Library', hint: 'Media Library, folders, stock search, uploaded videos and images' },
     { id: 'design-studio', href: '/design-studio', icon: '🎨', label: 'Design Studio', hint: 'Brand-token templates, carousels, visual layouts, ad creatives' },
     { id: 'video-studio', href: '/video-studio', icon: '🎬', label: 'Video Studio', hint: 'AI video generator, talking-head captions, B-roll, avatars, URL-to-video, viral remix' },
@@ -90,7 +90,7 @@ export const NAV_SECTIONS: NavSection[] = [
     { id: 'campaign-manager', href: '/campaign-manager', icon: '📋', label: 'Campaign Manager', hint: 'Multi-channel campaigns, tracking, verified nodes' },
     { id: 'support', href: '/support', icon: '💬', label: 'Imperialism Brain', hint: 'AI copilot, live support, natural language navigation' },
     { id: 'dns', href: '/dns', icon: '🌐', label: 'DNS', hint: 'Custom domains for short links and bio pages' },
-    { id: 'integrations', href: '/integrations', icon: '🔌', label: 'Integrations', hint: 'API keys, webhooks, Antigravity CLI, OpenAPI' },
+    { id: 'integrations', href: '/integrations', icon: '🔌', label: 'Integrations', hint: 'API keys, webhooks, Sovereign CLI, OpenAPI' },
     { id: 'settings', href: '/settings', icon: '🎛️', label: 'Settings', hint: 'Workspace preferences, AI models, notifications' },
   ]},
 ];

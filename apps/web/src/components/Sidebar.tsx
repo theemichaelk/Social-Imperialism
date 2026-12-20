@@ -7,6 +7,7 @@ import { findActiveNavSectionId, isNavItemActive, NAV_SECTIONS } from '@/lib/nav
 import { executeLiveSupportAction, resolveNavigationIntent } from '@/lib/liveSupportActions';
 import { SI_GUIDE_EXPAND_SIDEBAR } from '@/lib/guide_executor';
 import { Logo } from '@/components/Logo';
+import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { ModuleVectorIcon } from '@/components/ModuleVectorIcon';
 import { Download } from '@/components/ui/app-dashboard-shell-utils/icons';
 import { auth, invoke, logout } from '@/lib/api';
@@ -264,6 +265,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
               Collapse all
             </button>
           </div>
+          <CampaignSwitcher variant="sidebar" onSwitch={() => router.refresh()} onNavigate={onMobileClose} />
         </div>
       )}
 

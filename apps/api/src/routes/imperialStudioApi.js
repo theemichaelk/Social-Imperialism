@@ -33,6 +33,16 @@ const {
 } = require('@si/core/src/imperialVideoLabEngine');
 const { dispatchWebhookEvent } = require('@si/core/src/imperialWebhooksEngine');
 const {
+  STUDIO_TEMPLATE_CATALOG,
+  STUDIO_TEMPLATE_CATEGORIES,
+  VFX_PIPELINES,
+  VIRAL_CAR_SUGGESTIONS,
+  getTemplateById,
+  filterStudioTemplates,
+  selectUniqueTemplateFormula,
+  recommendTemplatesForBrief,
+} = require('@si/core/src/studioTemplatesCatalog');
+const {
   copyRenderToOrgStorage,
   sendStorageUnavailableIfApplicable,
 } = require('../storage/renderCopy');
@@ -874,6 +884,283 @@ router.post('/notebook-audio/generate', async (req, res) => {
     res.json({ ok: true, ...finalResult, asset });
   } catch (e) {
     if (sendStorageUnavailableIfApplicable(res, e)) return;
+    res.status(500).json({ error: e.message });
+  }
+});
+
+
+// ---------------------------------------------------------------------------
+// 11. Templates Studio (369 Animated Video Templates)
+// ---------------------------------------------------------------------------
+const fallbackTemplatePresetsByProject = new Map();
+
+async function readTemplatePresets(projectId) {
+  try {
+    const dna = await ensureBrandDna(projectId);
+    const mem = safeJsonParse(dna?.memoryJson, {});
+    const list = Array.isArray(mem?.templatePresets) ? mem.templatePresets : [];
+    fallbackTemplatePresetsByProject.set(projectId, list);
+    return { dna, mem: (mem && typeof mem === "object" ? mem : {}), presets: list };
+  } catch {
+    const list = fallbackTemplatePresetsByProject.get(projectId) || [];
+    return { dna: null, mem: {}, presets: list };
+  }
+}
+
+async function writeTemplatePresets(projectId, dna, mem, presets) {
+  fallbackTemplatePresetsByProject.set(projectId, presets);
+  if (!dna?.id) return presets;
+  try {
+    const nextMem = { ...(mem && typeof mem === "object" ? mem : {}), templatePresets: presets };
+    await prisma.brandDna.update({
+      where: { id: dna.id },
+      data: { memoryJson: JSON.stringify(nextMem) },
+    });
+  } catch {
+    /* keep fallback cache */
+  }
+  return presets;
+}
+
+router.get('/templates', async (req, res) => {
+  try {
+    const result = filterStudioTemplates({
+      category: req.query.category,
+      q: req.query.q,
+      vfxPipeline: req.query.vfxPipeline,
+      assetType: req.query.assetType,
+      premium: req.query.premium,
+      page: req.query.page,
+      limit: req.query.limit,
+    });
+    res.json({
+      ok: true,
+      ...result,
+      totalCatalog: STUDIO_TEMPLATE_CATALOG.length,
+      categories: STUDIO_TEMPLATE_CATEGORIES,
+      vfxPipelines: VFX_PIPELINES,
+      carSuggestions: VIRAL_CAR_SUGGESTIONS,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/templates/recommend', async (req, res) => {
+  try {
+    const b = req.body || {};
+    let brandDna = null;
+    try {
+      const project = await getProject(req);
+      const dna = await ensureBrandDna(project.id);
+      brandDna = hydrateDna(dna);
+    } catch {
+      brandDna = b.brandDna || null;
+    }
+    const rec = recommendTemplatesForBrief({
+      text: b.text || b.topic || "",
+      assetType: b.assetType || "",
+      platforms: Array.isArray(b.platforms) ? b.platforms : [],
+      brandDna,
+      excludeIds: Array.isArray(b.excludeIds) ? b.excludeIds : [],
+      count: b.count || 4,
+    });
+    res.json({ ok: true, ...rec, brandDna });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/templates/presets', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const campaignId = req.query.campaignId ? String(req.query.campaignId) : null;
+    const { presets } = await readTemplatePresets(project.id);
+    const filtered = campaignId
+      ? presets.filter((p) => !p.campaignId || p.campaignId === campaignId)
+      : presets;
+    res.json({ ok: true, presets: filtered });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/templates/presets', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const b = req.body || {};
+    const tpl = getTemplateById(b.templateId);
+    const { dna, mem, presets } = await readTemplatePresets(project.id);
+    const now = new Date().toISOString();
+    const id = "tplp_" + crypto.randomBytes(6).toString("hex");
+    const entry = {
+      id,
+      projectId: project.id,
+      campaignId: b.campaignId ? String(b.campaignId) : null,
+      templateId: tpl ? tpl.id : String(b.templateId || ""),
+      templateName: tpl ? tpl.name : String(b.templateName || b.name || "Custom Template Kit"),
+      category: tpl ? tpl.category : String(b.category || "Custom"),
+      vfxPipeline: tpl ? tpl.vfxPipeline : String(b.vfxPipeline || "3d_parallax"),
+      templateFormulaIds: Array.isArray(b.templateFormulaIds) ? b.templateFormulaIds.map(String).slice(0, 5) : (tpl ? [tpl.id] : []),
+      name: String(b.name || (tpl ? tpl.name + " Kit" : "Saved Template Preset")).trim().slice(0, 120),
+      topic: String(b.topic || (tpl ? tpl.defaultTopic : "")).trim().slice(0, 500),
+      aspectRatio: String(b.aspectRatio || "9:16"),
+      durationSec: Math.min(180, Math.max(5, Number(b.durationSec) || (tpl ? tpl.durationSec : 15))),
+      cta: String(b.cta || "").trim().slice(0, 200),
+      starred: b.starred !== false,
+      useBrandDna: b.useBrandDna !== false,
+      brandSnapshot: b.brandSnapshot && typeof b.brandSnapshot === "object" ? b.brandSnapshot : null,
+      assetIds: Array.isArray(b.assetIds) ? b.assetIds.map(String).slice(0, 10) : [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    const next = [entry, ...presets].slice(0, 200);
+    await writeTemplatePresets(project.id, dna, mem, next);
+    res.json({ ok: true, preset: entry });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/templates/presets/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const b = req.body || {};
+    const { dna, mem, presets } = await readTemplatePresets(project.id);
+    const idx = presets.findIndex((p) => p.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ error: "Template preset not found" });
+    const updated = {
+      ...presets[idx],
+      ...(b.name !== undefined ? { name: String(b.name).trim().slice(0, 120) } : {}),
+      ...(b.topic !== undefined ? { topic: String(b.topic).trim().slice(0, 500) } : {}),
+      ...(b.aspectRatio !== undefined ? { aspectRatio: String(b.aspectRatio) } : {}),
+      ...(b.durationSec !== undefined ? { durationSec: Math.min(180, Math.max(5, Number(b.durationSec) || 15)) } : {}),
+      ...(b.cta !== undefined ? { cta: String(b.cta).trim().slice(0, 200) } : {}),
+      ...(b.starred !== undefined ? { starred: Boolean(b.starred) } : {}),
+      ...(b.useBrandDna !== undefined ? { useBrandDna: Boolean(b.useBrandDna) } : {}),
+      ...(Array.isArray(b.templateFormulaIds) ? { templateFormulaIds: b.templateFormulaIds.map(String).slice(0, 5) } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    const next = [...presets];
+    next[idx] = updated;
+    await writeTemplatePresets(project.id, dna, mem, next);
+    res.json({ ok: true, preset: updated });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/templates/presets/:id', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const { dna, mem, presets } = await readTemplatePresets(project.id);
+    const next = presets.filter((p) => p.id !== req.params.id);
+    await writeTemplatePresets(project.id, dna, mem, next);
+    res.json({ ok: true, deleted: presets.length !== next.length });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/templates/produce', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const b = req.body || {};
+    const primaryTpl = getTemplateById(b.templateId) || STUDIO_TEMPLATE_CATALOG[0];
+    const rawFormulaIds = Array.isArray(b.templateFormulaIds) && b.templateFormulaIds.length
+      ? b.templateFormulaIds.map(String)
+      : selectUniqueTemplateFormula({ topic: b.topic || primaryTpl.defaultTopic, category: primaryTpl.category, count: 4 }).map((t) => t.id);
+    const formulaIds = Array.from(new Set([primaryTpl.id, ...rawFormulaIds])).slice(0, 5);
+    const topic = String(b.topic || primaryTpl.defaultTopic).trim().slice(0, 500);
+    const aspectRatio = String(b.aspectRatio || "9:16");
+    const durationSec = Math.min(180, Math.max(5, Number(b.durationSec) || primaryTpl.durationSec || 15));
+    const assetIds = Array.isArray(b.assetIds) ? b.assetIds.map(String).slice(0, 10) : [];
+
+    let brandSnapshot = null;
+    try {
+      const dna = await ensureBrandDna(project.id);
+      brandSnapshot = hydrateDna(dna);
+    } catch {
+      /* ignore */
+    }
+
+    const scriptText = String(b.scriptText || (topic + " — Produced with " + primaryTpl.name + " (" + primaryTpl.vfxPipeline + ") in Imperial Video Studio.")).trim();
+    const transcript = buildTranscriptFromScript(scriptText);
+    const broll = autoMatchBrollFromTranscript(transcript);
+    const metadata = {
+      source: "templates_studio",
+      templateId: primaryTpl.id,
+      templateName: primaryTpl.name,
+      templateCategory: primaryTpl.category,
+      vfxPipeline: primaryTpl.vfxPipeline,
+      templateFormulaIds: formulaIds,
+      durationSec,
+      assetIds,
+      presetId: b.presetId || null,
+      campaignId: b.campaignId || null,
+      brandSnapshot,
+    };
+
+    let videoProject = null;
+    if (b.projectId) {
+      const existing = await prisma.videoStudioProject.findFirst({ where: { id: String(b.projectId), projectId: project.id } });
+      if (existing) {
+        videoProject = await prisma.videoStudioProject.update({
+          where: { id: existing.id },
+          data: {
+            title: String(b.title || existing.title || primaryTpl.name).slice(0, 120),
+            formatTemplate: primaryTpl.id,
+            aspectRatio,
+            metadataJson: JSON.stringify(metadata),
+          },
+        });
+      }
+    }
+    if (!videoProject) {
+      videoProject = await prisma.videoStudioProject.create({
+        data: {
+          projectId: project.id,
+          title: String(b.title || (primaryTpl.name + " — " + topic.slice(0, 48))).slice(0, 120),
+          mode: "template_studio",
+          formatTemplate: primaryTpl.id,
+          funnelStage: b.funnelStage || "TOFU",
+          scriptText,
+          transcriptJson: JSON.stringify(transcript),
+          brollJson: JSON.stringify(broll),
+          captionStyle: b.captionStyle || "imperial_gold",
+          aspectRatio,
+          isAiGenerated: true,
+          status: "draft",
+          metadataJson: JSON.stringify(metadata),
+        },
+      });
+    }
+
+    // Auto-register output record into Content Library (/api/suite/media/assets) so it appears under AI Creations & Videos
+    let mediaAsset = null;
+    try {
+      mediaAsset = await prisma.mediaAsset.create({
+        data: {
+          projectId: project.id,
+          name: String(videoProject.title || primaryTpl.name).slice(0, 120),
+          url: videoProject.outputUrl || ("/video-studio?tab=templates&projectId=" + encodeURIComponent(videoProject.id) + "&templateId=" + encodeURIComponent(primaryTpl.id)),
+          mimeType: "video/mp4",
+          assetType: "video",
+          tags: JSON.stringify(["ai-generated", "template-studio", "template:" + primaryTpl.id, "vfx:" + primaryTpl.vfxPipeline]),
+        },
+      });
+    } catch {
+      /* non-fatal if media asset creation fails */
+    }
+
+    res.json({
+      ok: true,
+      project: { ...videoProject, transcript, broll, metadata },
+      mediaAsset,
+      template: primaryTpl,
+      formulaIds,
+    });
+  } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });

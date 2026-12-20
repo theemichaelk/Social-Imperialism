@@ -580,7 +580,7 @@ const { ipcRenderer } = require('electron');
     
     let html = '';
     if(node.type === 'trigger') {
-      html += '<div class="form-group"><label>Platform Scope</label><select id="cfg_platform" onchange="updateNodeConfig()"><option value="Any">All Linked Accounts</option><option value="Twitter">Twitter / X</option><option value="LinkedIn">LinkedIn</option><option value="Reddit">Reddit</option></select></div>';
+      html += '<div class="form-group"><label>Platform Scope</label><select id="cfg_platform" onchange="updateNodeConfig()"><option value="Any">All Linked Accounts</option><option value="Twitter">Twitter / X</option><option value="LinkedIn">LinkedIn</option><option value="Reddit">Reddit</option><option value="Threads">Threads</option></select></div>';
       
       if(node.title.includes('Keyword')) {
           const kwOpts = builderData.keywords.map(k => `<option value="${k}">${k}</option>`).join('');

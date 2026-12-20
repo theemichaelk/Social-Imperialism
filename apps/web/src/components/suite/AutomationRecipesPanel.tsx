@@ -20,6 +20,10 @@ interface Recipe {
   lastResult: string | null;
 }
 
+const RECIPE_NETWORKS = SUITE_NETWORKS.filter((n) => (
+  ['x', 'linkedin', 'instagram', 'facebook', 'tiktok', 'youtube', 'pinterest', 'threads'].includes(n.id)
+));
+
 const RECIPE_TYPES = [
   { id: 'rss_to_social', label: 'RSS / Atom Feed → Social' },
   { id: 'evergreen_recycle', label: 'Evergreen Queue → Auto-Recycle' },
@@ -151,14 +155,15 @@ export default function AutomationRecipesPanel() {
           <div>
             <div className="text-[11px] text-slate-400 mb-1">Target Networks</div>
             <div className="flex flex-wrap gap-1">
-              {SUITE_NETWORKS.slice(0, 7).map((n) => (
+              {RECIPE_NETWORKS.map((n) => (
                 <button
                   key={n.id}
                   type="button"
                   onClick={() => toggleNet(n.id)}
-                  className={`px-2 py-0.5 rounded text-[11px] border ${
+                  className={`px-3 rounded text-[11px] border ${
                     platforms.includes(n.id) ? 'bg-sky-500/20 border-sky-400 text-sky-200' : 'bg-slate-900 border-slate-700 text-slate-400'
                   }`}
+                  style={{ minHeight: 44 }}
                 >
                   {n.label}
                 </button>

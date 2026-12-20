@@ -9,6 +9,7 @@ const PLATFORM_LIMITS = {
   Reddit: { max: 40000, hashtags: [] },
   TikTok: { max: 2200, hashtags: ['#fyp', '#tips'] },
   YouTube: { max: 5000, hashtags: ['#shorts'] },
+  Threads: { max: 500, hashtags: [] },
   default: { max: 2000, hashtags: ['#content'] },
 };
 
@@ -21,14 +22,45 @@ function loadJson(store, key, fallback) {
   }
 }
 
+/**
+ * Truncate to at most maxUnits UTF-16 code units without splitting a surrogate
+ * pair or a grapheme cluster (emoji ZWJ sequences, flags, combining marks).
+ */
+function truncateSafe(value, maxUnits) {
+  const text = String(value == null ? '' : value);
+  if (text.length <= maxUnits) return text;
+  if (maxUnits <= 0) return '';
+  let out = '';
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    for (const { segment } of segmenter.segment(text)) {
+      if (out.length + segment.length > maxUnits) break;
+      out += segment;
+    }
+    return out;
+  }
+  for (const ch of text) {
+    if (out.length + ch.length > maxUnits) break;
+    out += ch;
+  }
+  const last = out.charCodeAt(out.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) out = out.slice(0, -1);
+  return out;
+}
+
 function formatPostForPlatform(content, platform) {
   const key = normalizePlatform(platform);
   const rules = PLATFORM_LIMITS[key] || PLATFORM_LIMITS.default;
   let text = String(content || '').trim();
   if (text.length > rules.max) {
-    text = `${text.substring(0, rules.max - 20)}… ${rules.hashtags.slice(0, 2).join(' ')}`;
+    const tagSuffix = rules.hashtags.length ? ' ' + rules.hashtags.slice(0, 2).join(' ') : '';
+    const sliceLen = Math.max(0, rules.max - 1 - tagSuffix.length);
+    text = truncateSafe(text, sliceLen).trimEnd() + '…' + tagSuffix;
   } else if (rules.hashtags.length && !text.includes('#')) {
-    text += ` ${rules.hashtags.slice(0, 3).join(' ')}`;
+    const tagSuffix = ' ' + rules.hashtags.slice(0, 3).join(' ');
+    if (text.length + tagSuffix.length <= rules.max) {
+      text += tagSuffix;
+    }
   }
   return text;
 }

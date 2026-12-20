@@ -462,7 +462,7 @@ export function AutomationCanvas() {
                     value={String(selected.config?.platform || 'Any')}
                     onChange={(e) => updateNode(selected.id, { config: { ...selected.config, platform: e.target.value } })}
                   >
-                    {['Any', 'Twitter', 'LinkedIn', 'Reddit', 'Facebook', 'Instagram'].map((p) => (
+                    {['Any', 'Twitter', 'LinkedIn', 'Reddit', 'Facebook', 'Instagram', 'Threads'].map((p) => (
                       <option key={p} value={p}>{p}</option>
                     ))}
                   </select>

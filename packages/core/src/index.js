@@ -324,4 +324,5 @@ module.exports = {
   clearHandlerCache,
   eventBus,
   ...require('./platformOrgStore'),
+  ...require('./studioTemplatesCatalog'),
 };

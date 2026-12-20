@@ -5,6 +5,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import { SUITE_NETWORKS, suiteFetch, suiteUpload } from '@/lib/suiteApi';
 import AiDisclosureControl, { type AiDisclosureState } from '@/components/studio/AiDisclosureControl';
+import { buildVideoStudioHref, readStudioHandoff, writeStudioHandoff } from '@/lib/studioHandoff';
+import { recommendTemplatesForBrief, type StudioTemplate } from '@/lib/templatesCatalog';
 
 interface ConnectedAccount {
   id: string;
@@ -83,7 +85,7 @@ function toUnicodeStyle(text: string, mode: 'bold' | 'italic'): string {
   }).join('');
 }
 
-export default function ImperialComposerPanel() {
+export default function ImperialComposerPanel({ onOpenTemplatesStudio, draftProjectId }: { onOpenTemplatesStudio?: (brief?: string) => void; draftProjectId?: string | null } = {}) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -183,7 +185,12 @@ export default function ImperialComposerPanel() {
   const [newTagGroupName, setNewTagGroupName] = useState('');
   const [newTagGroupTags, setNewTagGroupTags] = useState('');
 
-  // Gemini AI state
+  // Inline Video Template Matcher state
+  const [showTemplateMatcher, setShowTemplateMatcher] = useState(false);
+  const [matchedFormula, setMatchedFormula] = useState<StudioTemplate[]>([]);
+  const [matchedReason, setMatchedReason] = useState<string>("");
+  
+  // Imperial AI state
   const [tone, setTone] = useState('authoritative');
   const [aiBusy, setAiBusy] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -205,6 +212,15 @@ export default function ImperialComposerPanel() {
   useEffect(() => {
     void loadInitial();
     try {
+      const handoff = readStudioHandoff(true);
+      if (handoff) {
+        if (handoff.captionText) setContent(handoff.captionText);
+        else if (handoff.topic) setContent(handoff.topic);
+        if (handoff.mediaUrl) {
+          setAttachedMedia([{ url: handoff.mediaUrl, filename: (handoff.topic || 'Studio Template Video').slice(0, 48) + '.mp4', sizeMb: 4.2, assetType: 'video', isAiGenerated: handoff.isAiVideo !== false }]);
+          setAiDisclosure({ isAiVideo: handoff.isAiVideo !== false, confirmed: true, addCaptionDisclosure: true });
+        }
+      }
       const draft = sessionStorage.getItem('si_discovery_draft');
       if (draft) {
         setContent(draft);
@@ -223,6 +239,16 @@ export default function ImperialComposerPanel() {
       /* ignore */
     }
   }, [loadInitial]);
+
+  // Escape closes inline template matcher
+  useEffect(() => {
+    if (!showTemplateMatcher) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowTemplateMatcher(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showTemplateMatcher]);
 
   const activeSpec = useMemo(() => SUITE_NETWORKS.find((n) => n.id === activePreview) || SUITE_NETWORKS[0], [activePreview]);
   const displayedCopy = customizePerNet ? perNetworkCopy[activePreview] ?? content : content;
@@ -554,12 +580,25 @@ export default function ImperialComposerPanel() {
               </button>
               <div>
                 <div className="si-comp-heading">Post Composer</div>
-                <div className="si-comp-subhead">Gemini 3.5 Flash · Auto-saved</div>
+                <div className="si-comp-subhead">Imperial AI · Auto-saved</div>
               </div>
             </div>
 
             <div className="si-comp-top-right">
-              <Link href="/design-studio" className="si-comp-pill-btn">📄 Templates</Link>
+              <Link href="/design-studio" className="si-comp-pill-btn" title="Static Brand Layouts">🎨 Layouts</Link>
+              <button
+                type="button"
+                onClick={() => {
+                  const rec = recommendTemplatesForBrief({ text: content, platforms: selectedPlatforms, count: 4 });
+                  setMatchedFormula(rec.formula);
+                  setMatchedReason(rec.reason);
+                  setShowTemplateMatcher((v) => !v);
+                }}
+                className={"si-comp-pill-btn " + (showTemplateMatcher ? "active" : "")}
+                title="Match 3–5 animated video templates to this post brief"
+              >
+                🎬 Match Video Template
+              </button>
               <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="🏷️ Label" className="si-comp-input" style={{ width: 108, padding: '6px 10px' }} />
               <input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} placeholder="📣 Campaign" className="si-comp-input" style={{ width: 120, padding: '6px 10px' }} />
               <Link href="/brand" className="si-comp-pill-btn" title="Shorten Link">🔗</Link>
@@ -571,6 +610,64 @@ export default function ImperialComposerPanel() {
 
           <div className="si-comp-scroll">
             <div className="si-comp-canvas">
+              {/* Inline Match Video Template Drawer */}
+              {showTemplateMatcher && (
+                <div className="si-comp-card" style={{ borderColor: "rgba(56, 189, 248, 0.45)", background: "rgba(7, 17, 36, 0.96)" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: "#f8fafc" }}>🎬 Matched Video Template Formula (3–5 Unique Templates)</div>
+                      <div style={{ fontSize: 11, color: "#94a3b8" }}>{matchedReason || "Matched to your current post copy & selected platforms"}</div>
+                    </div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rec = recommendTemplatesForBrief({ text: content, platforms: selectedPlatforms, excludeIds: matchedFormula.map((t) => t.id), count: 4 });
+                          setMatchedFormula(rec.formula);
+                          setMatchedReason(rec.reason);
+                        }}
+                        className="si-comp-pill-btn"
+                      >
+                        ↻ Remix
+                      </button>
+                      {onOpenTemplatesStudio && (
+                        <button type="button" onClick={() => onOpenTemplatesStudio(content)} className="si-comp-pill-btn">
+                          Browse All 369 →
+                        </button>
+                      )}
+                      <button type="button" onClick={() => setShowTemplateMatcher(false)} className="si-comp-pill-btn" aria-label="Close template matcher">✕</button>
+                    </div>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
+                    {matchedFormula.map((tpl) => (
+                      <div key={tpl.id} style={{ border: "1px solid rgba(51,65,85,0.8)", borderRadius: 12, padding: 10, background: "rgba(15,23,42,0.85)", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 6 }}>
+                        <div>
+                          <div style={{ fontSize: 10, fontWeight: 700, color: "#38bdf8" }}>{tpl.category} · {tpl.durationSec}s</div>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: "#f8fafc", marginTop: 2 }}>{tpl.name}</div>
+                          <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 2 }}>{tpl.description}</div>
+                        </div>
+                        <Link
+                          href={buildVideoStudioHref({ tab: "templates", templateId: tpl.id })}
+                          onClick={() => {
+                            writeStudioHandoff({
+                              source: "content-hub",
+                              templateId: tpl.id,
+                              templateFormulaIds: matchedFormula.map((x) => x.id),
+                              topic: content.trim() || tpl.defaultTopic,
+                              platforms: selectedPlatforms,
+                            });
+                          }}
+                          className="si-comp-pill-btn"
+                          style={{ textAlign: "center", background: "#38bdf8", color: "#020617", fontWeight: 800 }}
+                        >
+                          Produce in Video Studio →
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              
               {/* CARD 1: Caption Editor + AI Buttons + Full Formatting Toolbar + Inline Attached Media Strip */}
               <div className="si-comp-card">
                 <div className="si-comp-card-body">
@@ -1139,7 +1236,7 @@ export default function ImperialComposerPanel() {
 
             {railTab === 'ai' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div className="si-comp-acc-sub">Powered by Google Gemini 3.5 Flash & 3.1 Image</div>
+                <div className="si-comp-acc-sub">Powered by Imperial AI Engine</div>
                 <select value={tone} onChange={(e) => setTone(e.target.value)} className="si-comp-select">
                   <option value="authoritative">Tone: Authoritative</option>
                   <option value="bold">Tone: Bold / Contrarian</option>
@@ -1286,7 +1383,7 @@ export default function ImperialComposerPanel() {
             <div className="si-modal-grid">
               {libraryAssets.length === 0 && (
                 <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '24px 0', fontSize: 12.5, color: '#94a3b8' }}>
-                  No library assets yet — upload a file or generate one with Gemini!
+                  No library assets yet — upload a file or generate one with Imperial AI!
                 </div>
               )}
               {libraryAssets.map((a) => (

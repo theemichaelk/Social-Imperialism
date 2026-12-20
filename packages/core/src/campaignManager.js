@@ -271,6 +271,8 @@ function registerCampaignManagerHandlers(ipcMain, store) {
   });
   ipcMain.handle('clear-qa-campaigns', () => clearQaCampaigns(store));
   ipcMain.handle('clear-failed-scheduled-posts', (event, campaignId) => clearFailedScheduledPosts(store, campaignId));
+  // Dedicated campaign for .env + console OAuth accounts (admin/local owner only).
+  require('./oauthCampaignSync').registerOauthCampaignSyncHandlers(ipcMain, store);
 }
 
 module.exports = {
