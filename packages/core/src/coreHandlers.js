@@ -56,7 +56,7 @@ function registerCoreHandlers(deps) {
     return true;
   });
 
-  const s3Upload = require(path.join(desktopServicesPath, 's3Upload'));
+  const s3Upload = deps.s3Upload || require(path.join(desktopServicesPath, 's3Upload'));
 
   const getActiveProjectName = () => {
     try {
@@ -85,6 +85,14 @@ function registerCoreHandlers(deps) {
     if (!dataUrl) throw new Error('dataUrl required');
     const orgId = store?._invokeContext?.orgId || null;
     if (orgId) {
+      const resolveStorageFn = deps.resolveStorageForOrg
+        || (!deps.storeMedia ? require(path.join(__dirname, '../../../apps/api/src/storage')).resolveStorageForOrg : null);
+      if (resolveStorageFn) {
+        const resolved = await resolveStorageFn(orgId);
+        if (resolved?.kind === 'platform') {
+          return s3Upload.uploadDataUrl(dataUrl, filename, folder);
+        }
+      }
       const match = /^data:([^;,]+)(?:;[^,]*)?;base64,([\s\S]+)$/.exec(String(dataUrl));
       if (!match) throw new Error('Invalid data URL');
       const contentType = match[1].trim() || 'application/octet-stream';

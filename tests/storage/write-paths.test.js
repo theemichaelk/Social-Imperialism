@@ -532,3 +532,233 @@ test('copyRenderToOrgStorage copies local render to org storage, keeps local fil
     else process.env.API_PUBLIC_URL = prevPublicUrl;
   }
 });
+
+test('save-content-asset clears stale storage.ref on external url update, and preserves storage.ref for round-tripped signed url or empty url', async () => {
+  const prevSecret = process.env.MEDIA_LINK_SECRET;
+  const prevPublicUrl = process.env.API_PUBLIC_URL;
+  process.env.MEDIA_LINK_SECRET = 'write-paths-test-secret-0123456789abcdef';
+  process.env.API_PUBLIC_URL = 'https://api.example.test';
+
+  try {
+    const oldRef = makeRef('sto_old', 'Social Imperialism/Acme/media/old.png');
+    const store = createFakeStore(
+      {
+        activeCampaignId: 'camp_1',
+        contentLibrary_camp_1: JSON.stringify([
+          { id: 'a1', name: 'old', type: 'image', url: '', storage: { ref: oldRef, provider: 'google_drive' } },
+          { id: 'a2', name: 'meta', type: 'image', url: '', storage: { ref: oldRef, provider: 'google_drive' } },
+          { id: 'a3', name: 'missing', type: 'image', url: '', storage: { ref: oldRef, provider: 'google_drive' } },
+        ]),
+      },
+      { orgId: 'org1' }
+    );
+    const { ipcMain, handlers } = createFakeIpc();
+
+    registerContentLibraryHandlers({
+      ipcMain,
+      store,
+      generateAI: async () => '',
+      mintMediaUrl,
+      isRef,
+      readHub: async () => ({
+        defaultId: 'sto_old',
+        connections: [{ id: 'sto_old', provider: 'google_drive', healthy: true, status: 'connected' }],
+      }),
+    });
+
+    // Replace sto:-backed asset with a new external URL (no payload.storage)
+    const replaced = await handlers['save-content-asset'](null, {
+      id: 'a1',
+      url: 'https://cdn.example.com/new.png',
+    });
+    assert.equal(replaced.asset.url, 'https://cdn.example.com/new.png');
+    assert.equal(replaced.asset.storage, undefined);
+    const rawAfterReplace = getLibrary(store).find((a) => a.id === 'a1');
+    assert.equal(rawAfterReplace.url, 'https://cdn.example.com/new.png');
+    assert.equal(rawAfterReplace.storage, undefined);
+
+    // Hydrated round-trip: UI sends back the 24h signed URL while editing name
+    const hydratedUrl = mintMediaUrl({ orgId: 'org1', ref: oldRef });
+    const edited = await handlers['save-content-asset'](null, {
+      id: 'a2',
+      name: 'meta-renamed',
+      url: hydratedUrl,
+    });
+    assert.equal(edited.asset.url, '');
+    assert.deepEqual(edited.asset.storage, { ref: oldRef, provider: 'google_drive' });
+    const rawAfterMeta = getLibrary(store).find((a) => a.id === 'a2');
+    assert.equal(rawAfterMeta.url, '');
+    assert.deepEqual(rawAfterMeta.storage, { ref: oldRef, provider: 'google_drive' });
+
+    // Empty url edit on a storage-backed (e.g. storageMissing) asset keeps storage.ref
+    const emptyEdit = await handlers['save-content-asset'](null, {
+      id: 'a3',
+      name: 'missing-renamed',
+      url: '',
+    });
+    assert.equal(emptyEdit.asset.url, '');
+    assert.deepEqual(emptyEdit.asset.storage, { ref: oldRef, provider: 'google_drive' });
+
+    const listed = await handlers['get-content-library'](null);
+    const byId = Object.fromEntries(listed.assets.map((a) => [a.id, a]));
+    assert.equal(byId.a1.url, 'https://cdn.example.com/new.png');
+    assert.equal(byId.a1.storageMissing, undefined);
+    assert.ok(byId.a2.url.startsWith('https://api.example.test/api/media/public?t='));
+    assert.equal(byId.a3.storage.ref, oldRef);
+  } finally {
+    if (prevSecret === undefined) delete process.env.MEDIA_LINK_SECRET;
+    else process.env.MEDIA_LINK_SECRET = prevSecret;
+    if (prevPublicUrl === undefined) delete process.env.API_PUBLIC_URL;
+    else process.env.API_PUBLIC_URL = prevPublicUrl;
+  }
+});
+
+test('isStorageUnavailableError ignores unrelated HTTP 409 conflicts and matches only STORAGE_UNAVAILABLE', () => {
+  const {
+    isStorageUnavailableError,
+    sendStorageUnavailableIfApplicable,
+  } = require(path.join(ROOT, 'apps/api/src/storage/renderCopy'));
+
+  const generic409 = Object.assign(new Error('Duplicate slug'), { status: 409 });
+  assert.equal(isStorageUnavailableError(generic409), false);
+
+  let statusCalled = false;
+  const fakeRes = {
+    status() {
+      statusCalled = true;
+      return this;
+    },
+    json() {
+      return this;
+    },
+  };
+  assert.equal(sendStorageUnavailableIfApplicable(fakeRes, generic409), false);
+  assert.equal(statusCalled, false);
+
+  assert.equal(isStorageUnavailableError(new StorageUnavailableError()), true);
+  assert.equal(isStorageUnavailableError(Object.assign(new Error('x'), { code: 'STORAGE_UNAVAILABLE' })), true);
+
+  const infoGenSrc = fs.readFileSync(path.join(ROOT, 'apps/desktop/services/infographicGenerator.js'), 'utf8');
+  assert.equal(infoGenSrc.includes('e?.status === 409'), false);
+  assert.ok(infoGenSrc.includes("e?.code === 'STORAGE_UNAVAILABLE'"));
+});
+
+test('server.js /api/invoke/:channel maps STORAGE_UNAVAILABLE to HTTP 409', () => {
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'apps/api/src/server.js'), 'utf8');
+  const invokeStart = serverSrc.indexOf("app.post('/api/invoke/:channel'");
+  assert.ok(invokeStart !== -1, 'Expected /api/invoke/:channel route in server.js');
+  const invokeBlock = serverSrc.slice(invokeStart, serverSrc.indexOf('const sseClients', invokeStart));
+  assert.ok(
+    invokeBlock.includes("if (e.code === 'STORAGE_UNAVAILABLE') return res.status(409).json({ error: e.message, code: e.code });"),
+    'Expected STORAGE_UNAVAILABLE -> 409 mapping inside /api/invoke/:channel catch block'
+  );
+});
+
+test('upload-to-s3 and POST /api/upload preserve full legacy s3.uploadDataUrl shape when org uses platform storage', async () => {
+  const legacyUpload = {
+    success: true,
+    key: 'social-imperialism/uploads/banners/1-clip.png',
+    url: 'https://bucket.s3.us-east-1.amazonaws.com/social-imperialism/uploads/banners/1-clip.png',
+    bucket: 'bucket',
+    contentType: 'image/png',
+    provider: 's3',
+  };
+
+  // upload-to-s3 platform branch
+  const store = createFakeStore(
+    {
+      activeCampaignId: 'camp_1',
+      campaigns: JSON.stringify([{ id: 'camp_1', brandName: 'Plat Brand' }]),
+    },
+    { orgId: 'org_plat' }
+  );
+  const { ipcMain, handlers } = createFakeIpc();
+  let storeMediaCalled = false;
+  registerCoreHandlers({
+    ipcMain,
+    store,
+    integrations: {},
+    resolveKeys: (k) => k,
+    buildApiMetrics: () => ({}),
+    calendarApi: {},
+    FREQUENCY_OPTIONS: [],
+    userDataPath: os.tmpdir(),
+    resolveStorageForOrg: async () => ({ kind: 'platform' }),
+    storeMedia: async () => {
+      storeMediaCalled = true;
+      return { ref: null, url: legacyUpload.url, sizeBytes: SAMPLE_PNG_BYTES.length };
+    },
+    s3Upload: {
+      getS3Status: () => ({ configured: true, provider: 's3' }),
+      listUploads: async () => ({ items: [] }),
+      uploadDataUrl: async () => legacyUpload,
+    },
+  });
+
+  const coreResult = await handlers['upload-to-s3'](null, {
+    dataUrl: SAMPLE_DATA_URL,
+    filename: 'clip.png',
+    folder: 'banners',
+  });
+  assert.equal(storeMediaCalled, false);
+  assert.deepEqual(coreResult, legacyUpload);
+
+  // POST /api/upload platform branch (configured and unconfigured S3)
+  const { createUploadHandler } = require(path.join(ROOT, 'apps/api/src/routes/upload'));
+  let s3Configured = true;
+  let apiStoreMediaCalled = false;
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.user = { orgId: 'org_plat', userId: 'u1' };
+    next();
+  });
+  app.post(
+    '/api/upload',
+    createUploadHandler({
+      resolveActiveProject: async () => ({ id: 'proj_1', brandName: 'Plat' }),
+      resolveStorageForOrg: async () => ({ kind: 'platform' }),
+      storeMedia: async () => {
+        apiStoreMediaCalled = true;
+        return { ref: null, url: legacyUpload.url, sizeBytes: SAMPLE_PNG_BYTES.length };
+      },
+      s3: {
+        getS3Status: () => ({ configured: s3Configured, provider: 's3' }),
+        uploadDataUrl: async () => legacyUpload,
+      },
+    })
+  );
+
+  const { server, baseUrl } = await startExpressApp(app);
+  try {
+    const res1 = await fetch(`${baseUrl}/api/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataUrl: SAMPLE_DATA_URL, filename: 'clip.png', folder: 'banners' }),
+    });
+    assert.equal(res1.status, 200);
+    const json1 = await res1.json();
+    assert.equal(apiStoreMediaCalled, false);
+    assert.equal(json1.success, true);
+    assert.equal(json1.url, legacyUpload.url);
+    assert.equal(json1.imageUrl, legacyUpload.url);
+    assert.equal(json1.s3.key, legacyUpload.key);
+    assert.equal(json1.s3.bucket, legacyUpload.bucket);
+    assert.equal(json1.s3.contentType, legacyUpload.contentType);
+    assert.equal(json1.s3.provider, legacyUpload.provider);
+
+    s3Configured = false;
+    const res2 = await fetch(`${baseUrl}/api/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataUrl: SAMPLE_DATA_URL, filename: 'clip.png', folder: 'banners' }),
+    });
+    assert.equal(res2.status, 200);
+    const json2 = await res2.json();
+    assert.equal(json2.success, true);
+    assert.equal(json2.s3, null);
+    assert.equal(json2.dataUrl, SAMPLE_DATA_URL);
+  } finally {
+    await closeServer(server);
+  }
+});

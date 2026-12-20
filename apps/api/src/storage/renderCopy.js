@@ -64,8 +64,7 @@ function extensionForMime(contentType) {
 
 function isStorageUnavailableError(err) {
   return err instanceof StorageUnavailableError
-    || err?.code === 'STORAGE_UNAVAILABLE'
-    || err?.status === 409;
+    || err?.code === 'STORAGE_UNAVAILABLE';
 }
 
 function sendStorageUnavailableIfApplicable(res, err) {

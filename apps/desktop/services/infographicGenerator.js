@@ -118,7 +118,7 @@ async function generateInfographic(store, userDataPath, payload = {}, getCampaig
       };
     }
   } catch (e) {
-    if (e?.code === 'STORAGE_UNAVAILABLE' || e?.status === 409) throw e;
+    if (e?.code === 'STORAGE_UNAVAILABLE') throw e;
     console.warn('[infographicGenerator] Gemini Notebook fallback to legacy:', e.message);
   }
 

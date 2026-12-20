@@ -71,7 +71,11 @@ function loadStorageHubModule() {
   return require(path.join(API_STORAGE_DIR, 'storageHub'));
 }
 
-async function persistMediaUrlForOrg(store, { url, name, filename, folder = 'media', storage } = {}, deps = {}) {
+async function persistMediaUrlForOrg(
+  store,
+  { url, name, filename, folder = 'media', storage, clearStorageOnExternalUrl = false } = {},
+  deps = {},
+) {
   const orgId = getOrgId(store);
   if (!orgId || typeof url !== 'string' || !url) {
     return { url, storage };
@@ -89,6 +93,15 @@ async function persistMediaUrlForOrg(store, { url, name, filename, folder = 'med
   }
 
   if (!url.startsWith('data:')) {
+    const isMediaUrlFn = deps.isMediaUrl || (() => {
+      try { return loadLinksModule().isMediaUrl; } catch (e) { return () => false; }
+    })();
+    if (isMediaUrlFn(url) && storage?.ref) {
+      return { url: '', storage };
+    }
+    if (clearStorageOnExternalUrl && !isMediaUrlFn(url)) {
+      return { url, storage: undefined };
+    }
     return { url, storage };
   }
 
@@ -287,8 +300,10 @@ async function importWebsiteToLibrary(store, generateAI, { url } = {}, deps = {}
   }
 }
 
-function registerContentLibraryHandlers({ ipcMain, store, generateAI, storeMedia, mintMediaUrl, isRef, parseRef, readHub }) {
-  const storageDeps = { storeMedia, mintMediaUrl, isRef, parseRef, readHub };
+function registerContentLibraryHandlers({
+  ipcMain, store, generateAI, storeMedia, mintMediaUrl, isMediaUrl, isRef, parseRef, readHub,
+}) {
+  const storageDeps = { storeMedia, mintMediaUrl, isMediaUrl, isRef, parseRef, readHub };
   const channels = [
     'get-content-library',
     'save-content-asset',
@@ -328,6 +343,7 @@ function registerContentLibraryHandlers({ ipcMain, store, generateAI, storeMedia
         filename: payload.filename,
         folder: payload.folder || 'media',
         storage: payload.storage !== undefined ? payload.storage : merged.storage,
+        clearStorageOnExternalUrl: payload.url !== undefined && payload.storage === undefined,
       },
       storageDeps,
     );

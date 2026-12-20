@@ -52,8 +52,19 @@ function createUploadHandler(deps = {}) {
 
         if (resolveStorageFn) {
           const resolved = await resolveStorageFn(orgId);
-          if (resolved?.kind === 'platform' && !s3Mod.getS3Status().configured) {
-            return res.json({ success: true, dataUrl, filename, s3: null });
+          if (resolved?.kind === 'platform') {
+            if (!s3Mod.getS3Status().configured) {
+              return res.json({ success: true, dataUrl, filename, s3: null });
+            }
+            const uploaded = await s3Mod.uploadDataUrl(dataUrl, filename, folder || 'media');
+            return res.json({
+              success: true,
+              filename,
+              dataUrl,
+              s3: uploaded,
+              url: uploaded.url,
+              imageUrl: uploaded.url,
+            });
           }
         }
 
