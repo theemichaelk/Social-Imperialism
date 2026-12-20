@@ -313,15 +313,43 @@ function resolvePublishTarget(postData, pageId, accountType) {
   return pageId || 'me';
 }
 
+function isVideoMedia(postData, mediaUrl) {
+  if (postData.mediaType === 'video') return true;
+  if (typeof postData.mimeType === 'string' && postData.mimeType.startsWith('video/')) return true;
+  return /\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(String(mediaUrl || ''));
+}
+
+function isImageMedia(postData, mediaUrl) {
+  if (postData.mediaType === 'image') return true;
+  if (typeof postData.mimeType === 'string' && postData.mimeType.startsWith('image/')) return true;
+  if (/\.(png|jpe?g|webp|gif|bmp)(\?|#|$)/i.test(String(mediaUrl || ''))) return true;
+  return /\/api\/media\/public\?t=/i.test(String(mediaUrl || '')) && postData.mediaType !== 'link';
+}
+
 async function publish(postData, accessToken, pageId, accountType) {
   if (!accessToken) throw new Error('Meta access token required');
 
   const target = resolvePublishTarget(postData, pageId, accountType);
-  const params = { message: postData.content, access_token: accessToken };
+  const mediaUrl = postData.hasMedia && postData.mediaUrl ? String(postData.mediaUrl) : '';
 
-  if (postData.hasMedia && postData.mediaUrl) {
-    params.link = postData.mediaUrl;
+  if (mediaUrl && isVideoMedia(postData, mediaUrl)) {
+    const res = await axios.post(`${GRAPH}/${target}/videos`, null, {
+      params: { file_url: mediaUrl, description: postData.content || '', access_token: accessToken },
+      timeout: 30000,
+    });
+    return res.data;
   }
+
+  if (mediaUrl && isImageMedia(postData, mediaUrl)) {
+    const res = await axios.post(`${GRAPH}/${target}/photos`, null, {
+      params: { url: mediaUrl, caption: postData.content || '', access_token: accessToken },
+      timeout: 30000,
+    });
+    return res.data;
+  }
+
+  const params = { message: postData.content, access_token: accessToken };
+  if (mediaUrl) params.link = mediaUrl;
 
   const res = await axios.post(`${GRAPH}/${target}/feed`, null, { params, timeout: 30000 });
   return res.data;
