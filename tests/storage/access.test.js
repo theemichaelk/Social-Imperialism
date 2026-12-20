@@ -135,6 +135,11 @@ test('POST storage routes reject workspace members with 403 while GET routes rem
         assert.equal(json.error, EXPECTED_403);
       }
 
+      const getPicker = await fetch(`${baseUrl}/api/suite/storage/drive/picker-config`);
+      assert.equal(getPicker.status, 403, 'Expected 403 for member GET /api/suite/storage/drive/picker-config');
+      const getPickerJson = await getPicker.json();
+      assert.equal(getPickerJson.error, EXPECTED_403);
+
       const getConns = await fetch(`${baseUrl}/api/suite/storage/connections`);
       assert.equal(getConns.status, 200);
 
@@ -177,6 +182,64 @@ test('POST storage routes allow owner, admin, and platform admin with member rol
       });
     });
   }
+});
+
+test('GET /api/suite/storage/drive/picker-config allows owner, admin, and platform admin with member role', async () => {
+  await withEnv({
+    STORAGE_ENCRYPTION_KEY: 'access-test-storage-key-0123456789abcdef',
+    GOOGLE_PICKER_API_KEY: 'pk_test',
+    GOOGLE_PICKER_APP_ID: 'app_test',
+  }, async () => {
+    const hubRow = {
+      organizationId: 'org_1',
+      key: 'storage_hub',
+      value: JSON.stringify({
+        defaultId: 'sto_gd_1',
+        connections: [
+          {
+            id: 'sto_gd_1',
+            provider: 'google_drive',
+            label: 'Google Drive',
+            healthy: true,
+            status: 'connected',
+            secret: seal({ accessToken: 'tok-picker-ok' }),
+          },
+        ],
+      }),
+    };
+    const cases = [
+      { name: 'owner', user: { userId: 'u_owner', orgId: 'org_1', email: 'owner@example.com' }, role: 'owner' },
+      { name: 'admin', user: { userId: 'u_admin', orgId: 'org_1', email: 'admin@example.com' }, role: 'admin' },
+      { name: 'platform admin with member role', user: { userId: 'u_pa', orgId: 'org_1', email: 'theesaintmichael@gmail.com' }, role: 'member' },
+    ];
+
+    for (const tc of cases) {
+      await withMockedPrisma({
+        memberFindFirst: async () => ({ role: tc.role }),
+        projectFindFirst: async ({ where }) => ({
+          id: 'proj_1',
+          organizationId: where.organizationId,
+          name: 'Workspace',
+          brandName: 'Brand',
+        }),
+        orgSettingFindUnique: async ({ where }) => {
+          const { organizationId, key } = where.organizationId_key;
+          return organizationId === 'org_1' && key === 'storage_hub' ? hubRow : null;
+        },
+      }, async () => {
+        await withApp(tc.user, '/api/suite', imperialSuiteRouter, async (baseUrl) => {
+          const res = await fetch(`${baseUrl}/api/suite/storage/drive/picker-config`);
+          assert.equal(res.status, 200, `Expected 200 for ${tc.name}`);
+          const json = await res.json();
+          assert.deepEqual(json, {
+            apiKey: 'pk_test',
+            appId: 'app_test',
+            accessToken: 'tok-picker-ok',
+          });
+        });
+      });
+    }
+  });
 });
 
 test('GET /api/admin/storage-status requires platform admin and returns redacted connection rows', async () => {

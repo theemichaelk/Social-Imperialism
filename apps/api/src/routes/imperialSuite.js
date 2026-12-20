@@ -1752,7 +1752,7 @@ router.post('/storage/drive/disconnect', requireStorageManager, async (req, res)
   }
 });
 
-router.get('/storage/drive/picker-config', async (req, res) => {
+router.get('/storage/drive/picker-config', requireStorageManager, async (req, res) => {
   try {
     const project = await getProject(req);
     const google = await storageHub.getDefaultGoogleToken(project.organizationId);
