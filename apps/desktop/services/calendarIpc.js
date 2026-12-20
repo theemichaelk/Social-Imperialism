@@ -1,7 +1,91 @@
 /**
  * Content Calendar IPC — loaded at app startup so handlers are always registered.
  */
+const path = require('path');
 const calendarAnalytics = require('./calendarAnalytics');
+
+const API_STORAGE_DIR = path.join(__dirname, '../../api/src');
+
+function loadLinksModule() {
+  return require(path.join(API_STORAGE_DIR, 'storage/links'));
+}
+
+function loadRefsModule() {
+  return require(path.join(API_STORAGE_DIR, 'storage/refs'));
+}
+
+function resolveMediaHelpers(deps = {}) {
+  let refsMod = null;
+  let linksMod = null;
+
+  const isRef = deps.isRef || ((value) => {
+    if (!refsMod) {
+      try {
+        refsMod = loadRefsModule();
+      } catch (err) {
+        if (err?.code !== 'MODULE_NOT_FOUND') throw err;
+        refsMod = { isRef: (v) => typeof v === 'string' && /^sto:[^:]+:[A-Za-z0-9_-]+$/.test(v) };
+      }
+    }
+    return refsMod.isRef(value);
+  });
+
+  const mintMediaUrl = deps.mintMediaUrl || ((params) => {
+    if (!linksMod) linksMod = loadLinksModule();
+    return linksMod.mintMediaUrl(params);
+  });
+
+  const refreshMediaUrl = deps.refreshMediaUrl || ((url, options) => {
+    if (!linksMod) {
+      try {
+        linksMod = loadLinksModule();
+      } catch (err) {
+        if (err?.code !== 'MODULE_NOT_FOUND') throw err;
+        return url;
+      }
+    }
+    return linksMod.refreshMediaUrl(url, options);
+  });
+
+  return { isRef, mintMediaUrl, refreshMediaUrl };
+}
+
+function resolvePublishMediaValue(value, orgId, helpers) {
+  if (typeof value !== 'string' || !value) return value;
+  if (helpers.isRef(value)) {
+    if (!orgId) {
+      throw new Error('orgId is required to mint a media URL.');
+    }
+    return helpers.mintMediaUrl({ orgId, ref: value });
+  }
+  return helpers.refreshMediaUrl(value);
+}
+
+/**
+ * Normalize mediaUrl and mediaUrls for publishing: mint raw `sto:` refs and
+ * refresh internal `/api/media/public` URLs while leaving external URLs intact.
+ */
+function normalizePublishMedia(postData, store, deps = {}) {
+  if (!postData || typeof postData !== 'object') return postData;
+  const hasMediaUrl = typeof postData.mediaUrl === 'string' && postData.mediaUrl.length > 0;
+  const hasMediaUrls = Array.isArray(postData.mediaUrls) && postData.mediaUrls.length > 0;
+  if (!hasMediaUrl && !hasMediaUrls) return postData;
+
+  const helpers = resolveMediaHelpers(deps);
+  const rawCtxOrg = store?._invokeContext?.orgId;
+  const orgId = (typeof rawCtxOrg === 'string' && rawCtxOrg.trim())
+    ? rawCtxOrg.trim()
+    : (typeof postData.orgId === 'string' ? postData.orgId.trim() : '');
+
+  const next = { ...postData };
+  if (hasMediaUrl) {
+    next.mediaUrl = resolvePublishMediaValue(postData.mediaUrl, orgId, helpers);
+  }
+  if (hasMediaUrls) {
+    next.mediaUrls = postData.mediaUrls.map((entry) => resolvePublishMediaValue(entry, orgId, helpers));
+  }
+  return next;
+}
 
 /** Normalize datetime-local / ISO / epoch into a reliable ISO string. */
 function normalizeScheduleIso(raw) {
@@ -27,7 +111,16 @@ function getDueAtMs(sched) {
   return new Date(iso).getTime();
 }
 
-function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics, integrations }) {
+function registerCalendarHandlers({
+  ipcMain,
+  store,
+  resolveKeys,
+  buildApiMetrics,
+  integrations,
+  refreshMediaUrl,
+  mintMediaUrl,
+  isRef,
+}) {
   function getScheduledPostsStore() {
     const data = store.getItem('scheduled_posts');
     if (!data) return [];
@@ -42,12 +135,23 @@ function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics
     return posts.filter((p) => !p.campaignId || p.campaignId === campaignId);
   }
 
-  async function executePublishPost(postData) {
+  async function executePublishPost(postData, options = {}) {
+    postData = normalizePublishMedia(postData, store, {
+      refreshMediaUrl: options?.refreshMediaUrl || refreshMediaUrl,
+      mintMediaUrl: options?.mintMediaUrl || mintMediaUrl,
+      isRef: options?.isRef || isRef,
+    });
+
     const globalKeys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
     const activeCampaignId = store.getItem('activeCampaignId') || 'default';
     const linkedAccounts = JSON.parse(store.getItem(`linkedAccounts_${activeCampaignId}`) || '[]');
 
-    if (!postData?.content && !postData?.mediaUrl && !postData?.hasMedia) {
+    if (
+      !postData?.content
+      && !postData?.mediaUrl
+      && !postData?.hasMedia
+      && !(Array.isArray(postData?.mediaUrls) && postData.mediaUrls.length)
+    ) {
       return { success: false, error: 'Scheduled post has no content or media', platform: postData?.platform };
     }
 
@@ -61,8 +165,9 @@ function registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics
     }
 
     const humanLike = process.env.SI_TEST_QUICK === '1' ? false : postData.humanLike !== false;
+    const publishFn = options?.publishPost || integrations?.publishPost;
     try {
-      const publishResult = await integrations.publishPost(postData, globalKeys, linkedAccounts, { humanLike });
+      const publishResult = await publishFn(postData, globalKeys, linkedAccounts, { humanLike });
       if (publishResult && publishResult.success === false) {
         return { success: false, error: publishResult.error || 'Platform publish failed', platform: postData.platform };
       }
