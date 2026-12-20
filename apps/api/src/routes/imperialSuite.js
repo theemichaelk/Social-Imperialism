@@ -34,6 +34,10 @@ const {
 const { ensureBrandDna, ensureProjectLayouts, hydrateDna } = require('@si/core/src/imperialBrandLayoutEngine');
 const storageHub = require('../storageHub');
 const { sealString, openString } = require('../storage/crypto');
+const {
+  copyRenderToOrgStorage,
+  sendStorageUnavailableIfApplicable,
+} = require('../storage/renderCopy');
 
 const MEDIA_UPLOAD_DIR = path.join(__dirname, '../../tmp/studio-renders');
 fs.mkdirSync(MEDIA_UPLOAD_DIR, { recursive: true });
@@ -146,7 +150,18 @@ router.post('/media/upload', upload.single('file'), async (req, res) => {
     const isVideo = mime.startsWith('video/') || /\.(mp4|mov|webm|m4v)$/.test(ext);
     const isAudio = mime.startsWith('audio/') || /\.(mp3|wav|m4a|ogg)$/.test(ext);
     const assetType = isVideo ? 'video' : isAudio ? 'audio' : ext === '.pdf' ? 'document' : 'image';
-    const publicUrl = `/api/studio-media/${req.file.filename}`;
+    const orgId = await resolveOrgId(req);
+    const copied = await copyRenderToOrgStorage({
+      orgId,
+      projectName: project.brandName || project.name,
+      folder: 'media',
+      localPath: req.file.path,
+      url: `/api/studio-media/${req.file.filename}`,
+      outputDir: MEDIA_UPLOAD_DIR,
+      filename: req.file.originalname || req.file.filename,
+      contentType: mime,
+    });
+    const publicUrl = copied.url;
 
     const asset = await prisma.mediaAsset.create({
       data: {
@@ -163,6 +178,7 @@ router.post('/media/upload', upload.single('file'), async (req, res) => {
     res.json({
       ok: true,
       url: publicUrl,
+      ...(copied.ref ? { ref: copied.ref } : {}),
       filename: req.file.originalname || req.file.filename,
       sizeBytes: req.file.size,
       sizeMb: +(req.file.size / (1024 * 1024)).toFixed(2),
@@ -171,6 +187,7 @@ router.post('/media/upload', upload.single('file'), async (req, res) => {
       asset,
     });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -205,19 +222,30 @@ router.post('/composer/generate-image', async (req, res) => {
       quality: req.body?.quality || 'standard',
       aspectRatio: req.body?.aspectRatio || '1:1',
     });
+    const orgId = await resolveOrgId(req);
+    const copied = await copyRenderToOrgStorage({
+      orgId,
+      projectName: project.brandName || project.name,
+      folder: 'renders',
+      localPath: img.fullPath,
+      url: img.url,
+      outputDir: MEDIA_UPLOAD_DIR,
+    });
+    const finalImg = copied.stored ? { ...img, url: copied.url, storageRef: copied.ref } : img;
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: `AI Image: ${prompt.slice(0, 48)}`,
-        url: img.url,
+        url: finalImg.url,
         mimeType: img.mimeType,
         assetType: 'image',
         sizeBytes: img.sizeBytes,
         tags: JSON.stringify(['ai-generated', img.model, brandPlan?.selectedLayoutSlug].filter(Boolean)),
       },
     });
-    res.json({ ok: true, ...img, brandPlan, asset });
+    res.json({ ok: true, ...finalImg, brandPlan, asset });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -234,19 +262,44 @@ router.post('/composer/generate-video', async (req, res) => {
       durationSec: Number(req.body?.durationSec) || 5,
       brandName: project.brandName || project.name || 'Social Imperialism',
     });
+    const orgId = await resolveOrgId(req);
+    const projectName = project.brandName || project.name;
+    const copiedVid = await copyRenderToOrgStorage({
+      orgId,
+      projectName,
+      folder: 'renders',
+      url: vid.url,
+      outputDir: MEDIA_UPLOAD_DIR,
+    });
+    const copiedThumb = vid.thumbnailUrl
+      ? await copyRenderToOrgStorage({
+          orgId,
+          projectName,
+          folder: 'renders',
+          url: vid.thumbnailUrl,
+          outputDir: MEDIA_UPLOAD_DIR,
+        })
+      : { url: vid.thumbnailUrl, stored: false };
+    const finalVid = {
+      ...vid,
+      url: copiedVid.url,
+      thumbnailUrl: copiedThumb.url,
+      ...(copiedVid.ref ? { storageRef: copiedVid.ref } : {}),
+    };
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: `AI Video: ${prompt.slice(0, 48)}.mp4`,
-        url: vid.url,
+        url: finalVid.url,
         mimeType: 'video/mp4',
         assetType: 'video',
         sizeBytes: vid.sizeBytes,
         tags: JSON.stringify(['ai-generated', 'synthetic-media', vid.model]),
       },
     });
-    res.json({ ok: true, ...vid, asset });
+    res.json({ ok: true, ...finalVid, asset });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -1749,19 +1802,30 @@ router.post('/storage/drive/import', async (req, res) => {
     const full = path.join(__dirname, '../../tmp/studio-renders', `drive-${Date.now()}-${safeName}`);
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, buffer);
+    const copied = await copyRenderToOrgStorage({
+      orgId: await resolveOrgId(req),
+      projectName: project.brandName || project.name,
+      folder: 'media',
+      localPath: full,
+      url: `/api/studio-media/${path.basename(full)}?v=${Date.now()}`,
+      outputDir: MEDIA_UPLOAD_DIR,
+      filename: name,
+      contentType: mimeType,
+    });
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name,
-        url: `/api/studio-media/${path.basename(full)}?v=${Date.now()}`,
+        url: copied.url,
         mimeType,
         assetType: 'file',
         tags: JSON.stringify(['google-drive']),
         sizeBytes: buffer.length,
       },
     });
-    res.json({ ok: true, asset });
+    res.json({ ok: true, asset, ...(copied.ref ? { ref: copied.ref } : {}) });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });

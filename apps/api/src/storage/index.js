@@ -298,6 +298,7 @@ async function storeMedia(
     ref: makeRef(resolved.row.id, putResult.key),
     url: null,
     sizeBytes: typeof putResult.sizeBytes === 'number' ? putResult.sizeBytes : sizeBytes,
+    provider: resolved.row.provider || null,
   };
 }
 

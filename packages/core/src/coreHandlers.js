@@ -58,6 +58,15 @@ function registerCoreHandlers(deps) {
 
   const s3Upload = require(path.join(desktopServicesPath, 's3Upload'));
 
+  const getActiveProjectName = () => {
+    try {
+      const camp = getCampaign();
+      return camp?.brandName || camp?.name || 'Untitled';
+    } catch (e) {
+      return 'Untitled';
+    }
+  };
+
   ipcMain.handle('get-s3-status', () => {
     const s3 = s3Upload.getS3Status();
     let r2 = { configured: false, provider: 'r2' };
@@ -74,6 +83,40 @@ function registerCoreHandlers(deps) {
   ipcMain.handle('upload-to-s3', async (event, payload = {}) => {
     const { dataUrl, filename, folder } = payload || {};
     if (!dataUrl) throw new Error('dataUrl required');
+    const orgId = store?._invokeContext?.orgId || null;
+    if (orgId) {
+      const match = /^data:([^;,]+)(?:;[^,]*)?;base64,([\s\S]+)$/.exec(String(dataUrl));
+      if (!match) throw new Error('Invalid data URL');
+      const contentType = match[1].trim() || 'application/octet-stream';
+      const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+      const storeMediaFn = deps.storeMedia
+        || require(path.join(__dirname, '../../../apps/api/src/storage')).storeMedia;
+      const stored = await storeMediaFn({
+        orgId,
+        projectName: getActiveProjectName(),
+        folder: folder || 'media',
+        filename: filename || 'upload.bin',
+        buffer,
+        contentType,
+      });
+      if (stored?.ref) {
+        const mintMediaUrlFn = deps.mintMediaUrl
+          || require(path.join(__dirname, '../../../apps/api/src/storage/links')).mintMediaUrl;
+        const signedUrl = stored.url || mintMediaUrlFn({ orgId, ref: stored.ref });
+        return {
+          ...stored,
+          success: true,
+          ref: stored.ref,
+          url: signedUrl,
+        };
+      }
+      return {
+        ...stored,
+        success: true,
+        ref: stored?.ref ?? null,
+        url: stored?.url ?? null,
+      };
+    }
     return s3Upload.uploadDataUrl(dataUrl, filename, folder);
   });
 

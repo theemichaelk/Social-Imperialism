@@ -29,7 +29,7 @@ ${visualHint}
 Style: smart analysis dashboard, data-driven visual storytelling, precise labels, no watermark, no blurry text.`;
 }
 
-async function generateInfographic(store, userDataPath, payload = {}, getCampaignFn) {
+async function generateInfographic(store, userDataPath, payload = {}, getCampaignFn, deps = {}) {
   const content = payload.content || payload.topic || '';
   const style = payload.style || 'modern';
   const includeVideo = !!payload.includeVideo;
@@ -65,17 +65,52 @@ async function generateInfographic(store, userDataPath, payload = {}, getCampaig
         layouts: [],
         outputDir: outDir,
       });
+
+      let svgUrl = result.svgUrl;
+      let aiPosterUrl = result.aiPosterUrl;
+      const storageRefs = {};
+      const orgId = store?._invokeContext?.orgId || null;
+      if (orgId) {
+        const copyFn = deps.copyRenderToOrgStorage
+          || require(path.resolve(__dirname, '../../api/src/storage/renderCopy')).copyRenderToOrgStorage;
+        const projectName = campaign.brandName || campaign.name || 'Untitled';
+        if (result.svgUrl) {
+          const copiedSvg = await copyFn({
+            orgId,
+            projectName,
+            folder: 'renders',
+            localPath: result.svgFilename ? path.join(outDir, result.svgFilename) : undefined,
+            url: result.svgUrl,
+            outputDir: outDir,
+          }, deps);
+          svgUrl = copiedSvg.url;
+          if (copiedSvg.ref) storageRefs.svg = copiedSvg.ref;
+        }
+        if (result.aiPosterUrl) {
+          const copiedPoster = await copyFn({
+            orgId,
+            projectName,
+            folder: 'renders',
+            url: result.aiPosterUrl,
+            outputDir: outDir,
+          }, deps);
+          aiPosterUrl = copiedPoster.url;
+          if (copiedPoster.ref) storageRefs.aiPoster = copiedPoster.ref;
+        }
+      }
+
       return {
         success: true,
         analysis: JSON.stringify(result.plan, null, 2),
         headline: result.plan.title,
         caption: result.plan.socialCaption,
         postText: `${result.plan.title}\n\n${result.plan.socialCaption}`,
-        imageAsset: { url: result.aiPosterUrl || result.svgUrl, svgUrl: result.svgUrl },
-        svgUrl: result.svgUrl,
-        aiPosterUrl: result.aiPosterUrl,
+        imageAsset: { url: aiPosterUrl || svgUrl, svgUrl },
+        svgUrl,
+        aiPosterUrl,
+        ...(Object.keys(storageRefs).length ? { storageRefs } : {}),
         plan: result.plan,
-        imageAssets: [result.svgUrl, result.aiPosterUrl].filter(Boolean),
+        imageAssets: [svgUrl, aiPosterUrl].filter(Boolean),
         videoAsset: null,
         imaginePrompt: result.plan.posterPrompt,
         analysisPrompt: content,
@@ -83,6 +118,7 @@ async function generateInfographic(store, userDataPath, payload = {}, getCampaig
       };
     }
   } catch (e) {
+    if (e?.code === 'STORAGE_UNAVAILABLE' || e?.status === 409) throw e;
     console.warn('[infographicGenerator] Gemini Notebook fallback to legacy:', e.message);
   }
 

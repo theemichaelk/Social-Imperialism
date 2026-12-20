@@ -32,6 +32,10 @@ const {
   labFfmpegStatus,
 } = require('@si/core/src/imperialVideoLabEngine');
 const { dispatchWebhookEvent } = require('@si/core/src/imperialWebhooksEngine');
+const {
+  copyRenderToOrgStorage,
+  sendStorageUnavailableIfApplicable,
+} = require('../storage/renderCopy');
 const labSteps = require('./imperialLabStepsApi');
 const {
   getProviderStatus,
@@ -498,6 +502,7 @@ router.post('/video/projects/:id/render', async (req, res) => {
     const outcome = await labSteps.completeLabRender(project, existing);
     res.status(outcome.status).json(outcome.body);
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -718,11 +723,22 @@ router.post('/creative/brainstorm-and-generate', async (req, res) => {
       aspectRatio: req.body?.aspectRatio || dna.aspectRatio || '4:5',
     });
 
+    const orgId = await resolveOrgId(req);
+    const copied = await copyRenderToOrgStorage({
+      orgId,
+      projectName: project.brandName || project.name,
+      folder: 'renders',
+      localPath: image.fullPath,
+      url: image.url,
+      outputDir: MEDIA_OUT_DIR,
+    });
+    const finalImage = copied.stored ? { ...image, url: copied.url, storageRef: copied.ref } : image;
+
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: `Brand Visual: ${plan.headline.slice(0, 48)}`,
-        url: image.url,
+        url: finalImage.url,
         mimeType: image.mimeType,
         assetType: 'image',
         sizeBytes: image.sizeBytes,
@@ -730,8 +746,9 @@ router.post('/creative/brainstorm-and-generate', async (req, res) => {
       },
     });
 
-    res.json({ ok: true, plan, image, asset });
+    res.json({ ok: true, plan, image: finalImage, asset });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -762,11 +779,36 @@ router.post('/infographic/generate', async (req, res) => {
       outputDir: MEDIA_OUT_DIR,
     });
 
+    const orgId = await resolveOrgId(req);
+    const projectName = project.brandName || project.name;
+    const copiedSvg = await copyRenderToOrgStorage({
+      orgId,
+      projectName,
+      folder: 'renders',
+      url: result.svgUrl,
+      outputDir: MEDIA_OUT_DIR,
+    });
+    const copiedPoster = result.aiPosterUrl
+      ? await copyRenderToOrgStorage({
+          orgId,
+          projectName,
+          folder: 'renders',
+          url: result.aiPosterUrl,
+          outputDir: MEDIA_OUT_DIR,
+        })
+      : { url: null, ref: null, stored: false };
+    const finalResult = {
+      ...result,
+      svgUrl: copiedSvg.url,
+      aiPosterUrl: copiedPoster.url,
+      ...(copiedSvg.ref ? { storageRef: copiedSvg.ref } : {}),
+    };
+
     const svgAsset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: `Infographic: ${result.plan.title.slice(0, 48)}.svg`,
-        url: result.svgUrl,
+        url: finalResult.svgUrl,
         mimeType: 'image/svg+xml',
         assetType: 'image',
         sizeBytes: result.svgSizeBytes,
@@ -774,8 +816,9 @@ router.post('/infographic/generate', async (req, res) => {
       },
     });
 
-    res.json({ ok: true, ...result, asset: svgAsset });
+    res.json({ ok: true, ...finalResult, asset: svgAsset });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -803,11 +846,22 @@ router.post('/notebook-audio/generate', async (req, res) => {
       outputDir: MEDIA_OUT_DIR,
     });
 
+    const orgId = await resolveOrgId(req);
+    const copied = await copyRenderToOrgStorage({
+      orgId,
+      projectName: project.brandName || project.name,
+      folder: 'renders',
+      localPath: result.fullPath,
+      url: result.url,
+      outputDir: MEDIA_OUT_DIR,
+    });
+    const finalResult = copied.stored ? { ...result, url: copied.url, storageRef: copied.ref } : result;
+
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: `Audio Overview: ${result.episodeTitle.slice(0, 46)}.wav`,
-        url: result.url,
+        url: finalResult.url,
         mimeType: result.mimeType,
         assetType: 'audio',
         sizeBytes: result.sizeBytes,
@@ -815,8 +869,9 @@ router.post('/notebook-audio/generate', async (req, res) => {
       },
     });
 
-    res.json({ ok: true, ...result, asset });
+    res.json({ ok: true, ...finalResult, asset });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });

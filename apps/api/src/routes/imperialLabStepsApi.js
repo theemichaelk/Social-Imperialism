@@ -18,6 +18,10 @@ const {
 const { geminiGenerateText } = require('@si/core/src/imperialGeminiEngine');
 const { generateComposerAssist } = require('@si/core/src/imperialSuiteEngine');
 const { dispatchWebhookEvent } = require('@si/core/src/imperialWebhooksEngine');
+const {
+  copyRenderToOrgStorage,
+  sendStorageUnavailableIfApplicable,
+} = require('../storage/renderCopy');
 const steps = require('@si/core/src/imperialVideoLabSteps');
 
 const router = express.Router();
@@ -112,7 +116,15 @@ async function completeLabRender(project, existing) {
   if (finished.ok && fs.existsSync(rendered.path)) {
     rendered.sizeBytes = fs.statSync(rendered.path).size;
   }
-  const publicUrl = mediaUrl(filename);
+  const copied = await copyRenderToOrgStorage({
+    orgId: project.organizationId,
+    projectName: project.brandName || project.name,
+    folder: 'renders',
+    localPath: rendered.path,
+    url: mediaUrl(filename),
+    outputDir: MEDIA_OUT_DIR,
+  });
+  const publicUrl = copied.url;
   const updated = await prisma.videoStudioProject.update({
     where: { id: existing.id },
     data: { status: 'ready', outputUrl: publicUrl },
@@ -154,11 +166,19 @@ router.post('/video/silence', async (req, res) => {
     const output = path.join(MEDIA_OUT_DIR, `silence-${pace}-${Date.now()}.mp4`);
     const cut = await steps.cutSilence({ inputPath: source, outputPath: output, pace });
     if (!cut.ok) return res.status(500).json({ ok: false, error: cut.note, cut, sourceKept: true });
+    const copied = await copyRenderToOrgStorage({
+      orgId: project.organizationId,
+      projectName: project.brandName || project.name,
+      folder: 'renders',
+      localPath: output,
+      url: mediaUrl(output),
+      outputDir: MEDIA_OUT_DIR,
+    });
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: `Silence ${pace}`,
-        url: mediaUrl(output),
+        url: copied.url,
         assetType: 'video',
         mimeType: 'video/mp4',
         tags: JSON.stringify(['silence', pace]),
@@ -167,6 +187,7 @@ router.post('/video/silence', async (req, res) => {
     });
     res.json({ ok: true, cut, asset, sourceKept: fs.existsSync(source) });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -219,11 +240,19 @@ router.post('/video/audiogram', async (req, res) => {
       scriptText: req.body?.scriptText || '',
     });
     if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
+    const copied = await copyRenderToOrgStorage({
+      orgId: project.organizationId,
+      projectName: project.brandName || project.name,
+      folder: 'renders',
+      localPath: output,
+      url: mediaUrl(output),
+      outputDir: MEDIA_OUT_DIR,
+    });
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: req.body?.title || 'Weekly growth story',
-        url: mediaUrl(output),
+        url: copied.url,
         assetType: 'video',
         mimeType: 'video/mp4',
         tags: JSON.stringify(['audiogram']),
@@ -232,6 +261,7 @@ router.post('/video/audiogram', async (req, res) => {
     });
     res.json({ ok: true, rendered, asset });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -258,6 +288,14 @@ router.post('/video/clip-shorts', async (req, res) => {
         continue;
       }
       const script = `Clip from ${clip.start}s to ${clip.end}s.`;
+      const copiedShort = await copyRenderToOrgStorage({
+        orgId: project.organizationId,
+        projectName: project.brandName || project.name,
+        folder: 'renders',
+        localPath: output,
+        url: mediaUrl(output),
+        outputDir: MEDIA_OUT_DIR,
+      });
       const created = await prisma.videoStudioProject.create({
         data: {
           projectId: project.id,
@@ -267,7 +305,7 @@ router.post('/video/clip-shorts', async (req, res) => {
           transcriptJson: JSON.stringify(buildTranscriptFromScript(script)),
           brollJson: '[]',
           status: 'ready',
-          outputUrl: mediaUrl(output),
+          outputUrl: copiedShort.url,
           metadataJson: JSON.stringify({ clip: { start: clip.start, end: clip.end }, sourceKept: true }),
         },
       });
@@ -275,6 +313,7 @@ router.post('/video/clip-shorts', async (req, res) => {
     }
     res.json({ ok: true, clips: made, sourceKept: fs.existsSync(source) });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -470,6 +509,7 @@ router.post('/video/url-to-ad/finish', async (req, res) => {
     const outcome = await completeLabRender(project, created);
     res.status(outcome.status).json({ ...outcome.body, product, photoNote, musicNote });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -502,11 +542,19 @@ router.post('/video/talking-photo', async (req, res) => {
       rendered.note = lip.note || 'still image plus voice';
     }
     if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
+    const copied = await copyRenderToOrgStorage({
+      orgId: project.organizationId,
+      projectName: project.brandName || project.name,
+      folder: 'renders',
+      localPath: output,
+      url: mediaUrl(output),
+      outputDir: MEDIA_OUT_DIR,
+    });
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: 'Talking photo',
-        url: mediaUrl(output),
+        url: copied.url,
         assetType: 'video',
         mimeType: 'video/mp4',
         tags: JSON.stringify(['talking-photo', rendered.mouth]),
@@ -515,6 +563,7 @@ router.post('/video/talking-photo', async (req, res) => {
     });
     res.json({ ok: true, rendered, asset, mouth: rendered.mouth });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -582,11 +631,29 @@ router.post('/video/avatars', async (req, res) => {
       motionPath = card.motionPath || null;
       label = 'Presenter from a sentence';
     }
+    const copiedFile = await copyRenderToOrgStorage({
+      orgId: project.organizationId,
+      projectName: project.brandName || project.name,
+      folder: 'renders',
+      localPath: file,
+      url: mediaUrl(file),
+      outputDir: MEDIA_OUT_DIR,
+    });
+    const copiedMotion = motionPath
+      ? await copyRenderToOrgStorage({
+          orgId: project.organizationId,
+          projectName: project.brandName || project.name,
+          folder: 'renders',
+          localPath: motionPath,
+          url: mediaUrl(motionPath),
+          outputDir: MEDIA_OUT_DIR,
+        })
+      : null;
     const row = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: label,
-        url: mediaUrl(file),
+        url: copiedFile.url,
         assetType: 'avatar',
         mimeType: 'image/png',
         tags: JSON.stringify({ kind, label, favorite: false, productName: req.body?.productName || null }),
@@ -596,9 +663,10 @@ router.post('/video/avatars', async (req, res) => {
     res.json({
       ok: true,
       avatar: { ...row, tags: safeJsonParse(row.tags, {}) },
-      motionUrl: motionPath ? mediaUrl(motionPath) : null,
+      motionUrl: copiedMotion ? copiedMotion.url : null,
     });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -627,11 +695,19 @@ router.post('/video/two-host', async (req, res) => {
       right: req.body?.right || {},
     });
     if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
+    const copied = await copyRenderToOrgStorage({
+      orgId: project.organizationId,
+      projectName: project.brandName || project.name,
+      folder: 'renders',
+      localPath: output,
+      url: mediaUrl(output),
+      outputDir: MEDIA_OUT_DIR,
+    });
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: 'Two-host video',
-        url: mediaUrl(output),
+        url: copied.url,
         assetType: 'video',
         mimeType: 'video/mp4',
         tags: JSON.stringify(['two-host', ...(rendered.labels || [])]),
@@ -640,6 +716,7 @@ router.post('/video/two-host', async (req, res) => {
     });
     res.json({ ok: true, rendered, asset });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -650,11 +727,19 @@ router.post('/video/slides', async (req, res) => {
     const output = path.join(MEDIA_OUT_DIR, `slides-${Date.now()}.mp4`);
     const rendered = await steps.renderSlides({ outputPath: output, slides: req.body?.slides || [] });
     if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
+    const copied = await copyRenderToOrgStorage({
+      orgId: project.organizationId,
+      projectName: project.brandName || project.name,
+      folder: 'renders',
+      localPath: output,
+      url: mediaUrl(output),
+      outputDir: MEDIA_OUT_DIR,
+    });
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: 'Slides video',
-        url: mediaUrl(output),
+        url: copied.url,
         assetType: 'video',
         mimeType: 'video/mp4',
         tags: JSON.stringify(['slides']),
@@ -663,6 +748,7 @@ router.post('/video/slides', async (req, res) => {
     });
     res.json({ ok: true, rendered, asset });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -713,6 +799,7 @@ router.post('/video/batch', async (req, res) => {
     }
     res.json({ ok: true, results, cap: 10 });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -842,11 +929,19 @@ router.post('/design/freeform', async (req, res) => {
       imagePath: image,
     });
     if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note });
+    const copied = await copyRenderToOrgStorage({
+      orgId: project.organizationId,
+      projectName: project.brandName || project.name,
+      folder: 'renders',
+      localPath: output,
+      url: mediaUrl(output),
+      outputDir: MEDIA_OUT_DIR,
+    });
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: text.slice(0, 80),
-        url: mediaUrl(output),
+        url: copied.url,
         assetType: 'image',
         mimeType: 'image/png',
         tags: JSON.stringify(['freeform-canvas']),
@@ -855,6 +950,7 @@ router.post('/design/freeform', async (req, res) => {
     });
     res.json({ ok: true, asset, rendered });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });
@@ -873,11 +969,19 @@ router.post('/design/freeform-motion', async (req, res) => {
       imagePath: image,
     });
     if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note });
+    const copied = await copyRenderToOrgStorage({
+      orgId: project.organizationId,
+      projectName: project.brandName || project.name,
+      folder: 'renders',
+      localPath: output,
+      url: mediaUrl(output),
+      outputDir: MEDIA_OUT_DIR,
+    });
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
         name: text.slice(0, 80),
-        url: mediaUrl(output),
+        url: copied.url,
         assetType: 'video',
         mimeType: 'video/mp4',
         tags: JSON.stringify(['freeform-canvas', 'motion']),
@@ -886,6 +990,7 @@ router.post('/design/freeform-motion', async (req, res) => {
     });
     res.json({ ok: true, asset, rendered });
   } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
   }
 });

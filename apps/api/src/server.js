@@ -392,28 +392,9 @@ app.get('/api/s3/uploads', requireAuth, async (req, res) => {
   }
 });
 
-app.post('/api/upload', requireAuth, async (req, res) => {
-  try {
-    const { dataUrl, filename, folder, useS3 = true } = req.body;
-    if (!dataUrl?.startsWith('data:')) return res.status(400).json({ error: 'Invalid data URL' });
+const { createUploadHandler } = require('./routes/upload');
 
-    if (useS3 && s3.getS3Status().configured) {
-      const uploaded = await s3.uploadDataUrl(dataUrl, filename, folder || 'media');
-      return res.json({
-        success: true,
-        filename,
-        dataUrl,
-        s3: uploaded,
-        url: uploaded.url,
-        imageUrl: uploaded.url,
-      });
-    }
-
-    res.json({ success: true, dataUrl, filename, s3: null });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
+app.post('/api/upload', requireAuth, createUploadHandler());
 
 async function getActiveProject(orgId, projectId) {
   return resolveActiveProject(orgId, projectId);
