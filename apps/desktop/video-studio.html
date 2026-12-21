@@ -23,6 +23,31 @@
   .ve-missing code { color: #f5c04a; }
   .ve-engine.ok { color: #22c55e; border-color: rgba(34,197,94,0.4); }
   .ve-engine.bad { color: #ef4444; border-color: rgba(239,68,68,0.45); }
+  .cv-drawer { flex-shrink: 0; margin-bottom: 0.6rem; border-radius: 12px; border: 1px solid rgba(245,192,74,0.28); background: linear-gradient(180deg, rgba(10,18,36,0.96), rgba(5,10,20,0.96)); }
+  .cv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 0.8rem; cursor: pointer; }
+  .cv-head .spacer { flex: 1; }
+  .cv-body { padding: 0.4rem 0.8rem 0.8rem; border-top: 1px solid rgba(56,189,248,0.15); max-height: 42vh; overflow: auto; }
+  .cv-body.collapsed { display: none; }
+  .cv-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-bottom: 0.5rem; }
+  .cv-pill { font-size: 0.72rem; padding: 0.18rem 0.55rem; border-radius: 999px; border: 1px solid rgba(148,163,184,0.35); color: #cbd5e1; }
+  .cv-pill.ok { color: #22c55e; border-color: rgba(34,197,94,0.45); }
+  .cv-pill.warn { color: #f5c04a; border-color: rgba(245,192,74,0.45); }
+  .cv-pill.bad { color: #ef4444; border-color: rgba(239,68,68,0.45); }
+  .cv-tabs { display: inline-flex; border: 1px solid rgba(148,163,184,0.3); border-radius: 8px; overflow: hidden; }
+  .cv-tabs button { background: transparent; color: #cbd5e1; border: 0; padding: 0.25rem 0.6rem; font-size: 0.75rem; cursor: pointer; }
+  .cv-tabs button.active { background: rgba(56,189,248,0.2); color: #fff; }
+  .cv-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+  .cv-col { border: 1px solid rgba(148,163,184,0.18); border-radius: 10px; padding: 0.4rem; min-height: 70px; background: rgba(2,6,16,0.5); }
+  .cv-col h4 { margin: 0 0 0.35rem; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: #8ba3c7; display: flex; justify-content: space-between; }
+  .cv-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 0.5rem; }
+  .cv-card { border: 1px solid rgba(56,189,248,0.22); border-radius: 9px; padding: 0.45rem 0.5rem; margin-bottom: 0.4rem; background: rgba(15,23,42,0.7); }
+  .cv-card.active { border-color: rgba(245,192,74,0.75); box-shadow: 0 0 0 1px rgba(245,192,74,0.35); }
+  .cv-card .t { font-size: 0.8rem; color: #f1f5f9; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cv-card .m { font-size: 0.68rem; color: #8ba3c7; margin: 0.15rem 0 0.35rem; }
+  .cv-card .a { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+  .cv-card button { font-size: 0.68rem; padding: 0.18rem 0.45rem; }
+  .cv-banner { margin-bottom: 0.5rem; padding: 0.45rem 0.6rem; border-radius: 8px; border: 1px solid rgba(245,192,74,0.55); background: rgba(245,192,74,0.1); color: #fde68a; font-size: 0.78rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .cv-empty { color: #64748b; font-size: 0.72rem; padding: 0.3rem 0; }
 </style>
 </head>
 <body class="app-shell">
@@ -47,6 +72,36 @@
     <button class="neo-btn" onclick="labAudiogram()">Audiogram</button>
     <button class="neo-btn" onclick="labClip()">Cut 0–2s</button>
     <span class="neo-pill" id="labNote">Same engine as the website lab.</span>
+  </div>
+
+  <div class="cv-drawer" id="cloudDrawer">
+    <div class="cv-head" onclick="toggleCloudDrawer(event)">
+      <span class="neo-pill"><i class="fas fa-cloud"></i> Cloud Videos &amp; Queue</span>
+      <span class="cv-pill" id="cvCampaign">Campaign: —</span>
+      <span class="cv-pill" id="cvWorkerPill">Render worker: off</span>
+      <span class="cv-pill" id="cvQueuePill">Uploads: 0 pending</span>
+      <span class="cv-pill" id="cvActivePill">No cloud video loaded</span>
+      <span class="spacer"></span>
+      <button class="neo-btn" id="cvToggleBtn" type="button">Show</button>
+    </div>
+    <div class="cv-body collapsed" id="cvBody">
+      <div class="cv-banner" id="cvMismatch" style="display:none"></div>
+      <div class="cv-banner" id="cvDeepLinkNote" style="display:none"></div>
+      <div class="cv-controls">
+        <span class="cv-tabs" id="cvViewTabs">
+          <button type="button" data-view="board" class="active" onclick="setCloudView('board')">Board</button>
+          <button type="button" data-view="gallery" onclick="setCloudView('gallery')">Gallery</button>
+        </span>
+        <label class="cv-pill"><input type="checkbox" id="cvAllCampaigns" onchange="refreshCloudProjects()"> All campaigns</label>
+        <button class="neo-btn" type="button" onclick="refreshCloudProjects()"><i class="fas fa-rotate"></i> Refresh</button>
+        <button class="neo-btn" type="button" onclick="createCloudProjectFromLocal()"><i class="fas fa-plus"></i> Create Cloud Project</button>
+        <button class="neo-btn" type="button" onclick="syncExportToCloud()"><i class="fas fa-cloud-arrow-up"></i> Sync Export to Cloud Project</button>
+        <button class="neo-btn" type="button" onclick="retryCloudUploads()"><i class="fas fa-arrows-rotate"></i> Retry uploads</button>
+        <label class="cv-pill"><input type="checkbox" id="cvWorkerToggle" onchange="setRenderWorker(this.checked)"> Local Render Worker</label>
+        <span class="cv-pill" id="cvNote">Cloud videos load from your signed-in workspace.</span>
+      </div>
+      <div id="cvList"></div>
+    </div>
   </div>
 
   <div class="ve-frame-wrap" id="frameWrap">
@@ -84,7 +139,11 @@ const EDITOR_HANDLERS = {
   transmuteWebmToMp4: (p) => ipcRenderer.invoke('video-editor-webm-to-mp4', p),
   startExportSession: (settings, audio) => ipcRenderer.invoke('video-editor-export-start', settings, audio),
   pushExportFrame: (jobId, buf) => ipcRenderer.invoke('video-editor-export-frame', jobId, buf),
-  finishExportSession: (jobId) => ipcRenderer.invoke('video-editor-export-finish', jobId),
+  finishExportSession: async (jobId) => {
+    const result = await ipcRenderer.invoke('video-editor-export-finish', jobId);
+    if (result && result.outputPath) cv.lastExportPath = result.outputPath;
+    return result;
+  },
   cancelExportSession: (jobId) => ipcRenderer.invoke('video-editor-export-cancel', jobId),
   savePngFrame: (dataUrl, name) => ipcRenderer.invoke('video-editor-save-png', dataUrl, name),
   checkEngine: () => ipcRenderer.invoke('video-editor-check-engine'),
@@ -116,6 +175,11 @@ function openAiPipelines() {
   if (typeof openSaasModule === 'function') openSaasModule('/video-studio');
 }
 
+// When a cloud video is active, lab outputs go to managed staging for that project.
+function labCloudOpts() {
+  return cv && cv.active && cv.active.id ? { projectId: cv.active.id } : {};
+}
+
 function labPickedPath() {
   const file = document.getElementById('labFile').files && document.getElementById('labFile').files[0];
   return file && file.path ? file.path : '';
@@ -134,19 +198,19 @@ function showLab(result) {
 async function labSilence() {
   const inputPath = labPickedPath();
   if (!inputPath) { showLab({ note: 'Choose a video first. Nothing was cut.' }); return; }
-  showLab(await ipcRenderer.invoke('lab-cut-silence', { inputPath, pace: 'tight' }));
+  showLab(await ipcRenderer.invoke('lab-cut-silence', { inputPath, pace: 'tight', ...labCloudOpts() }));
 }
 
 async function labAudiogram() {
   const audioPath = labPickedPath();
   if (!audioPath) { showLab({ note: 'Choose an audio file first.' }); return; }
-  showLab(await ipcRenderer.invoke('lab-audiogram', { audioPath, title: 'Weekly growth story', scriptText: '' }));
+  showLab(await ipcRenderer.invoke('lab-audiogram', { audioPath, title: 'Weekly growth story', scriptText: '', ...labCloudOpts() }));
 }
 
 async function labClip() {
   const inputPath = labPickedPath();
   if (!inputPath) { showLab({ note: 'Choose a video first. Nothing was cut.' }); return; }
-  showLab(await ipcRenderer.invoke('lab-clip-range', { inputPath, startSec: 0, endSec: 2 }));
+  showLab(await ipcRenderer.invoke('lab-clip-range', { inputPath, startSec: 0, endSec: 2, ...labCloudOpts() }));
 }
 
 async function refreshEngineStatus() {
@@ -163,6 +227,262 @@ async function refreshEngineStatus() {
   }
 }
 
+
+// ── Cloud Videos & Queue drawer ─────────────────────────────────────────────────────────────
+const CV_STAGES = [
+  { id: 'editing', label: 'Editing' },
+  { id: 'ready', label: 'Ready' },
+  { id: 'scheduled', label: 'Scheduled' },
+  { id: 'published', label: 'Published' },
+];
+const cv = { open: false, view: 'board', projects: [], active: null, activeVersion: null, lastExportPath: null, pendingMismatch: null, editorReady: false, pendingLoad: null };
+
+function cvNote(text, kind) {
+  const el = document.getElementById('cvNote');
+  if (el) { el.textContent = text; el.className = 'cv-pill' + (kind ? ' ' + kind : ''); }
+}
+function cvEsc(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function toggleCloudDrawer(ev) {
+  if (ev && ev.target && ev.target.closest && ev.target.closest('button') && ev.target.closest('button').id !== 'cvToggleBtn') return;
+  cv.open = !cv.open;
+  document.getElementById('cvBody').classList.toggle('collapsed', !cv.open);
+  document.getElementById('cvToggleBtn').textContent = cv.open ? 'Hide' : 'Show';
+  if (cv.open && !cv.projects.length) refreshCloudProjects();
+}
+function openCloudDrawer() { if (!cv.open) toggleCloudDrawer();
+}
+function setCloudView(view) {
+  cv.view = view === 'gallery' ? 'gallery' : 'board';
+  document.querySelectorAll('#cvViewTabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === cv.view));
+  renderCloudProjects();
+}
+
+function cvStageOf(p) {
+  const s = p && p.pipelineStatus;
+  return CV_STAGES.some((x) => x.id === s) ? s : (p && p.status === 'ready' ? 'ready' : 'editing');
+}
+
+function cvCard(p) {
+  const lease = p.editLease && p.editLease.surface === 'web' ? '<span class="cv-pill warn">Open on web</span>' : '';
+  const job = p.desktopRenderJob && ['queued', 'claimed'].includes(p.desktopRenderJob.status) ? '<span class="cv-pill warn">Desktop render ' + cvEsc(p.desktopRenderJob.status) + '</span>' : '';
+  const active = cv.active && cv.active.id === p.id ? ' active' : '';
+  const stage = CV_STAGES.find((x) => x.id === cvStageOf(p));
+  return '<div class="cv-card' + active + '">' +
+    '<div class="t" title="' + cvEsc(p.title) + '">' + cvEsc(p.title || 'Untitled video') + '</div>' +
+    '<div class="m">' + cvEsc(stage ? stage.label : '') + ' · v' + cvEsc(p.version || 1) + ' · ' + cvEsc(p.aspectRatio || '9:16') +
+    (p.campaignId ? ' · campaign ' + cvEsc(String(p.campaignId).slice(0, 10)) : '') + ' ' + lease + ' ' + job + '</div>' +
+    '<div class="a">' +
+    '<button class="neo-btn" type="button" onclick="loadCloudProjectIntoNle(\'' + cvEsc(p.id) + '\')">Load into NLE</button>' +
+    '<button class="neo-btn" type="button" onclick="syncExportToCloud(\'' + cvEsc(p.id) + '\')">Sync Export</button>' +
+    '</div></div>';
+}
+
+function renderCloudProjects() {
+  const el = document.getElementById('cvList');
+  if (!el) return;
+  if (!cv.projects.length) { el.innerHTML = '<div class="cv-empty">No cloud videos yet. Create one from a local recording or from the web Videos board.</div>'; return; }
+  if (cv.view === 'gallery') {
+    el.innerHTML = '<div class="cv-gallery">' + cv.projects.map(cvCard).join('') + '</div>';
+    return;
+  }
+  el.innerHTML = '<div class="cv-board">' + CV_STAGES.map((st) => {
+    const items = cv.projects.filter((p) => cvStageOf(p) === st.id);
+    return '<div class="cv-col"><h4><span>' + st.label + '</span><span>' + items.length + '</span></h4>' +
+      (items.length ? items.map(cvCard).join('') : '<div class="cv-empty">Empty</div>') + '</div>';
+  }).join('') + '</div>';
+}
+
+async function refreshCloudProjects() {
+  try {
+    const all = document.getElementById('cvAllCampaigns').checked;
+    const status = await ipcRenderer.invoke('siVideoStudio:workerStatus', {});
+    const campaignId = status && status.activeCampaignId;
+    document.getElementById('cvCampaign').textContent = 'Campaign: ' + (campaignId || 'default');
+    updateWorkerPills(status);
+    if (status && !status.signedIn) { cv.projects = []; renderCloudProjects(); cvNote('Sign in to Social Imperialism to see Cloud Videos.', 'warn'); return; }
+    const res = await ipcRenderer.invoke('siVideoStudio:listProjects', all ? { campaignId: 'all' } : { campaignId: campaignId || undefined });
+    if (!res || !res.ok) { cvNote((res && res.error) || 'Could not load cloud videos.', 'bad'); return; }
+    cv.projects = res.projects || [];
+    renderCloudProjects();
+    cvNote(cv.projects.length + ' cloud video(s) loaded.', 'ok');
+  } catch (e) {
+    cvNote('Cloud Videos error: ' + ((e && e.message) || e), 'bad');
+  }
+}
+
+function updateWorkerPills(status) {
+  if (!status) return;
+  const wp = document.getElementById('cvWorkerPill');
+  const toggle = document.getElementById('cvWorkerToggle');
+  if (toggle) toggle.checked = !!status.enabled;
+  if (wp) {
+    const claimed = (status.claimed || []).length;
+    wp.textContent = 'Render worker: ' + (status.enabled ? (status.signedIn ? 'on' : 'on (signed out)') : 'off') +
+      (status.ffmpegAvailable ? '' : ' · engine missing') + (claimed ? ' · ' + claimed + ' claimed' : '');
+    wp.className = 'cv-pill ' + (status.enabled && status.signedIn && status.ffmpegAvailable ? 'ok' : status.enabled ? 'warn' : '');
+  }
+  const qp = document.getElementById('cvQueuePill');
+  const q = status.queue || { pending: 0, failed: 0 };
+  if (qp) {
+    qp.textContent = 'Uploads: ' + q.pending + ' pending' + (q.failed ? ' · ' + q.failed + ' failed' : '');
+    qp.className = 'cv-pill ' + (q.failed ? 'bad' : q.pending ? 'warn' : 'ok');
+  }
+}
+
+async function refreshWorkerStatus(extra) {
+  try { updateWorkerPills(await ipcRenderer.invoke('siVideoStudio:workerStatus', extra || {})); } catch (e) { /* ignore */ }
+}
+
+async function setRenderWorker(enabled) {
+  await refreshWorkerStatus({ enabled: !!enabled });
+  cvNote(enabled ? 'Local Render Worker enabled — queued desktop renders will be claimed.' : 'Local Render Worker disabled.', enabled ? 'ok' : '');
+}
+
+function cvSetActive(project) {
+  cv.active = project || null;
+  cv.activeVersion = project ? project.version : null;
+  document.getElementById('cvActivePill').textContent = project ? 'Active: ' + (project.title || project.id) + ' (v' + (project.version || 1) + ')' : 'No cloud video loaded';
+  renderCloudProjects();
+}
+
+function showMismatchBanner(project, activeCampaignId, linkCampaignId) {
+  const el = document.getElementById('cvMismatch');
+  const other = (project && project.campaignId) || linkCampaignId;
+  if (!other || !activeCampaignId || other === activeCampaignId) { el.style.display = 'none'; cv.pendingMismatch = null; return false; }
+  cv.pendingMismatch = project;
+  el.style.display = 'flex';
+  el.innerHTML = '<span>This video belongs to campaign <b>' + cvEsc(other) + '</b>, but the active campaign is <b>' + cvEsc(activeCampaignId) + '</b>. Open it anyway?</span>' +
+    '<button class="neo-btn" type="button" onclick="confirmMismatchLoad()">Open anyway</button>' +
+    '<button class="neo-btn" type="button" onclick="cancelMismatchLoad()">Cancel</button>';
+  return true;
+}
+function confirmMismatchLoad() {
+  const p = cv.pendingMismatch;
+  document.getElementById('cvMismatch').style.display = 'none';
+  cv.pendingMismatch = null;
+  if (p) loadCloudProjectIntoNle(p.id, { confirmedMismatch: true });
+}
+function cancelMismatchLoad() {
+  document.getElementById('cvMismatch').style.display = 'none';
+  cv.pendingMismatch = null;
+  cvNote('Cloud video was not opened.', '');
+}
+
+function postCloudLoadToEditor(payload) {
+  const frame = document.getElementById('editorFrame');
+  if (!frame || !frame.contentWindow) { cvNote('The editor is not available.', 'bad'); return; }
+  if (!cv.editorReady) { cv.pendingLoad = payload; cvNote('Waiting for the editor to finish loading…'); return; }
+  frame.contentWindow.postMessage({ __si: 've-cloud-load', id: Date.now(), payload }, '*');
+}
+
+async function loadCloudProjectIntoNle(projectId, opts) {
+  opts = opts || {};
+  openCloudDrawer();
+  cvNote('Loading cloud video…');
+  const res = await ipcRenderer.invoke('siVideoStudio:getProject', projectId, { hydrate: true });
+  if (!res || !res.ok) { cvNote((res && res.error) || 'Could not load that cloud video.', 'bad'); return; }
+  const project = res.project;
+  if (!opts.confirmedMismatch && showMismatchBanner(project, res.activeCampaignId, opts.linkCampaignId)) return;
+  const lease = await ipcRenderer.invoke('siVideoStudio:lease', projectId, {});
+  if (lease && lease.conflict) cvNote('Heads-up: this video is open on the web. Your sync will check versions before saving.', 'warn');
+  const media = res.media || {};
+  const items = [];
+  const pick = media.proxy && media.proxy.localPath ? media.proxy : (media.source && media.source.localPath ? media.source : null);
+  if (pick) items.push({ path: pick.localPath, name: (project.title || 'Cloud video') + (pick === media.proxy ? ' (proxy)' : ''), kind: 'video', placeOnTimeline: true });
+  else if (media.rendered && media.rendered.localPath) items.push({ path: media.rendered.localPath, name: (project.title || 'Cloud video') + ' (render)', kind: 'video', placeOnTimeline: true });
+  if (media.thumbnail && media.thumbnail.localPath) items.push({ path: media.thumbnail.localPath, name: 'Thumbnail', kind: 'image', placeOnTimeline: false });
+  postCloudLoadToEditor({
+    projectId: project.id,
+    title: project.title,
+    aspectRatio: (project.settings && project.settings.aspectRatio) || project.aspectRatio,
+    media: items,
+    subtitleText: res.subtitleText || null,
+    transcript: res.transcript || [],
+    captionColor: project.settings && project.settings.captionColor,
+    brandDna: { captionStyle: project.captionStyle, captionColor: project.settings && project.settings.captionColor },
+  });
+  cvSetActive(project);
+  const missing = Object.values(media).filter((m) => m && m.error).length;
+  if (!items.length) cvNote('Loaded project details, but no source media is attached yet.' + (res.offline ? ' (offline cache)' : ''), 'warn');
+  else if (missing) cvNote('Loaded with ' + missing + ' media item(s) unavailable offline.', 'warn');
+  else cvNote('Loaded "' + (project.title || project.id) + '" into the editor' + (res.offline ? ' from offline cache' : '') + '.', 'ok');
+}
+
+async function createCloudProjectFromLocal() {
+  const labPath = labPickedPath();
+  cvNote('Creating cloud project…');
+  const res = await ipcRenderer.invoke('siVideoStudio:createProject', labPath ? { localFilePath: labPath } : { pickLocalFile: true });
+  if (!res || !res.ok) { if (!(res && res.canceled)) cvNote((res && res.error) || 'Could not create the cloud project.', 'bad'); return; }
+  cvSetActive(res.project);
+  await refreshCloudProjects();
+  cvNote('Created "' + (res.project.title || res.project.id) + '"' + (res.sourceUploaded === false ? ' (source upload failed: ' + res.sourceError + ')' : res.sourceUploaded ? ' with source media' : '') + '.', res.sourceUploaded === false ? 'warn' : 'ok');
+}
+
+async function syncExportToCloud(projectId) {
+  const target = projectId || (cv.active && cv.active.id);
+  if (!target) { cvNote('Load or select a cloud video first.', 'warn'); openCloudDrawer(); return; }
+  const useLast = cv.lastExportPath && fs.existsSync(cv.lastExportPath);
+  cvNote('Syncing export to cloud…');
+  const res = await ipcRenderer.invoke('siVideoStudio:attachRender', target, useLast && !projectId ? { filePath: cv.lastExportPath } : (useLast ? { filePath: cv.lastExportPath } : {}));
+  if (res && res.canceled) { cvNote('Sync cancelled.'); return; }
+  if (res && res.ok) {
+    if (res.project && cv.active && res.project.id === cv.active.id) cvSetActive(res.project);
+    cvNote('Export synced — cloud video is Ready to Post.', 'ok');
+  } else if (res && res.queued) {
+    cvNote('Export staged locally; upload queued for retry (' + (res.error || 'offline') + ').', 'warn');
+  } else {
+    cvNote((res && res.error) || 'Export sync failed.', 'bad');
+  }
+  await refreshWorkerStatus();
+  await refreshCloudProjects();
+}
+
+async function retryCloudUploads() {
+  const res = await ipcRenderer.invoke('siVideoStudio:retryUploads');
+  const done = ((res && res.results) || []).filter((r) => r.ok).length;
+  cvNote('Retried uploads: ' + done + ' completed.', done ? 'ok' : '');
+  await refreshWorkerStatus();
+}
+
+async function handleStudioDeepLink(link) {
+  if (!link || !link.projectId) return;
+  openCloudDrawer();
+  const note = document.getElementById('cvDeepLinkNote');
+  note.style.display = 'flex';
+  note.innerHTML = '<span>Opened from the web Video Studio. Loading cloud video…</span>';
+  const session = await ipcRenderer.invoke('get-saas-session').catch(() => null);
+  if (!session || !session.token) {
+    note.innerHTML = '<span>Sign in to Social Imperialism to open this cloud video from the web.</span>';
+    return;
+  }
+  await loadCloudProjectIntoNle(link.projectId, { linkCampaignId: link.campaignId || null });
+  note.innerHTML = '<span>Opened from the web Video Studio' + (cv.active ? ': <b>' + cvEsc(cv.active.title || cv.active.id) + '</b>' : '') + '.</span>';
+}
+
+ipcRenderer.on('siVideoStudio:onDeepLink', (_e, link) => { handleStudioDeepLink(link); });
+ipcRenderer.on('siVideoStudio:workerJobs', (_e, jobs) => {
+  if (Array.isArray(jobs) && jobs.length) {
+    openCloudDrawer();
+    cvNote(jobs.length + ' desktop render job(s) claimed. Load the video, export, then Sync Export to Cloud Project.', 'warn');
+    refreshCloudProjects();
+  }
+});
+
+window.addEventListener('message', (ev) => {
+  const frame = document.getElementById('editorFrame');
+  if (!frame || ev.source !== frame.contentWindow) return;
+  const d = ev.data;
+  if (!d) return;
+  if (d.__si === 've-cloud-ready') {
+    cv.editorReady = true;
+    if (cv.pendingLoad) { const p = cv.pendingLoad; cv.pendingLoad = null; postCloudLoadToEditor(p); }
+  } else if (d.__si === 've-cloud-loaded' && !d.ok) {
+    cvNote('Editor could not load the cloud video: ' + (d.error || 'unknown error'), 'bad');
+  }
+});
+
 document.addEventListener('DOMContentLoaded', () => {
   mountNeoPage({
     pageId: 'video-studio',
@@ -177,6 +497,11 @@ document.addEventListener('DOMContentLoaded', () => {
       'Run <code>npm run build:video-editor</code> in <code>apps/desktop</code>, then reload this page.</div>';
   }
   refreshEngineStatus();
+  refreshWorkerStatus();
+  ipcRenderer.invoke('siVideoStudio:pendingDeepLink').then((r) => {
+    if (r && r.deepLink) handleStudioDeepLink(r.deepLink);
+  }).catch(() => undefined);
+  setInterval(() => refreshWorkerStatus(), 30000);
 });
 </script>
 </body>

@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import { SUITE_NETWORKS, suiteFetch, suiteUpload } from '@/lib/suiteApi';
 import AiDisclosureControl, { type AiDisclosureState } from '@/components/studio/AiDisclosureControl';
-import { buildVideoStudioHref, readStudioHandoff, writeStudioHandoff } from '@/lib/studioHandoff';
+import { buildVideoStudioHref, readStudioHandoff, readVideoProjectPublishLink, rememberVideoProjectForPublishing, syncVideoProjectAfterPublish, writeStudioHandoff } from '@/lib/studioHandoff';
 import { recommendTemplatesForBrief, type StudioTemplate } from '@/lib/templatesCatalog';
 
 interface ConnectedAccount {
@@ -214,10 +214,18 @@ export default function ImperialComposerPanel({ onOpenTemplatesStudio, draftProj
     try {
       const handoff = readStudioHandoff(true);
       if (handoff) {
+        if (handoff.videoProjectId) {
+          rememberVideoProjectForPublishing({
+            videoProjectId: handoff.videoProjectId,
+            renderedMediaUrl: handoff.renderedMediaUrl || handoff.mediaUrl,
+            srtUrl: handoff.srtUrl,
+          });
+        }
         if (handoff.captionText) setContent(handoff.captionText);
         else if (handoff.topic) setContent(handoff.topic);
-        if (handoff.mediaUrl) {
-          setAttachedMedia([{ url: handoff.mediaUrl, filename: (handoff.topic || 'Studio Template Video').slice(0, 48) + '.mp4', sizeMb: 4.2, assetType: 'video', isAiGenerated: handoff.isAiVideo !== false }]);
+        const handoffMedia = handoff.renderedMediaUrl || handoff.mediaUrl;
+        if (handoffMedia) {
+          setAttachedMedia([{ url: handoffMedia, filename: (handoff.topic || 'Studio Template Video').slice(0, 48) + '.mp4', sizeMb: 4.2, assetType: 'video', isAiGenerated: handoff.isAiVideo !== false }]);
           setAiDisclosure({ isAiVideo: handoff.isAiVideo !== false, confirmed: true, addCaptionDisclosure: true });
         }
       }
@@ -442,6 +450,20 @@ export default function ImperialComposerPanel({ onOpenTemplatesStudio, draftProj
           platformSettings: { facebook: fbSettings, instagram: igSettings, tiktok: ttSettings, youtube: ytSettings, extra: extraSettings, locationTag },
         }),
       });
+      // Keep the Videos Pipeline Kanban in sync with what actually happened to the post,
+      // but only when this post actually carries the linked video's rendered media.
+      const publishLink = readVideoProjectPublishLink();
+      const postedMedia = attachedMedia[0]?.url || '';
+      const linkedVideoPosted = !!publishLink && (publishLink.renderedMediaUrl ? postedMedia === publishLink.renderedMediaUrl : !!postedMedia);
+      if (!linkedVideoPosted) {
+        // Unrelated post: leave the Videos Pipeline untouched.
+      } else if (mode === 'now') {
+        void syncVideoProjectAfterPublish('published');
+      } else if (mode !== 'draft' && mode !== 'approval') {
+        void syncVideoProjectAfterPublish('scheduled', {
+          scheduledAt: scheduledFor ? new Date(scheduledFor).toISOString() : null,
+        });
+      }
       if (mode === 'approval') {
         setStatusMsg({ ok: true, text: 'Sent for approval! Share link:', shareUrl: `${window.location.origin}${res.sharePath}` });
       } else {

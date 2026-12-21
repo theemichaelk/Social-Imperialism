@@ -49,6 +49,7 @@ model Organization {
   slug             String   @unique
   plan             String   @default("starter")
   stripeCustomerId String?
+  creditBalance    Int      @default(0)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -56,6 +57,8 @@ model Organization {
   projects        Project[]
   settings        OrgSetting[]
   liveDataUsages  LiveDataUsageRecord[]
+  creditLedger    CreditLedgerEntry[]
+  apiKeys         OrgApiKey[]
 }
 
 model OrganizationMember {
@@ -368,6 +371,8 @@ model ScheduledPost {
   scheduledFor    DateTime
   status          String   @default("scheduled")
   metadata        String?
+  videoProjectId  String?
+  publishIdempotencyKey String? @unique
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -377,6 +382,7 @@ model ScheduledPost {
 
   @@index([campaignId, status])
   @@index([verifiedNodeId])
+  @@index([videoProjectId])
 }
 
 model Metric {
@@ -960,3 +966,41 @@ model LiveDataUsageRecord {
   @@index([organizationId, monthKey, createdAt])
   @@index([capability, createdAt])
 }
+
+/// Org-scoped credit ledger. Every mutation carries a unique idempotencyKey.
+model CreditLedgerEntry {
+  id             String   @id @default(cuid())
+  organizationId String
+  delta          Int
+  balanceAfter   Int
+  reason         String
+  feature        String
+  referenceId    String?
+  idempotencyKey String   @unique
+  ownKeyBypass   Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+}
+
+/// Scoped organization API keys for the Imperial Studio CLI / MCP. Only the SHA-256 hash is stored.
+model OrgApiKey {
+  id              String    @id @default(cuid())
+  organizationId  String
+  name            String
+  keyPrefix       String
+  keyHash         String    @unique
+  scopes          String    @default("[]")
+  lastUsedAt      DateTime?
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+

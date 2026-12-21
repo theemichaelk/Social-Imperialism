@@ -50,7 +50,7 @@ function recordingsDir() {
   return dir;
 }
 
-function registerVideoEditorHandlers({ store, handlers = {} } = {}) {
+function registerVideoEditorHandlers({ store, handlers = {}, videoStudioSync = null, getMainWindow = null } = {}) {
   registerMediaScheme();
   const cursorTracker = new CursorTracker();
   const exportManager = new ExportManager();
@@ -302,6 +302,12 @@ function registerVideoEditorHandlers({ store, handlers = {} } = {}) {
     }
     return false;
   });
+
+  // Desktop Video Studio Cloud sync channels (siVideoStudio:*) — Cloud Videos drawer + deep-link handoff.
+  if (videoStudioSync) {
+    const { registerVideoStudioCloudHandlers } = require('./videoStudioCloudIpc');
+    registerVideoStudioCloudHandlers({ sync: videoStudioSync, getMainWindow });
+  }
 
   console.log('[videoEditorIpc] Registered Imperial Video Editor handlers');
   return { cursorTracker, exportManager };

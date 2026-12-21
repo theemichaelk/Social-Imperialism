@@ -48,6 +48,8 @@ const {
 } = require('../storage/renderCopy');
 const { refreshMediaUrl } = require('../storage/links');
 const labSteps = require('./imperialLabStepsApi');
+const videoPipeline = require('./videoPipelineApi');
+const videoContract = require('@si/core/src/videoProjectContract');
 const {
   getProviderStatus,
   geminiGenerateImage,
@@ -379,13 +381,7 @@ router.get('/video/projects', async (req, res) => {
     });
     res.json({
       ok: true,
-      projects: items.map((v) => ({
-        ...v,
-        outputUrl: v.outputUrl ? refreshMediaUrl(v.outputUrl) : v.outputUrl,
-        transcript: safeJsonParse(v.transcriptJson, []),
-        broll: safeJsonParse(v.brollJson, []),
-        metadata: safeJsonParse(v.metadataJson, {}),
-      })),
+      projects: items.map((v) => videoPipeline.hydrateVideoProject(v, project.organizationId)),
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -400,6 +396,16 @@ router.post('/video/projects', async (req, res) => {
     const transcript = Array.isArray(b.transcript) ? b.transcript : buildTranscriptFromScript(scriptText);
     const broll = Array.isArray(b.broll) ? b.broll : autoMatchBrollFromTranscript(transcript);
 
+    const createMeta = videoContract.mergeProjectMetadata(b.metadata || {}, {
+      pipelineStatus: b.pipelineStatus || 'editing',
+      campaignId: b.campaignId,
+      templateId: b.templateId,
+      settings: { aspectRatio: b.aspectRatio || '9:16', ...(b.settings && typeof b.settings === 'object' ? b.settings : {}) },
+      mediaRefs: b.mediaRefs,
+      setupMode: b.setupMode || b.mode,
+      lastEditedBySurface: b.surface === 'desktop' ? 'desktop' : 'web',
+      renderTarget: b.renderTarget,
+    }, { legacyStatus: 'draft' });
     const created = await prisma.videoStudioProject.create({
       data: {
         projectId: project.id,
@@ -417,10 +423,10 @@ router.post('/video/projects', async (req, res) => {
         aspectRatio: b.aspectRatio || '9:16',
         isAiGenerated: b.isAiGenerated !== false,
         status: 'draft',
-        metadataJson: JSON.stringify(b.metadata || {}),
+        metadataJson: JSON.stringify(createMeta),
       },
     });
-    res.json({ ok: true, project: { ...created, transcript, broll } });
+    res.json({ ok: true, project: videoPipeline.hydrateVideoProject({ ...created, transcript, broll }, project.organizationId) });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -450,16 +456,69 @@ router.patch('/video/projects/:id', async (req, res) => {
     }
     if (Array.isArray(b.transcript)) data.transcriptJson = JSON.stringify(b.transcript);
     if (Array.isArray(b.broll)) data.brollJson = JSON.stringify(b.broll);
+    if (b.mode !== undefined && typeof b.mode === 'string') data.mode = b.mode.slice(0, 40);
 
-    const updated = await prisma.videoStudioProject.update({ where: { id: existing.id }, data });
-    res.json({
-      ok: true,
-      project: {
-        ...updated,
-        transcript: safeJsonParse(updated.transcriptJson, []),
-        broll: safeJsonParse(updated.brollJson, []),
-      },
+    // Optimistic concurrency: reject stale writes from the other surface.
+    const currentVersion = videoContract.getStoredVersion(existing);
+    if (b.expectedVersion !== undefined && b.expectedVersion !== null && Number(b.expectedVersion) !== currentVersion) {
+      return res.status(409).json({
+        error: 'Version conflict',
+        currentVersion,
+        project: videoPipeline.hydrateVideoProject(existing, project.organizationId),
+      });
+    }
+
+    const surface = b.surface === 'desktop' ? 'desktop' : 'web';
+    const storedMeta = videoContract.getStoredVideoMeta(existing);
+    const liveLease = videoContract.normalizeEditLease(storedMeta.editLease);
+    if (liveLease && liveLease.surface !== surface && b.clientId !== liveLease.clientId && b.overrideLease !== true) {
+      return res.status(423).json({
+        error: 'This video is currently being edited in ' + (liveLease.surface === 'desktop' ? 'the Desktop NLE' : 'the web editor') + '.',
+        editLease: liveLease,
+        currentVersion,
+        project: videoPipeline.hydrateVideoProject(existing, project.organizationId),
+      });
+    }
+
+    const extPatch = {};
+    for (const key of ['pipelineStatus', 'campaignId', 'templateId', 'settings', 'mediaRefs', 'nleTimelineRef', 'scheduledAt', 'publishedAt', 'renderTarget', 'setupMode']) {
+      if (b[key] !== undefined) extPatch[key] = b[key];
+    }
+    if (b.pipeline && typeof b.pipeline === 'object') Object.assign(extPatch, b.pipeline);
+    if (b.aspectRatio !== undefined && extPatch.settings === undefined) extPatch.settings = { aspectRatio: String(b.aspectRatio) };
+    extPatch.lastEditedBySurface = surface;
+    let nextStatus = existing.status;
+    if (extPatch.pipelineStatus !== undefined) {
+      const ps = videoContract.normalizePipelineStatus(extPatch.pipelineStatus, existing.status);
+      nextStatus = videoContract.legacyStatusForPipeline(ps, existing.status);
+      if (ps === 'scheduled' && extPatch.scheduledAt === undefined && !storedMeta.scheduledAt) extPatch.scheduledAt = new Date().toISOString();
+      if (ps === 'published' && extPatch.publishedAt === undefined && !storedMeta.publishedAt) extPatch.publishedAt = new Date().toISOString();
+    }
+    if (b.status !== undefined && ['draft', 'rendering', 'ready'].includes(b.status)) nextStatus = b.status;
+    const mergedMeta = videoContract.mergeProjectMetadata(existing.metadataJson, extPatch, { bumpVersion: true, legacyStatus: nextStatus });
+    if (b.metadata && typeof b.metadata === 'object') {
+      for (const [k, v] of Object.entries(b.metadata)) {
+        if (k !== videoContract.VIDEO_META_KEY) mergedMeta[k] = v;
+      }
+    }
+    data.metadataJson = JSON.stringify(mergedMeta);
+    if (nextStatus !== existing.status) data.status = nextStatus;
+
+    // Compare-and-swap on metadataJson so two simultaneous saves cannot both win.
+    const swapped = await prisma.videoStudioProject.updateMany({
+      where: { id: existing.id, projectId: project.id, metadataJson: existing.metadataJson },
+      data,
     });
+    if (swapped.count !== 1) {
+      const latest = await prisma.videoStudioProject.findFirst({ where: { id: existing.id, projectId: project.id } });
+      return res.status(409).json({
+        error: 'Version conflict',
+        currentVersion: latest ? videoContract.getStoredVersion(latest) : currentVersion,
+        project: latest ? videoPipeline.hydrateVideoProject(latest, project.organizationId) : null,
+      });
+    }
+    const updated = await prisma.videoStudioProject.findFirst({ where: { id: existing.id, projectId: project.id } });
+    res.json({ ok: true, project: videoPipeline.hydrateVideoProject(updated, project.organizationId) });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -519,6 +578,8 @@ router.post('/video/projects/:id/render', async (req, res) => {
   }
 });
 
+videoPipeline.setCompleteLabRender(labSteps.completeLabRender);
+router.use(videoPipeline);
 router.use(labSteps);
 
 router.post('/video/url-to-ad', async (req, res) => {

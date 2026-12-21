@@ -10,6 +10,7 @@ import { PageShell } from '@/components/PageShell';
 import { InvokePanel } from '@/components/InvokePanel';
 import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { StudioHomeSection } from '@/components/dashboard/StudioHomeSection';
+import StudioAnalyticsBand from '@/components/dashboard/StudioAnalyticsBand';
 import { BarChart, DataPanel, RingChart, SparkRow, platformBreakdown } from '@/components/DashboardViz';
 import { useIntelligence } from '@/hooks/useIntelligence';
 import { FetchProfileFilters } from '@/lib/fetchProfiles';
@@ -604,6 +605,8 @@ function DashboardPageInner() {
       />
 
       <StudioHomeSection campaignName={campaign.brandName} />
+
+      <StudioAnalyticsBand />
 
       {/* Imperial Unified Suite Quick-Launch Strip */}
       <div className="rounded-2xl border border-sky-500/30 bg-[#071124]/95 p-4 shadow-xl" style={{ marginBottom: 16 }}>

@@ -9,6 +9,8 @@ import { ToolRail } from './components/ToolRail';
 import { TopBar } from './components/TopBar';
 import type { MediaSourceElementMap } from './engine/compositor';
 import { useEditorStore } from './store/editorStore';
+import { parseCaptions } from './engine/captionParser';
+import type { SourceAsset, StudioProject } from './types/project';
 
 export const App: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -71,6 +73,159 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+
+  // Cloud Videos handoff: the Video Studio host page posts hydrated local media paths, captions and settings.
+  useEffect(() => {
+    if (!window.parent || window.parent === window) return;
+    const onMessage = async (ev: MessageEvent) => {
+      if (ev.source !== window.parent) return;
+      const d = ev.data as {
+        __si?: string;
+        id?: number;
+        payload?: {
+          projectId?: string;
+          title?: string;
+          aspectRatio?: string;
+          media?: Array<{ path: string; kind?: SourceAsset['kind']; name?: string; placeOnTimeline?: boolean }>;
+          subtitleText?: string | null;
+          transcript?: Array<{ word: string; start: number; end: number; deleted?: boolean }>;
+          captionColor?: string;
+        };
+      } | null;
+      if (d && d.__si === 've-cloud-snapshot') {
+        // Web host asks for the current timeline so it can be saved to the cloud project.
+        try {
+          const proj = useEditorStore.getState().project;
+          window.parent.postMessage({ __si: 've-cloud-snapshot-result', id: d.id, ok: true, project: proj }, '*');
+        } catch (err) {
+          window.parent.postMessage({ __si: 've-cloud-snapshot-result', id: d.id, ok: false, error: (err as Error).message }, '*');
+        }
+        return;
+      }
+      if (d && (d as { __si?: string }).__si === 've-cloud-restore') {
+        const rd = d as unknown as { id?: number; payload?: { project?: StudioProject; media?: Array<{ path: string; kind?: string; name?: string }>; title?: string } };
+        const rp = rd.payload;
+        const replyRestore = (ok: boolean, detail: Record<string, unknown>) => {
+          try { window.parent.postMessage({ __si: 've-cloud-loaded', id: rd.id, ok, ...detail }, '*'); } catch { /* host gone */ }
+        };
+        try {
+          const saved = rp && rp.project;
+          if (!saved || !Array.isArray(saved.assets) || !Array.isArray(saved.clips) || !Array.isArray(saved.tracks)) {
+            throw new Error('Saved timeline is not a valid editor project');
+          }
+          const restored: StudioProject = JSON.parse(JSON.stringify(saved));
+          const pool = (rp && rp.media) || [];
+          const missing: string[] = [];
+          let remapped = 0;
+          const isDurable = (u: string) => /^(https?:|\/)/i.test(u);
+          for (const a of restored.assets) {
+            if (!a || typeof a.path !== 'string') continue;
+            a.proxyPath = undefined;
+            if (isDurable(a.path)) continue;
+            const wantAudio = a.kind === 'audio';
+            const wantImage = a.kind === 'image';
+            const match =
+              pool.find((m) => m && m.name && m.name === a.name) ||
+              pool.find((m) => m && (wantAudio ? m.kind === 'audio' : wantImage ? m.kind === 'image' : m.kind !== 'audio' && m.kind !== 'image'));
+            if (match && match.path) {
+              a.path = match.path;
+              remapped += 1;
+            } else {
+              missing.push(a.name || a.id);
+            }
+          }
+          if (rp && rp.title) restored.title = rp.title;
+          useEditorStore.getState().loadProject(restored, 'Restored saved timeline');
+          if (missing.length) {
+            useEditorStore.getState().setStatusMessage(
+              'Restored saved timeline — re-import ' + missing.length + ' local file(s): ' + missing.slice(0, 3).join(', '),
+            );
+          }
+          replyRestore(true, { restored: true, remapped, missing });
+        } catch (err) {
+          replyRestore(false, { error: (err as Error).message });
+        }
+        return;
+      }
+      if (!d || d.__si !== 've-cloud-load' || !d.payload) return;
+      const p = d.payload;
+      const reply = (ok: boolean, detail: Record<string, unknown>) => {
+        try { window.parent.postMessage({ __si: 've-cloud-loaded', id: d.id, ok, ...detail }, '*'); } catch { /* host gone */ }
+      };
+      const api = window.imperialEditor;
+      const st = useEditorStore.getState();
+      try {
+        st.newProject();
+        const ratio = p.aspectRatio === '16:9' ? [1920, 1080] : p.aspectRatio === '1:1' ? [1080, 1080] : [1080, 1920];
+        st.updateProjectMeta({ title: p.title || 'Cloud Video', width: ratio[0], height: ratio[1] });
+        let imported = 0;
+        const errors: string[] = [];
+        for (const m of p.media || []) {
+          if (!m || typeof m.path !== 'string' || !m.path) continue;
+          try {
+            const info = api?.probeMedia ? await api.probeMedia(m.path) : null;
+            let kind: SourceAsset['kind'] = m.kind || 'video';
+            if (!m.kind && info && !info.hasVideo && info.hasAudio) kind = 'audio';
+            const id = `asset_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            useEditorStore.getState().addAsset({
+              id,
+              name: m.name || info?.name || m.path.split(/[\\/]/).pop() || 'Cloud media',
+              kind,
+              path: m.path,
+              width: info?.width || ratio[0],
+              height: info?.height || ratio[1],
+              duration: kind === 'image' ? 5 : info?.duration || 5,
+              fps: info?.fps || 30,
+              sampleRate: info?.sampleRate,
+              channels: info?.channels,
+            });
+            if (m.placeOnTimeline !== false) useEditorStore.getState().addClipFromAsset(id);
+            imported += 1;
+          } catch (err) {
+            errors.push(`${m.name || m.path}: ${(err as Error).message}`);
+          }
+        }
+        let captionCount = 0;
+        if (p.subtitleText && p.subtitleText.trim()) {
+          const cues = parseCaptions(p.subtitleText);
+          if (cues.length) {
+            useEditorStore.getState().setCaptions(cues);
+            captionCount = cues.length;
+          }
+        } else if (Array.isArray(p.transcript) && p.transcript.length) {
+          const words = p.transcript.filter((w) => w && !w.deleted && typeof w.start === 'number');
+          const cues = [];
+          for (let i = 0; i < words.length; i += 5) {
+            const chunk = words.slice(i, i + 5);
+            cues.push({
+              id: `cue_${i}`,
+              start: chunk[0].start,
+              end: chunk[chunk.length - 1].end,
+              text: chunk.map((w) => w.word).join(' '),
+              words: chunk.map((w) => ({ word: w.word, start: w.start, end: w.end })),
+            });
+          }
+          if (cues.length) {
+            useEditorStore.getState().setCaptions(cues);
+            captionCount = cues.length;
+          }
+        }
+        if (p.captionColor && /^#[0-9a-f]{6}$/i.test(p.captionColor)) {
+          useEditorStore.getState().updateCaptionSettings({ textColor: p.captionColor });
+        }
+        useEditorStore.getState().setStatusMessage(
+          `Loaded cloud video "${p.title || p.projectId || ''}" — ${imported} media file(s), ${captionCount} caption cue(s)`,
+        );
+        reply(true, { imported, captionCount, errors });
+      } catch (err) {
+        reply(false, { error: (err as Error).message });
+      }
+    };
+    window.addEventListener('message', onMessage);
+    try { window.parent.postMessage({ __si: 've-cloud-ready' }, '*'); } catch { /* ignore */ }
+    return () => window.removeEventListener('message', onMessage);
   }, []);
 
   const handleExportFramePng = async () => {

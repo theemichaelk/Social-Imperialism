@@ -34,6 +34,66 @@ if (process.defaultApp) {
   app.setAsDefaultProtocolClient('social-imperialism');
 }
 
+// Video Studio deep links from the web app: socialimperialism://video-studio?projectId=<id>&orgId=<id>&campaignId=<id>
+if (process.defaultApp) {
+  if (process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient('socialimperialism', process.execPath, [path.resolve(process.argv[1])]);
+  }
+} else {
+  app.setAsDefaultProtocolClient('socialimperialism');
+}
+
+let pendingStudioDeepLink = null;
+let studioDeepLinkLoadedPage = false;
+
+function studioDeepLinkFromArgv(argv) {
+  const list = Array.isArray(argv) ? argv : [];
+  return list.find((arg) => typeof arg === 'string' && /^socialimperialism:/i.test(arg.trim())) || null;
+}
+
+/** Validate with the shared strict allow-list parser, then open Video Studio and notify the renderer. */
+function handleStudioDeepLink(rawUrl) {
+  let parsed;
+  try {
+    const { loadCoreModule } = require('./coreRequire');
+    parsed = loadCoreModule('videoProjectContract').parseStudioDeepLink(String(rawUrl || ''));
+  } catch (err) {
+    parsed = { ok: false, error: 'Deep-link validator unavailable: ' + err.message };
+  }
+  if (!parsed || !parsed.ok) {
+    console.warn('[video-studio] Rejected deep link:', parsed && parsed.error);
+    return { ok: false, error: (parsed && parsed.error) || 'Invalid deep link' };
+  }
+  const payload = {
+    projectId: parsed.projectId,
+    orgId: parsed.orgId || null,
+    campaignId: parsed.campaignId || null,
+    surface: parsed.surface || null,
+    receivedAt: new Date().toISOString(),
+  };
+  pendingStudioDeepLink = payload;
+  const deliver = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    const current = mainWindow.webContents.getURL() || '';
+    let signedIn = false;
+    try { signedIn = !!getSaasSession(); } catch { signedIn = false; }
+    // Never skip the login screen: when signed out the link stays pending until Video Studio is opened.
+    if (!/video-studio\.html/i.test(current) && signedIn) {
+      studioDeepLinkLoadedPage = true;
+      mainWindow.loadFile('video-studio.html');
+      // The page pulls the pending link via siVideoStudio:pendingDeepLink once it mounts.
+    } else {
+      mainWindow.webContents.send('siVideoStudio:onDeepLink', payload);
+    }
+  };
+  if (app.isReady()) deliver();
+  else app.whenReady().then(deliver);
+  return { ok: true, ...payload };
+}
+
 const dataPath = app.getPath('userData');
 if (!fs.existsSync(dataPath)) {
   fs.mkdirSync(dataPath, { recursive: true });
@@ -3357,6 +3417,8 @@ app.on('open-url', (event, url) => {
   event.preventDefault();
   if (url.startsWith('social-imperialism://')) {
     handleProtocolRedirect(url);
+  } else if (/^socialimperialism:/i.test(url)) {
+    handleStudioDeepLink(url);
   }
 });
 
@@ -3367,6 +3429,8 @@ if (!gotTheLock) {
   app.on('second-instance', (event, commandLine) => {
     const url = commandLine.find(arg => arg.startsWith('social-imperialism://'));
     if (url) handleProtocolRedirect(url);
+    const studioUrl = studioDeepLinkFromArgv(commandLine);
+    if (studioUrl) handleStudioDeepLink(studioUrl);
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
@@ -3473,10 +3537,68 @@ registerParityHandlers({
 
 // Imperial Video Editor — screen recorder, multi-track editor and exporter (Video Studio page).
 const { registerVideoEditorHandlers } = require('./services/videoEditorIpc');
-registerVideoEditorHandlers({ store, handlers: desktopIpcHandlers });
+const { createVideoStudioSync } = require('./services/videoStudioSync');
+const videoStudioSync = createVideoStudioSync({
+  store,
+  userDataDir: dataPath,
+  checkEngine: () => require('./services/videoEditor/mediaTools').checkEngine(),
+});
+try {
+  const { registerStudioFlowHandlers } = require('./services/studioFlowIpc');
+  registerStudioFlowHandlers({ store });
+} catch (err) {
+  console.warn('[studioFlowIpc] registration skipped:', err && err.message);
+}
+videoStudioSync.takePendingDeepLink = () => {
+  const link = pendingStudioDeepLink;
+  pendingStudioDeepLink = null;
+  return link;
+};
+
+registerVideoEditorHandlers({
+  store,
+  handlers: desktopIpcHandlers,
+  videoStudioSync,
+  getMainWindow: () => mainWindow,
+});
 
 const { registerLabStepsHandlers } = require('./services/labStepsIpc');
-registerLabStepsHandlers();
+registerLabStepsHandlers({ sync: videoStudioSync });
+
+// Cold-start deep link (Windows/Linux pass the URL on the command line).
+{
+  const studioUrl = studioDeepLinkFromArgv(process.argv);
+  if (studioUrl) handleStudioDeepLink(studioUrl);
+}
+
+// Desktop Render Worker: heartbeat every 30s while signed in; poll + claim queued desktop renders when enabled.
+const VIDEO_STUDIO_WORKER_INTERVAL_MS = 30 * 1000;
+let videoStudioWorkerBusy = false;
+async function tickVideoStudioWorker() {
+  if (videoStudioWorkerBusy) return;
+  videoStudioWorkerBusy = true;
+  try {
+    if (!videoStudioSync.isSignedIn()) return;
+    const st = videoStudioSync.workerState();
+    if (st.enabled) {
+      await videoStudioSync.sendWorkerHeartbeat(store, { workerId: videoStudioSync.workerId() });
+      const claimed = await videoStudioSync.pollAndClaimDesktopJobs(store, videoStudioSync.workerId());
+      if (claimed && claimed.newlyClaimed && claimed.newlyClaimed.length && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('siVideoStudio:workerJobs', claimed.newlyClaimed);
+      }
+    }
+    if (videoStudioSync.queueSummary().pending > 0) await videoStudioSync.processUploadQueue();
+  } catch (err) {
+    console.warn('[video-studio] worker tick failed:', err.message);
+  } finally {
+    videoStudioWorkerBusy = false;
+  }
+}
+app.whenReady().then(() => {
+  const timer = setInterval(tickVideoStudioWorker, VIDEO_STUDIO_WORKER_INTERVAL_MS);
+  if (timer.unref) timer.unref();
+  setTimeout(tickVideoStudioWorker, 8000);
+});
 
 app.on('before-quit', () => {
   try { require('./services/desktopIsolationBridge').stopAllSidecars(); } catch { /* ignore */ }

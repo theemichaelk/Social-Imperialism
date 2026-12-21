@@ -63,6 +63,21 @@ async function processStripeEvent(event) {
   switch (type) {
     case 'checkout.session.completed': {
       if (obj.mode !== 'subscription') {
+        const metaTopup = obj.metadata || {};
+        if (metaTopup.kind === 'credit_topup' && obj.payment_status === 'paid' && metaTopup.org_id) {
+          const creditLedger = require('@si/core/src/creditLedgerEngine');
+          const pack = creditLedger.TOPUP_PACKS.find((p) => p.id === metaTopup.pack_id);
+          if (!pack) return { handled: true, type, skipped: 'unknown_credit_pack' };
+          const added = await creditLedger.addCredits({
+            organizationId: String(metaTopup.org_id),
+            amount: pack.credits,
+            reason: 'topup_stripe',
+            feature: 'credits',
+            referenceId: obj.id,
+            idempotencyKey: 'stripe_topup:' + obj.id,
+          });
+          return { handled: true, type, creditTopup: true, credited: !added.replayed, balance: added.balance };
+        }
         return { handled: true, type, skipped: 'non_subscription_checkout' };
       }
       const email = String(obj.customer_details?.email || obj.customer_email || obj.metadata?.billing_email || '').trim().toLowerCase();

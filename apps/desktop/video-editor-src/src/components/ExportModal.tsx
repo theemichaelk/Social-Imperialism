@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Download, FolderOpen, Layers, X } from 'lucide-react';
 import { renderProjectAudioToWav } from '../engine/audioEngine';
 import { renderFrame, type MediaSourceElementMap } from '../engine/compositor';
+import { isWebHosted } from '../bridge/imperialBridge';
 import { useEditorStore } from '../store/editorStore';
 import type { ExportFormat, ExportSettings } from '../types/project';
 
@@ -28,6 +29,34 @@ async function seekVideo(vid: HTMLVideoElement, targetTime: number): Promise<voi
 
 const isAudioOnly = (f: ExportFormat) => f === 'm4a' || f === 'mp3' || f === 'wav';
 
+type EngineState = { available: boolean; version: string; mode?: string };
+
+const WEB_EXPORT_EXT: Partial<Record<ExportFormat, string>> = { mp4: 'mp4', webm: 'webm', wav: 'wav', m4a: 'm4a', mp3: 'mp3' };
+
+function pickRecorderMime(format: ExportFormat): string {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates =
+    format === 'mp4'
+      ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+      : format === 'm4a' || format === 'mp3'
+        ? ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
+        : ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+}
+
+function triggerDownload(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, Math.max(0, ms)));
+
 export const ExportModal: React.FC<ExportModalProps> = ({ mediaMapRef }) => {
   const show = useEditorStore((s) => s.showExportModal);
   const setShow = useEditorStore((s) => s.setShowExportModal);
@@ -46,7 +75,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ mediaMapRef }) => {
   const [burnCaptions, setBurnCaptions] = useState(true);
   const [normalizeLoudness, setNormalizeLoudness] = useState(project.normalizeLoudness);
   const [sendToLibrary, setSendToLibrary] = useState(true);
-  const [engine, setEngine] = useState<{ available: boolean; version: string } | null>(null);
+  const [engine, setEngine] = useState<EngineState | null>(null);
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [log, setLog] = useState('');
@@ -58,13 +87,191 @@ export const ExportModal: React.FC<ExportModalProps> = ({ mediaMapRef }) => {
     if (!show) return;
     setResolution(`${project.width}x${project.height}`);
     setFps(project.fps);
-    window.imperialEditor?.checkEngine?.().then(setEngine).catch(() => setEngine({ available: false, version: '' }));
+    window.imperialEditor?.checkEngine?.().then(setEngine).catch(() => setEngine(isWebHosted() ? { available: true, version: 'Browser export', mode: 'web' } : { available: false, version: '' }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [show]);
 
   if (!show) return null;
 
+
+  /**
+   * Browser export (Web /video-studio embed): renders the timeline in real time onto a canvas,
+   * captures it with MediaRecorder together with the offline-mixed audio, and downloads the result.
+   * The finished file is also handed to the host page so it can be attached to a cloud video project.
+   */
+  const runWebExport = async (settings: ExportSettings, jobIdForQueue?: string) => {
+    const api = window.imperialEditor;
+    const audioOnly = isAudioOnly(settings.format);
+    if (settings.format === 'gif') {
+      throw new Error('Animated GIF export needs the desktop app. Choose WebM or MP4 for browser export.');
+    }
+    if (!audioOnly && (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream)) {
+      throw new Error('This browser cannot record video exports. Use the desktop app for exports.');
+    }
+    cancelRef.current = false;
+    const duration = Math.max(0.1, getProjectDuration());
+    setProgress(0);
+    setLog('Mixing multi-track audio...');
+    const audioWav = await renderProjectAudioToWav(project, duration, (a) => (api ? api.getFileUrl(a.path) : a.path));
+
+    let blob: Blob;
+    let ext = WEB_EXPORT_EXT[settings.format] || 'webm';
+
+    if (settings.format === 'wav') {
+      if (!audioWav) throw new Error('No audio to export');
+      blob = new Blob([audioWav], { type: 'audio/wav' });
+      ext = 'wav';
+    } else {
+      const mime = pickRecorderMime(settings.format);
+      if (!mime) throw new Error('This browser cannot record this export format. Use the desktop app for exports.');
+      const audioCtx = new AudioContext();
+      const dest = audioCtx.createMediaStreamDestination();
+      let source: AudioBufferSourceNode | null = null;
+      if (audioWav) {
+        const decoded = await audioCtx.decodeAudioData(audioWav.slice(0));
+        source = audioCtx.createBufferSource();
+        source.buffer = decoded;
+        source.connect(dest);
+      }
+      if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => undefined);
+
+      let out: HTMLCanvasElement | null = null;
+      const tracks: MediaStreamTrack[] = [];
+      let stage: HTMLCanvasElement | null = null;
+      let sctx: CanvasRenderingContext2D | null = null;
+      let octx: CanvasRenderingContext2D | null = null;
+      let needsScale = false;
+      let fit = 1;
+      let videoTrack: (MediaStreamTrack & { requestFrame?: () => void }) | null = null;
+      if (!audioOnly) {
+        stage = document.createElement('canvas');
+        stage.width = project.width;
+        stage.height = project.height;
+        sctx = stage.getContext('2d', { willReadFrequently: true })!;
+        needsScale = settings.width !== project.width || settings.height !== project.height;
+        out = needsScale ? document.createElement('canvas') : stage;
+        if (needsScale) {
+          out.width = settings.width;
+          out.height = settings.height;
+        }
+        octx = out.getContext('2d', { willReadFrequently: true })!;
+        fit = Math.min(settings.width / project.width, settings.height / project.height);
+        videoTrack = out.captureStream(0).getVideoTracks()[0] as MediaStreamTrack & { requestFrame?: () => void };
+        if (videoTrack) tracks.push(videoTrack);
+      }
+      tracks.push(...dest.stream.getAudioTracks());
+      const stream = new MediaStream(tracks);
+      const rec = new MediaRecorder(stream, {
+        mimeType: mime,
+        videoBitsPerSecond: Math.max(1_000_000, Math.round(12_000_000 * Math.pow(2, (20 - settings.crf) / 6))),
+        audioBitsPerSecond: (settings.audioBitrateKbps || 192) * 1000,
+      });
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      const stopped = new Promise<void>((resolve) => {
+        rec.onstop = () => resolve();
+      });
+
+      const fps = Math.max(1, settings.fps || 30);
+      const drawAt = async (t: number) => {
+        if (!stage || !sctx || !octx || !out) return;
+        for (const clip of project.clips) {
+          if (!clip.sourceId) continue;
+          if (t >= clip.start && t <= clip.start + clip.duration) {
+            const vid = mediaMapRef.current.videos.get(clip.sourceId);
+            if (vid && vid.readyState >= 1) {
+              const localT = clip.freezeAt !== undefined ? Math.min(t - clip.start, clip.freezeAt) : t - clip.start;
+              await seekVideo(vid, clip.mediaStart + localT * clip.speed);
+            }
+          }
+        }
+        renderFrame(sctx, project, t, mediaMapRef.current, { burnCaptions: settings.burnCaptions, showGuides: false });
+        if (needsScale) {
+          const dw = project.width * fit;
+          const dh = project.height * fit;
+          octx.fillStyle = project.backgroundColor;
+          octx.fillRect(0, 0, settings.width, settings.height);
+          octx.imageSmoothingEnabled = true;
+          octx.imageSmoothingQuality = 'high';
+          octx.drawImage(stage, (settings.width - dw) / 2, (settings.height - dh) / 2, dw, dh);
+        }
+        if (videoTrack && typeof videoTrack.requestFrame === 'function') videoTrack.requestFrame();
+      };
+
+      try {
+        await drawAt(0);
+        rec.start(250);
+        source?.start();
+        const startedAt = performance.now();
+        setLog('Recording browser export in real time...');
+        if (audioOnly) {
+          while (!cancelRef.current) {
+            const elapsed = (performance.now() - startedAt) / 1000;
+            const pct = Math.min(99, Math.round((elapsed / duration) * 100));
+            setProgress(pct);
+            if (jobIdForQueue) updateBatchJob(jobIdForQueue, { progress: pct });
+            if (elapsed >= duration) break;
+            await sleep(200);
+          }
+        } else {
+          const totalFrames = Math.max(1, Math.ceil(duration * fps));
+          for (let f = 0; f < totalFrames; f++) {
+            if (cancelRef.current) break;
+            const target = startedAt + (f / fps) * 1000;
+            await sleep(target - performance.now());
+            if (cancelRef.current) break;
+            await drawAt(f / fps);
+            const pct = Math.round(((f + 1) / totalFrames) * 100);
+            setProgress(pct);
+            if (jobIdForQueue) updateBatchJob(jobIdForQueue, { progress: pct });
+            if (f % 10 === 0) setLog('Recording frame ' + (f + 1) + ' / ' + totalFrames + ' (' + pct + '%)');
+          }
+        }
+      } finally {
+        if (rec.state !== 'inactive') rec.stop();
+        await stopped;
+        try { source?.stop(); } catch { /* not started */ }
+        stream.getTracks().forEach((t) => t.stop());
+        await audioCtx.close().catch(() => undefined);
+      }
+      if (cancelRef.current) throw new Error('Export cancelled');
+      blob = new Blob(chunks, { type: mime.split(';')[0] });
+      if (/webm/.test(mime)) ext = 'webm';
+      else if (mime.startsWith('video/mp4')) ext = 'mp4';
+      else if (mime.startsWith('audio/mp4')) ext = 'm4a';
+    }
+
+    if (!blob.size) throw new Error('Browser export produced an empty file');
+    const base = (settings.outputPath || project.title || 'export').split(/[\\/]/).pop() || 'export';
+    const name = base.replace(/\.[a-z0-9]{2,5}$/i, '') + '.' + ext;
+    triggerDownload(blob, name);
+    try {
+      window.parent?.postMessage({ __si: 've-web-export', name, mime: blob.type, blob }, '*');
+    } catch { /* host gone */ }
+    setProgress(100);
+    setLastOutput(null);
+    const note = settings.format === 'mp4' && ext !== 'mp4' ? ' (this browser records WebM instead of MP4)' : '';
+    setLog('Export complete: downloaded ' + name + note + ' (' + (blob.size / (1024 * 1024)).toFixed(2) + ' MB)');
+    setStatusMessage('Exported ' + name);
+
+    if (sendToLibrary && api?.saveToLibrary) {
+      try {
+        const type = audioOnly ? 'audio' : 'video';
+        await api.saveToLibrary({ name, url: URL.createObjectURL(blob), type, tags: ['video-editor', 'export', ext] });
+        setLog((l) => l + ' · added to Content Library');
+      } catch (libErr) {
+        setLog((l) => l + ' · (could not add to Content Library: ' + (libErr as Error).message + ')');
+      }
+    }
+  };
+
   const runSingleExport = async (settings: ExportSettings, jobIdForQueue?: string) => {
+    if (engine?.mode === 'web' || (!engine && isWebHosted())) {
+      await runWebExport(settings, jobIdForQueue);
+      return;
+    }
     const api = window.imperialEditor;
     if (!api?.startExportSession) {
       setLog('Export requires the Social Imperialism desktop app.');
@@ -254,7 +461,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({ mediaMapRef }) => {
               }`}
             >
               {engine.available
-                ? `Video engine ready${engine.version ? ` · ${engine.version}` : ''}`
+                ? engine.mode === 'web'
+                  ? 'Browser export ready' + (engine.version ? ' - ' + engine.version : '') + ' - runs in real time'
+                  : `Video engine ready${engine.version ? ` · ${engine.version}` : ''}`
                 : 'Video engine not found — reinstall the app or check your media engine configuration'}
             </div>
           )}

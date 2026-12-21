@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "electron .",
-    "build:video-editor": "node -e \"const {execFileSync}=require('child_process');const p=require('path');const d=p.join(__dirname,'video-editor-src');execFileSync(process.execPath,[p.join(d,'node_modules','vite','bin','vite.js'),'build'],{cwd:d,stdio:'inherit'});\"",
+    "build:video-editor": "node -e \"const {execFileSync}=require('child_process');const p=require('path');const d=p.join(process.cwd(),'video-editor-src');execFileSync(process.execPath,[p.join(d,'node_modules','vite','bin','vite.js'),'build'],{cwd:d,stdio:'inherit'});execFileSync(process.execPath,[p.join(process.cwd(),'scripts','sync-video-editor-web.js')],{stdio:'inherit'});\"",
     "test:video-editor": "node _test-video-editor.js",
     "test:video-editor:e2e": "electron _e2e-video-editor.js",
     "prebuild": "node scripts/verify-packaged-core.js",

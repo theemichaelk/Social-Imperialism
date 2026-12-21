@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { PageShell } from '@/components/PageShell';
 import ImperialPlannerSuite from '@/components/suite/ImperialPlannerSuite';
 import ApprovalWorkflowPanel from '@/components/suite/ApprovalWorkflowPanel';
+import CalendarStudioFlowPanel from '@/components/suite/CalendarStudioFlowPanel';
 
 export default function CalendarPage() {
   const [tab, setTab] = useState<'planner' | 'approvals'>('planner');
@@ -44,7 +45,12 @@ export default function CalendarPage() {
         </button>
       </div>
 
-      {tab === 'planner' ? <ImperialPlannerSuite /> : <ApprovalWorkflowPanel />}
+      {tab === 'planner' ? (
+        <>
+          <ImperialPlannerSuite />
+          <CalendarStudioFlowPanel />
+        </>
+      ) : <ApprovalWorkflowPanel />}
     </div>
   );
 }

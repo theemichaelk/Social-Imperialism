@@ -22,6 +22,23 @@ import {
 } from '@/lib/smartTabs';
 import { THEE_MICHAEL } from '@/lib/sovereignThreatCapture';
 
+const ImperialCliPanel = dynamic(
+  () => import('@/components/settings/ImperialCliPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening Imperial Studio CLI…" /> },
+);
+const CreditsBillingPanel = dynamic(
+  () => import('@/components/settings/CreditsBillingPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening credits…" /> },
+);
+const StudioDefaultsPanel = dynamic(
+  () => import('@/components/settings/StudioDefaultsPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening studio defaults…" /> },
+);
+const CreditsBadge = dynamic(
+  () => import('@/components/settings/CreditsBillingPanel').then((m) => m.CreditsBadge),
+  { ssr: false },
+);
+
 function PanelSlot({ label }: { label: string }) {
   return (
     <div role="status" aria-live="polite" style={{ minHeight: 72, display: 'grid', placeItems: 'center' }}>
@@ -352,6 +369,7 @@ function SettingsContent() {
         title="Settings"
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <CreditsBadge />
             <CampaignSwitcher onSwitch={() => refresh()} />
             <button className="btn" onClick={() => refresh()} disabled={loading}>Refresh</button>
           </div>
@@ -566,6 +584,24 @@ function SettingsContent() {
               setMsg('Payment gateways tested');
             }}>Test Payment Connections</button>
           </DataPanel>
+        </div>
+      )}
+
+      {tab === 'billing' && (
+        <div style={{ marginTop: 16 }}>
+          <CreditsBillingPanel />
+        </div>
+      )}
+
+      {tab === 'cli' && (
+        <div style={{ marginTop: 16 }}>
+          <ImperialCliPanel />
+        </div>
+      )}
+
+      {tab === 'studio' && (
+        <div style={{ marginTop: 16 }}>
+          <StudioDefaultsPanel />
         </div>
       )}
 

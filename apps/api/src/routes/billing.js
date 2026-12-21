@@ -381,5 +381,166 @@ router.post('/portal', requireAuth, async (req, res) => {
   }
 });
 
+
+// ---------------------------------------------------------------------------
+// Credits: org-scoped balance, ledger, usage breakdown, Stripe top-up packs
+// ---------------------------------------------------------------------------
+const creditLedger = require('@si/core/src/creditLedgerEngine');
+
+async function resolveBillingOrgId(req) {
+  const u = req.user || {};
+  if (u.orgId) return u.orgId;
+  if (u.organizationId) return u.organizationId;
+  if (u.userId) {
+    const m = await prisma.organizationMember.findFirst({ where: { userId: u.userId }, orderBy: { createdAt: 'asc' } });
+    if (m && m.organizationId) return m.organizationId;
+  }
+  return null;
+}
+
+async function requireBillingOrg(req, res) {
+  const orgId = await resolveBillingOrgId(req);
+  if (!orgId) {
+    res.status(403).json({ error: 'No organization is linked to this account.' });
+    return null;
+  }
+  return orgId;
+}
+
+function rangeStart(range) {
+  const days = { '7d': 7, '30d': 30, '90d': 90 }[String(range || '30d')] || 30;
+  return new Date(Date.now() - days * 86400000);
+}
+
+router.get('/credits', requireAuth, async (req, res) => {
+  try {
+    const orgId = await requireBillingOrg(req, res);
+    if (!orgId) return;
+    const bal = await creditLedger.getBalance(orgId);
+    res.json({
+      ok: true,
+      balance: bal.balance,
+      plan: bal.plan,
+      ledgerAvailable: bal.available,
+      costs: creditLedger.FEATURE_CREDIT_COSTS,
+      topupPacks: creditLedger.TOPUP_PACKS,
+    });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || 'Could not load credits' });
+  }
+});
+
+router.get('/credits/ledger', requireAuth, async (req, res) => {
+  try {
+    const orgId = await requireBillingOrg(req, res);
+    if (!orgId) return;
+    const out = await creditLedger.listLedger(orgId, {
+      limit: req.query.limit,
+      cursor: req.query.cursor,
+      feature: req.query.feature,
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || 'Could not load credit ledger' });
+  }
+});
+
+router.get('/usage-breakdown', requireAuth, async (req, res) => {
+  try {
+    const orgId = await requireBillingOrg(req, res);
+    if (!orgId) return;
+    const since = rangeStart(req.query.range);
+    const breakdown = await creditLedger.usageBreakdown(orgId, { since });
+    let liveData = [];
+    try {
+      liveData = await prisma.liveDataUsageRecord.findMany({ where: { organizationId: orgId, createdAt: { gte: since } }, take: 5000 });
+    } catch { liveData = []; }
+    const live = { calls: liveData.length, ownKeyCalls: 0, costUsd: 0 };
+    for (const u of liveData) {
+      if (u.routingTier === 'OWN_KEY_FREE') live.ownKeyCalls += 1;
+      live.costUsd += (Number(u.costMicroUsd) || 0) / 1e6;
+    }
+    live.costUsd = Math.round(live.costUsd * 10000) / 10000;
+    res.json({ ok: true, since: since.toISOString(), ...breakdown, liveData: live });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message || 'Could not load usage breakdown' });
+  }
+});
+
+async function stripeForm(secretKey, method, path, data) {
+  const axios = require('axios');
+  const qs = require('querystring');
+  const out = await axios({
+    method,
+    url: 'https://api.stripe.com/v1' + path,
+    headers: { Authorization: 'Bearer ' + secretKey, 'Content-Type': 'application/x-www-form-urlencoded' },
+    data: method === 'GET' ? undefined : qs.stringify(data || {}),
+    timeout: 30000,
+  });
+  return out.data;
+}
+
+router.post('/credits/topup-checkout', requireAuth, async (req, res) => {
+  try {
+    const orgId = await requireBillingOrg(req, res);
+    if (!orgId) return;
+    const packId = String((req.body && req.body.packId) || '');
+    const pack = creditLedger.TOPUP_PACKS.find((p) => p.id === packId);
+    if (!pack) return res.status(400).json({ error: 'Unknown credit pack.' });
+    const cfg = await loadMerchantPaymentConfig();
+    if (!cfg.stripeSecretKey) {
+      return res.status(503).json({ error: 'Credit top-up checkout is not available yet. Contact support to add credits.' });
+    }
+    const payload = {
+      mode: 'payment',
+      'line_items[0][price_data][currency]': 'usd',
+      'line_items[0][price_data][product_data][name]': 'Social Imperialism — ' + pack.credits + ' credits',
+      'line_items[0][price_data][unit_amount]': String(Math.round(pack.priceUsd * 100)),
+      'line_items[0][quantity]': '1',
+      success_url: webBase() + '/settings?tab=billing&topup=success&session_id={CHECKOUT_SESSION_ID}',
+      cancel_url: webBase() + '/settings?tab=billing&topup=cancel',
+      'metadata[kind]': 'credit_topup',
+      'metadata[org_id]': orgId,
+      'metadata[pack_id]': pack.id,
+      'metadata[credits]': String(pack.credits),
+    };
+    if (req.user && req.user.email) payload.customer_email = req.user.email;
+    const created = await stripeForm(cfg.stripeSecretKey, 'POST', '/checkout/sessions', payload);
+    res.json({ ok: true, checkoutUrl: created.url, sessionId: created.id, pack });
+  } catch (e) {
+    res.status(500).json({ error: (e.response && e.response.data && e.response.data.error && e.response.data.error.message) || e.message });
+  }
+});
+
+/** Confirm a paid top-up checkout (idempotent by Stripe session id). */
+router.post('/credits/topup-confirm', requireAuth, async (req, res) => {
+  try {
+    const orgId = await requireBillingOrg(req, res);
+    if (!orgId) return;
+    const sessionId = String((req.body && req.body.sessionId) || '');
+    if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return res.status(400).json({ error: 'Invalid checkout session.' });
+    const cfg = await loadMerchantPaymentConfig();
+    if (!cfg.stripeSecretKey) return res.status(503).json({ error: 'Stripe is not configured.' });
+    const sess = await stripeForm(cfg.stripeSecretKey, 'GET', '/checkout/sessions/' + encodeURIComponent(sessionId));
+    const meta = sess.metadata || {};
+    if (meta.kind !== 'credit_topup' || meta.org_id !== orgId) return res.status(404).json({ error: 'Top-up session not found.' });
+    if (sess.payment_status !== 'paid') return res.status(402).json({ ok: false, paid: false, error: 'Payment not completed yet.' });
+    const pack = creditLedger.TOPUP_PACKS.find((p) => p.id === meta.pack_id);
+    const credits = pack ? pack.credits : 0;
+    if (!credits) return res.status(400).json({ error: 'Unknown credit pack.' });
+    const added = await creditLedger.addCredits({
+      organizationId: orgId,
+      amount: credits,
+      reason: 'topup_stripe',
+      feature: 'credits',
+      referenceId: sessionId,
+      idempotencyKey: 'stripe_topup:' + sessionId,
+    });
+    res.json({ ok: true, paid: true, credited: !added.replayed, balance: added.balance });
+  } catch (e) {
+    res.status(500).json({ error: (e.response && e.response.data && e.response.data.error && e.response.data.error.message) || e.message });
+  }
+});
+
 module.exports = router;
 module.exports.loadMerchantPaymentConfig = loadMerchantPaymentConfig;

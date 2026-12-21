@@ -5,6 +5,9 @@ import { useRouter } from 'next/navigation';
 import { studioFetch } from '@/lib/studioApi';
 import LabStepsPanel from '@/components/studio/LabStepsPanel';
 import { FormatStage } from '@/components/studio/FormatStage';
+import { VideoProjectEditorTools } from '@/components/studio/VideoProjectEditorTools';
+import type { PipelineVideoProject } from '@/components/studio/videoPipelineTypes';
+import { rememberVideoProjectForPublishing } from '@/lib/studioHandoff';
 
 interface TranscriptWord {
   id: string;
@@ -54,7 +57,23 @@ interface OutlierVideo {
   hook: string;
 }
 
-export default function ImperialVideoLabPanel() {
+export interface ImperialVideoLabPanelProps {
+  /** Open this video project directly (from the Videos Pipeline or ?projectId=). */
+  selectedProjectId?: string | null;
+  onProjectSaved?: (project: PipelineVideoProject) => void;
+  onOpenDesktopNle?: (project: PipelineVideoProject) => void;
+  onBackToPipeline?: () => void;
+  /** Hide the upgraded timeline/compliance tools (legacy embedding). */
+  showEditorTools?: boolean;
+}
+
+export default function ImperialVideoLabPanel({
+  selectedProjectId = null,
+  onProjectSaved,
+  onOpenDesktopNle,
+  onBackToPipeline,
+  showEditorTools = true,
+}: ImperialVideoLabPanelProps = {}) {
   const router = useRouter();
   const [tab, setTab] = useState<'editor' | 'avatar' | 'audiogram' | 'outliers'>('editor');
   const [projects, setProjects] = useState<VideoProject[]>([]);
@@ -80,6 +99,28 @@ export default function ImperialVideoLabPanel() {
   const [outlierQuery, setOutlierQuery] = useState('AI marketing');
   const [outlierMinViews, setOutlierMinViews] = useState('50000');
   const [outliers, setOutliers] = useState<OutlierVideo[]>([]);
+
+  const [toolsProjectId, setToolsProjectId] = useState<string | null>(selectedProjectId);
+  const [pickerProjects, setPickerProjects] = useState<VideoProject[]>([]);
+
+  useEffect(() => {
+    if (selectedProjectId) setToolsProjectId(selectedProjectId);
+  }, [selectedProjectId]);
+
+  useEffect(() => {
+    setPickerProjects(projects);
+  }, [projects]);
+
+  // When opened for a specific project, make it the active lab project.
+  useEffect(() => {
+    if (!toolsProjectId || !projects.length) return;
+    const match = projects.find((p) => p.id === toolsProjectId);
+    if (match && (!active || active.id !== match.id)) {
+      setActive(match);
+      setTab('editor');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toolsProjectId, projects]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -208,6 +249,9 @@ export default function ImperialVideoLabPanel() {
     } catch {
       /* ignore */
     }
+    // Link the Videos Pipeline project so a later real schedule/publish syncs the Kanban.
+    // The status itself is intentionally left unchanged by this handoff.
+    rememberVideoProjectForPublishing({ videoProjectId: active.id, renderedMediaUrl: active.outputUrl || undefined });
     router.push('/content-hub');
   };
 
@@ -292,6 +336,36 @@ export default function ImperialVideoLabPanel() {
       </div>
 
       {msg && <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-3.5 py-2 text-xs text-emerald-200">{msg}</div>}
+      {showEditorTools && (
+        <div className="space-y-2">
+          <label className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+            Timeline project
+            <select
+              value={toolsProjectId || ''}
+              onChange={(e) => setToolsProjectId(e.target.value || null)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+              aria-label="Choose video project for the timeline"
+            >
+              <option value="">Select a video…</option>
+              {pickerProjects.map((p) => (
+                <option key={p.id} value={p.id}>{p.title}</option>
+              ))}
+            </select>
+          </label>
+          <VideoProjectEditorTools
+            projectId={toolsProjectId}
+            labProject={active}
+            onProjectSaved={(p) => {
+              setToolsProjectId(p.id);
+              setProjects((prev) => (prev.some((x) => x.id === p.id) ? prev.map((x) => (x.id === p.id ? { ...x, ...(p as any) } : x)) : [p as any, ...prev]));
+              setActive((prev) => (prev && prev.id === p.id ? { ...prev, ...(p as any) } : (p as any)));
+              onProjectSaved?.(p);
+            }}
+            onOpenDesktopNle={onOpenDesktopNle}
+            onBackToPipeline={onBackToPipeline}
+          />
+        </div>
+      )}
       <LabStepsPanel active={active} onProject={(project) => setActive(project)} onMessage={setMsg} />
 
       {/* TAB 1: Talking-Head Editor + Auto B-Roll + Transcript Editing + Viral Formats */}

@@ -1,11 +1,11 @@
 /**
- * Social Imperialism — Official Unified CLI Command Registry (21 Commands)
+ * Social Imperialism — Official Unified CLI Command Registry (Imperial Studio CLI)
  * Shared by:
  *   1. Terminal CLI binary (`packages/cli/bin/si.js` / `si`)
  *   2. HTTP CLI Discovery & Execution API (`GET /api/cli` & `POST /api/cli/run`)
  *
  * Direct, scriptable CLI workflows against https://socialimperialism.com
- * (or any local/custom SI_API_URL), paired with Antigravity CLI (`agy`).
+ * (or any local/custom SI_API_URL).
  */
 
 const CLI_COMMANDS = [
@@ -247,6 +247,41 @@ const CLI_COMMANDS = [
     description: 'Pull live viral short-form video outliers and competitor Meta Ad Library creative signals into Video Studio.',
     argsSchema: { query: 'string (required)', platform: 'all|tiktok|instagram|youtube|meta', limit: 'number' },
   },
+  {
+    name: 'generate_production_cue_sheet',
+    cli: 'si video cue-sheet <projectId>',
+    category: 'Video Studio',
+    description: 'Generate the production cue sheet (timed scenes, visuals, captions, audio) for a Video Studio project.',
+    argsSchema: { projectId: 'string (required)' },
+  },
+  {
+    name: 'generate_media_routing_manifest',
+    cli: 'si video media-manifest <projectId>',
+    category: 'Video Studio',
+    description: 'Build the cost-optimized media routing manifest for a Video Studio project (own media and free stock first).',
+    argsSchema: { projectId: 'string (required)' },
+  },
+  {
+    name: 'search_free_stock_media',
+    cli: 'si media stock <query>',
+    category: 'Creative Studio',
+    description: 'Search free stock media across configured stock libraries for B-roll and post visuals.',
+    argsSchema: { query: 'string (optional)', aspectRatio: 'string (optional)' },
+  },
+  {
+    name: 'cmo_calendar_plan',
+    cli: 'si calendar plan --days 7',
+    category: 'Publishing & Inbox',
+    description: 'Generate a 7, 14, or 30-day AI content plan as draft calendar slots using the workspace Brand Context.',
+    argsSchema: { days: '7 | 14 | 30 (optional)', platforms: 'string[] (optional)', timezone: 'IANA timezone (optional)' },
+  },
+  {
+    name: 'check_video_compliance',
+    cli: 'si video compliance <projectId>',
+    category: 'Video Studio',
+    description: 'Run the Compliance Gate and format blueprint checks for a Video Studio project.',
+    argsSchema: { projectId: 'string (required)' },
+  },
 ];
 
 async function executeCliCommand(name, args = {}, apiCall) {
@@ -321,6 +356,16 @@ async function executeCliCommand(name, args = {}, apiCall) {
       return apiCall('/api/invoke/live-data-enrich-lead', 'POST', { args: [args] });
     case 'live_data_ads':
       return apiCall('/api/invoke/live-data-viral-ads', 'POST', { args: [args] });
+    case 'generate_production_cue_sheet':
+      return apiCall('/api/studio/video/projects/' + encodeURIComponent(args.projectId || '') + '/cue-sheet', 'POST', { persist: args.persist !== false });
+    case 'generate_media_routing_manifest':
+      return apiCall('/api/studio/video/projects/' + encodeURIComponent(args.projectId || '') + '/media-manifest', 'POST', { persist: args.persist !== false });
+    case 'search_free_stock_media':
+      return apiCall('/api/suite/media/stock?q=' + encodeURIComponent(args.query || 'studio') + (args.aspectRatio ? '&aspectRatio=' + encodeURIComponent(args.aspectRatio) : ''), 'GET');
+    case 'cmo_calendar_plan':
+      return apiCall('/api/suite/planner/cmo-generate', 'POST', args);
+    case 'check_video_compliance':
+      return apiCall('/api/studio/video/projects/' + encodeURIComponent(args.projectId || '') + '/evaluate', 'POST', { persist: args.persist !== false });
     default:
       throw new Error(`Unknown CLI command: ${name}`);
   }

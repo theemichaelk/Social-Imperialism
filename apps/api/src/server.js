@@ -280,6 +280,9 @@ app.use('/api/self-heal', requireAuth, require('./routes/selfHeal'));
 app.use('/api/onboarding', requireAuth, require('./routes/onboardingIntel'));
 app.use('/api/suite', requireAuth, require('./routes/imperialSuite'));
 app.use('/api/studio', requireAuth, require('./routes/imperialStudioApi'));
+app.use('/api/studio', requireAuth, require('./routes/studioFlowApi').studioRouter);
+app.use('/api/suite', requireAuth, require('./routes/studioFlowApi').suiteRouter);
+app.use('/api/settings', requireAuth, require('./routes/studioFlowApi').settingsRouter);
 app.use('/api/cli', require('./routes/cli'));
 app.use('/api/studio-media', express.static(path.join(__dirname, '../tmp/studio-renders')));
 app.get('/api/openapi.json', (req, res) => {

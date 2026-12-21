@@ -52,7 +52,9 @@ export const SETTINGS_TABS = [
   { id: 'campaigns', label: 'Campaigns', group: "Today's Focus" },
   { id: 'api-keys', label: 'API Keys', group: "Today's Focus" },
   { id: 'guardian-api', label: 'Guardian & API', group: "Today's Focus" },
-  { id: 'billing', label: 'Billing', group: 'Account' },
+  { id: 'billing', label: 'Billing & Credits', group: 'Account' },
+  { id: 'studio', label: 'Studio Defaults', group: 'Account' },
+  { id: 'cli', label: 'Imperial Studio CLI', group: 'Account' },
   { id: 'site-tracking', label: 'Site & Tracking', group: 'Advanced' },
   /** Live connection audit + API health (only surface for full API health UI). */
   { id: 'live-probes', label: 'Live Audit', group: 'Advanced' },
@@ -73,6 +75,9 @@ export const SETTINGS_LEGACY_TAB_MAP: Record<string, SettingsTabId> = {
   grok: 'overview',
   tutorials: 'system',
   health: 'system',
+  credits: 'billing',
+  mcp: 'cli',
+  'studio-defaults': 'studio',
 };
 
 export const SETTINGS_FOCUS_TABS = ['overview', 'campaigns', 'api-keys', 'guardian-api'];

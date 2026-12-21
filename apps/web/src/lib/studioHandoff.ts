@@ -18,7 +18,7 @@ export interface StudioHandoffAsset {
 }
 
 export interface StudioHandoffPayload {
-  source?: 'content-hub' | 'content-library' | 'video-studio' | 'dashboard' | 'browse-posts';
+  source?: 'content-hub' | 'content-library' | 'video-studio' | 'dashboard' | 'browse-posts' | 'calendar';
   templateId?: string;
   templateFormulaIds?: string[];
   projectId?: string;
@@ -34,6 +34,12 @@ export interface StudioHandoffPayload {
   asset?: StudioHandoffAsset | null;
   campaignId?: string | null;
   createdAt?: string;
+  /** VideoStudioProject id when the handoff originates from the Videos Pipeline. */
+  videoProjectId?: string;
+  renderedMediaUrl?: string;
+  srtUrl?: string;
+  pipelineStatus?: 'editing' | 'ready' | 'scheduled' | 'published';
+  sourceSurface?: 'web' | 'desktop';
 }
 
 export interface SavedTemplatePreset {
@@ -57,7 +63,7 @@ export interface SavedTemplatePreset {
 }
 
 export interface VideoStudioHrefParams {
-  tab?: 'templates' | 'director' | 'explainer' | 'lab' | 'viral-spy' | 'analytics' | 'pipelines';
+  tab?: 'videos' | 'templates' | 'director' | 'explainer' | 'lab' | 'viral-spy' | 'analytics' | 'pipelines';
   templateId?: string;
   projectId?: string;
   assetId?: string;
@@ -77,6 +83,19 @@ export interface ContentLibraryHrefParams {
   tab?: 'all' | 'ai' | 'image' | 'video' | 'audio' | 'stock' | 'presets';
   assetId?: string;
   presetId?: string;
+}
+
+export interface CalendarHrefParams {
+  plan?: 7 | 14 | 30;
+  videoProjectId?: string;
+}
+
+export function buildCalendarHref(params: CalendarHrefParams = {}): string {
+  const qs = new URLSearchParams();
+  if (params.plan) qs.set('plan', String(params.plan));
+  if (params.videoProjectId) qs.set('videoProjectId', params.videoProjectId);
+  const query = qs.toString();
+  return query ? '/calendar?' + query : '/calendar';
 }
 
 export function buildVideoStudioHref(params: VideoStudioHrefParams = {}): string {
@@ -210,5 +229,136 @@ export function writeLocalPresets(presets: SavedTemplatePreset[]): void {
     window.localStorage.setItem(LOCAL_PRESETS_KEY, JSON.stringify(presets.slice(0, 200)));
   } catch {
     /* ignore */
+  }
+}
+
+/**
+ * Notify the Videos Pipeline that a video project moved to scheduled or published
+ * (e.g. after Content Hub schedules or publishes it). Best-effort: never throws.
+ */
+export async function notifyVideoProjectPipelineStatus(
+  videoProjectId: string,
+  pipelineStatus: 'editing' | 'ready' | 'scheduled' | 'published',
+  opts: { expectedVersion?: number; scheduledAt?: string } = {},
+): Promise<{ ok: boolean; status?: number; project?: any }> {
+  if (typeof window === 'undefined' || !videoProjectId) return { ok: false };
+  try {
+    const { getApiBase, getProjectId, getToken } = await import('@/lib/api');
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const token = getToken();
+    const projectId = getProjectId();
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (projectId) headers['x-project-id'] = projectId;
+    const body: Record<string, unknown> = { pipelineStatus, surface: 'web' };
+    if (opts.expectedVersion !== undefined) body.expectedVersion = opts.expectedVersion;
+    if (opts.scheduledAt) body.scheduledAt = opts.scheduledAt;
+    const res = await fetch(getApiBase() + '/api/studio/video/projects/' + encodeURIComponent(videoProjectId), {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, project: data && data.project };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** Build the Desktop NLE deep link for a video project (IDs only). */
+export function buildDesktopNleHref(videoProjectId: string, orgId?: string | null, campaignId?: string | null): string {
+  const idOk = (v?: string | null) => !!v && /^[a-zA-Z0-9_-]{1,80}$/.test(v);
+  if (!idOk(videoProjectId)) throw new Error('videoProjectId must be an ID');
+  const qs = new URLSearchParams();
+  qs.set('projectId', videoProjectId);
+  if (idOk(orgId)) qs.set('orgId', String(orgId));
+  if (idOk(campaignId)) qs.set('campaignId', String(campaignId));
+  return 'socialimperialism://video-studio?' + qs.toString();
+}
+
+export const VIDEO_PROJECT_PUBLISH_LINK_KEY = 'si_video_project_publish_link_v1';
+const VIDEO_PROJECT_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+
+export interface VideoProjectPublishLink {
+  videoProjectId: string;
+  renderedMediaUrl?: string;
+  srtUrl?: string;
+  linkedAt: string;
+}
+
+/**
+ * Remember which Videos Pipeline project is being published, so /browse-posts (or a composer
+ * reload) can still sync the Kanban status after the sessionStorage handoff was consumed.
+ */
+export function rememberVideoProjectForPublishing(link: { videoProjectId?: string; renderedMediaUrl?: string; srtUrl?: string } | null | undefined): void {
+  if (typeof window === 'undefined' || !link || !link.videoProjectId || !VIDEO_PROJECT_ID_RE.test(link.videoProjectId)) return;
+  try {
+    const value: VideoProjectPublishLink = {
+      videoProjectId: link.videoProjectId,
+      renderedMediaUrl: link.renderedMediaUrl,
+      srtUrl: link.srtUrl,
+      linkedAt: new Date().toISOString(),
+    };
+    window.sessionStorage.setItem(VIDEO_PROJECT_PUBLISH_LINK_KEY, JSON.stringify(value));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readVideoProjectPublishLink(): VideoProjectPublishLink | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(VIDEO_PROJECT_PUBLISH_LINK_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as VideoProjectPublishLink;
+    if (!parsed || !VIDEO_PROJECT_ID_RE.test(String(parsed.videoProjectId || ''))) return null;
+    // Links older than 12 hours are stale.
+    if (parsed.linkedAt && Date.now() - Date.parse(parsed.linkedAt) > 12 * 3600 * 1000) {
+      window.sessionStorage.removeItem(VIDEO_PROJECT_PUBLISH_LINK_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearVideoProjectPublishLink(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(VIDEO_PROJECT_PUBLISH_LINK_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Sync the Videos Kanban after a publish/schedule action. Status-only update: overrides a stale
+ * edit lease (publishing is not an edit) and never throws.
+ */
+export async function syncVideoProjectAfterPublish(
+  pipelineStatus: 'scheduled' | 'published',
+  opts: { scheduledAt?: string | null; videoProjectId?: string | null } = {},
+): Promise<{ ok: boolean; videoProjectId?: string }> {
+  if (typeof window === 'undefined') return { ok: false };
+  const videoProjectId = opts.videoProjectId || readVideoProjectPublishLink()?.videoProjectId;
+  if (!videoProjectId) return { ok: false };
+  try {
+    const { getApiBase, getProjectId, getToken } = await import('@/lib/api');
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const token = getToken();
+    const projectId = getProjectId();
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (projectId) headers['x-project-id'] = projectId;
+    const body: Record<string, unknown> = { pipelineStatus, surface: 'web', overrideLease: true };
+    if (pipelineStatus === 'scheduled' && opts.scheduledAt) body.scheduledAt = opts.scheduledAt;
+    const res = await fetch(getApiBase() + '/api/studio/video/projects/' + encodeURIComponent(videoProjectId), {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify(body),
+    });
+    if (res.ok && pipelineStatus === 'published') clearVideoProjectPublishLink();
+    return { ok: res.ok, videoProjectId };
+  } catch {
+    return { ok: false, videoProjectId };
   }
 }

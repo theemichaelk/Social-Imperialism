@@ -1,10 +1,11 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { buildContentHubHref, writeStudioHandoff } from '@/lib/studioHandoff';
+import { buildContentHubHref, readStudioHandoff, readVideoProjectPublishLink, rememberVideoProjectForPublishing, syncVideoProjectAfterPublish, writeStudioHandoff } from '@/lib/studioHandoff';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import ContentDiscoveryPanel from '@/components/suite/ContentDiscoveryPanel';
+import DiscoverRemixRail from '@/components/suite/DiscoverRemixRail';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
 import { BROWSE_LEGACY_TAB_MAP, BROWSE_VIEW_TABS, resolveLegacyTab } from '@/lib/smartTabs';
 import { BROWSE_PLATFORMS } from '@/lib/platforms';
@@ -154,6 +155,20 @@ function mergeWithHistory(live: Post[], history: Array<{
 
 export default function BrowsePostsPage() {
   const router = useRouter();
+  useEffect(() => {
+    const handoff = readStudioHandoff(false);
+    if (handoff?.videoProjectId) {
+      rememberVideoProjectForPublishing({
+        videoProjectId: handoff.videoProjectId,
+        renderedMediaUrl: handoff.renderedMediaUrl || handoff.mediaUrl,
+        srtUrl: handoff.srtUrl,
+      });
+      const media = handoff.renderedMediaUrl || handoff.mediaUrl;
+      if (media) setMediaUrl((prev) => prev || media);
+    } else {
+      readVideoProjectPublishLink();
+    }
+  }, []);
   const { settings, accounts: intelAccounts, isSurfaceEnabled } = useIntelligence();
   const [rawPosts, setRawPosts] = useState<Post[]>([]);
   const [keywords, setKeywords] = useState<Keyword[]>([]);
@@ -349,6 +364,16 @@ export default function BrowsePostsPage() {
     return accs.find((a) => platformMatch(a.platform, selected.platform)) || accs[0];
   }
 
+
+  /** Only sync the Videos Kanban when this post actually carries the linked video's rendered media. */
+  function linkedVideoMatchesCurrentMedia(): boolean {
+    const link = readVideoProjectPublishLink();
+    if (!link) return false;
+    const current = mediaUrl || stockUrl || '';
+    if (!link.renderedMediaUrl) return !!current;
+    return current === link.renderedMediaUrl;
+  }
+
   async function scheduleDraft() {
     if (!selected || !draft.trim()) return;
     const accs = accounts.length ? accounts : asArray<LinkedAccount>(await invoke<LinkedAccount[]>('get-linked-accounts'));
@@ -364,6 +389,7 @@ export default function BrowsePostsPage() {
       scheduleTime: when,
     });
     setMsg(`Scheduled on ${acc.platform} for ${new Date(when).toLocaleString()}`);
+    if (linkedVideoMatchesCurrentMedia()) void syncVideoProjectAfterPublish('scheduled', { scheduledAt: when });
   }
 
   async function postNow() {
@@ -379,6 +405,7 @@ export default function BrowsePostsPage() {
       hasMedia: !!(mediaUrl || stockUrl),
     });
     setMsg(`Published to ${acc.platform}${acc.handle ? ` (${acc.handle})` : ''}`);
+    if (linkedVideoMatchesCurrentMedia()) void syncVideoProjectAfterPublish('published');
     loadFeed(false);
   }
 
@@ -705,6 +732,12 @@ export default function BrowsePostsPage() {
         onClose={() => setExplorerPost(null)}
         onDraft={(text) => { setDraft(text); if (explorerPost) setSelected(explorerPost); }}
       />
+
+      {view === 'discover' && (
+        <div style={{ marginTop: 22 }}>
+          <DiscoverRemixRail />
+        </div>
+      )}
 
       <div style={{ marginTop: 22 }}>
         <ContentDiscoveryPanel />

@@ -325,4 +325,9 @@ module.exports = {
   eventBus,
   ...require('./platformOrgStore'),
   ...require('./studioTemplatesCatalog'),
+  ...require('./videoProjectContract'),
+  ...require('./videoComplianceEngine'),
+  ...require('./creditLedgerEngine'),
+  ...require('./studioAnalyticsEngine'),
+  ...require('./studioSettingsContract'),
 };

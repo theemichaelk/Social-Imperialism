@@ -51,18 +51,29 @@ const VideoAnalyticsPanel = dynamic(
   () => import('@/components/studio/VideoAnalyticsPanel'),
   { ssr: false, loading: () => <PanelSlot label="Opening video analytics…" /> },
 );
+const VideosPipelineHub = dynamic(
+  () => import('@/components/studio/VideosPipelineHub').then((m) => m.VideosPipelineHub),
+  { ssr: false, loading: () => <PanelSlot label="Opening the videos pipeline…" /> },
+);
+const ImperialVideoEditorPanel = dynamic(
+  () => import('@/components/studio/ImperialVideoEditorPanel').then((m) => m.ImperialVideoEditorPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening the Imperial Video Editor…" /> },
+);
 const ImperialVideoStudioPanel = dynamic(
   () => import('@/components/ImperialVideoStudioPanel').then((m) => m.ImperialVideoStudioPanel),
   { ssr: false, loading: () => <PanelSlot label="Opening production pipelines…" /> },
 );
 
-type VideoStudioTab = 'templates' | 'director' | 'explainer' | 'lab' | 'viral-spy' | 'analytics' | 'pipelines';
+type VideoStudioTab = 'videos' | 'editor' | 'templates' | 'director' | 'explainer' | 'lab' | 'viral-spy' | 'analytics' | 'pipelines';
+const VIDEO_STUDIO_TABS: VideoStudioTab[] = ['videos', 'editor', 'templates', 'director', 'explainer', 'lab', 'viral-spy', 'analytics', 'pipelines'];
 
 function resolveInitialTab(params: URLSearchParams): VideoStudioTab {
   const tabParam = params.get('tab') as VideoStudioTab | null;
-  if (tabParam && ['templates', 'director', 'explainer', 'lab', 'viral-spy', 'analytics', 'pipelines'].includes(tabParam)) {
+  if (tabParam && VIDEO_STUDIO_TABS.includes(tabParam)) {
     return tabParam;
   }
+  // Deep link straight to a video project opens it in the editor.
+  if (params.get('projectId')) return 'lab';
   const mode = (params.get('mode') || '').toLowerCase();
   if (mode.includes('explainer')) return 'explainer';
   if (mode.includes('url') || mode.includes('avatar') || mode.includes('talking')) return 'lab';
@@ -87,6 +98,7 @@ function VideoStudioInner() {
   });
   const [draftTopic, setDraftTopic] = useState<string>(() => searchParams.get('format') || '');
   const [activeProjectId, setActiveProjectId] = useState<string | null>(() => searchParams.get('projectId'));
+  const [pipelineRefreshKey, setPipelineRefreshKey] = useState(0);
   const [attachedAsset, setAttachedAsset] = useState<StudioHandoffAsset | null>(null);
   const [presets, setPresets] = useState<SavedTemplatePreset[]>([]);
   const [brandDna, setBrandDna] = useState<{ brandName?: string; palette?: string[] } | null>(null);
@@ -450,6 +462,8 @@ function VideoStudioInner() {
       {/* Mode Tabs */}
       <div className="flex flex-wrap gap-2">
         {[
+          { id: 'videos', label: 'Videos Pipeline (Editing → Ready → Scheduled → Published)' },
+          { id: 'editor', label: 'Video Editor (Timeline NLE)' },
           { id: 'templates', label: `Templates Studio (${STUDIO_TEMPLATE_CATALOG.length}+ Animated)` },
           { id: 'director', label: '5-Agent Viral Director & Originality Gate (Manual / Auto)' },
           { id: 'explainer', label: 'Code-Motion Explainer Studio (24 Styles · $0 60fps)' },
@@ -532,9 +546,47 @@ function VideoStudioInner() {
         </section>
       )}
 
+      {tab === 'videos' && (
+        <VideosPipelineHub
+          activeProjectId={activeProjectId}
+          refreshKey={pipelineRefreshKey}
+          onOpenEditor={(id) => {
+            setActiveProjectId(id);
+            setTab('lab');
+            router.replace('/video-studio?tab=lab&projectId=' + encodeURIComponent(id), { scroll: false });
+          }}
+          onOpenNle={(id) => {
+            setActiveProjectId(id);
+            setTab('editor');
+            router.replace('/video-studio?tab=editor&projectId=' + encodeURIComponent(id), { scroll: false });
+          }}
+        />
+      )}
+      {tab === 'editor' && (
+        <ImperialVideoEditorPanel
+          projectId={activeProjectId}
+          onProjectChange={(id) => {
+            setActiveProjectId(id);
+            router.replace('/video-studio?tab=editor' + (id ? '&projectId=' + encodeURIComponent(id) : ''), { scroll: false });
+          }}
+        />
+      )}
       {tab === 'director' && <ViralVideoDirectorPanel />}
       {tab === 'explainer' && <CodeMotionExplainerPanel />}
-      {tab === 'lab' && <ImperialVideoLabPanel />}
+      {tab === 'lab' && (
+        <ImperialVideoLabPanel
+          selectedProjectId={activeProjectId}
+          onProjectSaved={(p) => {
+            setActiveProjectId(p.id);
+            setPipelineRefreshKey((k) => k + 1);
+          }}
+          onBackToPipeline={() => {
+            setPipelineRefreshKey((k) => k + 1);
+            setTab('videos');
+            router.replace('/video-studio?tab=videos', { scroll: false });
+          }}
+        />
+      )}
       {tab === 'viral-spy' && <LiveDataGatewayWorkbench mode="viral" />}
       {tab === 'analytics' && <VideoAnalyticsPanel />}
       {tab === 'pipelines' && <ImperialVideoStudioPanel />}
