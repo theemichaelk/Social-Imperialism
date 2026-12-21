@@ -404,9 +404,30 @@ function registerCalendarHandlers({
       title: postData.title || null,
       videoPath: postData.videoPath || null,
       mediaUrls: Array.isArray(postData.mediaUrls) ? postData.mediaUrls : undefined,
+      brandGroupId: postData.brandGroupId || null,
+      brandGroupName: postData.brandGroupName || null,
       createdAt: new Date().toISOString(),
     };
     if (newPost.mediaUrls === undefined) delete newPost.mediaUrls;
+    const targetAccounts = Array.isArray(postData.targetAccounts) && postData.targetAccounts.length > 0
+      ? postData.targetAccounts
+      : null;
+    if (targetAccounts) {
+      const createdPosts = targetAccounts.map((t, i) => ({
+        ...newPost,
+        id: 'sched_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2, 6),
+        accountId: t.accountId || t.id || newPost.accountId,
+        platform: t.platform || newPost.platform,
+      }));
+      scheduled_posts.push(...createdPosts);
+      saveScheduledPostsStore(scheduled_posts);
+      if (typeof store.coordinateEvent === 'function') {
+        for (const cp of createdPosts) {
+          store.coordinateEvent('post.scheduled', cp).catch(() => {});
+        }
+      }
+      return { success: true, post: createdPosts[0], posts: createdPosts };
+    }
     scheduled_posts.push(newPost);
     saveScheduledPostsStore(scheduled_posts);
 

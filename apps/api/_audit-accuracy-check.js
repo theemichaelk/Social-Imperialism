@@ -488,7 +488,7 @@ else if (!read(globalsCss).includes('grid-template-columns: repeat(3, 1fr)')) {
   fail('globals.css must use 3-column daily social trends grid');
 }
 
-const EXPECTED_HANDLERS = 491; // +2: sync-oauth-accounts-campaign, get-oauth-accounts-inventory; +1: get-oauth-key-scope
+const EXPECTED_HANDLERS = 496; // +2: sync-oauth-accounts-campaign, get-oauth-accounts-inventory; +1: get-oauth-key-scope
 
 // --- Report (async handler count) ---
 (async () => {

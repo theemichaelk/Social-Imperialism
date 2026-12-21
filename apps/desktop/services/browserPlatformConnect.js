@@ -561,10 +561,18 @@ async function saveCredentialLinkedAccount({
         enriched.push(acc);
       }
     }
+    let brandGroups = [];
+    try {
+      const { runDeepDiscoveryAndMatch } = require('./brandDiscovery');
+      const discRes = await runDeepDiscoveryAndMatch({ store, keys, liveFetch: true, extraAccounts: enriched });
+      brandGroups = discRes?.brandGroups || [];
+    } catch { /* non-fatal */ }
+
     return {
       success: true,
       linked: enriched.length,
       accounts: enriched,
+      brandGroups,
       autoLinked: true,
       platform,
       savedCredentials: true,
@@ -640,10 +648,18 @@ async function saveCredentialLinkedAccount({
   }
   saveLinkedAccounts(store, null, accounts);
 
+  let brandGroups = [];
+  try {
+    const { runDeepDiscoveryAndMatch } = require('./brandDiscovery');
+    const discRes = await runDeepDiscoveryAndMatch({ store, keys, liveFetch: !!tokenPayload, extraAccounts: [entry] });
+    brandGroups = discRes?.brandGroups || [];
+  } catch { /* non-fatal */ }
+
   const { enrichLinkedAccount } = require('./accountDisplay');
   return {
     success: true,
     linked: 1,
+    brandGroups,
     accounts: [enrichLinkedAccount(entry, accounts)],
     autoLinked: true,
     platform,

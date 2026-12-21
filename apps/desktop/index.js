@@ -142,6 +142,7 @@ ipcMain.handle('open-external-url', (_event, url) => {
   return { ok: true };
 });
 const { registerCalendarHandlers } = require('./services/calendarIpc');
+const { registerBrandGroupHandlers } = require('./services/brandGroupsIpc');
 const { registerBackgroundRunHandlers } = require('./services/backgroundRunIpc');
 const backgroundRunScheduler = require('./services/backgroundRunScheduler');
 const { registerSettingsHandlers } = require('./services/settingsIpc');
@@ -184,6 +185,7 @@ function buildApiMetrics(keys) {
 }
 
 const calendarApi = registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics, integrations });
+registerBrandGroupHandlers({ ipcMain, store });
 registerBackgroundRunHandlers({ ipcMain, store });
 registerGrokHandlers({ ipcMain, store, userDataPath: dataPath });
 registerNativeBrowserHandlers({ ipcMain, store, userDataPath: dataPath });

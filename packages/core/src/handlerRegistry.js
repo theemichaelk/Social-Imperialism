@@ -319,6 +319,9 @@ async function registerAllHandlers(store, deps = {}) {
     publishPost: (postData) => calendarApi.executePublishPost(postData),
   });
 
+  const { registerBrandGroupHandlers } = require(path.join(DESKTOP_SERVICES, 'brandGroupsIpc'));
+  registerBrandGroupHandlers({ ipcMain, store });
+
   const { registerContentLibraryHandlers } = require(path.join(DESKTOP_SERVICES, 'contentLibraryIpc'));
   registerContentLibraryHandlers({ ipcMain, store, generateAI });
 

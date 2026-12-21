@@ -124,7 +124,13 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
       }
 
       saveLinkedAccounts(store, null, accounts);
-      return { success: true, linked: newOnes.length };
+      let brandGroups = [];
+      try {
+        const { runDeepDiscoveryAndMatch } = require('./brandDiscovery');
+        const discRes = await runDeepDiscoveryAndMatch({ store, keys, liveFetch: false });
+        brandGroups = discRes?.brandGroups || [];
+      } catch { /* non-fatal */ }
+      return { success: true, linked: newOnes.length, brandGroups };
     } catch (err) {
       return { success: false, error: err.message };
     }

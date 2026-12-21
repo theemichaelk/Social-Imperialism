@@ -7,6 +7,7 @@ import { SUITE_NETWORKS, suiteFetch, suiteUpload } from '@/lib/suiteApi';
 import AiDisclosureControl, { type AiDisclosureState } from '@/components/studio/AiDisclosureControl';
 import { buildVideoStudioHref, readStudioHandoff, readVideoProjectPublishLink, rememberVideoProjectForPublishing, syncVideoProjectAfterPublish, writeStudioHandoff } from '@/lib/studioHandoff';
 import { recommendTemplatesForBrief, type StudioTemplate } from '@/lib/templatesCatalog';
+import BrandGroupSelector, { type BrandGroup } from '@/components/BrandGroupSelector';
 
 interface ConnectedAccount {
   id: string;
@@ -101,6 +102,7 @@ export default function ImperialComposerPanel({ onOpenTemplatesStudio, draftProj
   const [accountSearch, setAccountSearch] = useState('');
   const [connectedAccounts, setConnectedAccounts] = useState<ConnectedAccount[]>([]);
   const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
+  const [selectedBrandGroup, setSelectedBrandGroup] = useState<BrandGroup | null>(null);
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(['facebook', 'instagram', 'tiktok', 'youtube']);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({ facebook: true, instagram: true });
 
@@ -435,6 +437,8 @@ export default function ImperialComposerPanel({ onOpenTemplatesStudio, draftProj
           perNetworkCopy: customizePerNet ? perNetworkCopy : {},
           platforms: selectedPlatforms,
           accountIds: selectedAccountIds,
+          brandGroupId: selectedBrandGroup?.id || undefined,
+          brandGroupName: selectedBrandGroup?.name || undefined,
           mediaUrl: attachedMedia[0]?.url || null,
           firstComment: firstCommentEnabled && firstComment.trim() ? firstComment.trim() : null,
           categoryId: categoryId || null,
@@ -488,6 +492,18 @@ export default function ImperialComposerPanel({ onOpenTemplatesStudio, draftProj
       )}
 
       {/* ==================== ADAPTIVE 4-ZONE STUDIO SHELL ==================== */}
+      <div style={{ marginBottom: 12 }}>
+        <BrandGroupSelector
+          connectedAccounts={connectedAccounts}
+          selectedAccountIds={selectedAccountIds}
+          onApplySelection={(ids, slugs, group) => {
+            setSelectedAccountIds(ids);
+            if (slugs.length > 0) setSelectedPlatforms(slugs);
+            setSelectedBrandGroup(group);
+          }}
+          onAccountsUpdated={() => { void loadInitial(); }}
+        />
+      </div>
       <div className="si-comp-shell">
         {/* ZONE 1: Left Accounts Rail (Minimized 58px by default -> Smoothly expands to 268px) */}
         <aside className={`si-comp-accounts ${accountsOpen ? '' : 'minimized'}`}>

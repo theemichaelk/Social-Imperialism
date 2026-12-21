@@ -204,10 +204,18 @@ async function connectPlatform({
       };
     }
 
+    let brandGroups = [];
+    try {
+      const { runDeepDiscoveryAndMatch } = require('./brandDiscovery');
+      const discRes = await runDeepDiscoveryAndMatch({ store, keys, liveFetch: true, extraAccounts: linked });
+      brandGroups = discRes?.brandGroups || [];
+    } catch { /* non-fatal */ }
+
     return {
       success: true,
       platform,
       linked: linked.length,
+      brandGroups,
       connectionId,
       profileAccountId,
       accounts: linked,

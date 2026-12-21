@@ -332,4 +332,5 @@ module.exports = {
   ...require('./studioSettingsContract'),
   ...require('./brandContextCompiler'),
   ...require('./mediaRoutingEngine'),
+  ...require('./brandGroups'),
 };

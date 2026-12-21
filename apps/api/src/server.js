@@ -280,6 +280,7 @@ app.use('/api/seo', requireAuth, require('./routes/seoIntel'));
 app.use('/api/self-heal', requireAuth, require('./routes/selfHeal'));
 app.use('/api/onboarding', requireAuth, require('./routes/onboardingIntel'));
 app.use('/api/suite', requireAuth, require('./routes/imperialSuite'));
+app.use('/api/brand-groups', requireAuth, require('./routes/brandGroups'));
 app.use('/api/studio', requireAuth, require('./routes/imperialStudioApi'));
 app.use('/api/studio', requireAuth, require('./routes/studioFlowApi').studioRouter);
 app.use('/api/suite', requireAuth, require('./routes/studioFlowApi').suiteRouter);
