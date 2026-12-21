@@ -131,6 +131,13 @@ model Project {
   approvalCards         ApprovalCardRecord[]
   documentOcrScans      DocumentOcrScanRecord[]
   liveDataUsages        LiveDataUsageRecord[]
+  promptRecipes         PromptRecipe[]
+  contentTopics         ContentTopic[]
+  brandDocuments        BrandDocument[]
+  brandMemoryRules      BrandMemoryRule[]
+  channelSets           ChannelSet[]
+  scheduleSlots         ScheduleSlot[]
+  commanderThreads      CommanderThread[]
 }
 
 /// Active runtime defect / web-augmented repair ticket (THEE_MICHAEL Issue Control Plane)
@@ -373,6 +380,11 @@ model ScheduledPost {
   metadata        String?
   videoProjectId  String?
   publishIdempotencyKey String? @unique
+  firstComment    String?
+  deletedAt       DateTime?
+  shareTokenHash  String?   @unique
+  shareExpiresAt  DateTime?
+  shareApprovalId String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -383,6 +395,7 @@ model ScheduledPost {
   @@index([campaignId, status])
   @@index([verifiedNodeId])
   @@index([videoProjectId])
+  @@index([projectId, deletedAt])
 }
 
 model Metric {
@@ -588,13 +601,15 @@ model InboxThread {
   projectId     String
   platform      String
   accountHandle String?
-  threadType    String   @default("comment") // comment | dm | mention
+  threadType    String   @default("comment") // comment | dm | mention | review
   contactName   String
   contactHandle String?
   status        String   @default("open") // open | snoozed | resolved
   assigneeEmail String?
   tags          String?  // JSON array
   sentiment     String   @default("neutral") // positive | neutral | negative
+  rating        Int?     // 1-5 for review threads
+  reviewSource  String?  // e.g. google_business | trustpilot | social
   postRef       String?
   lastMessageAt DateTime @default(now())
   createdAt     DateTime @default(now())
@@ -1004,3 +1019,135 @@ model OrgApiKey {
   @@index([organizationId])
 }
 
+// ---------------------------------------------------------------------------
+// SaaS flow models for the Command Home, Posts Board, Quick Prompt, AI Wizard,
+// Library and Imperial Commander modules (projectId-scoped workspace content)
+// ---------------------------------------------------------------------------
+
+model PromptRecipe {
+  id             String   @id @default(cuid())
+  projectId      String
+  campaignId     String?
+  name           String
+  prompt         String   @db.Text
+  postType       String   @default("photo") // photo | carousel | video
+  creativeMode   String   @default("auto") // auto | templated | basic
+  count          Int      @default(1)
+  generateImages Boolean  @default(false)
+  channelSetId   String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, campaignId])
+}
+
+model ContentTopic {
+  id           String   @id @default(cuid())
+  projectId    String
+  campaignId   String?
+  title        String
+  angle        String?  @db.Text
+  audience     String?
+  keywordsJson String   @default("[]")
+  status       String   @default("active") // active | archived
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, campaignId])
+}
+
+model BrandDocument {
+  id          String   @id @default(cuid())
+  projectId   String
+  campaignId  String?
+  title       String
+  sourceType  String   @default("text") // text | file | url
+  sourceUrl   String?
+  contentText String   @db.Text
+  storageRef  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, campaignId])
+}
+
+model BrandMemoryRule {
+  id         String   @id @default(cuid())
+  projectId  String
+  campaignId String?
+  category   String   @default("voice")
+  ruleText   String   @db.Text
+  status     String   @default("pending") // accepted | pending | rejected
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
+}
+
+model ChannelSet {
+  id                   String   @id @default(cuid())
+  projectId            String
+  name                 String
+  socialAccountIdsJson String   @default("[]")
+  platformsJson        String   @default("[]")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model ScheduleSlot {
+  id           String   @id @default(cuid())
+  projectId    String
+  campaignId   String?
+  dayOfWeek    Int
+  timeLocal    String
+  timezone     String   @default("UTC")
+  channelSetId String?
+  createdAt    DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, dayOfWeek])
+}
+
+model CommanderThread {
+  id          String   @id @default(cuid())
+  projectId   String
+  campaignId  String?
+  userId      String
+  title       String   @default("New conversation")
+  activeSkill String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project  Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  messages CommanderMessage[]
+
+  @@index([projectId, updatedAt])
+}
+
+model CommanderMessage {
+  id                String   @id @default(cuid())
+  threadId          String
+  role              String
+  content           String   @db.Text
+  contextDocIdsJson String?
+  toolRunsJson      String?
+  creditsUsed       Int      @default(0)
+  createdAt         DateTime @default(now())
+
+  thread CommanderThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+}

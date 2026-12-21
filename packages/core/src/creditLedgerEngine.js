@@ -29,6 +29,16 @@ const FEATURE_CREDIT_COSTS = Object.freeze({
   live_data_ads: 4,
   stock_media_search: 0,
   cli_command: 1,
+  // SaaS flow modules (Command Home, Insights, Quick Prompt, AI Wizard, Posts Board)
+  ai_quick_prompt: 2,
+  ai_image_generation: 3,
+  ai_wizard_batch: 4,
+  ai_first_comment: 1,
+  ai_insights_summary: 2,
+  ai_inbox_reply: 1,
+  ai_commander_turn: 2,
+  video_genre_blueprint: 3,
+  video_seo_kit: 1,
 });
 
 const TOPUP_PACKS = Object.freeze([

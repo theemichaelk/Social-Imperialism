@@ -13,7 +13,7 @@ export interface ComplianceBlueprintDrawerProps {
   refreshKey?: number | string;
 }
 
-type DrawerTab = 'compliance' | 'readcheck' | 'cue' | 'manifest';
+type DrawerTab = 'compliance' | 'linter' | 'readcheck' | 'cue' | 'manifest';
 
 function scoreColor(score: number) {
   if (score >= 85) return 'text-emerald-300';
@@ -34,6 +34,7 @@ export function ComplianceBlueprintDrawer({ open, projectId, onClose, onAutoFix,
   const [readcheck, setReadcheck] = useState<any>(null);
   const [cueSheet, setCueSheet] = useState<any>(null);
   const [manifest, setManifest] = useState<any>(null);
+  const [lintReport, setLintReport] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fixing, setFixing] = useState<string | null>(null);
@@ -55,6 +56,15 @@ export function ComplianceBlueprintDrawer({ open, projectId, onClose, onAutoFix,
       setReadcheck(rc.readcheck);
       setCueSheet(cue.cueSheet);
       setManifest(man.manifest);
+      const lintRes = await studioRequest<any>('/video/lint', {
+        method: 'POST',
+        body: JSON.stringify({
+          aspectRatio: rc?.readcheck?.aspectRatio || '9:16',
+          durationSec: 45,
+          caption: ev?.evaluation?.verdict || '',
+        }),
+      }).catch(() => null);
+      if (lintRes?.report) setLintReport(lintRes.report);
     } catch (e: any) {
       setError(e?.message || 'Could not run the compliance checks.');
     } finally {
@@ -111,6 +121,7 @@ export function ComplianceBlueprintDrawer({ open, projectId, onClose, onAutoFix,
         <div className="flex flex-wrap gap-1.5" role="tablist">
           {([
             ['compliance', 'Compliance Score'],
+            ['linter', '7-Platform Linter'],
             ['readcheck', 'Readcheck QA'],
             ['cue', 'Cue Sheet'],
             ['manifest', 'Media Routing'],
@@ -158,6 +169,48 @@ export function ComplianceBlueprintDrawer({ open, projectId, onClose, onAutoFix,
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {tab === 'linter' && lintReport && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+              <div>
+                <div className="text-[10px] uppercase text-slate-400">7-Platform Video Linter</div>
+                <div className={'text-2xl font-black ' + scoreColor(lintReport.overallScore)}>{lintReport.overallScore}/100</div>
+              </div>
+              <div className="text-xs text-slate-300">
+                {lintReport.passCount} pass · {lintReport.warnCount} warn · {lintReport.failCount} fail
+              </div>
+            </div>
+            <ul className="space-y-2">
+              {(lintReport.platforms || []).map((p: any) => (
+                <li key={p.platform} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-white">{p.label}</span>
+                    <span className={p.status === 'pass' ? 'text-emerald-300 font-bold' : p.status === 'warn' ? 'text-amber-300 font-bold' : 'text-rose-300 font-bold'}>
+                      {p.status.toUpperCase()} ({p.score})
+                    </span>
+                  </div>
+                  <ul className="space-y-0.5 text-[11px] text-slate-400">
+                    {(p.checks || []).map((c: any) => (
+                      <li key={c.id} className={c.status === 'fail' ? 'text-rose-300' : c.status === 'warn' ? 'text-amber-200' : 'text-slate-400'}>
+                        [{c.status}] {c.label}: {c.detail}
+                      </li>
+                    ))}
+                  </ul>
+                  {(p.autofixes || []).length > 0 && onAutoFix && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {p.autofixes.map((fx: any) => (
+                        <button key={fx.id} type="button" onClick={() => void applyFix(fx)} disabled={fixing === fx.id} className="rounded-md bg-amber-400 px-2 py-0.5 text-[10px] font-bold text-slate-950">
+                          {fx.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 

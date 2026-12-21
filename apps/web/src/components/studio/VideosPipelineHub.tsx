@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
-import { buildContentHubHref, rememberVideoProjectForPublishing, writeStudioHandoff } from '@/lib/studioHandoff';
+import { buildContentHubHref, dispatchCreditsChanged, rememberVideoProjectForPublishing, writeStudioHandoff } from '@/lib/studioHandoff';
 import { VideoSetupModal } from './VideoSetupModal';
 import {
   PIPELINE_COLUMNS,
@@ -14,7 +14,16 @@ import {
   type PipelineVideoProject,
 } from './videoPipelineTypes';
 
+export interface IncomingVideoBrief {
+  title: string;
+  script: string;
+  aspectRatio?: string;
+  formatId?: string;
+}
+
 export interface VideosPipelineHubProps {
+  incomingBrief?: IncomingVideoBrief | null;
+  onClearIncomingBrief?: () => void;
   activeProjectId?: string | null;
   onOpenEditor: (projectId: string) => void;
   /** Opens the project in the full Imperial Video Editor timeline NLE on the web. */
@@ -40,7 +49,7 @@ const STATUS_BADGE: Record<PipelineStatus, string> = {
   published: 'bg-violet-500/15 text-violet-200 border-violet-500/40',
 };
 
-export function VideosPipelineHub({ activeProjectId, onOpenEditor, onOpenNle, onOpenDesktopNle, refreshKey }: VideosPipelineHubProps) {
+export function VideosPipelineHub({ activeProjectId, onOpenEditor, onOpenNle, onOpenDesktopNle, refreshKey, incomingBrief, onClearIncomingBrief }: VideosPipelineHubProps) {
   const router = useRouter();
   const [projects, setProjects] = useState<PipelineVideoProject[]>([]);
   const [view, setView] = useState<'board' | 'gallery'>('board');
@@ -55,6 +64,70 @@ export function VideosPipelineHub({ activeProjectId, onOpenEditor, onOpenNle, on
   const [desktop, setDesktop] = useState<{ desktopOnline: boolean; ffmpegAvailable: boolean } | null>(null);
   const [desktopHint, setDesktopHint] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [creatingFromBrief, setCreatingFromBrief] = useState(false);
+  const [seoBusy, setSeoBusy] = useState(false);
+  const [seoTitle, setSeoTitle] = useState('');
+  const [seoScript, setSeoScript] = useState('');
+  const [seoKit, setSeoKit] = useState<{
+    titles: Record<string, string>;
+    description: string;
+    hashtags: string[];
+    chapters: Array<{ time: string; label: string }>;
+    thumbnailHookText: string;
+    pinnedFirstComment: string;
+  } | null>(null);
+
+  const createProjectFromBrief = async () => {
+    if (!incomingBrief) return;
+    setCreatingFromBrief(true);
+    setError(null);
+    try {
+      const res = await studioRequest<{ project: PipelineVideoProject }>('/video/projects', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: incomingBrief.title || 'Quick Prompt Video',
+          script: incomingBrief.script || '',
+          aspectRatio: incomingBrief.aspectRatio || '9:16',
+          campaignId: campaignId || undefined,
+        }),
+      });
+      if (res.project) {
+        setProjects((prev) => [res.project, ...prev]);
+        setNotice('Created video project "' + res.project.title + '" from your handoff brief.');
+        onClearIncomingBrief?.();
+        onOpenEditor(res.project.id);
+      }
+    } catch (e: any) {
+      setError(e?.message || 'Could not create project from handoff brief.');
+    } finally {
+      setCreatingFromBrief(false);
+    }
+  };
+
+  const generateSeoKit = async () => {
+    const t = seoTitle.trim() || incomingBrief?.title || projects[0]?.title || '';
+    const sc = seoScript.trim() || incomingBrief?.script || '';
+    if (!t && !sc) {
+      setError('Enter a video title or script for the AI SEO Publishing Kit.');
+      return;
+    }
+    setSeoBusy(true);
+    setError(null);
+    try {
+      const res = await studioRequest<{ kit: NonNullable<typeof seoKit>; credits?: { balanceAfter?: number | null } }>('/video/seo-kit', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': 'seo_kit_' + Date.now() },
+        body: JSON.stringify({ title: t, script: sc, durationSec: 60 }),
+      });
+      setSeoKit(res.kit);
+      dispatchCreditsChanged({ balance: res.credits?.balanceAfter ?? null, feature: 'video_seo_kit' });
+      setNotice('AI SEO Publishing Kit generated (1 cr).');
+    } catch (e: any) {
+      setError(e?.message || 'Could not generate SEO publishing kit.');
+    } finally {
+      setSeoBusy(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setError(null);
@@ -279,7 +352,27 @@ export function VideosPipelineHub({ activeProjectId, onOpenEditor, onOpenNle, on
           <h2 className="text-lg font-bold text-white">Videos Pipeline</h2>
           <p className="text-xs text-slate-400">Track every video from Editing to Ready to Post, Scheduled, and Published.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {incomingBrief && (
+        <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3.5 flex flex-wrap items-start justify-between gap-3 text-xs">
+          <div className="space-y-1 max-w-2xl">
+            <div className="font-bold text-amber-200">Handoff Brief Ready: {incomingBrief.title}</div>
+            <p className="text-slate-300 line-clamp-3">{incomingBrief.script}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={creatingFromBrief} onClick={() => void createProjectFromBrief()} className="rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold px-3 py-1.5 disabled:opacity-50">
+              {creatingFromBrief ? 'Creating…' : 'Create Video Project'}
+            </button>
+            <button type="button" onClick={() => { setSeoTitle(incomingBrief.title); setSeoScript(incomingBrief.script); }} className="rounded-lg border border-sky-400/40 bg-sky-500/10 text-sky-200 font-bold px-3 py-1.5">
+              Load into SEO Kit
+            </button>
+            <button type="button" onClick={() => onClearIncomingBrief?.()} className="rounded-lg border border-slate-700 text-slate-300 px-2.5 py-1.5">
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
           <span className={'flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold ' + (desktop?.desktopOnline ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200' : 'border-slate-700 bg-slate-900 text-slate-400')} title="Desktop render worker status (heartbeat within the last 60 seconds)">
             <span className={'h-2 w-2 rounded-full ' + (desktop?.desktopOnline ? 'bg-emerald-400' : 'bg-slate-500')} aria-hidden="true" />
             Desktop Worker {desktop?.desktopOnline ? 'Online' : 'Offline'}
@@ -335,6 +428,73 @@ export function VideosPipelineHub({ activeProjectId, onOpenEditor, onOpenNle, on
           {!visible.length && <p className="text-xs text-slate-500">No videos match. Create a new talking-head video to get started.</p>}
         </div>
       )}
+
+      {/* AI SEO Publishing Kit */}
+      <div className="rounded-xl border border-sky-500/25 bg-[#050b18] p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="text-[10px] uppercase tracking-widest text-amber-400 font-bold">AI SEO Publishing Kit</span>
+            <h3 className="text-sm font-bold text-white">Platform Titles, Chapters, Thumbnail Hook &amp; Pinned First Comment</h3>
+          </div>
+          <button type="button" disabled={seoBusy} onClick={() => void generateSeoKit()} className="rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs px-3.5 py-1.5 disabled:opacity-50">
+            {seoBusy ? 'Generating…' : 'Generate SEO Kit (1 cr)'}
+          </button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <input value={seoTitle} onChange={(e) => setSeoTitle(e.target.value)} placeholder="Video title (or uses top project)" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white" />
+          <input value={seoScript} onChange={(e) => setSeoScript(e.target.value)} placeholder="Optional script summary or hook" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white" />
+        </div>
+        {seoKit && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs pt-1">
+            <div className="rounded-lg border border-slate-800 bg-[#071124] p-3 space-y-1.5">
+              <div className="font-bold text-sky-300">Platform-Tuned Titles</div>
+              {Object.entries(seoKit.titles || {}).map(([plat, t]) => (
+                <div key={plat} className="flex justify-between gap-2 text-slate-300">
+                  <span className="uppercase text-[10px] text-slate-500 w-16 shrink-0">{plat}</span>
+                  <span className="flex-1">{t}</span>
+                </div>
+              ))}
+              <div className="pt-1 font-bold text-amber-300">Thumbnail Hook: <span className="text-white">{seoKit.thumbnailHookText}</span></div>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-[#071124] p-3 space-y-2">
+              <div className="font-bold text-sky-300">Description &amp; Chapters</div>
+              <p className="text-slate-300 whitespace-pre-line">{seoKit.description}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(seoKit.chapters || []).map((ch, idx) => (
+                  <span key={idx} className="rounded bg-slate-900 border border-slate-700 px-2 py-0.5 text-[10px] text-slate-200">{ch.time} {ch.label}</span>
+                ))}
+              </div>
+              <div className="text-[11px] text-emerald-300">Pinned First Comment: {seoKit.pinnedFirstComment}</div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    try { void navigator.clipboard?.writeText(seoKit.description + '\n\n' + (seoKit.hashtags || []).join(' ')); } catch {}
+                    setNotice('Copied SEO description and hashtags to clipboard.');
+                  }}
+                  className="rounded-md border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-sky-400"
+                >
+                  Copy Description &amp; Tags
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    writeStudioHandoff({
+                      source: 'video-studio',
+                      topic: seoTitle || seoKit.titles.youtube,
+                      captionText: seoKit.description + '\n\n' + (seoKit.hashtags || []).join(' ') + '\n\nFirst comment: ' + seoKit.pinnedFirstComment,
+                    });
+                    router.push(buildContentHubHref({ tab: 'compose' }));
+                  }}
+                  className="rounded-md bg-amber-400 px-2.5 py-1 text-[11px] font-bold text-slate-950"
+                >
+                  Send to Post Composer →
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
 
       <VideoSetupModal
         open={setupOpen}

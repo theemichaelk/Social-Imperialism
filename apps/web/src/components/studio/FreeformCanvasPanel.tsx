@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { readFlowHandoff } from '@/lib/studioHandoff';
 import { studioFetch } from '@/lib/studioApi';
 import { LAB_TOPICS } from '@/components/studio/LabMotionStage';
 import './lab-motion.css';
@@ -14,6 +15,28 @@ export default function FreeformCanvasPanel() {
   const [msg, setMsg] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [handoffNote, setHandoffNote] = useState<string | null>(null);
+
+  // Receive "Edit Layers in Freeform Canvas" handoffs from the AI Campaign Wizard (Design Studio entry).
+  useEffect(() => {
+    let camp: string | null = null;
+    try { camp = window.localStorage.getItem('siActiveCampaignId'); } catch { /* ignore */ }
+    const h = readFlowHandoff('wizardToDesignCanvas', { consume: true, activeCampaignId: camp });
+    if (!h) return;
+    const line = [h.headline, h.subcopy].filter(Boolean).join(' — ');
+    if (line) setText(line);
+    if (h.storageRef && (/^https?:\/\//i.test(h.storageRef) || h.storageRef.startsWith('data:'))) {
+      setImageDataUrl(h.storageRef);
+    } else if (h.mediaAssetId) {
+      void studioFetch<{ assets?: Array<{ id: string; url?: string }> }>('/library')
+        .then((res) => {
+          const found = (res.assets || []).find((a) => a.id === h.mediaAssetId);
+          if (found?.url) setImageDataUrl(found.url);
+        })
+        .catch(() => {});
+    }
+    setHandoffNote('Loaded from the AI Campaign Wizard' + (h.layoutId ? ' with its brand layout' : '') + (h.mediaAssetId ? ' and visual asset' : '') + '.');
+  }, []);
 
   const push = (next: { text?: string; x?: number; y?: number }) => {
     setUndo((stack) => [...stack, { text, x, y }].slice(-20));
@@ -53,6 +76,7 @@ export default function FreeformCanvasPanel() {
   return (
     <section className="rounded-2xl border border-sky-500/25 bg-[#071124]/95 p-5 space-y-3">
       <h2 className="text-base font-bold text-white">Freeform canvas</h2>
+      {handoffNote && <p role="status" className="text-xs text-sky-200">{handoffNote}</p>}
       <p className="text-xs text-slate-400">Place one line from the campaign brief, drag it, undo, and export. The PNG is the settled frame. Play the sentence to watch it move into place. Layout templates stay as they are.</p>
       <input type="file" accept="image/*" onChange={(event) => {
         const file = event.target.files?.[0];

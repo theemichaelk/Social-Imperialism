@@ -362,3 +362,158 @@ export async function syncVideoProjectAfterPublish(
     return { ok: false, videoProjectId };
   }
 }
+
+// ---------------------------------------------------------------------------
+// SaaS flow handoffs (Quick Prompt, AI Campaign Wizard, Insights, Library, Imperial Commander)
+// Rich payloads ride in sessionStorage with a 15-minute TTL and a campaignId match check.
+// ---------------------------------------------------------------------------
+
+export const SI_CREDITS_CHANGED = 'si-credits-changed';
+
+/** Broadcast after any metered AI action so every live "X cr" credit pill refreshes. */
+export function dispatchCreditsChanged(detail: { balance?: number | null; feature?: string } = {}): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent(SI_CREDITS_CHANGED, { detail }));
+  } catch {
+    /* ignore */
+  }
+}
+
+export const FLOW_HANDOFF_TTL_MS = 15 * 60 * 1000;
+const FLOW_HANDOFF_PREFIX = 'si_flow_handoff_v1:';
+
+export type FlowHandoffKind =
+  | 'quickPromptToVideoStudio'
+  | 'wizardToDesignCanvas'
+  | 'libraryAssetToComposer'
+  | 'commanderToModule'
+  | 'insightsToWizard'
+  | 'quickPromptSeed';
+
+export interface QuickPromptToVideoStudioHandoff {
+  campaignId?: string | null;
+  title: string;
+  script: string;
+  aspectRatio?: string;
+  formatId?: string;
+}
+
+export interface WizardToDesignCanvasHandoff {
+  campaignId?: string | null;
+  layoutId?: string | null;
+  headline: string;
+  subcopy?: string;
+  mediaAssetId?: string | null;
+  storageRef?: string | null;
+}
+
+export interface LibraryAssetToComposerHandoff {
+  campaignId?: string | null;
+  assetId: string;
+  storageRef?: string | null;
+  assetType: string;
+  captionHint?: string;
+}
+
+export interface CommanderToModuleHandoff {
+  target: 'quick-prompt' | 'wizard' | 'video-studio' | 'inbox';
+  campaignId?: string | null;
+  draftText: string;
+  skill?: string;
+}
+
+export interface InsightsToWizardHandoff {
+  campaignId?: string | null;
+  winningTopic: string;
+  recommendedFormat: 'photo' | 'carousel' | 'video' | string;
+}
+
+export interface QuickPromptSeedHandoff {
+  campaignId?: string | null;
+  prompt: string;
+  format?: 'photo' | 'carousel' | 'video';
+}
+
+export type FlowHandoffPayloadMap = {
+  quickPromptToVideoStudio: QuickPromptToVideoStudioHandoff;
+  wizardToDesignCanvas: WizardToDesignCanvasHandoff;
+  libraryAssetToComposer: LibraryAssetToComposerHandoff;
+  commanderToModule: CommanderToModuleHandoff;
+  insightsToWizard: InsightsToWizardHandoff;
+  quickPromptSeed: QuickPromptSeedHandoff;
+};
+
+interface StoredFlowHandoff<T> {
+  kind: FlowHandoffKind;
+  payload: T;
+  campaignId: string | null;
+  createdAt: number;
+}
+
+export function writeFlowHandoff<K extends FlowHandoffKind>(kind: K, payload: FlowHandoffPayloadMap[K]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const stored: StoredFlowHandoff<FlowHandoffPayloadMap[K]> = {
+      kind,
+      payload,
+      campaignId: (payload as { campaignId?: string | null }).campaignId ?? null,
+      createdAt: Date.now(),
+    };
+    window.sessionStorage.setItem(FLOW_HANDOFF_PREFIX + kind, JSON.stringify(stored));
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Read a flow handoff. Expired payloads (>15 min) are dropped. When activeCampaignId is given
+ * and the payload was created for a different campaign, it is ignored (and dropped if consuming).
+ */
+export function readFlowHandoff<K extends FlowHandoffKind>(
+  kind: K,
+  opts: { consume?: boolean; activeCampaignId?: string | null } = {},
+): FlowHandoffPayloadMap[K] | null {
+  if (typeof window === 'undefined') return null;
+  const key = FLOW_HANDOFF_PREFIX + kind;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    const stored = JSON.parse(raw) as StoredFlowHandoff<FlowHandoffPayloadMap[K]>;
+    if (!stored || stored.kind !== kind || !stored.payload) {
+      window.sessionStorage.removeItem(key);
+      return null;
+    }
+    if (!stored.createdAt || Date.now() - stored.createdAt > FLOW_HANDOFF_TTL_MS) {
+      window.sessionStorage.removeItem(key);
+      return null;
+    }
+    const active = opts.activeCampaignId ?? null;
+    if (stored.campaignId && active && stored.campaignId !== active) {
+      if (opts.consume) window.sessionStorage.removeItem(key);
+      return null;
+    }
+    if (opts.consume) window.sessionStorage.removeItem(key);
+    return stored.payload;
+  } catch {
+    return null;
+  }
+}
+
+export const FLOW_HANDOFF_ROUTES: Record<FlowHandoffKind, string> = {
+  quickPromptToVideoStudio: '/video-studio?tab=videos&handoff=1',
+  wizardToDesignCanvas: '/design-studio?tab=freeform&handoff=1',
+  libraryAssetToComposer: '/content-hub?tab=compose&handoff=1',
+  commanderToModule: '/content-hub?tab=quick-prompt&handoff=1',
+  insightsToWizard: '/content-hub?tab=wizard&handoff=1',
+  quickPromptSeed: '/content-hub?tab=quick-prompt&handoff=1',
+};
+
+export function commanderTargetHref(target: CommanderToModuleHandoff['target']): string {
+  switch (target) {
+    case 'wizard': return '/content-hub?tab=wizard&handoff=1';
+    case 'video-studio': return '/video-studio?tab=videos&handoff=1';
+    case 'inbox': return '/history?tab=inbox&handoff=1';
+    default: return '/content-hub?tab=quick-prompt&handoff=1';
+  }
+}

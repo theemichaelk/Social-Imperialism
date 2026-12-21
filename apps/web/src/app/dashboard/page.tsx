@@ -11,6 +11,8 @@ import { InvokePanel } from '@/components/InvokePanel';
 import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { StudioHomeSection } from '@/components/dashboard/StudioHomeSection';
 import StudioAnalyticsBand from '@/components/dashboard/StudioAnalyticsBand';
+import CommandHomeStrip from '@/components/dashboard/CommandHomeStrip';
+import GrowthInsightsPanel from '@/components/dashboard/GrowthInsightsPanel';
 import { BarChart, DataPanel, RingChart, SparkRow, platformBreakdown } from '@/components/DashboardViz';
 import { useIntelligence } from '@/hooks/useIntelligence';
 import { FetchProfileFilters } from '@/lib/fetchProfiles';
@@ -604,6 +606,7 @@ function DashboardPageInner() {
         onFocusTab={setTabAndUrl}
       />
 
+      {tab === 'overview' && <CommandHomeStrip />}
       <StudioHomeSection campaignName={campaign.brandName} />
 
       <StudioAnalyticsBand />
@@ -1061,6 +1064,7 @@ function DashboardPageInner() {
 
       {tab === 'analytics' && (
         <>
+          <GrowthInsightsPanel />
           {isPlatformAdmin && (
             <div style={{ marginBottom: 16 }}>
               <AdminTrafficPanel />

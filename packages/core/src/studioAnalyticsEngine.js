@@ -232,4 +232,163 @@ async function buildStudioAnalyticsOverview(input = {}, opts = {}) {
   };
 }
 
-module.exports = { RANGE_DAYS, safePct, safeDiv, normalizeRange, buildStudioAnalyticsOverview };
+// ---------------------------------------------------------------------------
+// Growth Insights & Goals (persisted in ProjectSetting, scoped by projectId + optional campaignId)
+// ---------------------------------------------------------------------------
+
+const GOAL_METRICS = Object.freeze({
+  published_posts: 'Published posts',
+  scheduled_posts: 'Scheduled posts',
+  videos_ready: 'Videos ready or published',
+  views: 'Total views',
+  engagements: 'Total engagements',
+});
+
+function goalsSettingKey(campaignId) {
+  const c = campaignId && !String(campaignId).startsWith('camp_') ? String(campaignId) : null;
+  return c ? 'studio.goals:' + c : 'studio.goals';
+}
+
+function normalizeGoal(raw = {}, index = 0) {
+  const metric = Object.prototype.hasOwnProperty.call(GOAL_METRICS, raw.metric) ? raw.metric : 'published_posts';
+  const target = Math.max(1, Math.min(1000000, Math.floor(Number(raw.target) || 1)));
+  const title = contract.sanitizeWhiteLabelText(String(raw.title || GOAL_METRICS[metric]).trim()).slice(0, 120) || GOAL_METRICS[metric];
+  const id = /^[a-zA-Z0-9_-]{1,60}$/.test(String(raw.id || '')) ? String(raw.id) : 'goal_' + Date.now().toString(36) + '_' + index;
+  return { id, title, metric, target, createdAt: raw.createdAt || new Date().toISOString() };
+}
+
+function normalizeGoals(list) {
+  const arr = Array.isArray(list) ? list : [];
+  const seen = new Set();
+  const out = [];
+  arr.slice(0, 12).forEach((g, i) => {
+    const n = normalizeGoal(g || {}, i);
+    if (seen.has(n.id)) n.id = n.id + '_' + i;
+    seen.add(n.id);
+    out.push(n);
+  });
+  return out;
+}
+
+function metricValueFromOverview(overview, metric) {
+  if (!overview) return 0;
+  const prod = overview.production || {};
+  const pub = overview.publishing || {};
+  const perf = overview.performance || {};
+  switch (metric) {
+    case 'published_posts': return (Number(pub.published) || 0) + (Number(prod.published) || 0);
+    case 'scheduled_posts': return (Number(pub.scheduled) || 0) + (Number(prod.scheduled) || 0);
+    case 'videos_ready': return (Number(prod.ready) || 0) + (Number(prod.published) || 0);
+    case 'views': return Number(perf.totalViews) || 0;
+    case 'engagements': return Number(perf.totalEngagements) || 0;
+    default: return 0;
+  }
+}
+
+/** Evaluate goal progress against an analytics overview. */
+function evaluateGoals(goals, overview) {
+  const evaluated = normalizeGoals(goals).map((g) => {
+    const current = metricValueFromOverview(overview, g.metric);
+    const progressPct = Math.min(100, safePct(current, g.target));
+    return { ...g, metricLabel: GOAL_METRICS[g.metric], current, progressPct, completed: current >= g.target };
+  });
+  const active = evaluated.find((g) => !g.completed) || null;
+  return {
+    goals: evaluated,
+    activeGoal: active,
+    completed: evaluated.filter((g) => g.completed).length,
+    total: evaluated.length,
+  };
+}
+
+async function loadGoals(prisma, projectId, campaignId) {
+  const keys = [goalsSettingKey(campaignId)];
+  if (keys[0] !== 'studio.goals') keys.push('studio.goals');
+  for (const key of keys) {
+    const row = await safeQuery(() => prisma.projectSetting.findUnique({ where: { projectId_key: { projectId, key } } }), null);
+    if (row) {
+      try { return { key, goals: normalizeGoals(JSON.parse(row.value)), inherited: key !== keys[0] }; } catch { return { key, goals: [], inherited: false }; }
+    }
+  }
+  return { key: keys[0], goals: [], inherited: false };
+}
+
+async function saveGoals(prisma, projectId, campaignId, goals) {
+  const key = goalsSettingKey(campaignId);
+  const value = JSON.stringify(normalizeGoals(goals));
+  await prisma.projectSetting.upsert({
+    where: { projectId_key: { projectId, key } },
+    update: { value },
+    create: { projectId, key, value },
+  });
+  return normalizeGoals(goals);
+}
+
+/** Published highlights: top videos plus top published posts (ranked, white-labeled). */
+function buildHighlights(overview, publishedPosts = []) {
+  const vids = ((overview && overview.performance && overview.performance.topVideos) || []).map((v) => ({
+    kind: 'video',
+    id: v.id,
+    title: contract.sanitizeWhiteLabelText(v.title || 'Untitled'),
+    platform: v.platform,
+    views: v.views,
+    engagements: v.engagements,
+    engagementRatePct: v.engagementRatePct,
+  }));
+  const posts = (publishedPosts || [])
+    .filter((p) => p && !p.deletedAt && p.status === 'published')
+    .map((p) => {
+      const meta = postMeta(p);
+      const views = Number(meta.views) || 0;
+      const engagements = (Number(meta.likes) || 0) + (Number(meta.comments) || 0) + (Number(meta.shares) || 0);
+      return {
+        kind: 'post',
+        id: p.id,
+        title: contract.sanitizeWhiteLabelText(String(p.content || '').split('\n')[0]).slice(0, 120) || 'Untitled post',
+        platform: p.platform || 'unknown',
+        views,
+        engagements,
+        engagementRatePct: safePct(engagements, views),
+        publishedAt: p.scheduledFor,
+      };
+    });
+  return [...vids, ...posts]
+    .sort((a, b) => b.engagements - a.engagements || b.views - a.views)
+    .slice(0, 8);
+}
+
+/** Deterministic executive summary (used directly, or as grounding for the AI summary). */
+function buildExecutiveSummary(overview, goalEval, highlights = []) {
+  const bullets = [];
+  const actions = [];
+  const prod = (overview && overview.production) || {};
+  const pub = (overview && overview.publishing) || {};
+  const perf = (overview && overview.performance) || {};
+  const credits = (overview && overview.credits) || {};
+  const published = (Number(pub.published) || 0) + (Number(prod.published) || 0);
+  bullets.push(published + ' item(s) published in this window, with a ' + (perf.publishRatePct || 0) + '% publish rate.');
+  bullets.push((perf.totalViews || 0).toLocaleString('en-US') + ' views and ' + (perf.totalEngagements || 0).toLocaleString('en-US') + ' engagements (' + (perf.engagementRatePct || 0) + '% engagement).');
+  const topFormat = perf.topFormats && perf.topFormats[0];
+  if (topFormat) {
+    bullets.push('Top format: ' + String(topFormat.format).replace(/_/g, ' ') + ' with ' + topFormat.engagements + ' engagements.');
+    actions.push({ label: 'Make more ' + String(topFormat.format).replace(/_/g, ' ') + ' in the AI Campaign Wizard', href: '/content-hub?tab=wizard&handoff=1', handoff: { winningTopic: String(topFormat.format).replace(/_/g, ' '), recommendedFormat: 'video' } });
+  }
+  const topPlatform = perf.platforms && perf.platforms[0];
+  if (topPlatform) bullets.push('Strongest platform: ' + topPlatform.platform + ' (' + topPlatform.posts + ' posts, ' + topPlatform.views + ' views).');
+  if (highlights[0]) bullets.push('Top highlight: "' + highlights[0].title + '".');
+  if ((Number(prod.ready) || 0) > 0) {
+    bullets.push(prod.ready + ' video(s) are ready to schedule.');
+    actions.push({ label: 'Schedule ready videos from the Posts Board', href: '/content-hub?tab=posts' });
+  }
+  if ((Number(pub.draft) || 0) > 0) bullets.push(pub.draft + ' draft(s) are waiting in the Posts Board.');
+  if (credits.spent) bullets.push(credits.spent + ' credits spent (' + (credits.ownKeyCalls || 0) + ' own-key $0 calls).');
+  if (goalEval && goalEval.activeGoal) {
+    const g = goalEval.activeGoal;
+    bullets.push('Active goal "' + g.title + '": ' + g.current + ' / ' + g.target + ' (' + g.progressPct + '%).');
+  }
+  if (!actions.length) actions.push({ label: 'Launch the AI Campaign Wizard', href: '/content-hub?tab=wizard', handoff: { winningTopic: '', recommendedFormat: 'photo' } });
+  actions.push({ label: 'Open Quick Prompt', href: '/content-hub?tab=quick-prompt' });
+  return { bullets: bullets.slice(0, 5).map((b) => contract.sanitizeWhiteLabelText(b)), actions: actions.slice(0, 3) };
+}
+
+module.exports = { RANGE_DAYS, safePct, safeDiv, normalizeRange, buildStudioAnalyticsOverview, GOAL_METRICS, goalsSettingKey, normalizeGoals, evaluateGoals, loadGoals, saveGoals, buildHighlights, buildExecutiveSummary };

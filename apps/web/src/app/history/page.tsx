@@ -9,6 +9,8 @@ import { sanitizeDiscoverySnippet, stripHtmlForDisplay } from '@/lib/textUtils';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { HumanVoiceGuardPanel } from '@/components/HumanVoiceGuardPanel';
 import { buildCsvExport, downloadCsv } from '@/lib/csvExport';
+import UnifiedInboxPanel from '@/components/suite/UnifiedInboxPanel';
+import { ImperialCommanderPanel } from '@/components/suite/ImperialCommanderPanel';
 
 type Reply = {
   id: string;
@@ -81,6 +83,23 @@ export default function HistoryPage() {
     if (resolved === 'pending') setFilter('draft');
     else if (resolved === 'published') setFilter('published');
     else setFilter('all');
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', resolved);
+      window.history.replaceState({}, '', url.pathname + url.search);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const param = new URLSearchParams(window.location.search).get('tab');
+    if (param) {
+      const resolved = resolveLegacyTab(param, HISTORY_VIEW_TABS, HISTORY_LEGACY_TAB_MAP, 'pending');
+      setViewTab(resolved);
+      if (resolved === 'pending') setFilter('draft');
+      else if (resolved === 'published') setFilter('published');
+      else setFilter('all');
+    }
   }, []);
 
   const filterPayload = useMemo(() => ({
@@ -259,7 +278,7 @@ export default function HistoryPage() {
         active={viewTab}
         onChange={setViewAndFilter}
         grouped
-        focusTabIds={['pending', 'published', 'archive']}
+        focusTabIds={['pending', 'published', 'archive', 'inbox', 'commander']}
       />
 
       <SectionLivePanel section="history" />
@@ -285,7 +304,17 @@ export default function HistoryPage() {
         <div className="card"><h3>By Platform</h3><BarChart items={platformChart.length ? platformChart : [{ label: '—', value: 0 }]} maxHeight={100} /></div>
       </div>
 
-      <>
+      {viewTab === 'inbox' && (
+        <div style={{ marginBottom: 16 }}>
+          <UnifiedInboxPanel />
+        </div>
+      )}
+      {viewTab === 'commander' && (
+        <div style={{ marginBottom: 16 }}>
+          <ImperialCommanderPanel />
+        </div>
+      )}
+      {viewTab !== 'inbox' && viewTab !== 'commander' && (<>
       <div className="card">
         <div className="source-tabs" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
           <button className={`tab ${sourceFilter === 'all' ? 'active' : ''}`} onClick={() => setSourceFilter('all')}>All Sources</button>
@@ -389,7 +418,7 @@ export default function HistoryPage() {
         ))}
         {!replies.length && <p style={{ color: '#94a3b8' }}>No replies match filters — run auto-rules or draft from Browse Posts.</p>}
       </div>
-      </>
+      </>)}
 
       {editing && (
         <div className="modal-overlay" onClick={() => setEditing(null)}>

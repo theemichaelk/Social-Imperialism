@@ -330,4 +330,6 @@ module.exports = {
   ...require('./creditLedgerEngine'),
   ...require('./studioAnalyticsEngine'),
   ...require('./studioSettingsContract'),
+  ...require('./brandContextCompiler'),
+  ...require('./mediaRoutingEngine'),
 };

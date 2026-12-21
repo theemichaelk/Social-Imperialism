@@ -19,6 +19,12 @@ const ALLOWED = Object.freeze({
   videoProjects: { path: '/api/suite/planner/video-projects', query: [] },
   studioSettings: { path: '/api/settings/studio', query: [] },
   cliInfo: { path: '/api/cli', query: [], public: true },
+  videoBlueprints: { path: '/api/studio/video/blueprints', query: [] },
+  inboxThreads: { path: '/api/studio/inbox/threads', query: ['type', 'status'] },
+  commanderThreads: { path: '/api/studio/commander/threads', query: [] },
+  libraryTopics: { path: '/api/studio/library/topics', query: [] },
+  libraryBrandDocs: { path: '/api/studio/library/brand-docs', query: [] },
+  governance: { path: '/api/studio/settings/governance', query: [] },
 });
 
 const SAFE_VALUE = /^[a-zA-Z0-9_:\-]{0,40}$/;

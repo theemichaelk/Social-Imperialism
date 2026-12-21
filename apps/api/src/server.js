@@ -268,6 +268,7 @@ app.get('/api/oauth/callback', async (req, res) => {
 const leadsRoutes = require('./routes/leads');
 app.use('/api/leads', leadsRoutes);
 app.use('/api/public', require('./routes/publicSite').router);
+app.use('/api/public', require('./routes/studioGrowthFlowApi').publicFeedbackRouter);
 app.use('/', require('./routes/imperialPublic'));
 app.use('/api/media', require('./routes/media'));
 
@@ -283,6 +284,9 @@ app.use('/api/studio', requireAuth, require('./routes/imperialStudioApi'));
 app.use('/api/studio', requireAuth, require('./routes/studioFlowApi').studioRouter);
 app.use('/api/suite', requireAuth, require('./routes/studioFlowApi').suiteRouter);
 app.use('/api/settings', requireAuth, require('./routes/studioFlowApi').settingsRouter);
+app.use('/api/studio', requireAuth, require('./routes/studioGrowthFlowApi').growthRouter);
+app.use('/api/studio', requireAuth, require('./routes/studioWave2Api').wave2Router);
+app.use('/api/suite', requireAuth, require('./routes/studioGrowthFlowApi').postsBoardRouter);
 app.use('/api/cli', require('./routes/cli'));
 app.use('/api/studio-media', express.static(path.join(__dirname, '../tmp/studio-renders')));
 app.get('/api/openapi.json', (req, res) => {

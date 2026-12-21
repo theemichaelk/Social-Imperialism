@@ -1,4 +1,5 @@
 'use client';
+import { LibraryTopicsAndDocsPanel } from '@/components/suite/LibraryTopicsAndDocsPanel';
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -21,6 +22,7 @@ import {
   buildVideoStudioHref,
   readLocalPresets,
   writeLocalPresets,
+  writeFlowHandoff,
   writeStudioHandoff,
   type SavedTemplatePreset,
   type StudioHandoffAsset,
@@ -49,6 +51,8 @@ const LIBRARY_TABS = [
   { id: 'audio', label: 'Audio' },
   { id: 'stock', label: 'Stock Media' },
   { id: 'presets', label: 'Saved Templates & Kits' },
+  { id: 'topics', label: 'Topic Pillars' },
+  { id: 'docs', label: 'Brand Docs & URL Import' },
 ];
 
 function ContentLibraryInner() {
@@ -193,7 +197,8 @@ function ContentLibraryInner() {
       captionText: `${a.name}\n\n`,
       asset: { id: a.id, name: a.name, url: a.url, assetType: a.assetType, tags: tagList(a.tags) },
     });
-    router.push('/content-hub');
+    writeFlowHandoff('libraryAssetToComposer', { assetId: a.id, storageRef: a.url, assetType: a.assetType, captionHint: a.name, campaignId: activeCampaignId });
+    router.push('/content-hub?tab=compose&handoff=1');
   };
 
   const starredIds = useMemo(() => new Set(presets.map((p) => p.templateId)), [presets]);
@@ -345,7 +350,14 @@ function ContentLibraryInner() {
         pageId="content-library"
         catalog={LIBRARY_TABS}
         active={activeTab}
-        onChange={setActiveTab}
+        onChange={(next) => {
+          setActiveTab(next);
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.set('tab', next);
+            window.history.replaceState({}, '', url.pathname + url.search);
+          }
+        }}
       />
 
       <LibraryNotesPanel />
@@ -356,7 +368,11 @@ function ContentLibraryInner() {
         </div>
       )}
 
-      {activeTab === 'presets' ? (
+      {activeTab === 'topics' ? (
+        <LibraryTopicsAndDocsPanel mode="topics" />
+      ) : activeTab === 'docs' ? (
+        <LibraryTopicsAndDocsPanel mode="docs" onMediaImported={() => void load()} />
+      ) : activeTab === 'presets' ? (
         <div className="space-y-4">
           <section className="rounded-2xl border border-sky-500/25 bg-[#071124]/95 p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

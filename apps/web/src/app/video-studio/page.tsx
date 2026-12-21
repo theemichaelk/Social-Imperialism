@@ -20,7 +20,10 @@ import {
 import {
   buildContentHubHref,
   readLocalPresets,
+  SI_CREDITS_CHANGED,
+  readFlowHandoff,
   readStudioHandoff,
+  type QuickPromptToVideoStudioHandoff,
   writeLocalPresets,
   writeStudioHandoff,
   type SavedTemplatePreset,
@@ -35,6 +38,10 @@ function PanelSlot({ label }: { label: string }) {
   );
 }
 
+const GenreDirectorPanel = dynamic(
+  () => import('@/components/studio/GenreDirectorPanel').then((m) => m.GenreDirectorPanel),
+  { ssr: false, loading: () => <PanelSlot label="Loading genre director blueprints…" /> },
+);
 const ViralVideoDirectorPanel = dynamic(
   () => import('@/components/studio/ViralVideoDirectorPanel').then((m) => m.ViralVideoDirectorPanel),
   { ssr: false, loading: () => <PanelSlot label="Opening the viral director…" /> },
@@ -104,6 +111,8 @@ function VideoStudioInner() {
   const [brandDna, setBrandDna] = useState<{ brandName?: string; palette?: string[] } | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [campaignChangedBanner, setCampaignChangedBanner] = useState<{ newCampaignId: string | null } | null>(null);
+  const [creditBalance, setCreditBalance] = useState<number | null>(null);
+  const [incomingBrief, setIncomingBrief] = useState<QuickPromptToVideoStudioHandoff | null>(null);
 
   // Sync URL query params whenever deep-linked from /dashboard, /content-hub, /content-library, or /browse-posts
   useEffect(() => {
@@ -141,6 +150,48 @@ function VideoStudioInner() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+
+  const loadCredits = useCallback(async () => {
+    try {
+      const token = typeof window !== 'undefined' ? window.localStorage.getItem('si_token') : null;
+      const base = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '');
+      const res = await fetch(base + '/api/billing/credits', {
+        headers: token ? { Authorization: 'Bearer ' + token } : {},
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (typeof data?.balance === 'number') setCreditBalance(data.balance);
+    } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    void loadCredits();
+    const onCredits = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ balance?: number | null }>).detail;
+      if (typeof detail?.balance === 'number') setCreditBalance(detail.balance);
+      else void loadCredits();
+    };
+    window.addEventListener(SI_CREDITS_CHANGED, onCredits);
+    return () => window.removeEventListener(SI_CREDITS_CHANGED, onCredits);
+  }, [loadCredits]);
+
+  useEffect(() => {
+    const camp = typeof window !== 'undefined' ? window.localStorage.getItem('siActiveCampaignId') : null;
+    const h = readFlowHandoff('quickPromptToVideoStudio', { consume: true, activeCampaignId: camp });
+    if (h) {
+      setIncomingBrief(h);
+      if (h.title) setDraftTopic(h.title);
+      setStatusMsg('Loaded video brief "' + h.title + '" from your handoff.');
+    }
+  }, [searchParams]);
+
+  const selectTab = useCallback((nextTab: VideoStudioTab) => {
+    setTab(nextTab);
+    const qs = new URLSearchParams();
+    qs.set('tab', nextTab);
+    if (activeProjectId && (nextTab === 'editor' || nextTab === 'lab')) qs.set('projectId', activeProjectId);
+    router.replace('/video-studio?' + qs.toString(), { scroll: false });
+  }, [activeProjectId, router]);
 
   const loadBrandAndPresets = useCallback(async () => {
     try {
@@ -422,6 +473,12 @@ function VideoStudioInner() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <span
+            aria-label="Workspace credit balance"
+            className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-[11px] font-extrabold text-amber-200"
+          >
+            {creditBalance == null ? '— cr' : creditBalance.toLocaleString() + ' cr'}
+          </span>
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -475,7 +532,7 @@ function VideoStudioInner() {
           <button
             key={t.id}
             type="button"
-            onClick={() => setTab(t.id as VideoStudioTab)}
+            onClick={() => selectTab(t.id as VideoStudioTab)}
             className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
               tab === t.id
                 ? 'bg-sky-500 text-slate-950 border-sky-400'
@@ -549,6 +606,8 @@ function VideoStudioInner() {
       {tab === 'videos' && (
         <VideosPipelineHub
           activeProjectId={activeProjectId}
+          incomingBrief={incomingBrief}
+          onClearIncomingBrief={() => setIncomingBrief(null)}
           refreshKey={pipelineRefreshKey}
           onOpenEditor={(id) => {
             setActiveProjectId(id);
@@ -571,7 +630,18 @@ function VideoStudioInner() {
           }}
         />
       )}
-      {tab === 'director' && <ViralVideoDirectorPanel />}
+      {tab === 'director' && (
+        <div className="space-y-5">
+          <GenreDirectorPanel
+            onSendToPipeline={(brief) => {
+              setIncomingBrief(brief);
+              selectTab('videos');
+            }}
+            onOpenNle={() => selectTab('editor')}
+          />
+          <ViralVideoDirectorPanel />
+        </div>
+      )}
       {tab === 'explainer' && <CodeMotionExplainerPanel />}
       {tab === 'lab' && (
         <ImperialVideoLabPanel

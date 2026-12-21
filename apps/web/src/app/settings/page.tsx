@@ -1,4 +1,5 @@
 'use client';
+import { StudioGovernancePanel } from '@/components/settings/StudioGovernancePanel';
 
 import { useCallback, useEffect, useState, Suspense } from 'react';
 import dynamic from 'next/dynamic';
@@ -588,8 +589,9 @@ function SettingsContent() {
       )}
 
       {tab === 'billing' && (
-        <div style={{ marginTop: 16 }}>
+        <div style={{ marginTop: 16, display: 'grid', gap: 16 }}>
           <CreditsBillingPanel />
+          <StudioGovernancePanel section="rate-card" />
         </div>
       )}
 
@@ -600,8 +602,9 @@ function SettingsContent() {
       )}
 
       {tab === 'studio' && (
-        <div style={{ marginTop: 16 }}>
+        <div style={{ marginTop: 16, display: 'grid', gap: 16 }}>
           <StudioDefaultsPanel />
+          <StudioGovernancePanel section="studio" />
         </div>
       )}
 

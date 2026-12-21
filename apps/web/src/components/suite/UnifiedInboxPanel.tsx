@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { SUITE_NETWORKS, suiteFetch } from '@/lib/suiteApi';
+import { dispatchCreditsChanged } from '@/lib/studioHandoff';
+import { studioRequest } from '@/components/studio/videoPipelineTypes';
 
 interface InboxMessage {
   id: string;
@@ -21,6 +23,8 @@ interface InboxThread {
   assigneeEmail: string | null;
   tags: string[];
   sentiment: string;
+  rating?: number | null;
+  reviewSource?: string | null;
   lastMessageAt: string;
   messages: InboxMessage[];
 }
@@ -38,6 +42,12 @@ export default function UnifiedInboxPanel() {
   const [savedReplies, setSavedReplies] = useState<SavedReply[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'dm' | 'comment' | 'mention' | 'review'>('all');
+  const [ratingFilter, setRatingFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [newRating, setNewRating] = useState<number>(5);
+  const [newReviewSource, setNewReviewSource] = useState('google_business');
+  const [inboxNotice, setInboxNotice] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [replyMode, setReplyMode] = useState<'outbound' | 'internal_note'>('outbound');
   const [assigneeInput, setAssigneeInput] = useState('');
@@ -58,7 +68,7 @@ export default function UnifiedInboxPanel() {
   const load = useCallback(async () => {
     try {
       const [tRes, sRes] = await Promise.all([
-        suiteFetch<{ threads: InboxThread[] }>(`/inbox/threads?status=${statusFilter}`),
+        suiteFetch<{ threads: InboxThread[] }>('/inbox/threads?status=' + encodeURIComponent(statusFilter) + (typeFilter !== 'all' ? '&threadType=' + encodeURIComponent(typeFilter) : '') + (ratingFilter !== 'all' ? '&rating=' + encodeURIComponent(ratingFilter) : '')),
         suiteFetch<{ replies: SavedReply[] }>('/inbox/saved-replies'),
       ]);
       const list = tRes.threads || [];
@@ -70,7 +80,7 @@ export default function UnifiedInboxPanel() {
     } catch {
       /* ignore */
     }
-  }, [statusFilter, selectedId]);
+  }, [statusFilter, typeFilter, ratingFilter, selectedId]);
 
   useEffect(() => {
     void load();
@@ -104,8 +114,23 @@ export default function UnifiedInboxPanel() {
   const draftAiReply = async () => {
     if (!activeThread) return;
     setAiBusy(true);
+    setInboxNotice(null);
     try {
-      const res = await suiteFetch<{ output: string }>(`/inbox/threads/${activeThread.id}/ai-reply`, { method: 'POST' });
+      const res = await studioRequest<{ reply: string; credits?: { balanceAfter?: number | null } }>('/inbox/ai-reply', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': 'inbox_reply_' + activeThread.id + '_' + Date.now() },
+        body: JSON.stringify({
+          threadId: activeThread.id,
+          threadType: activeThread.threadType,
+          rating: activeThread.rating,
+        }),
+      });
+      setReplyMode('outbound');
+      setReplyText(res.reply);
+      dispatchCreditsChanged({ balance: res.credits?.balanceAfter ?? null, feature: 'ai_inbox_reply' });
+      setInboxNotice('AI reply drafted (1 cr). Review and edit before sending.');
+    } catch {
+      const res = await suiteFetch<{ output: string }>('/inbox/threads/' + activeThread.id + '/ai-reply', { method: 'POST' });
       setReplyMode('outbound');
       setReplyText(res.output);
     } finally {
@@ -124,6 +149,7 @@ export default function UnifiedInboxPanel() {
         contactName: newContact.trim() || 'Audience Member',
         contactHandle: `@${(newContact.trim() || 'user').toLowerCase().replace(/\s+/g, '')}`,
         body: newBody.trim(),
+        ...(newType === 'review' ? { rating: newRating, reviewSource: newReviewSource } : {}),
       }),
     });
     setNewContact('');
@@ -150,7 +176,7 @@ export default function UnifiedInboxPanel() {
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-sky-500/15 pb-3">
         <div>
           <span className="text-[11px] uppercase tracking-widest text-amber-400 font-semibold">Imperial Community Desk</span>
-          <h2 className="text-lg font-bold text-white">Unified Social Inbox (Comments, DMs & Mentions)</h2>
+          <h2 className="text-lg font-bold text-white">Unified Social Inbox &amp; Reviews (DMs, Comments, Mentions &amp; 1–5★ Reviews)</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {['all', 'open', 'snoozed', 'resolved'].map((st) => (
@@ -175,6 +201,37 @@ export default function UnifiedInboxPanel() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {(['all', 'dm', 'comment', 'mention', 'review'] as const).map((tp) => (
+          <button
+            key={tp}
+            type="button"
+            onClick={() => setTypeFilter(tp)}
+            className={'px-2.5 py-1 rounded-lg font-semibold capitalize ' + (typeFilter === tp ? 'bg-amber-400 text-slate-950' : 'bg-slate-900 text-slate-300 border border-slate-700')}
+          >
+            {tp === 'all' ? 'All Types' : tp === 'review' ? '★ Reviews' : tp + 's'}
+          </button>
+        ))}
+        {typeFilter === 'review' && (
+          <select value={ratingFilter} onChange={(e) => setRatingFilter(e.target.value)} aria-label="Filter by star rating" className="rounded-lg bg-slate-900 border border-slate-700 px-2 py-1 text-xs text-amber-200">
+            <option value="all">All Ratings</option>
+            <option value="5">5 Stars</option>
+            <option value="4">4 Stars</option>
+            <option value="3">3 Stars</option>
+            <option value="2">2 Stars</option>
+            <option value="1">1 Star</option>
+          </select>
+        )}
+        <input
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search contacts or messages…"
+          aria-label="Search inbox threads"
+          className="ml-auto min-w-[180px] rounded-lg bg-slate-950 border border-slate-700 px-3 py-1 text-xs text-white"
+        />
+      </div>
+      {inboxNotice && <div role="status" className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs text-sky-200">{inboxNotice}</div>}
+
       {showNewThread && (
         <form onSubmit={createInboundThread} className="rounded-xl border border-amber-400/30 bg-slate-950 p-3 grid grid-cols-1 md:grid-cols-4 gap-2">
           <select value={newPlatform} onChange={(e) => setNewPlatform(e.target.value)} className="rounded bg-slate-900 border border-slate-700 px-2 py-1.5 text-xs text-white">
@@ -186,6 +243,7 @@ export default function UnifiedInboxPanel() {
             <option value="comment">Comment</option>
             <option value="dm">Direct Message</option>
             <option value="mention">Mention</option>
+              <option value="review">Review (1–5★)</option>
           </select>
           <input value={newContact} onChange={(e) => setNewContact(e.target.value)} placeholder="Contact name" className="rounded bg-slate-900 border border-slate-700 px-2 py-1.5 text-xs text-white" />
           <div className="flex gap-2">

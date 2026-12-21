@@ -597,7 +597,7 @@ suiteRouter.post('/planner/posts/:id/publish-now', async (req, res) => {
     let videoStatus = null;
     const videoProjectId = post.videoProjectId || meta.videoProjectId || null;
     if (videoProjectId) {
-      const siblings = await prisma.scheduledPost.findMany({ where: { projectId: project.id, videoProjectId } , select: { status: true } }).catch(() => []);
+      const siblings = await prisma.scheduledPost.findMany({ where: { projectId: project.id, videoProjectId, deletedAt: null }, select: { status: true } }).catch(() => []);
       const anyPublished = siblings.some((s) => s.status === 'published') || true;
       if (anyPublished) videoStatus = await syncVideoStatus(project.id, videoProjectId, 'published').catch(() => null);
     }

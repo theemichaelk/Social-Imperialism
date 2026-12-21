@@ -139,6 +139,8 @@ export const HISTORY_VIEW_TABS = [
   { id: 'pending', label: 'Pending Review', group: "Today's Focus", locked: true },
   { id: 'published', label: 'Published', group: "Today's Focus" },
   { id: 'archive', label: 'All Replies', group: 'Browse' },
+  { id: 'inbox', label: 'Unified Inbox & Reviews', group: 'Community' },
+  { id: 'commander', label: 'Imperial Commander', group: 'AI Strategy' },
 ] as const;
 
 export const HISTORY_LEGACY_TAB_MAP: Record<string, string> = {

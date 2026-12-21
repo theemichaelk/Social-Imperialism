@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { PageShell } from '@/components/PageShell';
@@ -26,13 +27,26 @@ const WebsiteCampaignWizardPanel = dynamic(
   () => import('@/components/studio/WebsiteCampaignWizardPanel'),
   { ssr: false, loading: () => <PanelSlot label="Opening the campaign wizard…" /> },
 );
+const ImperialAiWizardPanel = dynamic(
+  () => import('@/components/studio/ImperialAiWizardPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening the AI Campaign Wizard…" /> },
+);
 const FreeformCanvasPanel = dynamic(
   () => import('@/components/studio/FreeformCanvasPanel'),
   { ssr: false, loading: () => <PanelSlot label="Opening the freeform canvas…" /> },
 );
 
-export default function DesignStudioPage() {
-  const [tab, setTab] = useState<'infographic' | 'audio' | 'video' | 'website' | 'freeform'>('infographic');
+const DESIGN_TABS = ['infographic', 'audio', 'video', 'website', 'freeform', 'wizard'] as const;
+type DesignTab = (typeof DESIGN_TABS)[number];
+
+function DesignStudioInner() {
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const [tab, setTab] = useState<DesignTab>((DESIGN_TABS as readonly string[]).includes(tabParam || '') ? (tabParam as DesignTab) : 'infographic');
+
+  useEffect(() => {
+    if (tabParam && (DESIGN_TABS as readonly string[]).includes(tabParam)) setTab(tabParam as DesignTab);
+  }, [tabParam]);
 
   const tabs = [
     { id: 'infographic' as const, label: 'AI Visuals & Infographic Maker', Icon: BarChart3 },
@@ -40,6 +54,7 @@ export default function DesignStudioPage() {
     { id: 'video' as const, label: 'AI Video & Avatar Lab', Icon: Video },
     { id: 'website' as const, label: 'Website → 30-Day Branded Posts', Icon: Rocket },
     { id: 'freeform' as const, label: 'Freeform Canvas', Icon: PenLine },
+    { id: 'wizard' as const, label: 'AI Campaign Wizard', Icon: Rocket },
   ];
 
   return (
@@ -63,7 +78,7 @@ export default function DesignStudioPage() {
             type="button"
             role="tab"
             aria-selected={tab === id}
-            onClick={() => setTab(id)}
+            onClick={() => { setTab(id); try { const u = new URL(window.location.href); u.searchParams.set('tab', id); u.searchParams.delete('handoff'); window.history.replaceState(null, '', u.toString()); } catch { /* ignore */ } }}
             className={`btn btn-sm ${tab === id ? 'primary' : ''}`}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44 }}
           >
@@ -78,6 +93,15 @@ export default function DesignStudioPage() {
       {tab === 'video' && <ImperialVideoLabPanel />}
       {tab === 'website' && <WebsiteCampaignWizardPanel />}
       {tab === 'freeform' && <FreeformCanvasPanel />}
+      {tab === 'wizard' && <ImperialAiWizardPanel entryMode="design" />}
     </div>
+  );
+}
+
+export default function DesignStudioPage() {
+  return (
+    <Suspense fallback={<PanelSlot label="Opening Design Studio…" />}>
+      <DesignStudioInner />
+    </Suspense>
   );
 }

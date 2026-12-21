@@ -497,9 +497,11 @@ router.post('/composer/bulk-csv/schedule', async (req, res) => {
 router.get('/planner/posts', async (req, res) => {
   try {
     const project = await getProject(req);
-    const where = { projectId: project.id };
+    const where = { projectId: project.id, deletedAt: null };
     if (req.query.status && req.query.status !== 'all') where.status = String(req.query.status);
     if (req.query.platform && req.query.platform !== 'all') where.platform = String(req.query.platform);
+    if (req.query.threadType && req.query.threadType !== 'all') where.threadType = String(req.query.threadType);
+    if (req.query.rating && Number(req.query.rating) >= 1 && Number(req.query.rating) <= 5) where.rating = Number(req.query.rating);
 
     const posts = await prisma.scheduledPost.findMany({
       where,
@@ -755,6 +757,8 @@ router.post('/inbox/threads', async (req, res) => {
       body = '',
       tags = [],
       sentiment = 'neutral',
+      rating = null,
+      reviewSource = null,
     } = req.body || {};
     if (!String(body).trim()) return res.status(400).json({ error: 'Message body required' });
 
@@ -768,6 +772,8 @@ router.post('/inbox/threads', async (req, res) => {
         status: 'open',
         tags: JSON.stringify(Array.isArray(tags) ? tags : []),
         sentiment,
+        rating: rating != null && Number(rating) >= 1 && Number(rating) <= 5 ? Math.round(Number(rating)) : null,
+        reviewSource: reviewSource ? String(reviewSource).slice(0, 60) : null,
         messages: {
           create: [{ direction: 'inbound', senderName: contactName, body }],
         },
@@ -819,6 +825,7 @@ router.patch('/inbox/threads/:id', async (req, res) => {
       const tags = Array.isArray(req.body.tags)
         ? req.body.tags.map(String)
         : safeJsonParse(existing.tags, []).map(String);
+      data.rating = stars;
       data.tags = JSON.stringify([...tags.filter((tag) => !/^stars:\d$/.test(tag)), `stars:${stars}`]);
     }
 
@@ -1662,7 +1669,7 @@ router.post('/planner/posts/shuffle', async (req, res) => {
     const project = await getProject(req);
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
     const posts = await prisma.scheduledPost.findMany({
-      where: { projectId: project.id, ...(ids.length ? { id: { in: ids } } : {}) },
+      where: { projectId: project.id, deletedAt: null, ...(ids.length ? { id: { in: ids } } : {}) },
       orderBy: { scheduledFor: 'asc' },
       take: 20,
     });

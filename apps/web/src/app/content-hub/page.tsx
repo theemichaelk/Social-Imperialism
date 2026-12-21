@@ -27,18 +27,23 @@ import {
   type SavedTemplatePreset,
 } from '@/lib/studioHandoff';
 import { FileSpreadsheet, FileText, PenLine, Rocket } from '@/components/ui/app-dashboard-shell-utils/icons';
+import ImperialPostsBoard from '@/components/suite/ImperialPostsBoard';
+import ImperialQuickPromptBar from '@/components/studio/ImperialQuickPromptBar';
+import ImperialAiWizardPanel from '@/components/studio/ImperialAiWizardPanel';
 
-type ContentHubTab = 'compose' | 'templates' | 'ocr' | 'campaign' | 'bulk_csv';
+const CONTENT_HUB_TABS = ['compose', 'templates', 'ocr', 'campaign', 'bulk_csv', 'posts', 'quick-prompt', 'wizard'] as const;
+type ContentHubTab = (typeof CONTENT_HUB_TABS)[number];
+const isContentHubTab = (v: unknown): v is ContentHubTab => typeof v === 'string' && (CONTENT_HUB_TABS as readonly string[]).includes(v);
 
 function ContentHubInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialTabParam = searchParams.get('tab') as ContentHubTab | null;
+  const initialTabParam = searchParams.get('tab');
   const draftProjectId = searchParams.get('draftProjectId');
   const presetIdParam = searchParams.get('presetId');
 
   const [modeTab, setModeTab] = useState<ContentHubTab>(
-    initialTabParam && ['compose', 'templates', 'ocr', 'campaign', 'bulk_csv'].includes(initialTabParam)
+    isContentHubTab(initialTabParam)
       ? initialTabParam
       : 'compose',
   );
@@ -61,7 +66,7 @@ function ContentHubInner() {
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialTabParam && ['compose', 'templates', 'ocr', 'campaign', 'bulk_csv'].includes(initialTabParam)) {
+    if (isContentHubTab(initialTabParam)) {
       setModeTab(initialTabParam);
     }
   }, [initialTabParam]);
@@ -252,13 +257,20 @@ function ContentHubInner() {
           { id: 'ocr' as const, label: 'Document & Screenshot OCR', Icon: FileText },
           { id: 'campaign' as const, label: '30-Day Website Auto-Campaign', Icon: Rocket },
           { id: 'bulk_csv' as const, label: 'Bulk Schedule via CSV (500)', Icon: FileSpreadsheet },
+          { id: 'posts' as const, label: 'Posts Board', Icon: FileSpreadsheet },
+          { id: 'quick-prompt' as const, label: 'Quick Prompt', Icon: PenLine },
+          { id: 'wizard' as const, label: 'AI Campaign Wizard', Icon: Rocket },
         ].map(({ id, label, Icon }) => (
           <button
             key={id}
             type="button"
             role="tab"
             aria-selected={modeTab === id}
-            onClick={() => setModeTab(id)}
+            onClick={() => {
+              setModeTab(id);
+              // Keep the URL shareable/bookmarkable (e.g. ?tab=posts) without a navigation.
+              try { const u = new URL(window.location.href); if (id === 'compose') u.searchParams.delete('tab'); else u.searchParams.set('tab', id); window.history.replaceState(null, '', u.toString()); } catch { /* ignore */ }
+            }}
             className={`btn btn-sm ${modeTab === id ? 'primary' : ''}`}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
           >
@@ -267,6 +279,8 @@ function ContentHubInner() {
           </button>
         ))}
       </div>
+
+      <ImperialQuickPromptBar workspace={modeTab === 'quick-prompt'} key={modeTab === 'quick-prompt' ? 'qp-workspace' : 'qp-bar'} />
 
       {msg && (
         <div role="status" aria-live="polite" className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-2 text-xs text-emerald-200">
@@ -410,6 +424,8 @@ function ContentHubInner() {
         </div>
       )}
 
+      {modeTab === 'posts' && <ImperialPostsBoard />}
+      {modeTab === 'wizard' && <ImperialAiWizardPanel entryMode="content" />}
       {modeTab === 'ocr' && <DocumentVisionOcrPanel defaultMode="competitor_teardown" />}
       {modeTab === 'campaign' && <WebsiteCampaignWizardPanel />}
       {modeTab === 'bulk_csv' && (
