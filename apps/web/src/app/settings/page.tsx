@@ -10,6 +10,8 @@ import { auth, invoke, logout } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { IntegrationKeyForm } from '@/components/IntegrationKeyForm';
+import { OAuthKeyScopeBar } from '@/components/OAuthKeyScopeBar';
+import { TumblrConnectButton } from '@/components/TumblrConnectButton';
 import { BarChart, chartShortLabel, DataPanel, MetricTile, RingChart, SparkRow } from '@/components/DashboardViz';
 import { INTEGRATION_GROUPS } from '@/lib/integrationCatalog';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
@@ -479,6 +481,8 @@ function SettingsContent() {
             <button className="btn" onClick={testConnections} disabled={loading}>Test Connections</button>
             <button className="btn" onClick={() => setTabAndUrl('live-probes')}>Live Audit →</button>
           </div>
+          <OAuthKeyScopeBar />
+          <TumblrConnectButton beforeConnect={async () => { await invoke('save-global-keys', keys); }} />
           <IntegrationKeyForm
             keys={keys}
             apiStatus={apiStatus}

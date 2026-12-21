@@ -14,6 +14,7 @@ const http = require('http');
 const integrations = require('./services');
 const brandGuidelines = require('./services/brandGuidelines');
 const { resolveKeys, hasTwitterKeys, hasRedditKeys, hasLinkedInKeys, hasMetaKeys, hasYouTubeKeys, hasTikTokKeys, hasTwitchKeys } = require('./services/keys');
+const keysStore = require('./services/keys');
 const { fetchTrendingTopics } = require('./services/feedFetcher');
 const { FREQUENCY_OPTIONS, shouldRunOnSchedule, markScheduleRun, workerSleepMs, frequencyToMs } = require('./services/scheduleIntervals');
 const { buildGlobalCustomPromptRequest } = require('./services/customPromptGenerator');
@@ -101,6 +102,7 @@ if (!fs.existsSync(dataPath)) {
 const { LocalStorage } = require('node-localstorage');
 const quoraBrowserAutomation = require('./services/quoraBrowserAutomation');
 const store = new LocalStorage(path.join(dataPath, 'storage'));
+keysStore.installCampaignKeyView(store);
 quoraBrowserAutomation.setUserDataPath(dataPath, store);
 
 const SAAS_API_URL = (process.env.SAAS_API_URL || process.env.API_URL || 'https://socialimperialism.com').replace(/\/$/, '');
@@ -691,21 +693,31 @@ ipcMain.handle('set-active-campaign', (event, campaignId) => {
   return { success: true };
 });
 
-ipcMain.handle('save-global-keys', (event, keys) => {
-  store.setItem('globalApiKeys', JSON.stringify(keys));
-  return true;
+ipcMain.handle('save-global-keys', (event, keys, campaignId) => {
+  // Per-campaign storage: writes campaignApiKeys_<campaignId|active> and never overwrites
+  // other campaigns' keys or (when a campaign scope exists) globalApiKeys.
+  const scopeArg = campaignId && typeof campaignId === 'object' ? campaignId.campaignId : campaignId;
+  const result = keysStore.writeStoredApiKeys(store, keys, scopeArg);
+  return { success: true, campaignId: result.campaignId, storageKey: result.storageKey };
 });
 
-ipcMain.handle('get-global-keys', (event) => {
-  let data = store.getItem('globalApiKeys');
-  let stored = {};
-  if (data) {
-    try { stored = JSON.parse(data); } catch(e) {}
-  }
+ipcMain.handle('get-global-keys', (event, campaignId) => {
+  // Strictly read-only: never writes to disk.
+  const scopeArg = campaignId && typeof campaignId === 'object' ? campaignId.campaignId : campaignId;
+  const stored = keysStore.readStoredApiKeys(store, scopeArg);
+  return keysStore.resolveKeysFromStore(store, stored, scopeArg);
+});
 
-  const keys = resolveKeys(stored);
-  store.setItem('globalApiKeys', JSON.stringify(keys));
-  return keys;
+ipcMain.handle('get-oauth-key-scope', (event, campaignId) => {
+  const scopeArg = campaignId && typeof campaignId === 'object' ? campaignId.campaignId : campaignId;
+  const scope = keysStore.describeKeyScope(store, scopeArg);
+  let redirect = null;
+  try {
+    const oauthSvc = require('./services/oauth');
+    const info = oauthSvc.getRedirectUriInfo();
+    redirect = { ...info, all: oauthSvc.getOAuthRedirectUris() };
+  } catch (e) { redirect = null; }
+  return { ...scope, redirectUri: redirect ? redirect.redirectUri : null, redirectSource: redirect ? redirect.source : null, redirectUris: redirect ? redirect.all : [] };
 });
 
 ipcMain.handle('get-active-campaign', (event) => {
@@ -3392,6 +3404,34 @@ app.on('window-all-closed', function() {
   if (process.platform !== 'darwin') app.quit();
 });
 
+/**
+ * Browser-connect flows persist their state (local file on offline desktop). When the
+ * HTTPS callback bounces back via social-imperialism://oauth-callback, exchange the code
+ * here with the active campaign's keys and mark the flow complete so the UI poll finishes.
+ */
+async function completeDesktopOAuthCallback(url) {
+  const oauthFlowStore = require('./services/oauthFlowStore');
+  const oauthSvc = require('./services/oauth');
+  const parsed = oauthSvc.parseCallbackUrl(url);
+  const state = parsed && parsed.state;
+  if (!state) return;
+  const flow = await oauthFlowStore.getFlow(state);
+  if (!flow || flow.status === 'complete') return;
+  if (parsed.error) {
+    await oauthFlowStore.markError(state, parsed.error);
+    return;
+  }
+  if (!parsed.code) return;
+  try {
+    const { resolveKeysFromStore } = require('./services/keys');
+    const keys = resolveKeysFromStore(store, undefined, flow.projectId || undefined);
+    const tokens = await oauthSvc.exchangeToken(flow.platform, parsed.code, keys, flow.pkceVerifier, flow.redirectUri);
+    await oauthFlowStore.markComplete(state, tokens);
+  } catch (e) {
+    await oauthFlowStore.markError(state, e.message);
+  }
+}
+
 function handleProtocolRedirect(url) {
   if (!url.startsWith('social-imperialism://')) return null;
 
@@ -3407,6 +3447,7 @@ function handleProtocolRedirect(url) {
 
   console.log('OAuth callback received:', url);
   const result = integrations.handleOAuthCallback(url);
+  completeDesktopOAuthCallback(url).catch((e) => console.error('OAuth flow completion failed:', e.message));
   if (result && mainWindow) {
     mainWindow.webContents.send('oauth-complete', result);
   }

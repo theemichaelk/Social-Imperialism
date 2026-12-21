@@ -62,6 +62,20 @@ h1 { margin: 0; color: #f1f5f9; font-size: 1.5rem; display: flex; align-items: c
 .post-item.dragging { opacity: 0.5; }
 .post-item.failed { border-left-color: #ef4444; }
 .post-item.due { border-left-color: #f59e0b; }
+.post-item.draft { border-left-color: #a78bfa; border-style: dashed; }
+.post-item.published { opacity: 0.75; }
+.status-badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 0.62rem; font-weight: 600; letter-spacing: 0.02em; border: 1px solid #475569; color: #94a3b8; vertical-align: middle; }
+.status-badge.draft { border-color: #a78bfa; color: #c4b5fd; background: rgba(167,139,250,0.12); }
+.status-badge.due { border-color: #f59e0b; color: #fbbf24; background: rgba(245,158,11,0.12); }
+.status-badge.failed { border-color: #ef4444; color: #f87171; background: rgba(239,68,68,0.12); }
+.status-badge.published { border-color: #10b981; color: #34d399; background: rgba(16,185,129,0.12); }
+.status-badge.scheduled { border-color: #38bdf8; color: #7dd3fc; background: rgba(56,189,248,0.10); }
+.api-pill.draft { border-color: #a78bfa; color: #c4b5fd; cursor: pointer; }
+#undatedDraftsTray { margin: 0 0 0.75rem; padding: 0.6rem 0.8rem; border: 1px dashed #a78bfa; border-radius: 8px; background: rgba(167,139,250,0.06); }
+#undatedDraftsTray .tray-title { font-size: 0.75rem; color: #c4b5fd; font-weight: 600; margin-bottom: 6px; }
+#undatedDraftsTray .tray-items { display: flex; flex-wrap: wrap; gap: 6px; }
+#undatedDraftsTray .tray-item { cursor: pointer; padding: 4px 8px; border-radius: 6px; background: #1e293b; border: 1px solid #334155; font-size: 0.72rem; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#undatedDraftsTray .tray-item:hover { border-color: #a78bfa; }
 .post-item.twitter { border-left-color: #1DA1F2; }
 .post-item.linkedin { border-left-color: #0A66C2; }
 .post-item.facebook { border-left-color: #1877F2; }
@@ -78,7 +92,7 @@ h1 { margin: 0; color: #f1f5f9; font-size: 1.5rem; display: flex; align-items: c
 .input-field { width: 100%; padding: 0.75rem; margin-bottom: 1rem; background: rgba(15, 23, 42, 0.8); border: 1px solid #475569; color: #f8fafc; border-radius: 6px; font-family: inherit; box-sizing: border-box; }
 .textarea-field { width: 100%; padding: 1rem; margin-bottom: 1rem; background: rgba(15, 23, 42, 0.8); border: 1px solid #475569; color: #f8fafc; border-radius: 8px; font-family: inherit; box-sizing: border-box; resize: vertical; min-height: 100px; }
 .post-details-box { background: #1e293b; padding: 15px; border-radius: 8px; margin-bottom: 20px; font-size: 0.9rem; line-height: 1.5; color: #cbd5e1; border: 1px solid #334155; }
-.post-media-preview { width: 100%; max-height: 180px; object-fit: cover; border-radius: 6px; margin-top: 10px; display: none; border: 1px solid #475569; }
+.post-media-preview { width: 100%; max-height: 260px; object-fit: cover; border-radius: 6px; margin-top: 10px; display: none; border: 1px solid #475569; }
 .modal-actions { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .btn-danger { background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #ef4444; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 600; }
 .btn-danger:hover { background: rgba(239, 68, 68, 0.2); }
@@ -166,6 +180,13 @@ h1 { margin: 0; color: #f1f5f9; font-size: 1.5rem; display: flex; align-items: c
         <option value="LinkedIn">LinkedIn</option>
         <option value="Reddit">Reddit</option>
       </select>
+      <select id="statusFilter" class="input-field" style="width:auto; margin:0; padding:0.4rem 0.6rem; font-size:0.85rem;" aria-label="Filter by status" title="Filter by status">
+        <option value="all">All Statuses</option>
+        <option value="draft">Drafts</option>
+        <option value="scheduled">Scheduled</option>
+        <option value="published">Published</option>
+        <option value="failed">Failed</option>
+      </select>
       <select id="timezoneSelect" class="input-field" style="width:auto; margin:0; padding:0.4rem 0.6rem; font-size:0.85rem;">
         <option value="local">Local Timezone</option>
         <option value="America/New_York">EST (New York)</option>
@@ -177,6 +198,7 @@ h1 { margin: 0; color: #f1f5f9; font-size: 1.5rem; display: flex; align-items: c
       <button class="secondary-btn" id="suggestTimesBtn"><i class="fas fa-magic"></i> Suggest Best Times</button>
       <button class="secondary-btn" id="refreshBtn"><i class="fas fa-sync"></i> Refresh</button>
       <button class="secondary-btn" id="publishDueBtn"><i class="fas fa-bolt"></i> Publish Due Now</button>
+      <button type="button" class="secondary-btn" id="newDraftBtn"><i class="fas fa-file-alt"></i> New Draft</button>
       <a href="content-hub.html" class="primary-btn"><i class="fas fa-plus"></i> Schedule Post</a>
     </div>
   </div>
@@ -187,6 +209,7 @@ h1 { margin: 0; color: #f1f5f9; font-size: 1.5rem; display: flex; align-items: c
   <div class="calendar-wrapper">
     <div class="calendar-layout">
       <div id="calendarMainArea">
+        <div id="undatedDraftsTray" style="display:none;"></div>
         <div id="monthViewWrap">
           <div class="calendar-header">
             <div class="day-header">Sun</div><div class="day-header">Mon</div><div class="day-header">Tue</div>
@@ -252,11 +275,32 @@ h1 { margin: 0; color: #f1f5f9; font-size: 1.5rem; display: flex; align-items: c
     <textarea class="textarea-field" id="modalContentEdit"></textarea>
     <label style="color:#94a3b8;font-size:0.85rem;">Reschedule</label>
     <input type="datetime-local" class="input-field" id="modalRescheduleTime" style="margin-bottom:0.5rem;">
-    <img id="modalMedia" class="post-media-preview" src="" alt="Media Preview">
+        <img id="modalMedia" class="post-media-preview" src="" alt="Media Preview">
+    <video id="modalVideo" class="post-media-preview" controls preload="metadata" playsinline style="display:none; background:#000;"></video>
+    <div id="modalDraftHint" style="display:none; color:#c4b5fd; font-size:0.75rem; margin:4px 0 8px;"><i class="fas fa-file-alt"></i> This is a draft. It will not publish until you schedule it or choose Publish Now.</div>
+    <div id="modalCreateFields" style="display:none;">
+      <label style="color:#94a3b8;font-size:0.85rem;">Platform</label>
+      <select class="input-field" id="modalPlatformSelect">
+        <option value="Facebook">Facebook</option>
+        <option value="Instagram">Instagram</option>
+        <option value="Twitter">X (Twitter)</option>
+        <option value="LinkedIn">LinkedIn</option>
+        <option value="YouTube">YouTube</option>
+        <option value="TikTok">TikTok</option>
+        <option value="Tumblr">Tumblr</option>
+        <option value="Pinterest">Pinterest</option>
+        <option value="Reddit">Reddit</option>
+      </select>
+      <label style="color:#94a3b8;font-size:0.85rem;">Media path or URL (optional)</label>
+      <input type="text" class="input-field" id="modalMediaInput" placeholder="Video/image path or URL">
+    </div>
     <div class="modal-actions">
       <button class="btn-danger" id="deletePostBtn"><i class="fas fa-trash"></i> Delete</button>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button class="secondary-btn" id="saveEditBtn"><i class="fas fa-save"></i> Save Changes</button>
+        <button class="secondary-btn" id="saveDraftBtn" style="display:none;"><i class="fas fa-file-alt"></i> Save as Draft</button>
+        <button class="secondary-btn" id="moveToDraftBtn" style="display:none;"><i class="fas fa-file-alt"></i> Move to Draft</button>
+        <button class="secondary-btn" id="scheduleDraftBtn" style="display:none; border-color:#38bdf8; color:#7dd3fc;"><i class="fas fa-calendar-check"></i> Schedule Draft</button>
         <button class="primary-btn" id="publishNowBtn"><i class="fas fa-paper-plane"></i> Publish Now</button>
         <button class="secondary-btn" id="closeModalBtn2">Close</button>
       </div>
@@ -274,6 +318,8 @@ let draggingPostId = null;
 let currentViewingPostId = null;
 let displayTimeZone = 'local';
 let platformFilter = 'all';
+let statusFilter = 'all';
+let modalMode = 'view'; // 'view' | 'create'
 let calendarViewMode = 'month';
 let engagementChartInstance = null;
 
@@ -311,9 +357,59 @@ function formatDateTime(iso) {
 }
 
 function toDatetimeLocalValue(iso) {
+  if (iso == null || iso === '') return '';
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function postStatusKey(post) {
+  return String(post?.status || 'scheduled').trim().toLowerCase();
+}
+
+function isDraftPost(post) {
+  return postStatusKey(post) === 'draft';
+}
+
+function postTimeMs(post) {
+  const raw = post?.timestamp || post?.scheduleTime || post?.scheduledAt;
+  if (raw == null || raw === '') return NaN;
+  return new Date(raw).getTime();
+}
+
+function hasValidTime(post) {
+  return !Number.isNaN(postTimeMs(post));
+}
+
+/** Human label for a post's status. Drafts are never labelled Scheduled or Due. */
+function postStatusLabel(post, now = Date.now()) {
+  const key = postStatusKey(post);
+  if (key === 'draft') return 'Draft';
+  if (key === 'failed') return 'Failed';
+  if (key === 'published') return 'Published';
+  if (key === 'cancelled') return 'Cancelled';
+  const t = postTimeMs(post);
+  return !Number.isNaN(t) && t <= now ? 'Due' : 'Scheduled';
+}
+
+function statusBadgeHtml(post, now = Date.now()) {
+  const label = postStatusLabel(post, now);
+  return '<span class="status-badge ' + label.toLowerCase() + '">' + label + '</span>';
+}
+
+function matchesStatusFilter(post) {
+  if (statusFilter === 'all') return true;
+  return postStatusKey(post) === statusFilter;
+}
+
+function safeFormatDateTime(post) {
+  if (!hasValidTime(post)) return { date: isDraftPost(post) ? 'No date yet' : 'Invalid date', time: '\u2014' };
+  return formatDateTime(post.timestamp || post.scheduleTime || post.scheduledAt);
+}
+
+function persistCalendarSettings(extra = {}) {
+  return ipcRenderer.invoke('save-calendar-settings', { timezone: displayTimeZone, platformFilter, statusFilter, viewMode: calendarViewMode, ...extra }).catch(() => {});
 }
 
 async function loadApiStatus() {
@@ -322,16 +418,25 @@ async function loadApiStatus() {
 
   const renderPills = (status) => {
     const now = Date.now();
-    const dueNow = status.dueNow ?? scheduledPosts.filter((p) => new Date(p.timestamp).getTime() <= now).length;
-    const upcoming = status.upcoming ?? scheduledPosts.filter((p) => new Date(p.timestamp).getTime() > now).length;
-    const count = status.scheduledCount ?? scheduledPosts.length;
+    const queue = scheduledPosts.filter((p) => !isDraftPost(p));
+    const dueNow = status.dueNow ?? queue.filter((p) => postTimeMs(p) <= now).length;
+    const upcoming = status.upcoming ?? queue.filter((p) => postTimeMs(p) > now).length;
+    const count = status.scheduledCount ?? queue.length;
+    const draftCount = status.draftCount ?? scheduledPosts.filter(isDraftPost).length;
+    const failedCount = status.failed ?? scheduledPosts.filter((p) => postStatusKey(p) === 'failed').length;
     // Schedule status only — full API health is Settings → Health / Live Audit.
     const pills = [
       `<span class="api-pill ok">${count} scheduled</span>`,
+      `<span class="api-pill draft" id="draftCountPill" role="button" tabindex="0" title="Show drafts only">${draftCount} draft${draftCount === 1 ? '' : 's'}</span>`,
       dueNow > 0 ? `<span class="api-pill warn">${dueNow} due now</span>` : '',
       `<span class="api-pill ok">${upcoming} upcoming</span>`,
+      failedCount > 0 ? `<span class="api-pill miss">${failedCount} failed</span>` : '',
     ];
     bar.innerHTML = pills.filter(Boolean).join('');
+    const draftPill = document.getElementById('draftCountPill');
+    const showDrafts = () => setStatusFilter(statusFilter === 'draft' ? 'all' : 'draft');
+    draftPill?.addEventListener('click', showDrafts);
+    draftPill?.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showDrafts(); } });
   };
 
   try {
@@ -396,7 +501,7 @@ function setCalendarView(mode) {
   document.getElementById('listViewWrap').style.display = mode === 'list' ? '' : 'none';
   const monthControls = document.querySelector('.month-controls');
   if (monthControls) monthControls.style.opacity = mode === 'list' ? '0.35' : '1';
-  ipcRenderer.invoke('save-calendar-settings', { timezone: displayTimeZone, platformFilter, viewMode: mode }).catch(() => {});
+  persistCalendarSettings({ viewMode: mode }).catch(() => {});
   renderCurrentView();
 }
 
@@ -416,6 +521,7 @@ function goToToday() {
 }
 
 function renderCurrentView() {
+  renderUndatedDraftsTray();
   if (calendarViewMode === 'week') renderWeekView();
   else if (calendarViewMode === 'list') renderListView();
   else renderCalendar();
@@ -433,7 +539,8 @@ function formatPeriodLabel() {
   const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   if (calendarViewMode === 'list') {
     const count = getFilteredPosts().length;
-    return `${count} scheduled post${count === 1 ? '' : 's'}`;
+    const noun = statusFilter === 'draft' ? 'draft' : 'post';
+    return `${count} ${noun}${count === 1 ? '' : 's'}`;
   }
   if (calendarViewMode === 'week') {
     const start = getWeekStart(currentDate);
@@ -512,10 +619,12 @@ function renderListView() {
   document.getElementById('monthDisplay').textContent = formatPeriodLabel();
   const container = document.getElementById('listContainer');
   const now = Date.now();
-  const posts = [...getFilteredPosts()].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+  // Undated drafts sort last instead of producing NaN comparisons.
+  const sortKey = (p) => (hasValidTime(p) ? postTimeMs(p) : Number.MAX_SAFE_INTEGER);
+  const posts = [...getFilteredPosts()].sort((a, b) => sortKey(a) - sortKey(b));
 
   if (!posts.length) {
-    container.innerHTML = '<div class="list-empty">No scheduled posts match the current filter.</div>';
+    container.innerHTML = `<div class="list-empty">No ${statusFilter === 'draft' ? 'drafts' : 'posts'} match the current filter.</div>`;
     return;
   }
 
@@ -524,16 +633,16 @@ function renderListView() {
       <span>Date</span><span>Time</span><span>Platform</span><span>Content</span><span>Status</span>
     </div>
     ${posts.map((post) => {
-      const { date, time } = formatDateTime(post.timestamp);
-      const isDue = new Date(post.timestamp).getTime() <= now;
-      const status = post.status === 'failed' ? 'Failed' : (isDue ? 'Due' : 'Scheduled');
-      const rowClass = post.status === 'failed' ? 'failed' : (isDue ? 'due' : '');
+      const { date, time } = safeFormatDateTime(post);
+      const status = postStatusLabel(post, now);
+      const isDue = status === 'Due';
+      const rowClass = status === 'Failed' ? 'failed' : (isDue ? 'due' : (status === 'Draft' ? 'draft' : ''));
       return `<div class="list-post-row ${rowClass}" data-id="${post.id}" style="border-left-color:${getPlatformColor(post.platform)}">
         <span style="color:#94a3b8;">${escapeHtml(date)}</span>
         <span style="color:#e2e8f0;">${escapeHtml(time)}</span>
         <span class="list-platform" style="color:${getPlatformColor(post.platform)}">${escapeHtml(post.platform)}</span>
         <span class="list-content">${escapeHtml(post.content || 'Media post')}</span>
-        <span style="font-size:0.7rem;color:${isDue ? '#fbbf24' : '#64748b'};">${status}</span>
+        <span>${statusBadgeHtml(post, now)}</span>
       </div>`;
     }).join('')}`;
 
@@ -638,8 +747,33 @@ function normalizePlatformFilter(platform) {
 }
 
 function getFilteredPosts() {
-  if (platformFilter === 'all') return scheduledPosts;
-  return scheduledPosts.filter((p) => normalizePlatformFilter(p.platform) === platformFilter);
+  return scheduledPosts.filter((p) =>
+    (platformFilter === 'all' || normalizePlatformFilter(p.platform) === platformFilter) && matchesStatusFilter(p));
+}
+
+function setStatusFilter(value) {
+  statusFilter = ['all', 'draft', 'scheduled', 'published', 'failed'].includes(value) ? value : 'all';
+  const sf = document.getElementById('statusFilter');
+  if (sf) sf.value = statusFilter;
+  persistCalendarSettings();
+  renderCurrentView();
+  renderUpcomingPanel();
+}
+
+/** Drafts with no date cannot sit on a calendar day — list them in a tray so they stay reachable. */
+function renderUndatedDraftsTray() {
+  const tray = document.getElementById('undatedDraftsTray');
+  if (!tray) return;
+  const undated = getFilteredPosts().filter((p) => isDraftPost(p) && !hasValidTime(p));
+  if (!undated.length || calendarViewMode === 'list') {
+    tray.style.display = 'none';
+    tray.innerHTML = '';
+    return;
+  }
+  tray.style.display = '';
+  tray.innerHTML = `<div class="tray-title"><i class="fas fa-file-alt"></i> Unscheduled drafts (${undated.length}) — open one to set a time and schedule it</div>` +
+    '<div class="tray-items">' + undated.map((p) => `<div class="tray-item" data-id="${escapeHtml(p.id)}" title="${escapeHtml(p.content || p.title || 'Media draft')}"><span class="status-badge draft">Draft</span> ${escapeHtml(p.platform || '')} · ${escapeHtml(p.title || p.content || 'Media draft')}</div>`).join('') + '</div>';
+  tray.querySelectorAll('.tray-item').forEach((el) => el.addEventListener('click', () => openPostModal(el.dataset.id)));
 }
 
 async function renderUpcomingPanel() {
@@ -659,16 +793,16 @@ async function renderUpcomingPanel() {
       chipsEl.querySelectorAll('.platform-chip').forEach((chip) => {
         chip.addEventListener('click', async () => {
           platformFilter = chip.dataset.platform;
-          await ipcRenderer.invoke('save-calendar-settings', { timezone: displayTimeZone, platformFilter, viewMode: calendarViewMode });
+          await persistCalendarSettings();
           renderCurrentView();
           renderUpcomingPanel();
         });
       });
     }
 
-    const posts = platformFilter === 'all'
+    const posts = (platformFilter === 'all'
       ? Object.values(byPlatform).flat()
-      : (byPlatform[platformFilter] || []);
+      : (byPlatform[platformFilter] || [])).filter((p) => !isDraftPost(p) && matchesStatusFilter(p));
     posts.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
 
     if (!posts.length) {
@@ -723,15 +857,17 @@ function renderPostsIntoContainers(containerPrefix) {
       const { time } = formatDateTime(post.timestamp);
       const icon = getPlatformIcon(post.platform);
       const classStr = (post.platform || '').toLowerCase().replace(/\s/g, '');
-      const isDue = new Date(post.timestamp).getTime() <= now;
-      const extraClass = post.status === 'failed' ? ' failed' : (isDue ? ' due' : '');
+      const statusLabel = postStatusLabel(post, now);
+      const isDraft = statusLabel === 'Draft';
+      const isDue = statusLabel === 'Due';
+      const extraClass = statusLabel === 'Failed' ? ' failed' : (isDue ? ' due' : (isDraft ? ' draft' : (statusLabel === 'Published' ? ' published' : '')));
 
       const el = document.createElement('div');
       el.className = `post-item ${classStr}${extraClass}`;
       el.draggable = true;
       el.dataset.id = post.id;
       el.innerHTML = `
-        <div class="post-time"><span style="color:${getPlatformColor(post.platform)}"><i class="${icon}"></i></span> ${time}${isDue ? ' <i class="fas fa-bolt" title="Due"></i>' : ''}</div>
+        <div class="post-time"><span style="color:${getPlatformColor(post.platform)}"><i class="${icon}"></i></span> ${isDraft ? statusBadgeHtml(post, now) : time}${isDue ? ' <i class="fas fa-bolt" title="Due"></i>' : ''}${statusLabel === 'Failed' ? ' ' + statusBadgeHtml(post, now) : ''}</div>
         <div class="post-content-preview">${escapeHtml(post.content || 'Media post')}</div>`;
       el.addEventListener('dragstart', handleDragStart);
       el.addEventListener('dragend', handleDragEnd);
@@ -778,7 +914,7 @@ async function handleDrop(e) {
   const post = scheduledPosts.find(p => p.id === draggingPostId);
   if (!post) return false;
 
-  const oldDate = new Date(post.timestamp);
+  const oldDate = hasValidTime(post) ? new Date(postTimeMs(post)) : new Date(new Date().setHours(9, 0, 0, 0));
   const [tYear, tMonth, tDate] = targetDateStr.split('-');
   oldDate.setFullYear(parseInt(tYear, 10));
   oldDate.setMonth(parseInt(tMonth, 10) - 1);
@@ -788,69 +924,208 @@ async function handleDrop(e) {
     const res = await ipcRenderer.invoke('update-scheduled-post', { id: draggingPostId, updates: { timestamp: oldDate.toISOString() } });
     if (!res.success) throw new Error(res.error || 'Update failed');
     await loadPostsFromStore();
-    showToast('Post rescheduled via drag & drop', 'success');
+    showToast(isDraftPost(post) ? 'Draft moved — it stays a draft until you schedule it' : 'Post rescheduled via drag & drop', 'success');
   } catch (err) {
     showToast('Reschedule failed: ' + err.message, 'error');
   }
   return false;
 }
 
+
+function setDisplay(id, show) {
+  const el = document.getElementById(id);
+  if (el) el.style.display = show ? '' : 'none';
+}
+
+/** Resolve the previewable media source for a post (mediaUrl, mediaUrls[], videoPath). */
+function resolvePostMediaSrc(post) {
+  let src = post?.mediaUrl || (Array.isArray(post?.mediaUrls) && post.mediaUrls.find(Boolean)) || post?.videoPath || '';
+  if (typeof src !== 'string') return '';
+  src = src.trim();
+  if (!src) return '';
+  // Local Windows / POSIX paths become file:// URLs so <video>/<img> can load them.
+  if (/^[a-zA-Z]:[\\/]/.test(src)) return 'file:///' + encodeURI(src.replace(/\\/g, '/')).replace(/#/g, '%23');
+  if (/^\\\\/.test(src)) return 'file:' + encodeURI(src.replace(/\\/g, '/'));
+  if (src.startsWith('/') && !src.startsWith('//')) return 'file://' + encodeURI(src);
+  return src;
+}
+
+function isVideoMedia(post, src) {
+  if (post?.isVideo) return true;
+  if (String(post?.contentType || '').toLowerCase().includes('video')) return true;
+  if (/^data:video\//i.test(src)) return true;
+  const clean = String(src || '').split(/[?#]/)[0];
+  return /\.(mp4|m4v|mov|webm|ogv|mkv|avi)$/i.test(clean);
+}
+
+function renderModalMedia(post) {
+  const img = document.getElementById('modalMedia');
+  const vid = document.getElementById('modalVideo');
+  const src = post ? resolvePostMediaSrc(post) : '';
+  if (vid) { try { vid.pause(); } catch (e) {} vid.removeAttribute('src'); vid.load?.(); vid.style.display = 'none'; }
+  if (img) { img.removeAttribute('src'); img.style.display = 'none'; }
+  if (!src) return;
+  if (isVideoMedia(post, src)) {
+    if (vid) { vid.src = src; vid.style.display = 'block'; }
+  } else if (img) {
+    img.src = src;
+    img.style.display = 'block';
+  }
+}
+
+function updateModalButtons(post) {
+  const creating = modalMode === 'create';
+  const draft = !creating && isDraftPost(post);
+  const published = !creating && postStatusKey(post) === 'published';
+  setDisplay('saveEditBtn', !creating);
+  setDisplay('saveDraftBtn', creating);
+  setDisplay('moveToDraftBtn', !creating && !draft && !published);
+  setDisplay('scheduleDraftBtn', draft);
+  setDisplay('publishNowBtn', !creating && !published);
+  setDisplay('deletePostBtn', !creating);
+  setDisplay('modalCreateFields', creating);
+  const hint = document.getElementById('modalDraftHint');
+  if (hint) hint.style.display = draft ? '' : 'none';
+}
+
 function openPostModal(id) {
   const post = scheduledPosts.find(p => p.id === id);
   if (!post) return;
+  modalMode = 'view';
   currentViewingPostId = id;
 
-  const { date, time } = formatDateTime(post.timestamp);
-  document.getElementById('modalTitle').innerHTML = `<i class="${getPlatformIcon(post.platform)}" style="color:${getPlatformColor(post.platform)};"></i> ${escapeHtml(post.platform)} — Scheduled`;
-  document.getElementById('modalDate').innerHTML = `<i class="fas fa-calendar-day"></i> ${date}`;
-  document.getElementById('modalTime').innerHTML = `<i class="fas fa-clock"></i> ${time}`;
+  const { date, time } = safeFormatDateTime(post);
+  const label = postStatusLabel(post);
+  document.getElementById('modalTitle').innerHTML = '<i class="' + getPlatformIcon(post.platform) + '" style="color:' + getPlatformColor(post.platform) + ';"></i> ' + escapeHtml(post.platform || 'Post') + ' \u2014 ' + escapeHtml(label) + ' ' + statusBadgeHtml(post);
+  document.getElementById('modalDate').innerHTML = '<i class="fas fa-calendar-day"></i> ' + escapeHtml(date);
+  document.getElementById('modalTime').innerHTML = '<i class="fas fa-clock"></i> ' + escapeHtml(time);
   document.getElementById('modalContentEdit').value = post.content || '';
-  document.getElementById('modalRescheduleTime').value = toDatetimeLocalValue(post.timestamp);
+  document.getElementById('modalRescheduleTime').value = hasValidTime(post) ? toDatetimeLocalValue(post.timestamp || post.scheduleTime || post.scheduledAt) : '';
 
-  const mediaEl = document.getElementById('modalMedia');
-  if (post.mediaUrl || post.hasMedia) {
-    mediaEl.src = post.mediaUrl || '';
-    mediaEl.style.display = post.mediaUrl ? 'block' : 'none';
-  } else {
-    mediaEl.style.display = 'none';
-    mediaEl.src = '';
-  }
-
+  renderModalMedia(post);
+  updateModalButtons(post);
   document.getElementById('postModal').style.display = 'flex';
+  document.getElementById('modalContentEdit')?.focus();
+}
+
+function openNewDraftModal() {
+  modalMode = 'create';
+  currentViewingPostId = null;
+  document.getElementById('modalTitle').innerHTML = '<i class="fas fa-file-alt" style="color:#a78bfa;"></i> New Draft <span class="status-badge draft">Draft</span>';
+  document.getElementById('modalDate').innerHTML = '<i class="fas fa-calendar-day"></i> Not scheduled';
+  document.getElementById('modalTime').innerHTML = '';
+  document.getElementById('modalContentEdit').value = '';
+  document.getElementById('modalRescheduleTime').value = '';
+  const mediaInput = document.getElementById('modalMediaInput');
+  if (mediaInput) mediaInput.value = '';
+  renderModalMedia(null);
+  updateModalButtons(null);
+  document.getElementById('postModal').style.display = 'flex';
+  document.getElementById('modalContentEdit')?.focus();
 }
 
 function closeModal() {
   document.getElementById('postModal').style.display = 'none';
+  const vid = document.getElementById('modalVideo');
+  if (vid) { try { vid.pause(); } catch (e) {} }
   currentViewingPostId = null;
+  modalMode = 'view';
+}
+
+function modalTimeIso() {
+  const v = document.getElementById('modalRescheduleTime').value;
+  if (!v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 async function saveModalEdits() {
+  if (modalMode === 'create') return saveNewDraft();
   if (!currentViewingPostId) return;
+  const post = scheduledPosts.find((p) => p.id === currentViewingPostId);
   const content = document.getElementById('modalContentEdit').value.trim();
-  const reschedule = document.getElementById('modalRescheduleTime').value;
+  const iso = modalTimeIso();
   const updates = { content };
-  if (reschedule) updates.scheduleTime = new Date(reschedule).toISOString();
+  if (iso) updates.scheduleTime = iso;
+  else if (post && isDraftPost(post)) updates.scheduleTime = null; // drafts may stay undated
 
   try {
     const res = await ipcRenderer.invoke('update-scheduled-post', { id: currentViewingPostId, updates });
     if (!res.success) throw new Error(res.error || 'Save failed');
     await loadPostsFromStore();
-    showToast('Scheduled post updated', 'success');
+    showToast(post && isDraftPost(post) ? 'Draft updated' : 'Scheduled post updated', 'success');
     closeModal();
   } catch (e) {
     showToast('Save failed: ' + e.message, 'error');
   }
 }
 
+async function saveNewDraft() {
+  const content = document.getElementById('modalContentEdit').value.trim();
+  const mediaUrl = document.getElementById('modalMediaInput')?.value.trim() || '';
+  if (!content && !mediaUrl) { showToast('Add text or media before saving a draft', 'error'); return; }
+  const platform = document.getElementById('modalPlatformSelect')?.value || 'Facebook';
+  const iso = modalTimeIso();
+  try {
+    const res = await ipcRenderer.invoke('schedule-post', {
+      platform,
+      content,
+      mediaUrl: mediaUrl || null,
+      isVideo: !!mediaUrl && isVideoMedia({}, mediaUrl),
+      scheduleTime: iso,
+      status: 'draft',
+    });
+    if (!res?.success) throw new Error(res?.error || 'Could not save draft');
+    closeModal();
+    await loadPostsFromStore();
+    showToast('Draft saved \u2014 it will not publish until you schedule it', 'success');
+  } catch (e) {
+    showToast('Save draft failed: ' + e.message, 'error');
+  }
+}
+
+async function moveCurrentPostToDraft() {
+  if (!currentViewingPostId) return;
+  const content = document.getElementById('modalContentEdit').value.trim();
+  try {
+    const res = await ipcRenderer.invoke('update-scheduled-post', { id: currentViewingPostId, updates: { content, status: 'draft' } });
+    if (!res.success) throw new Error(res.error || 'Could not move to draft');
+    closeModal();
+    await loadPostsFromStore();
+    showToast('Moved to Draft \u2014 it will not auto-publish', 'success');
+  } catch (e) {
+    showToast('Move to Draft failed: ' + e.message, 'error');
+  }
+}
+
+async function scheduleCurrentDraft() {
+  if (!currentViewingPostId) return;
+  const iso = modalTimeIso();
+  if (!iso) { showToast('Pick a schedule date/time to schedule this draft', 'error'); document.getElementById('modalRescheduleTime')?.focus(); return; }
+  if (new Date(iso).getTime() <= Date.now()) { showToast('Schedule time must be in the future', 'error'); return; }
+  const content = document.getElementById('modalContentEdit').value.trim();
+  try {
+    const res = await ipcRenderer.invoke('update-scheduled-post', { id: currentViewingPostId, updates: { content, scheduleTime: iso, status: 'scheduled' } });
+    if (!res.success) throw new Error(res.error || 'Could not schedule draft');
+    closeModal();
+    await loadPostsFromStore();
+    showToast('Draft scheduled', 'success');
+  } catch (e) {
+    showToast('Schedule draft failed: ' + e.message, 'error');
+  }
+}
+
 async function deleteCurrentPost() {
   if (!currentViewingPostId) return;
-  if (!confirm('Delete this scheduled post?')) return;
+  const post = scheduledPosts.find((p) => p.id === currentViewingPostId);
+  const noun = post && isDraftPost(post) ? 'draft' : 'scheduled post';
+  if (!confirm('Delete this ' + noun + '?')) return;
   try {
     const res = await ipcRenderer.invoke('delete-scheduled-post', currentViewingPostId);
     if (!res.success) throw new Error(res.error || 'Delete failed');
     closeModal();
     await loadPostsFromStore();
-    showToast('Scheduled post deleted', 'success');
+    showToast(noun === 'draft' ? 'Draft deleted' : 'Scheduled post deleted', 'success');
   } catch (e) {
     showToast('Delete failed: ' + e.message, 'error');
   }
@@ -862,7 +1137,8 @@ async function publishCurrentPostNow() {
   if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Publishing...'; }
   try {
     const content = document.getElementById('modalContentEdit').value.trim();
-    if (content) await ipcRenderer.invoke('update-scheduled-post', { id: currentViewingPostId, updates: { content } });
+    const viewing = scheduledPosts.find((p) => p.id === currentViewingPostId);
+    if (viewing && content !== (viewing.content || '')) await ipcRenderer.invoke('update-scheduled-post', { id: currentViewingPostId, updates: { content } });
     const result = await ipcRenderer.invoke('publish-scheduled-post-now', currentViewingPostId);
     if (!result.success) throw new Error(result.error || 'Publish failed');
     closeModal();
@@ -1155,17 +1431,26 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('saveEditBtn')?.addEventListener('click', saveModalEdits);
   document.getElementById('publishNowBtn')?.addEventListener('click', publishCurrentPostNow);
   document.getElementById('deletePostBtn')?.addEventListener('click', deleteCurrentPost);
+  document.getElementById('newDraftBtn')?.addEventListener('click', openNewDraftModal);
+  document.getElementById('saveDraftBtn')?.addEventListener('click', saveNewDraft);
+  document.getElementById('moveToDraftBtn')?.addEventListener('click', moveCurrentPostToDraft);
+  document.getElementById('scheduleDraftBtn')?.addEventListener('click', scheduleCurrentDraft);
+  document.getElementById('postModal')?.addEventListener('click', (e) => { if (e.target?.id === 'postModal') closeModal(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.getElementById('postModal')?.style.display === 'flex') closeModal();
+  });
+  document.getElementById('statusFilter')?.addEventListener('change', (e) => setStatusFilter(e.target.value));
 
   document.getElementById('timezoneSelect')?.addEventListener('change', async (e) => {
     displayTimeZone = e.target.value;
-    await ipcRenderer.invoke('save-calendar-settings', { timezone: displayTimeZone, platformFilter, viewMode: calendarViewMode });
+    await persistCalendarSettings();
     renderCurrentView();
     showToast('Timezone display updated', 'info');
   });
 
   document.getElementById('platformFilter')?.addEventListener('change', async (e) => {
     platformFilter = e.target.value;
-    await ipcRenderer.invoke('save-calendar-settings', { timezone: displayTimeZone, platformFilter, viewMode: calendarViewMode });
+    await persistCalendarSettings();
     renderCurrentView();
     renderUpcomingPanel();
   });
@@ -1181,6 +1466,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const tzSel = document.getElementById('timezoneSelect');
       if (tzSel) tzSel.value = calSettings.timezone;
     }
+    if (calSettings.statusFilter) setStatusFilter(calSettings.statusFilter);
     if (calSettings.platformFilter) {
       platformFilter = calSettings.platformFilter;
       const pf = document.getElementById('platformFilter');

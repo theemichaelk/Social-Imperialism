@@ -87,14 +87,15 @@ function makeMockIpc() {
   };
 }
 
-test('resolveKeysFromStore returns .env social OAuth credentials for platform admin', () => {
+test('resolveKeysFromStore lets admin user-saved keys win over .env and fills empty fields from .env', () => {
   withEnv(OAUTH_ENV_FIXTURE, () => {
     const adminStore = makeStore(
       { globalApiKeys: JSON.stringify({ metaAppId: 'user-meta-id' }) },
       { email: 'theesaintmichael@gmail.com' },
     );
     const keys = keysMod.resolveKeysFromStore(adminStore);
-    assert.equal(keys.fbId, 'env-meta-id');
+    // User-saved keys always win over .env defaults (admins included); .env fills empty fields only.
+    assert.equal(keys.fbId, 'user-meta-id');
     assert.equal(keys.liId, 'env-li-id');
     assert.equal(keys.ytId, 'env-google-id');
     assert.equal(keys.tkId, 'env-tiktok-key');
@@ -152,7 +153,8 @@ test('resolveKeysForOAuthCallback returns .env keys only for platform admin and 
     const stored = { metaAppId: 'client-meta-id' };
 
     const adminKeys = keysMod.resolveKeysForOAuthCallback({ userEmail: 'theesaintmichael@gmail.com' }, stored);
-    assert.equal(adminKeys.fbId, 'env-meta-id');
+    // User-saved value wins; .env supplies the empty liId for admins.
+    assert.equal(adminKeys.fbId, 'client-meta-id');
     assert.equal(adminKeys.liId, 'env-li-id');
 
     const clientKeys = keysMod.resolveKeysForOAuthCallback({ userEmail: 'client@example.com' }, stored);

@@ -106,6 +106,15 @@ function normalizeScheduleIso(raw) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+/** Case-insensitive status check ('Draft', 'draft'). Missing status counts as scheduled. */
+function hasStatus(post, status) {
+  return String(post?.status || 'scheduled').trim().toLowerCase() === status;
+}
+
+function isDraftPost(post) {
+  return hasStatus(post, 'draft');
+}
+
 function getDueAtMs(sched) {
   const iso = normalizeScheduleIso(sched.timestamp || sched.scheduleTime || sched.scheduledAt);
   if (!iso) return NaN;
@@ -145,7 +154,7 @@ function registerCalendarHandlers({
 
     const globalKeys = resolveKeysFromStore(store);
     const activeCampaignId = store.getItem('activeCampaignId') || 'default';
-    const linkedAccounts = JSON.parse(store.getItem(`linkedAccounts_${activeCampaignId}`) || '[]');
+    let linkedAccounts = JSON.parse(store.getItem(`linkedAccounts_${activeCampaignId}`) || '[]');
 
     if (
       !postData?.content
@@ -162,6 +171,19 @@ function registerCalendarHandlers({
         // Fall through — publisher may match by platform; warn in result if publish fails
       } else if (!account && !linkedAccounts.length) {
         return { success: false, error: 'No linked accounts for this campaign — reconnect in Account Hub', platform: postData.platform };
+      }
+    }
+
+    // Auto-renew expiring Tumblr tokens (refresh_token grant) before publishing.
+    if (linkedAccounts.some((a) => a && a.platform === 'Tumblr' && (!postData?.accountId || String(a.id) === String(postData.accountId) || String(postData.platform || '').toLowerCase() === 'tumblr'))) {
+      try {
+        const tumblrSvc = require('./platforms/tumblr');
+        for (const acc of linkedAccounts.filter((a) => a && a.platform === 'Tumblr')) {
+          await tumblrSvc.refreshLinkedTumblrAccount(store, acc, globalKeys, activeCampaignId);
+        }
+        linkedAccounts = JSON.parse(store.getItem(`linkedAccounts_${activeCampaignId}`) || '[]');
+      } catch (e) {
+        console.warn('Tumblr token refresh skipped:', e.message);
       }
     }
 
@@ -230,12 +252,12 @@ function registerCalendarHandlers({
 
     for (const sched of posts) {
       // Cancelled / already published should not stay in the queue
-      if (sched.status === 'cancelled' || sched.status === 'published') {
+      if (hasStatus(sched, 'cancelled') || hasStatus(sched, 'published')) {
         continue;
       }
 
       // Drafts wait for a person to set a time. They are not due posts.
-      if (sched.status === 'draft') {
+      if (isDraftPost(sched)) {
         remaining.push(sched);
         continue;
       }
@@ -353,15 +375,19 @@ function registerCalendarHandlers({
   });
 
   ipcMain.handle('schedule-post', async (event, postData) => {
+    if (!postData || typeof postData !== 'object') return { success: false, error: 'Missing post data' };
     const scheduled_posts = getScheduledPostsStore();
     const activeCampaignId = store.getItem('activeCampaignId') || 'default';
-    const scheduleIso = normalizeScheduleIso(postData.scheduleTime || postData.timestamp);
-    if (!scheduleIso) {
-      return { success: false, error: 'Invalid or missing scheduleTime' };
+    const wantsDraft = postData.asDraft === true || hasStatus(postData, 'draft');
+    const rawTime = postData.scheduleTime || postData.timestamp;
+    const hasRawTime = rawTime != null && String(rawTime).trim() !== '';
+    const scheduleIso = normalizeScheduleIso(rawTime);
+    if (!scheduleIso && (!wantsDraft || hasRawTime)) {
+      return { success: false, error: hasRawTime ? 'Invalid scheduleTime' : 'Invalid or missing scheduleTime' };
     }
-    const dateObj = new Date(scheduleIso);
+    const dateObj = scheduleIso ? new Date(scheduleIso) : null;
     const newPost = {
-      id: 'sched_' + Date.now(),
+      id: 'sched_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
       campaignId: postData.campaignId || activeCampaignId,
       platform: postData.platform,
       accountId: postData.accountId,
@@ -372,11 +398,15 @@ function registerCalendarHandlers({
       rules: postData.rules || {},
       timestamp: scheduleIso,
       scheduleTime: scheduleIso,
-      dateIndex: dateObj.getDate(),
-      status: 'scheduled',
+      dateIndex: dateObj ? dateObj.getDate() : null,
+      status: wantsDraft ? 'draft' : 'scheduled',
       contentType: postData.contentType || postData.type || null,
+      title: postData.title || null,
+      videoPath: postData.videoPath || null,
+      mediaUrls: Array.isArray(postData.mediaUrls) ? postData.mediaUrls : undefined,
       createdAt: new Date().toISOString(),
     };
+    if (newPost.mediaUrls === undefined) delete newPost.mediaUrls;
     scheduled_posts.push(newPost);
     saveScheduledPostsStore(scheduled_posts);
 
@@ -401,25 +431,70 @@ function registerCalendarHandlers({
     }
   });
 
-  ipcMain.handle('update-scheduled-post', (event, { id, updates }) => {
+  ipcMain.handle('update-scheduled-post', (event, payload) => {
+    const { id, updates } = payload || {};
     const posts = getScheduledPostsStore();
     const idx = posts.findIndex((p) => p.id === id);
     if (idx < 0) return { success: false, error: 'Scheduled post not found' };
-    const next = { ...posts[idx], ...updates };
-    if (updates?.scheduleTime || updates?.timestamp) {
-      const iso = normalizeScheduleIso(updates.scheduleTime || updates.timestamp);
-      if (iso) {
+    const safeUpdates = updates && typeof updates === 'object' ? { ...updates } : {};
+    delete safeUpdates.id; // never let an update rewrite the post id
+    const current = posts[idx];
+    const next = { ...current, ...safeUpdates };
+
+    const requestedStatus = typeof safeUpdates.status === 'string' ? safeUpdates.status.trim().toLowerCase() : null;
+    if (requestedStatus && !['draft', 'scheduled', 'failed', 'cancelled', 'published'].includes(requestedStatus)) {
+      return { success: false, error: 'Unsupported post status: ' + safeUpdates.status };
+    }
+
+    const timeKey = Object.prototype.hasOwnProperty.call(safeUpdates, 'scheduleTime') ? 'scheduleTime'
+      : (Object.prototype.hasOwnProperty.call(safeUpdates, 'timestamp') ? 'timestamp' : null);
+    if (timeKey) {
+      const raw = safeUpdates[timeKey];
+      const cleared = raw == null || String(raw).trim() === '';
+      if (cleared) {
+        // Only drafts may have no schedule time.
+        const willBeDraft = requestedStatus ? requestedStatus === 'draft' : isDraftPost(current);
+        if (!willBeDraft) return { success: false, error: 'A schedule time is required unless the post is a draft' };
+        next.timestamp = null;
+        next.scheduleTime = null;
+        next.dateIndex = null;
+      } else {
+        const iso = normalizeScheduleIso(raw);
+        if (!iso) return { success: false, error: 'Invalid scheduleTime' };
         next.timestamp = iso;
         next.scheduleTime = iso;
         next.dateIndex = new Date(iso).getDate();
         // Reschedule clears fail state so weekly posts can recover after account fix
-        if (next.status === 'failed') {
+        if (hasStatus(next, 'failed') && requestedStatus !== 'draft') {
           next.status = 'scheduled';
           next.failCount = 0;
           next.lastError = null;
         }
       }
     }
+
+    if (requestedStatus === 'draft') {
+      next.status = 'draft';
+    } else if (requestedStatus === 'scheduled') {
+      const iso = normalizeScheduleIso(next.timestamp || next.scheduleTime);
+      if (!iso) return { success: false, error: 'A schedule time is required to schedule a draft' };
+      next.timestamp = iso;
+      next.scheduleTime = iso;
+      next.dateIndex = new Date(iso).getDate();
+      next.status = 'scheduled';
+      if (hasStatus(current, 'failed')) {
+        next.failCount = 0;
+        next.lastError = null;
+      }
+    } else if (requestedStatus) {
+      next.status = requestedStatus;
+    }
+
+    // A non-draft post must always carry a valid time.
+    if (!isDraftPost(next) && !hasStatus(next, 'cancelled') && !normalizeScheduleIso(next.timestamp || next.scheduleTime)) {
+      return { success: false, error: 'A schedule time is required unless the post is a draft' };
+    }
+
     posts[idx] = next;
     saveScheduledPostsStore(posts);
     return { success: true, post: posts[idx] };
@@ -434,12 +509,25 @@ function registerCalendarHandlers({
         accountId: sched.accountId,
         platform: sched.platform,
         content: sched.content,
-        hasMedia: !!(sched.mediaUrl || sched.hasMedia),
-        mediaUrl: sched.mediaUrl,
+        hasMedia: !!(sched.mediaUrl || sched.videoPath || sched.hasMedia),
+        mediaUrl: sched.mediaUrl || sched.videoPath || (Array.isArray(sched.mediaUrls) ? sched.mediaUrls.find(Boolean) : null) || null,
+        mediaUrls: Array.isArray(sched.mediaUrls) ? sched.mediaUrls : undefined,
         isVideo: !!sched.isVideo,
+        videoPath: sched.videoPath || null,
+        title: sched.title || sched.content?.slice(0, 100),
       });
-      saveScheduledPostsStore(posts.filter((p) => p.id !== id));
-      return { success: true, ...result, message: 'Scheduled post published now via platform API.' };
+      // Keep the post (e.g. a draft under review) when the platform publish failed.
+      if (result && result.success === false) {
+        const latest = getScheduledPostsStore();
+        const idx = latest.findIndex((p) => p.id === id);
+        if (idx >= 0) {
+          latest[idx] = { ...latest[idx], lastError: result.error || 'Publish failed', lastAttemptAt: new Date().toISOString() };
+          saveScheduledPostsStore(latest);
+        }
+        return { success: false, error: result.error || 'Platform publish failed', platform: sched.platform };
+      }
+      saveScheduledPostsStore(getScheduledPostsStore().filter((p) => p.id !== id));
+      return { success: true, ...result, message: 'Post published now via platform API.' };
     } catch (err) {
       return { success: false, error: err.message };
     }
@@ -453,17 +541,22 @@ function registerCalendarHandlers({
     const now = Date.now();
     const globalKeys = resolveKeysFromStore(store);
     const byPlatform = calendarAnalytics.groupScheduledByPlatform(posts);
-    const dueNow = posts.filter((p) => {
+    // Drafts never count as due or upcoming — they only publish when a person schedules them.
+    const queue = posts.filter((p) => !isDraftPost(p));
+    const draftCount = posts.length - queue.length;
+    const dueNow = queue.filter((p) => {
       const t = getDueAtMs(p);
-      return !Number.isNaN(t) && t <= now && p.status !== 'cancelled';
+      return !Number.isNaN(t) && t <= now && !hasStatus(p, 'cancelled') && !hasStatus(p, 'published');
     }).length;
-    const upcoming = posts.filter((p) => {
+    const upcoming = queue.filter((p) => {
       const t = getDueAtMs(p);
-      return !Number.isNaN(t) && t > now;
+      return !Number.isNaN(t) && t > now && !hasStatus(p, 'cancelled') && !hasStatus(p, 'published');
     }).length;
-    const failed = posts.filter((p) => p.status === 'failed').length;
+    const failed = posts.filter((p) => hasStatus(p, 'failed')).length;
     return {
-      scheduledCount: posts.length,
+      scheduledCount: queue.length,
+      draftCount,
+      totalCount: posts.length,
       dueNow,
       upcoming,
       failed,
@@ -485,17 +578,17 @@ function registerCalendarHandlers({
   ipcMain.handle('get-upcoming-by-platform', (event, daysAhead = 14) => {
     const activeCampaignId = store.getItem('activeCampaignId') || 'default';
     const posts = filterScheduledByCampaign(getScheduledPostsStore(), activeCampaignId);
-    return calendarAnalytics.getUpcomingByPlatform(posts, daysAhead);
+    return calendarAnalytics.getUpcomingByPlatform(posts.filter((p) => !isDraftPost(p)), daysAhead);
   });
 
   ipcMain.handle('get-calendar-settings', () => {
-    let settings = { timezone: 'local', platformFilter: 'all', viewMode: 'month' };
+    let settings = { timezone: 'local', platformFilter: 'all', statusFilter: 'all', viewMode: 'month' };
     try { settings = { ...settings, ...JSON.parse(store.getItem('calendarSettings') || '{}') }; } catch (e) {}
     return settings;
   });
 
   ipcMain.handle('save-calendar-settings', (event, settings) => {
-    let existing = { timezone: 'local', platformFilter: 'all', viewMode: 'month' };
+    let existing = { timezone: 'local', platformFilter: 'all', statusFilter: 'all', viewMode: 'month' };
     try { existing = { ...existing, ...JSON.parse(store.getItem('calendarSettings') || '{}') }; } catch (e) {}
     store.setItem('calendarSettings', JSON.stringify({ ...existing, ...(settings || {}) }));
     return { success: true };
@@ -504,4 +597,4 @@ function registerCalendarHandlers({
   return { executePublishPost, processDueScheduledPosts, normalizeScheduleIso, getDueAtMs };
 }
 
-module.exports = { registerCalendarHandlers, normalizeScheduleIso, getDueAtMs, normalizePublishMedia };
+module.exports = { registerCalendarHandlers, normalizeScheduleIso, getDueAtMs, normalizePublishMedia, isDraftPost };

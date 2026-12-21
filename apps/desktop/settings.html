@@ -1084,6 +1084,7 @@ button.danger:hover { background: rgba(239, 68, 68, 0.1); border-color: #ef4444;
           <option value="youtube">YouTube / Google</option>
           <option value="reddit">Reddit</option>
           <option value="pinterest">Pinterest</option>
+          <option value="tumblr">Tumblr</option>
           <option value="snapchat">Snapchat</option>
           <option value="discord">Discord</option>
           <option value="telegram">Telegram</option>
@@ -1094,8 +1095,23 @@ button.danger:hover { background: rgba(239, 68, 68, 0.1); border-color: #ef4444;
         </select>
       </div>
       
+      <div id="oauthKeyScopeBar" style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:center; margin-bottom:0.75rem; padding:0.6rem 0.8rem; background:#0f172a; border:1px solid #334155; border-radius:8px;">
+        <span style="font-size:0.8rem; color:#94a3b8;">Editing OAuth keys for campaign:</span>
+        <select id="oauthKeyCampaignSelect" style="width:auto; background:#020617; border-color:#38bdf8;"></select>
+        <span id="oauthKeyScopeLabel" style="font-size:0.78rem; color:#34d399;"></span>
+        <span style="font-size:0.78rem; color:#94a3b8; margin-left:auto;">OAuth redirect URI in use: <code id="oauthRedirectUriDisplay" style="color:#fbbf24;">loading…</code></span>
+      </div>
       <div id="apiFieldsContainer">
         <!-- Fields injected by JS based on selection -->
+      </div>
+      <div id="tumblrConnectRow" style="display:none; gap:0.75rem; align-items:center; margin:-0.5rem 0 1rem;">
+        <button type="button" class="secondary" id="connectTumblrBtn" style="text-transform:none;">Connect Tumblr</button>
+        <span id="tumblrConnectStatus" style="font-size:0.78rem; color:#94a3b8;">Save the Tumblr Client ID + Secret, then connect. Blogs are discovered and linked automatically.</span>
+      </div>
+      <div style="margin-bottom:1rem;">
+        <label style="display:flex; gap:0.5rem; align-items:center; font-size:0.8rem; color:#cbd5e1; text-transform:none;">
+          <input type="checkbox" id="linkedinOrgScopesToggle" style="width:auto;"> LinkedIn: also request organization / Community Management scopes (only if your LinkedIn app has Community Management API access)
+        </label>
       </div>
     </div>
     
@@ -2179,6 +2195,7 @@ async function loadGlobalApiKeys() {
     document.getElementById('apiPlatformSelector').value = 'twitter';
   }
   renderPlatformFields('twitter');
+  refreshOAuthKeyScopeBar();
 }
 
 function renderNativeBrowserStatusBar(status, barId) {
@@ -2612,6 +2629,108 @@ if (addRuleBtn) addRuleBtn.addEventListener('click', () => {
 });
 
 const apiKeysView = document.getElementById('apiKeysView');
+// ── Per-campaign OAuth key scope + redirect URI display + Tumblr connect ──
+let oauthKeyScopeCampaignId = null;
+
+function escapeAttr(v) {
+  return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function readPlatformValue(key) {
+  if (!key) return '';
+  const k = currentGlobalKeys || {};
+  if (k[key]) return k[key];
+  if (key === 'snapchatSecret') return k.snapchatClientSecret || '';
+  if (key === 'snapchatClientSecret') return k.snapchatSecret || '';
+  return '';
+}
+
+function stashVisiblePlatformFields() {
+  const currentIdInput = document.getElementById('activePlatformId');
+  const currentSecretInput = document.getElementById('activePlatformSecret');
+  if (currentIdInput && currentIdInput.dataset.key) currentGlobalKeys[currentIdInput.dataset.key] = currentIdInput.value;
+  if (currentSecretInput && currentSecretInput.dataset.key) currentGlobalKeys[currentSecretInput.dataset.key] = currentSecretInput.value;
+}
+
+async function refreshOAuthKeyScopeBar() {
+  const sel = document.getElementById('oauthKeyCampaignSelect');
+  try {
+    const [campaigns, active, scope] = await Promise.all([
+      ipcRenderer.invoke('get-settings').catch(() => []),
+      ipcRenderer.invoke('get-active-campaign').catch(() => null),
+      ipcRenderer.invoke('get-oauth-key-scope').catch(() => null),
+    ]);
+    const list = Array.isArray(campaigns) ? campaigns : [];
+    if (sel) {
+      sel.innerHTML = list.map((c) => '<option value="' + escapeAttr(c.id) + '">' + escapeAttr(c.brandName || c.name || c.id) + '</option>').join('');
+      const activeId = (active && active.id) || (scope && scope.campaignId) || '';
+      if (activeId) sel.value = activeId;
+      oauthKeyScopeCampaignId = sel.value || activeId || null;
+    }
+    const label = document.getElementById('oauthKeyScopeLabel');
+    if (label && scope) {
+      label.textContent = scope.storage === 'campaign'
+        ? 'Saved per-campaign keys (isolated from other campaigns)'
+        : 'Using shared keys until this campaign saves its own';
+    }
+    const redir = document.getElementById('oauthRedirectUriDisplay');
+    if (redir) redir.textContent = (scope && scope.redirectUri) || 'https://www.socialimperialism.com/oauth/callback';
+    const liToggle = document.getElementById('linkedinOrgScopesToggle');
+    if (liToggle) liToggle.checked = /^(1|true|yes|on)$/i.test(String((currentGlobalKeys || {}).linkedinOrgScopes || ''));
+  } catch (e) { /* non-fatal */ }
+}
+
+document.getElementById('oauthKeyCampaignSelect')?.addEventListener('change', async (e) => {
+  const id = e.target.value;
+  if (!id) return;
+  stashVisiblePlatformFields();
+  delete currentGlobalKeys[''];
+  await ipcRenderer.invoke('save-global-keys', currentGlobalKeys).catch(() => null);
+  await ipcRenderer.invoke('set-active-campaign', id).catch(() => null);
+  oauthKeyScopeCampaignId = id;
+  await loadGlobalApiKeys();
+  const selPlatform = document.getElementById('apiPlatformSelector');
+  renderPlatformFields(selPlatform ? selPlatform.value : 'twitter');
+  await refreshOAuthKeyScopeBar();
+});
+
+function updateTumblrConnectRow(platformValue) {
+  const row = document.getElementById('tumblrConnectRow');
+  if (row) row.style.display = platformValue === 'tumblr' ? 'flex' : 'none';
+}
+
+document.getElementById('connectTumblrBtn')?.addEventListener('click', async () => {
+  const status = document.getElementById('tumblrConnectStatus');
+  stashVisiblePlatformFields();
+  if (status) status.textContent = 'Opening Tumblr authorization in your browser…';
+  try {
+    delete currentGlobalKeys[''];
+    await ipcRenderer.invoke('save-global-keys', currentGlobalKeys);
+    const begin = await ipcRenderer.invoke('begin-browser-platform-connect', { platform: 'Tumblr' });
+    if (!begin || begin.success === false) throw new Error((begin && begin.error) || 'Could not start Tumblr connect');
+    const url = begin.oauthUrl || begin.openUrl;
+    if (begin.mode !== 'oauth' || !url) {
+      throw new Error(begin.message || 'Tumblr OAuth app is not configured — enter Client ID + Secret first.');
+    }
+    if (!begin.openedExternally) await ipcRenderer.invoke('open-external-url', url).catch(() => null);
+    if (status) status.textContent = 'Finish signing in to Tumblr in your browser…';
+    const started = Date.now();
+    while (Date.now() - started < 180000) {
+      const poll = await ipcRenderer.invoke('poll-platform-oauth', begin.state);
+      if (poll.status === 'complete') {
+        const fin = await ipcRenderer.invoke('finish-platform-oauth-connect', { state: begin.state, platform: 'Tumblr' });
+        if (fin && fin.success === false) throw new Error(fin.error || 'Tumblr linking failed');
+        if (status) status.textContent = 'Tumblr connected — ' + ((fin && fin.linked) || 1) + ' blog(s) linked to this campaign.';
+        return;
+      }
+      if (poll.status === 'error') throw new Error(poll.error || 'Tumblr authorization failed');
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    throw new Error('Timed out waiting for Tumblr authorization.');
+  } catch (err) {
+    if (status) status.textContent = 'Tumblr connect failed: ' + err.message;
+  }
+});
 let currentGlobalKeys = {};
 
 const platformFields = {
@@ -2622,7 +2741,8 @@ const platformFields = {
   'youtube': { idLabel: 'Client ID', secretLabel: 'Client Secret', idKey: 'ytId', secretKey: 'ytSecret' },
   'reddit': { idLabel: 'Client ID', secretLabel: 'Client Secret', idKey: 'rdId', secretKey: 'rdSecret' },
   'pinterest': { idLabel: 'App ID', secretLabel: 'App Secret', idKey: 'pinterestAppId', secretKey: 'pinterestSecret' },
-  'snapchat': { idLabel: 'Client ID', secretLabel: 'Client Secret', idKey: 'snapchatClientId', secretKey: 'snapchatClientSecret' },
+  'tumblr': { idLabel: 'OAuth Consumer Key (Client ID)', secretLabel: 'OAuth Consumer Secret (Client Secret)', idKey: 'tumblrClientId', secretKey: 'tumblrClientSecret' },
+  'snapchat': { idLabel: 'Client ID', secretLabel: 'Client Secret', idKey: 'snapchatClientId', secretKey: 'snapchatSecret' },
   'discord': { idLabel: 'Client ID', secretLabel: 'Client Secret', idKey: 'discordClientId', secretKey: 'discordClientSecret' },
   'telegram': { idLabel: 'Bot Token (from @BotFather)', secretLabel: '(n/a for bots)', idKey: 'telegramBotToken', secretKey: '' },
   'whatsapp': { idLabel: 'Phone Number ID (Meta Business)', secretLabel: 'Business Access Token', idKey: 'whatsappPhoneNumberId', secretKey: 'whatsappAccessToken' },
@@ -2635,6 +2755,7 @@ function renderPlatformFields(platformValue) {
   const container = document.getElementById('apiFieldsContainer');
   const cfg = platformFields[platformValue];
   if(!cfg || !container) return;
+  updateTumblrConnectRow(platformValue);
   const selOpt = document.querySelector(`#apiPlatformSelector option[value="${platformValue}"]`);
   const labelText = selOpt ? selOpt.innerText : platformValue;
   container.innerHTML = `
@@ -2642,11 +2763,11 @@ function renderPlatformFields(platformValue) {
     <div class="form-grid" style="margin-bottom: 1.5rem;">
       <div class="form-group">
         <label>${cfg.idLabel}</label>
-        <input type="text" id="activePlatformId" data-key="${cfg.idKey}" value="${(currentGlobalKeys || {})[cfg.idKey] || ''}">
+        <input type="text" id="activePlatformId" data-key="${cfg.idKey}" value="${escapeAttr(readPlatformValue(cfg.idKey))}">
       </div>
       <div class="form-group">
         <label>${cfg.secretLabel}</label>
-        <input type="password" id="activePlatformSecret" data-key="${cfg.secretKey}" value="${(currentGlobalKeys || {})[cfg.secretKey] || ''}">
+        <input type="password" id="activePlatformSecret" data-key="${cfg.secretKey}" value="${escapeAttr(readPlatformValue(cfg.secretKey))}" ${cfg.secretKey ? '' : 'disabled'}>
       </div>
     </div>
   `;
@@ -2660,8 +2781,11 @@ if (apiPlatformSel) {
     const currentIdInput = document.getElementById('activePlatformId');
     const currentSecretInput = document.getElementById('activePlatformSecret');
     
-    if(currentIdInput && currentSecretInput) {
+    if(currentIdInput && currentIdInput.dataset.key) {
       currentGlobalKeys[currentIdInput.dataset.key] = currentIdInput.value;
+    }
+    // Guard: Telegram (and any single-field platform) has secretKey '' — never write currentGlobalKeys[''].
+    if(currentSecretInput && currentSecretInput.dataset.key) {
       currentGlobalKeys[currentSecretInput.dataset.key] = currentSecretInput.value;
     }
     
@@ -2690,8 +2814,11 @@ document.getElementById('saveGlobalKeysBtn')?.addEventListener('click', async ()
   // Make sure we save the currently visible inputs too
   const currentIdInput = document.getElementById('activePlatformId');
   const currentSecretInput = document.getElementById('activePlatformSecret');
-  if(currentIdInput && currentSecretInput) {
+  if(currentIdInput && currentIdInput.dataset.key) {
     currentGlobalKeys[currentIdInput.dataset.key] = currentIdInput.value;
+  }
+  // Guard: Telegram (and any single-field platform) has secretKey '' — never write currentGlobalKeys[''].
+  if(currentSecretInput && currentSecretInput.dataset.key) {
     currentGlobalKeys[currentSecretInput.dataset.key] = currentSecretInput.value;
   }
 
@@ -2765,6 +2892,9 @@ document.getElementById('saveGlobalKeysBtn')?.addEventListener('click', async ()
 
   // All preloaded keys from user list (Unsplash, LinkedIn, News, Advanced/Goey, OpenRouter, YT, TinyURL, Serp, Play.ht, IG sessions/passwords, Reddit, Twitter/X multi, FB streams, Contentful, DeepL, Discord, FAL, ContentStudio, Pixabay, Pexels, Flickr, MOZ, Gemini, Google clients, streaming RTMPs etc.) are now fully round-tripped via Global API Integrations. Features use getGlobalKey / get-global-keys for real pulls.
   
+  delete currentGlobalKeys[''];
+  const liToggle = document.getElementById('linkedinOrgScopesToggle');
+  if (liToggle) currentGlobalKeys.linkedinOrgScopes = liToggle.checked ? '1' : '';
   await ipcRenderer.invoke('save-global-keys', currentGlobalKeys);
   await loadApiKeysStatusBar();
   loadSettingsStatus();

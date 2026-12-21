@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import { IntegrationKeyForm } from '@/components/IntegrationKeyForm';
+import { OAuthKeyScopeBar } from '@/components/OAuthKeyScopeBar';
+import { TumblrConnectButton } from '@/components/TumblrConnectButton';
 import { apiStatusToBars, BarChart, chartShortLabel, DataPanel, LivePulse, MetricTile, RingChart, SparkRow } from '@/components/DashboardViz';
 import { probesFromAudit } from '@/lib/integrationProbes';
 import { INTEGRATION_GROUPS, LIVE_INTEGRATION_TESTS } from '@/lib/integrationCatalog';
@@ -390,6 +392,9 @@ function IntegrationsContent() {
                 <span>{expandedGroups[group.id] ? '▾' : '▸'}</span>
               </button>
               {expandedGroups[group.id] && (
+                <>
+                {group.id === 'social' && <OAuthKeyScopeBar />}
+                {group.id === 'social' && <TumblrConnectButton beforeConnect={async () => { await invoke('save-global-keys', keys); }} />}
                 <IntegrationKeyForm
                   keys={keys}
                   apiStatus={apiStatus}
@@ -397,6 +402,7 @@ function IntegrationsContent() {
                   onChange={(key, value) => setKeys((prev) => ({ ...prev, [key]: value }))}
                   groupFilter={group.id}
                 />
+                </>
               )}
             </div>
           ))}

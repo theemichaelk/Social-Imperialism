@@ -196,7 +196,7 @@ const STORAGE_ALIASES = {
   pinterestAppId: ['pinterestAppId', 'pnId'],
   pinterestSecret: ['pinterestSecret', 'pnSecret'],
   snapchatClientId: ['snapchatClientId', 'scId'],
-  snapchatSecret: ['snapchatSecret', 'scSecret'],
+  snapchatSecret: ['snapchatSecret', 'snapchatClientSecret', 'scSecret'],
   telegramBotToken: ['telegramBotToken', 'tgBotToken'],
   whatsappPhoneNumberId: ['whatsappPhoneNumberId', 'waPhoneId'],
   whatsappAccessToken: ['whatsappAccessToken', 'waAccessToken'],
@@ -208,10 +208,32 @@ const STORAGE_ALIASES = {
   pineconeAssistantName: ['pineconeAssistantName'],
 };
 
+/**
+ * Placeholder / empty detection shared by key resolution and has*Keys() checks.
+ * Rejects '', whitespace, PENDING_*, YOUR_*, REPLACE_*, TODO*, CHANGEME*, xxx*, <...>.
+ */
+function isPlaceholderValue(val) {
+  if (val === undefined || val === null) return true;
+  const s = String(val).trim();
+  if (!s) return true;
+  if (/^<.*>$/.test(s)) return true;
+  if (/^(pending|your[_-]|replace[_-]|todo|changeme|change[_-]me|xxx)/i.test(s)) return true;
+  if (/^(placeholder|dummy|example)$/i.test(s)) return true;
+  return false;
+}
+
+function isRealSecretValue(val) {
+  return !isPlaceholderValue(val);
+}
+
+function real(val) {
+  return isRealSecretValue(val);
+}
+
 function firstDefined(sources, keys) {
   for (const k of keys) {
     const v = sources[k];
-    if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim();
+    if (v !== undefined && v !== null && isRealSecretValue(v)) return String(v).trim();
   }
   return null;
 }
@@ -236,24 +258,29 @@ function shouldUseEnvKeys(storeOrOpts) {
 
 function resolveKeys(globalKeys = {}, opts = {}) {
   const useEnv = opts.useEnv !== false;
-  const envOverridesUser = !!opts.envOverridesUser;
-  const keys = { ...globalKeys };
+  // User-saved keys ALWAYS win over .env defaults (Desktop mode and admins included).
+  // .env only fills fields the user left empty/unset/placeholder.
+  const source = globalKeys || {};
+  const keys = { ...source };
 
+  // 1) Promote user-saved storage aliases (e.g. linkedinClientId -> liId) before env.
+  for (const [canonical, storageNames] of Object.entries(STORAGE_ALIASES)) {
+    const names = [canonical, ...storageNames.filter((n) => n !== canonical)];
+    const fromStorage = firstDefined(source, names);
+    if (fromStorage) keys[canonical] = fromStorage;
+    else if (keys[canonical] !== undefined && typeof keys[canonical] !== 'object' && !isRealSecretValue(keys[canonical])) delete keys[canonical];
+  }
+
+  // 2) .env fallback for empty fields only (never overrides a user-saved value).
   if (useEnv) {
     for (const [canonical, envNames] of Object.entries(ENV_ALIASES)) {
+      if (isRealSecretValue(keys[canonical])) continue;
       const fromEnv = firstDefined(process.env, envNames);
-      if (!fromEnv) continue;
-      if (envOverridesUser || !keys[canonical]) keys[canonical] = fromEnv;
+      if (fromEnv) keys[canonical] = fromEnv;
     }
   }
 
-  for (const [canonical, storageNames] of Object.entries(STORAGE_ALIASES)) {
-    if (!keys[canonical]) {
-      const fromStorage = firstDefined(globalKeys, storageNames);
-      if (fromStorage) keys[canonical] = fromStorage;
-    }
-  }
-
+  // 3) Mirror aliases so legacy readers of either name work.
   if (keys.geminiKey && !keys.gemini) keys.gemini = keys.geminiKey;
   if (keys.openrouterKey && !keys.openrouter) keys.openrouter = keys.openrouterKey;
   if (keys.falKey && !keys.fal) keys.fal = keys.falKey;
@@ -263,7 +290,8 @@ function resolveKeys(globalKeys = {}, opts = {}) {
   if (keys.youtubeClientSecret && !keys.ytSecret) keys.ytSecret = keys.youtubeClientSecret;
   if (keys.redditClientId && !keys.rdId) keys.rdId = keys.redditClientId;
   if (keys.redditClientSecret && !keys.rdSecret) keys.rdSecret = keys.redditClientSecret;
-  if (keys.domDetailerKey && !keys.domDetailer) keys.domDetailer = keys.domDetailerKey;
+  if (keys.snapchatClientSecret && !keys.snapchatSecret) keys.snapchatSecret = keys.snapchatClientSecret;
+  if (keys.snapchatSecret && !keys.snapchatClientSecret) keys.snapchatClientSecret = keys.snapchatSecret;
 
   return keys;
 }
@@ -308,71 +336,71 @@ function twitterConsumerSecret(keys) {
   return keys.twConsumerSecret || keys.twitterConsumerSecret || null;
 }
 
-function hasTwitterKeys(keys) {
+function hasTwitterKeys(keys = {}) {
   const ck = twitterConsumerKey(keys);
   const cs = twitterConsumerSecret(keys);
   return !!(
-    keys.twBearer
-    || (keys.twId && keys.twSecret)
-    || (keys.twAccess && keys.twAccessSecret && ck && cs)
+    real(keys.twBearer)
+    || (real(keys.twId) && real(keys.twSecret))
+    || (real(keys.twAccess) && real(keys.twAccessSecret) && real(ck) && real(cs))
   );
 }
 
-function hasRedditKeys(keys) {
-  return !!(keys.rdId && keys.rdSecret);
+function hasRedditKeys(keys = {}) {
+  return real(keys.rdId) && real(keys.rdSecret);
 }
 
-function hasLinkedInKeys(keys) {
-  return !!keys.linkedinAccessToken || !!(keys.liId && keys.liSecret);
+function hasLinkedInKeys(keys = {}) {
+  return real(keys.linkedinAccessToken) || (real(keys.liId) && real(keys.liSecret));
 }
 
-function hasMetaKeys(keys) {
-  return !!keys.metaAccess || !!(keys.fbId && keys.fbSecret);
+function hasMetaKeys(keys = {}) {
+  return real(keys.metaAccess) || (real(keys.fbId) && real(keys.fbSecret));
 }
 
-function hasYouTubeKeys(keys) {
-  return !!keys.youtubeApiKey || !!(keys.ytId && keys.ytSecret);
+function hasYouTubeKeys(keys = {}) {
+  return real(keys.youtubeApiKey) || (real(keys.ytId) && real(keys.ytSecret));
 }
 
-function hasTikTokKeys(keys) {
-  return !!(keys.tkId && keys.tkSecret);
+function hasTikTokKeys(keys = {}) {
+  return real(keys.tkId) && real(keys.tkSecret);
 }
 
-function hasPinterestKeys(keys) {
-  return !!(keys.pinterestAppId && keys.pinterestSecret);
+function hasPinterestKeys(keys = {}) {
+  return real(keys.pinterestAppId) && real(keys.pinterestSecret);
 }
 
-function hasSnapchatKeys(keys) {
-  return !!(keys.snapchatClientId && keys.snapchatSecret);
+function hasSnapchatKeys(keys = {}) {
+  return real(keys.snapchatClientId) && (real(keys.snapchatSecret) || real(keys.snapchatClientSecret));
 }
 
-function hasTelegramKeys(keys) {
-  return !!keys.telegramBotToken;
+function hasTelegramKeys(keys = {}) {
+  return real(keys.telegramBotToken);
 }
 
-function hasWhatsAppKeys(keys) {
-  return !!(keys.whatsappAccessToken && keys.whatsappPhoneNumberId)
-    || !!(keys.metaAccess && keys.whatsappPhoneNumberId);
+function hasWhatsAppKeys(keys = {}) {
+  return (real(keys.whatsappAccessToken) && real(keys.whatsappPhoneNumberId))
+    || (real(keys.metaAccess) && real(keys.whatsappPhoneNumberId));
 }
 
-function hasTwitchKeys(keys) {
-  return !!(keys.twitchClientId && keys.twitchClientSecret);
+function hasTwitchKeys(keys = {}) {
+  return real(keys.twitchClientId) && real(keys.twitchClientSecret);
 }
 
-function hasTumblrKeys(keys) {
-  return !!(keys.tumblrClientId && keys.tumblrClientSecret) || !!keys.tumblrAccessToken;
+function hasTumblrKeys(keys = {}) {
+  return (real(keys.tumblrClientId) && real(keys.tumblrClientSecret)) || real(keys.tumblrAccessToken);
 }
 
-function hasFlickrKeys(keys) {
-  return !!(keys.flickrKey || keys.flickrKey2);
+function hasFlickrKeys(keys = {}) {
+  return real(keys.flickrKey) || real(keys.flickrKey2);
 }
 
-function hasMediumKeys(keys) {
-  return !!keys.mediumToken || !!(keys.mediumClientId && keys.mediumClientSecret);
+function hasMediumKeys(keys = {}) {
+  return real(keys.mediumToken) || (real(keys.mediumClientId) && real(keys.mediumClientSecret));
 }
 
-function hasBlueskyKeys(keys) {
-  return !!(keys.blueskyHandle && keys.blueskyAppPassword);
+function hasBlueskyKeys(keys = {}) {
+  return real(keys.blueskyHandle) && real(keys.blueskyAppPassword);
 }
 
 /** Tokens saved in Settings / .env usable when connecting via Email & Password tab */
@@ -434,32 +462,148 @@ function getKeySources(globalKeys = {}, opts = {}) {
     const fromEnv = useEnv ? firstDefined(process.env, ENV_ALIASES[canonical] || []) : null;
     const storageNames = STORAGE_ALIASES[canonical] || [canonical];
     const fromStorage = firstDefined(globalKeys, storageNames);
-    if (fromEnv) sources[canonical] = 'env';
-    else if (fromStorage) sources[canonical] = 'user';
+    if (fromStorage) sources[canonical] = 'user';
+    else if (fromEnv) sources[canonical] = 'env';
     else sources[canonical] = 'empty';
   }
   return sources;
 }
 
-function readStoredKeys(store) {
+const CAMPAIGN_KEYS_PREFIX = 'campaignApiKeys_';
+
+function normalizeCampaignId(id) {
+  if (id === undefined || id === null) return null;
+  const s = String(id).trim();
+  if (!s || s === 'null' || s === 'undefined') return null;
+  return s.replace(/[^a-zA-Z0-9_\-]/g, '_');
+}
+
+function campaignKeysStorageKey(campaignId) {
+  const id = normalizeCampaignId(campaignId);
+  return id ? CAMPAIGN_KEYS_PREFIX + id : null;
+}
+
+function safeParseObject(raw) {
+  if (!raw) return null;
   try {
-    return JSON.parse(store.getItem('globalApiKeys') || '{}');
+    const v = JSON.parse(raw);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
   } catch (e) {
-    return {};
+    return null;
   }
 }
 
-function resolveKeysFromStore(store, globalKeys) {
+function rawGet(store, key) {
+  if (!store || typeof store.getItem !== 'function') return null;
+  const getter = typeof store.__rawGetItem === 'function' ? store.__rawGetItem : store.getItem.bind(store);
+  try { return getter(key); } catch (e) { return null; }
+}
+
+/** Campaign scope: explicit id > activeCampaignId > store.projectId (SaaS project) > null (global). */
+function resolveCampaignScope(store, campaignId) {
+  const explicit = normalizeCampaignId(campaignId);
+  if (explicit) return explicit;
+  if (!store || typeof store.getItem !== 'function') return null;
+  const active = normalizeCampaignId(rawGet(store, 'activeCampaignId'));
+  if (active) return active;
+  if (store.projectId) return normalizeCampaignId(store.projectId);
+  return null;
+}
+
+function readGlobalApiKeys(store) {
+  return safeParseObject(rawGet(store, 'globalApiKeys')) || {};
+}
+
+/** Raw per-campaign record, or null when that campaign has never saved its own keys. */
+function readCampaignApiKeys(store, campaignId) {
+  const key = campaignKeysStorageKey(campaignId);
+  if (!key) return null;
+  return safeParseObject(rawGet(store, key));
+}
+
+/**
+ * Per-campaign keys with fallback to globalApiKeys (backward compatible).
+ * Once a campaign has saved its own keys, only that record is used (no cross-campaign leakage).
+ */
+function readStoredApiKeys(store, campaignId) {
+  const scope = resolveCampaignScope(store, campaignId);
+  if (scope) {
+    const camp = readCampaignApiKeys(store, scope);
+    if (camp) return camp;
+  }
+  return readGlobalApiKeys(store);
+}
+
+/** Persist keys for a campaign scope without touching globalApiKeys or other campaigns. */
+function writeStoredApiKeys(store, keys, campaignId, opts = {}) {
+  const clean = { ...(keys && typeof keys === 'object' ? keys : {}) };
+  delete clean._oauthKeyScope;
+  delete clean[''];
+  // Keep Snapchat secret aliases in sync on save.
+  if (isRealSecretValue(clean.snapchatClientSecret) && !isRealSecretValue(clean.snapchatSecret)) clean.snapchatSecret = clean.snapchatClientSecret;
+  if (isRealSecretValue(clean.snapchatSecret) && !isRealSecretValue(clean.snapchatClientSecret)) clean.snapchatClientSecret = clean.snapchatSecret;
+  const scope = opts.global === true ? null : resolveCampaignScope(store, campaignId);
+  const key = scope ? campaignKeysStorageKey(scope) : 'globalApiKeys';
+  store.setItem(key, JSON.stringify(clean));
+  return { storageKey: key, campaignId: scope };
+}
+
+function describeKeyScope(store, campaignId) {
+  const scope = resolveCampaignScope(store, campaignId);
+  const camp = scope ? readCampaignApiKeys(store, scope) : null;
+  let campaignName = null;
+  try {
+    const camps = JSON.parse(rawGet(store, 'campaigns') || '[]');
+    const found = Array.isArray(camps) ? camps.find((c) => c && String(c.id) === String(scope)) : null;
+    campaignName = found ? (found.brandName || found.name || null) : null;
+  } catch (e) { /* ignore */ }
+  return {
+    campaignId: scope,
+    campaignName,
+    storage: camp ? 'campaign' : 'global',
+    storageKey: camp ? campaignKeysStorageKey(scope) : 'globalApiKeys',
+    hasCampaignKeys: !!camp,
+  };
+}
+
+/**
+ * Make every legacy store.getItem('globalApiKeys') reader campaign-aware.
+ * Writes are untouched; only the read view is redirected to the active campaign record.
+ */
+function installCampaignKeyView(store) {
+  if (!store || store.__campaignKeyView || typeof store.getItem !== 'function') return store;
+  const origGet = store.getItem.bind(store);
+  store.__rawGetItem = origGet;
+  store.getItem = function getItem(key) {
+    if (key !== 'globalApiKeys') return origGet(key);
+    const scope = resolveCampaignScope(store);
+    if (scope) {
+      const ck = campaignKeysStorageKey(scope);
+      let raw = null;
+      try { raw = origGet(ck); } catch (e) { raw = null; }
+      if (raw && safeParseObject(raw)) return raw;
+    }
+    return origGet('globalApiKeys');
+  };
+  store.__campaignKeyView = true;
+  return store;
+}
+
+function readStoredKeys(store) {
+  return readStoredApiKeys(store);
+}
+
+function resolveKeysFromStore(store, globalKeys, campaignId) {
   const stored = globalKeys !== undefined && globalKeys !== null
     ? globalKeys
-    : readStoredKeys(store);
+    : readStoredApiKeys(store, campaignId);
   const useEnv = shouldUseEnvKeys(store);
-  return resolveKeys(stored, { useEnv, envOverridesUser: useEnv });
+  return resolveKeys(stored, { useEnv });
 }
 
 function resolveKeysForOAuthCallback(flow, storedKeys = {}) {
   const admin = isPlatformAdmin(flow?.userEmail);
-  return resolveKeys(storedKeys || {}, { useEnv: admin, envOverridesUser: admin });
+  return resolveKeys(storedKeys || {}, { useEnv: admin });
 }
 
 function createStoreResolveKeys(store) {
@@ -468,6 +612,18 @@ function createStoreResolveKeys(store) {
 
 module.exports = {
   resolveKeys,
+  isPlaceholderValue,
+  isRealSecretValue,
+  CAMPAIGN_KEYS_PREFIX,
+  normalizeCampaignId,
+  campaignKeysStorageKey,
+  resolveCampaignScope,
+  readGlobalApiKeys,
+  readCampaignApiKeys,
+  readStoredApiKeys,
+  writeStoredApiKeys,
+  describeKeyScope,
+  installCampaignKeyView,
   resolveKeysFromStore,
   resolveKeysForOAuthCallback,
   createStoreResolveKeys,

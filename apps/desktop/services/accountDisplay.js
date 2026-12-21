@@ -132,7 +132,7 @@ function enrichLinkedAccounts(accounts) {
 /** Strip secrets before SaaS/web responses (desktop Electron keeps full store). */
 function stripAccountSecrets(account) {
   if (!account || typeof account !== 'object') return account;
-  const { encryptedTokens, encryptedPassword, ...safe } = account;
+  const { encryptedTokens, encryptedPassword, accessToken, refreshToken, oauthTokens, tokens, ...safe } = account;
   return {
     ...safe,
     hasSavedLogin: !!(encryptedPassword || account.hasSavedLogin),

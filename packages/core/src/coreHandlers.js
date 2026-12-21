@@ -51,9 +51,13 @@ function registerCoreHandlers(deps) {
     return { success: true };
   });
 
-  ipcMain.handle('save-global-keys', (event, keys) => {
-    store.setItem('globalApiKeys', JSON.stringify(keys));
-    return true;
+  ipcMain.handle('save-global-keys', (event, keys, campaignId) => {
+    // Per-campaign storage (campaignApiKeys_<id>) so one campaign never overwrites another's OAuth keys.
+    const servicesPath = deps.DESKTOP_SERVICES || path.join(__dirname, '../../../apps/desktop/services');
+    const ks = require(path.join(servicesPath, 'keys'));
+    const scopeArg = campaignId && typeof campaignId === 'object' ? campaignId.campaignId : campaignId;
+    const result = ks.writeStoredApiKeys(store, keys, scopeArg);
+    return { success: true, campaignId: result.campaignId, storageKey: result.storageKey };
   });
 
   const s3Upload = deps.s3Upload || require(path.join(desktopServicesPath, 's3Upload'));
@@ -170,10 +174,31 @@ function registerCoreHandlers(deps) {
     return s3Upload.uploadDataUrl(dataUrl, filename, folder);
   });
 
-  ipcMain.handle('get-global-keys', () => {
+  ipcMain.handle('get-global-keys', (event, campaignId) => {
+    // Strictly read-only.
     const servicesPath = deps.DESKTOP_SERVICES || path.join(__dirname, '../../../apps/desktop/services');
-    const { resolveKeysFromStore } = require(path.join(servicesPath, 'keys'));
-    return resolveKeysFromStore(store);
+    const ks = require(path.join(servicesPath, 'keys'));
+    const scopeArg = campaignId && typeof campaignId === 'object' ? campaignId.campaignId : campaignId;
+    return ks.resolveKeysFromStore(store, ks.readStoredApiKeys(store, scopeArg), scopeArg);
+  });
+
+  ipcMain.handle('get-oauth-key-scope', (event, campaignId) => {
+    const servicesPath = deps.DESKTOP_SERVICES || path.join(__dirname, '../../../apps/desktop/services');
+    const ks = require(path.join(servicesPath, 'keys'));
+    const scopeArg = campaignId && typeof campaignId === 'object' ? campaignId.campaignId : campaignId;
+    const scope = ks.describeKeyScope(store, scopeArg);
+    let redirect = null;
+    try {
+      const oauthSvc = require(path.join(servicesPath, 'oauth'));
+      const info = oauthSvc.getRedirectUriInfo();
+      redirect = { ...info, all: oauthSvc.getOAuthRedirectUris() };
+    } catch (e) { redirect = null; }
+    return {
+      ...scope,
+      redirectUri: redirect ? redirect.redirectUri : null,
+      redirectSource: redirect ? redirect.source : null,
+      redirectUris: redirect ? redirect.all : [],
+    };
   });
 
   ipcMain.handle('get-active-campaign', () => {

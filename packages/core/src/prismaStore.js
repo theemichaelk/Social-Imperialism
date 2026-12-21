@@ -138,6 +138,14 @@ async function createPrismaStore({ projectId, organizationId }) {
     return this._cache.has(key) ? this._cache.get(key) : null;
   };
 
+  // Per-campaign OAuth keys: legacy readers of 'globalApiKeys' see the active campaign record.
+  try {
+    const { installCampaignKeyView } = require('../../../apps/desktop/services/keys');
+    installCampaignKeyView(store);
+  } catch (e) {
+    console.warn('[PrismaStore] campaign key view not installed:', e.message);
+  }
+
   return store;
 }
 

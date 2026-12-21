@@ -422,6 +422,14 @@ async function linkAllDiscoveredAccounts({
       status: 'connected',
       profile: generatedProfile,
       linkedAt: new Date().toISOString(),
+      ...(acc.platform === 'Tumblr' ? {
+        blogName: acc.blogName || null,
+        blogUrl: acc.blogUrl || acc.url || null,
+        accessToken: acc.accessToken || null,
+        refreshToken: acc.refreshToken || null,
+        tokenExpiresAt: acc.tokenExpiresAt || null,
+        status: 'connected',
+      } : {}),
       settings: defaultAccountSettings({
         frequency: 'auto',
         autoReply: false,

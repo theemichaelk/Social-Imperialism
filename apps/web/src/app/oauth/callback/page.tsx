@@ -27,6 +27,13 @@ function OAuthCallbackContent() {
     }
 
     async function finish() {
+      // Desktop-originated flows (state <Platform>_dsk_<hex>) are handed back to the desktop app.
+      if (state && /^[A-Za-z0-9-]+_dsk_[0-9a-f]{16,}$/.test(state) && typeof window !== 'undefined') {
+        const desktopQs = new URLSearchParams(window.location.search).toString();
+        setMessage('Returning to the Social Imperialism desktop app…');
+        window.location.href = `social-imperialism://oauth-callback?${desktopQs}`;
+        return;
+      }
       if (code && state && typeof window !== 'undefined') {
         const apiBase = process.env.NEXT_PUBLIC_API_URL || '';
         if (apiBase) {

@@ -391,7 +391,13 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
       if (!token) {
         throw new Error('Tumblr requires OAuth authorization or a Bearer access token.');
       }
-      return mapDiscovered(await tumblr.discoverAccounts(token, username || email), { oauthTokens: oauthTokens || { access_token: token }, loginEmail, encryptedPassword });
+      let tumblrTokens = oauthTokens || { access_token: token };
+      try {
+        const fresh = await tumblr.ensureFreshTumblrTokens(tumblrTokens, keys);
+        if (fresh?.tokens?.access_token) tumblrTokens = fresh.tokens;
+      } catch (e) { /* keep existing token */ }
+      const tumblrAccess = tumblrTokens.access_token || token;
+      return mapDiscovered(await tumblr.discoverAccounts(tumblrAccess, username || email, tumblrTokens), { oauthTokens: tumblrTokens, loginEmail, encryptedPassword });
     }
 
     case 'Flickr': {

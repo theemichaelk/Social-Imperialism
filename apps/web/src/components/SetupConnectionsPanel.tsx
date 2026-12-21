@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { invoke } from '@/lib/api';
+import { OAuthKeyScopeBar } from '@/components/OAuthKeyScopeBar';
+import { TumblrConnectButton } from '@/components/TumblrConnectButton';
 import { IntegrationKeyForm } from '@/components/IntegrationKeyForm';
 import { INTEGRATION_GROUPS } from '@/lib/integrationCatalog';
 import { BarChart, DataPanel, LivePulse, MetricTile, RingChart } from '@/components/DashboardViz';
@@ -143,6 +145,8 @@ export function SetupConnectionsPanel({ onSaved }: Props) {
         </DataPanel>
       )}
 
+      <OAuthKeyScopeBar onScopeChange={refresh} />
+      <TumblrConnectButton beforeConnect={async () => { await invoke('save-global-keys', keys); }} />
       <IntegrationKeyForm
         keys={keys}
         apiStatus={apiStatus}

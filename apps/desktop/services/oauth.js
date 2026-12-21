@@ -12,34 +12,97 @@ const LOOPBACK_PLATFORMS = new Set(['YouTube', 'YouTube Channel', 'Google Busine
 const pendingFlows = new Map();
 let loopbackServer = null;
 
+const REGISTERED_WEB_REDIRECT_URI = 'https://www.socialimperialism.com/oauth/callback';
+
 function isSaasWebMode() {
   return !!(process.env.WEB_URL || process.env.SAAS_MODE === '1' || process.env.NODE_ENV === 'production');
 }
 
+function stripSlash(u) {
+  return String(u || '').trim().replace(/\/+$/, '');
+}
+
+/**
+ * Redirect URI resolution (same for every platform, YouTube/Google/Reddit included):
+ *   1. OAUTH_REDIRECT_URI override (exact value, e.g. a custom scheme for offline desktop).
+ *   2. WEB_URL override -> <WEB_URL>/oauth/callback.
+ *   3. Fallback: the registered production callback https://www.socialimperialism.com/oauth/callback.
+ * Legacy desktop URIs (social-imperialism://oauth-callback, loopback) stay exported for
+ * backwards compatibility but are only used when explicitly selected via OAUTH_REDIRECT_URI
+ * or OAUTH_DESKTOP_LEGACY_REDIRECT=1.
+ */
+function getRedirectUriInfo(platform) {
+  const override = stripSlash(process.env.OAUTH_REDIRECT_URI);
+  if (override) return { redirectUri: override, source: 'OAUTH_REDIRECT_URI' };
+  if (process.env.OAUTH_DESKTOP_LEGACY_REDIRECT === '1' && !isSaasWebMode()) {
+    const legacy = LOOPBACK_PLATFORMS.has(platform) ? GOOGLE_LOOPBACK_REDIRECT_URI : REDIRECT_URI;
+    return { redirectUri: legacy, source: 'legacy-desktop' };
+  }
+  const web = stripSlash(process.env.WEB_URL);
+  if (web) return { redirectUri: web + '/oauth/callback', source: 'WEB_URL' };
+  return { redirectUri: REGISTERED_WEB_REDIRECT_URI, source: 'default' };
+}
+
 function getWebOAuthRedirect() {
-  const web = (process.env.WEB_URL || 'https://www.socialimperialism.com').replace(/\/$/, '');
-  return `${web}/oauth/callback`;
+  return getRedirectUriInfo().redirectUri;
 }
 
 function getOAuthRedirectUris() {
-  const web = getWebOAuthRedirect();
-  const apex = web.replace('://www.', '://');
-  return [...new Set([web, apex, REDIRECT_URI])];
+  const primary = getWebOAuthRedirect();
+  const apex = primary.replace('://www.', '://');
+  return [...new Set([primary, apex, REGISTERED_WEB_REDIRECT_URI, REGISTERED_WEB_REDIRECT_URI.replace('://www.', '://')])];
 }
 
 function usesLoopbackRedirect(platform) {
-  if (isSaasWebMode()) return false;
-  return LOOPBACK_PLATFORMS.has(platform);
+  const uri = getRedirectUriInfo(platform).redirectUri;
+  return /^http:\/\/(127\.0\.0\.1|localhost)[:\/]/.test(uri);
 }
 
 function getRedirectUri(platform) {
-  if (isSaasWebMode()) return getWebOAuthRedirect();
-  return usesLoopbackRedirect(platform) ? GOOGLE_LOOPBACK_REDIRECT_URI : REDIRECT_URI;
+  return getRedirectUriInfo(platform).redirectUri;
 }
 
-function generateState(platform) {
-  return `${platform}_${crypto.randomBytes(16).toString('hex')}`;
+function sanitizeStatePlatform(platform) {
+  const cleaned = String(platform || 'oauth').replace(/[^A-Za-z0-9-]+/g, '');
+  return cleaned || 'oauth';
 }
+
+const DESKTOP_STATE_MARKER = 'dsk';
+
+/**
+ * Desktop (Electron) flows carry a 'dsk' marker so the registered HTTPS callback page
+ * can hand the authorization code back to the desktop app via social-imperialism://.
+ * State stays URL-safe: <Platform>_dsk_<hex>.
+ */
+function generateState(platform) {
+  const marker = process.versions && process.versions.electron ? DESKTOP_STATE_MARKER + '_' : '';
+  return sanitizeStatePlatform(platform) + '_' + marker + crypto.randomBytes(16).toString('hex');
+}
+
+function isDesktopOriginState(state) {
+  return /^[A-Za-z0-9-]+_dsk_[0-9a-f]{16,}$/.test(String(state || ''));
+}
+
+const LINKEDIN_BASE_SCOPES = ['openid', 'profile', 'email', 'w_member_social'];
+const LINKEDIN_ORG_SCOPES = ['r_organization_social', 'w_organization_social', 'r_organization_admin', 'rw_organization_admin'];
+
+function truthyFlag(v) {
+  return v === true || v === 1 || /^(1|true|yes|on)$/i.test(String(v || '').trim());
+}
+
+/** Standard LinkedIn apps only get openid/profile/email/w_member_social. Org scopes need explicit opt-in. */
+function getLinkedInScopes(keys = {}, options = {}) {
+  const optIn = truthyFlag(options.linkedinOrgScopes)
+    || truthyFlag(keys && keys.linkedinOrgScopes)
+    || truthyFlag(keys && keys.linkedinCommunityManagement)
+    || truthyFlag(process.env.LINKEDIN_ORG_SCOPES);
+  return (optIn ? [...LINKEDIN_BASE_SCOPES, ...LINKEDIN_ORG_SCOPES] : [...LINKEDIN_BASE_SCOPES]).join(' ');
+}
+
+const FACEBOOK_SCOPES = [
+  'public_profile', 'email', 'pages_show_list', 'pages_read_engagement', 'pages_manage_posts',
+  'business_management', 'instagram_basic', 'instagram_content_publish',
+];
 
 function generatePkce() {
   const verifier = crypto.randomBytes(32).toString('base64url');
@@ -124,69 +187,69 @@ function buildAuthUrl(platform, keys, state, pkce, redirectUri = REDIRECT_URI, o
     case 'X':
     case 'Twitter / X':
       if (!keys.twId) return null;
-      return `https://twitter.com/i/oauth2/authorize?response_type=code&client_id=${keys.twId}&redirect_uri=${encodedRedirect}&scope=${encodeURIComponent('tweet.read tweet.write users.read offline.access')}&state=${state}&code_challenge=${pkce.challenge}&code_challenge_method=S256`;
+      return `https://x.com/i/oauth2/authorize?response_type=code&client_id=${keys.twId}&redirect_uri=${encodedRedirect}&scope=${encodeURIComponent('tweet.read tweet.write users.read offline.access')}&state=${encodeURIComponent(state)}&code_challenge=${pkce.challenge}&code_challenge_method=S256`;
 
     case 'LinkedIn':
     case 'LinkedIn Company Page':
       if (!keys.liId) return null;
       // login_hint pre-fills email on LinkedIn's authorize/login screen when supported
-      return `https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=${keys.liId}&redirect_uri=${encodedRedirect}&state=${state}&scope=${encodeURIComponent('openid profile email w_member_social r_organization_social w_organization_social r_organization_admin rw_organization_admin')}${loginHint}`;
+      return `https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=${keys.liId}&redirect_uri=${encodedRedirect}&state=${encodeURIComponent(state)}&scope=${encodeURIComponent(getLinkedInScopes(keys, options))}${loginHint}`;
 
     case 'Facebook':
     case 'Facebook Business Page':
     case 'Facebook Pages':
       if (!keys.fbId) return null;
-      return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&state=${state}&scope=${encodeURIComponent('public_profile,email,pages_show_list,pages_read_engagement,pages_manage_posts,publish_to_groups,business_management,groups_access_member_info,instagram_basic,instagram_content_publish')}${loginHint ? `&auth_type=rerequest${loginHint}` : ''}`;
+      return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&state=${encodeURIComponent(state)}&scope=${encodeURIComponent(FACEBOOK_SCOPES.join(','))}${loginHint ? `&auth_type=rerequest${loginHint}` : ''}`;
 
     case 'Instagram':
       if (!keys.fbId) return null;
       // Meta deprecated Instagram Basic Display; Instagram Business/Creator connects through Facebook Login for Business (Graph v21.0)
-      return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&state=${state}&scope=${encodeURIComponent('public_profile,pages_show_list,business_management,instagram_basic,instagram_content_publish')}`;
+      return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&state=${encodeURIComponent(state)}&scope=${encodeURIComponent('public_profile,pages_show_list,business_management,instagram_basic,instagram_content_publish')}`;
 
     case 'YouTube':
     case 'YouTube Channel':
       if (!keys.ytId) return null;
-      return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${keys.ytId}&redirect_uri=${encodedRedirect}&response_type=code&scope=${encodeURIComponent('https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly')}&access_type=offline&state=${state}&prompt=${encodeURIComponent('consent select_account')}${loginHint}&code_challenge=${pkce.challenge}&code_challenge_method=S256`;
+      return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${keys.ytId}&redirect_uri=${encodedRedirect}&response_type=code&scope=${encodeURIComponent('https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly')}&access_type=offline&state=${encodeURIComponent(state)}&prompt=${encodeURIComponent('consent select_account')}${loginHint}&code_challenge=${pkce.challenge}&code_challenge_method=S256`;
 
     case 'Google Business':
       if (!keys.ytId) return null;
-      return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${keys.ytId}&redirect_uri=${encodedRedirect}&response_type=code&scope=${encodeURIComponent('https://www.googleapis.com/auth/business.manage')}&access_type=offline&state=${state}&prompt=${encodeURIComponent('consent select_account')}${loginHint}&code_challenge=${pkce.challenge}&code_challenge_method=S256`;
+      return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${keys.ytId}&redirect_uri=${encodedRedirect}&response_type=code&scope=${encodeURIComponent('https://www.googleapis.com/auth/business.manage')}&access_type=offline&state=${encodeURIComponent(state)}&prompt=${encodeURIComponent('consent select_account')}${loginHint}&code_challenge=${pkce.challenge}&code_challenge_method=S256`;
 
     case 'Tumblr':
       if (!keys.tumblrClientId) return null;
-      return `https://www.tumblr.com/oauth2/authorize?client_id=${keys.tumblrClientId}&response_type=code&scope=${encodeURIComponent('basic write offline_access')}&state=${state}&redirect_uri=${encodedRedirect}`;
+      return `https://www.tumblr.com/oauth2/authorize?client_id=${keys.tumblrClientId}&response_type=code&scope=${encodeURIComponent('basic write offline_access')}&state=${encodeURIComponent(state)}&redirect_uri=${encodedRedirect}`;
 
     case 'Medium':
       if (!keys.mediumClientId) return null;
-      return `https://medium.com/m/oauth/authorize?client_id=${keys.mediumClientId}&scope=${encodeURIComponent('basicProfile,listPublications,publishPost')}&state=${state}&response_type=code&redirect_uri=${encodedRedirect}`;
+      return `https://medium.com/m/oauth/authorize?client_id=${keys.mediumClientId}&scope=${encodeURIComponent('basicProfile,listPublications,publishPost')}&state=${encodeURIComponent(state)}&response_type=code&redirect_uri=${encodedRedirect}`;
 
     case 'TikTok':
       if (!keys.tkId) return null;
-      return `https://www.tiktok.com/v2/auth/authorize/?client_key=${keys.tkId}&scope=${encodeURIComponent('user.info.basic,video.publish')}&response_type=code&redirect_uri=${encodedRedirect}&state=${state}&code_challenge=${pkce.challenge}&code_challenge_method=S256`;
+      return `https://www.tiktok.com/v2/auth/authorize/?client_key=${keys.tkId}&scope=${encodeURIComponent('user.info.basic,video.publish')}&response_type=code&redirect_uri=${encodedRedirect}&state=${encodeURIComponent(state)}&code_challenge=${pkce.challenge}&code_challenge_method=S256`;
 
     case 'Snapchat':
       if (!keys.snapchatClientId) return null;
-      return `https://accounts.snapchat.com/accounts/oauth2/auth?client_id=${keys.snapchatClientId}&redirect_uri=${encodedRedirect}&response_type=code&scope=${encodeURIComponent('https://auth.snapchat.com/oauth2/api/user.display_name')}&state=${state}`;
+      return `https://accounts.snapchat.com/accounts/oauth2/auth?client_id=${keys.snapchatClientId}&redirect_uri=${encodedRedirect}&response_type=code&scope=${encodeURIComponent('https://auth.snapchat.com/oauth2/api/user.display_name')}&state=${encodeURIComponent(state)}`;
 
     case 'Pinterest':
       if (!keys.pinterestAppId) return null;
-      return `https://www.pinterest.com/oauth/?client_id=${keys.pinterestAppId}&redirect_uri=${encodedRedirect}&response_type=code&scope=${encodeURIComponent('boards:read,boards:write,pins:read,pins:write')}&state=${state}`;
+      return `https://www.pinterest.com/oauth/?client_id=${keys.pinterestAppId}&redirect_uri=${encodedRedirect}&response_type=code&scope=${encodeURIComponent('boards:read,boards:write,pins:read,pins:write')}&state=${encodeURIComponent(state)}`;
 
     case 'Discord':
       if (!keys.discordClientId) return null;
-      return `https://discord.com/oauth2/authorize?client_id=${keys.discordClientId}&response_type=code&redirect_uri=${encodedRedirect}&scope=${encodeURIComponent('identify guilds')}&state=${state}`;
+      return `https://discord.com/oauth2/authorize?client_id=${keys.discordClientId}&response_type=code&redirect_uri=${encodedRedirect}&scope=${encodeURIComponent('identify guilds')}&state=${encodeURIComponent(state)}`;
 
     case 'Reddit':
       if (!keys.rdId) return null;
-      return `https://www.reddit.com/api/v1/authorize?client_id=${keys.rdId}&response_type=code&state=${state}&redirect_uri=${encodedRedirect}&duration=permanent&scope=${encodeURIComponent('identity submit read')}`;
+      return `https://www.reddit.com/api/v1/authorize?client_id=${keys.rdId}&response_type=code&state=${encodeURIComponent(state)}&redirect_uri=${encodedRedirect}&duration=permanent&scope=${encodeURIComponent('identity submit read')}`;
 
     case 'Threads':
       if (!keys.fbId) return null;
-      return `https://threads.net/oauth/authorize?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&scope=${encodeURIComponent('threads_basic,threads_content_publish')}&response_type=code&state=${state}`;
+      return `https://threads.net/oauth/authorize?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&scope=${encodeURIComponent('threads_basic,threads_content_publish')}&response_type=code&state=${encodeURIComponent(state)}`;
 
     case 'Twitch':
       if (!keys.twitchClientId) return null;
-      return `https://id.twitch.tv/oauth2/authorize?client_id=${keys.twitchClientId}&redirect_uri=${encodedRedirect}&response_type=code&scope=${encodeURIComponent('user:read:email channel:read:stream_key')}&state=${state}`;
+      return `https://id.twitch.tv/oauth2/authorize?client_id=${keys.twitchClientId}&redirect_uri=${encodedRedirect}&response_type=code&scope=${encodeURIComponent('user:read:email channel:read:stream_key')}&state=${encodeURIComponent(state)}`;
 
     default:
       return null;
@@ -268,7 +331,13 @@ async function exchangeToken(platform, code, keys, pkceVerifier, redirectUri = R
       body.append('client_id', keys.tumblrClientId);
       body.append('client_secret', keys.tumblrClientSecret);
       const res = await axios.post('https://api.tumblr.com/v2/oauth2/token', body, { headers });
-      return res.data;
+      const data = res.data || {};
+      const now = Date.now();
+      return {
+        ...data,
+        obtainedAt: new Date(now).toISOString(),
+        expiresAt: data.expires_in ? new Date(now + Number(data.expires_in) * 1000).toISOString() : null,
+      };
     }
 
     case 'Medium': {
@@ -347,6 +416,75 @@ async function exchangeToken(platform, code, keys, pkceVerifier, redirectUri = R
     default:
       throw new Error(`Token exchange not implemented for ${platform}`);
   }
+}
+
+/**
+ * Refresh OAuth tokens. Tumblr: POST https://api.tumblr.com/v2/oauth2/token grant_type=refresh_token.
+ * Returns merged token object with refreshedAt / expiresAt, or null when unsupported / no refresh token.
+ */
+async function refreshTokens(platform, tokens = {}, keys = {}) {
+  const refreshToken = tokens && (tokens.refresh_token || tokens.refreshToken);
+  if (!refreshToken) return null;
+  const p = String(platform || '').toLowerCase();
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+  const body = new URLSearchParams();
+  let data = null;
+  if (p === 'tumblr') {
+    if (!keys.tumblrClientId || !keys.tumblrClientSecret) throw new Error('Tumblr Client ID + Secret required to refresh tokens.');
+    body.append('grant_type', 'refresh_token');
+    body.append('refresh_token', refreshToken);
+    body.append('client_id', keys.tumblrClientId);
+    body.append('client_secret', keys.tumblrClientSecret);
+    const res = await axios.post('https://api.tumblr.com/v2/oauth2/token', body, { headers, timeout: 15000 });
+    data = res.data;
+  } else if (p === 'youtube' || p === 'youtube channel' || p === 'google business') {
+    body.append('grant_type', 'refresh_token');
+    body.append('refresh_token', refreshToken);
+    body.append('client_id', keys.ytId);
+    body.append('client_secret', keys.ytSecret);
+    const res = await axios.post('https://oauth2.googleapis.com/token', body, { headers, timeout: 15000 });
+    data = res.data;
+  } else if (p === 'twitter' || p === 'x' || p === 'twitter / x') {
+    body.append('grant_type', 'refresh_token');
+    body.append('refresh_token', refreshToken);
+    body.append('client_id', keys.twId);
+    const auth = Buffer.from((keys.twId || '') + ':' + (keys.twSecret || '')).toString('base64');
+    const res = await axios.post('https://api.twitter.com/2/oauth2/token', body, { headers: { ...headers, Authorization: 'Basic ' + auth }, timeout: 15000 });
+    data = res.data;
+  } else {
+    return null;
+  }
+  if (!data || !data.access_token) return null;
+  const now = Date.now();
+  return {
+    ...tokens,
+    ...data,
+    refresh_token: data.refresh_token || refreshToken,
+    refreshedAt: new Date(now).toISOString(),
+    expiresAt: data.expires_in ? new Date(now + Number(data.expires_in) * 1000).toISOString() : (tokens.expiresAt || null),
+  };
+}
+
+function isTokenExpiring(tokens = {}, skewMs = 120000) {
+  const exp = tokens.expiresAt || tokens.tokenExpiresAt;
+  if (exp) return new Date(exp).getTime() - skewMs <= Date.now();
+  if (tokens.expires_in && (tokens.obtainedAt || tokens.obtained_at)) {
+    const obtained = new Date(tokens.obtainedAt || tokens.obtained_at).getTime();
+    return obtained + Number(tokens.expires_in) * 1000 - skewMs <= Date.now();
+  }
+  return false;
+}
+
+/** Return tokens, refreshing first when expired/expiring and a refresh token exists. */
+async function ensureFreshTokens(platform, tokens = {}, keys = {}) {
+  if (!tokens || !isTokenExpiring(tokens)) return { tokens, refreshed: false };
+  try {
+    const next = await refreshTokens(platform, tokens, keys);
+    if (next && next.access_token) return { tokens: next, refreshed: true };
+  } catch (e) {
+    return { tokens, refreshed: false, error: e.message };
+  }
+  return { tokens, refreshed: false };
 }
 
 function waitForOAuthCallback(state, timeoutMs = 120000) {
@@ -451,10 +589,22 @@ module.exports = {
   startOAuthFlow,
   waitForOAuthCallback,
   generateState,
+  isDesktopOriginState,
+  DESKTOP_STATE_MARKER,
   generatePkce,
   ensureOAuthLoopbackServer,
   getRedirectUri,
   getOAuthRedirectUris,
   getWebOAuthRedirect,
   usesLoopbackRedirect,
+  getRedirectUriInfo,
+  REGISTERED_WEB_REDIRECT_URI,
+  sanitizeStatePlatform,
+  getLinkedInScopes,
+  LINKEDIN_BASE_SCOPES,
+  LINKEDIN_ORG_SCOPES,
+  FACEBOOK_SCOPES,
+  refreshTokens,
+  ensureFreshTokens,
+  isTokenExpiring,
 };

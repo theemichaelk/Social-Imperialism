@@ -17,4 +17,5 @@ export const OAUTH_PLATFORM_SETUP = [
   { platform: 'Reddit', console: 'https://www.reddit.com/prefs/apps', appType: 'web app', keys: 'REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET' },
   { platform: 'Discord', console: 'https://discord.com/developers/applications', appType: 'OAuth2', keys: 'DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET' },
   { platform: 'Twitch', console: 'https://dev.twitch.tv/console/apps', appType: 'Web', keys: 'TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET' },
+  { platform: 'Tumblr', console: 'https://www.tumblr.com/oauth/apps', appType: 'Web', keys: 'TUMBLR_CLIENT_ID, TUMBLR_CLIENT_SECRET' },
 ] as const;
