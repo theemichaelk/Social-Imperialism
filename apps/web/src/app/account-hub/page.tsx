@@ -1,8 +1,9 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { invoke } from '@/lib/api';
 import { openBrowserTab, pollOAuthUntilComplete, startBrowserConnect } from '@/lib/oauthConnect';
+import { dispatchCampaignChanged, setStoredActiveCampaignId, SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 import { PageShell } from '@/components/PageShell';
 import { IntelligenceProfilePanel } from '@/components/IntelligenceProfilePanel';
 import { IntelligenceRecommendations } from '@/components/IntelligenceRecommendations';
@@ -193,20 +194,28 @@ export default function AccountHubPage() {
     );
   }
 
-  async function refresh() {
+  const oauthHandledRef = useRef<string | null>(null);
+
+  async function refresh(explicitCampaignId?: string) {
     try {
       const [a, s] = await Promise.all([
-        invoke<Account[]>('get-linked-accounts'),
+        explicitCampaignId
+          ? invoke<Account[]>('get-linked-accounts', explicitCampaignId)
+          : invoke<Account[]>('get-linked-accounts'),
         invoke<HubStatus>('get-account-hub-status'),
       ]);
       const list = Array.isArray(a) ? a : [];
       setAccounts(list);
       setHubStatus(s || {});
-      if (!selected && list.length) setSelected(list[0]);
-      else if (selected) setSelected(list.find((x) => x.id === selected.id) || list[0] || null);
+      setSelected((prev) => {
+        if (!list.length) return null;
+        if (prev && list.some((x) => x.id === prev.id)) return list.find((x) => x.id === prev.id) || list[0];
+        return list[0];
+      });
     } catch (e) {
       setMsg((e as Error).message || 'Failed to load linked accounts');
       setAccounts([]);
+      setSelected(null);
     }
   }
 
@@ -216,22 +225,69 @@ export default function AccountHubPage() {
   }
 
   useEffect(() => {
-    refresh().catch(console.error);
     loadProxies().catch(console.error);
+    if (typeof window !== 'undefined' && ['success', 'error'].includes(new URLSearchParams(window.location.search).get('oauth') || '')) {
+      return;
+    }
+    refresh().catch(console.error);
+  }, []);
+
+  useEffect(() => {
+    const onCampaignChanged = (ev: Event) => {
+      const campId = (ev as CustomEvent<{ campaignId?: string }>).detail?.campaignId;
+      setSelected(null);
+      setTargets([]);
+      setPendingSelection([]);
+      setShowSelection(false);
+      refresh(campId).catch(console.error);
+      loadProxies().catch(console.error);
+    };
+    window.addEventListener(SI_CAMPAIGN_CHANGED, onCampaignChanged);
+    return () => window.removeEventListener(SI_CAMPAIGN_CHANGED, onCampaignChanged);
   }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('oauth') === 'success') {
-      const state = params.get('state');
-      if (state) {
-        finishOAuthConnect(state).catch(console.error);
-      } else {
-        setMsg('OAuth complete — refresh accounts or finish account selection.');
-        refresh().catch(console.error);
-      }
+    if (params.get('oauth') === 'error') {
+      const campId = params.get('campaignId') || '';
+      const platform = (params.get('platform') || 'Account').slice(0, 40);
+      const reason = (params.get('error') || 'Authorization failed').slice(0, 240);
+      const key = 'oauth_error_' + (params.get('state') || reason);
+      if (oauthHandledRef.current === key) return;
+      oauthHandledRef.current = key;
       window.history.replaceState({}, '', '/account-hub');
+      (async () => {
+        if (campId) {
+          setStoredActiveCampaignId(campId);
+          await invoke('set-active-campaign', campId).catch(() => {});
+          dispatchCampaignChanged(campId);
+        }
+        setMsg(platform + ' connection failed: ' + reason + ' — please try OAuth Connect again.');
+        await refresh(campId || undefined);
+      })().catch(console.error);
+      return;
+    }
+    if (params.get('oauth') === 'success') {
+      const state = params.get('state') || '';
+      const campId = params.get('campaignId') || '';
+      const key = state || 'oauth_success_no_state';
+      if (oauthHandledRef.current === key) return;
+      oauthHandledRef.current = key;
+      window.history.replaceState({}, '', '/account-hub');
+      (async () => {
+        if (campId) {
+          setStoredActiveCampaignId(campId);
+          await invoke('set-active-campaign', campId).catch(() => {});
+          dispatchCampaignChanged(campId);
+        }
+        if (state) {
+          await finishOAuthConnect(state);
+        } else {
+          setMsg('OAuth complete — refresh accounts or finish account selection.');
+          await refresh(campId || undefined);
+        }
+      })().catch(console.error);
     }
     const relink = params.get('relink');
     if (relink && (PLATFORMS as readonly string[]).includes(relink)) {
@@ -272,6 +328,7 @@ export default function AccountHubPage() {
     state?: string;
     mode?: string;
     message?: string;
+    campaignId?: string;
   };
 
   function handleConnectResult(res: ConnectResult & { message?: string; savedCredentials?: boolean }) {
@@ -284,7 +341,7 @@ export default function AccountHubPage() {
       const n = res.linked || discovered.length || 1;
       setMsg(res.message || `Saved & linked ${n} account(s) on ${connectPlatform} — profile details ready for automations`);
       if (discovered[0]) setSelected(discovered[0] as Account);
-      refresh().then(() => {
+      refresh(res.campaignId).then(() => {
         const first = discovered[0] as Account | undefined;
         if (first?.id) {
           invoke('refresh-account-profile', first.id)
@@ -916,7 +973,7 @@ export default function AccountHubPage() {
             Saved logins feed automations (publish targets, replies, discovery).
           </p>
           {msg && (
-            <p style={{ marginTop: 8, color: msg.toLowerCase().includes('fail') || msg.toLowerCase().includes('not') || msg.toLowerCase().includes('error') || msg.toLowerCase().includes('expired') ? '#fbbf24' : '#94a3b8', fontSize: '0.85rem', lineHeight: 1.45 }}>
+            <p role={/fail|error|expired/i.test(msg) ? 'alert' : undefined} style={{ marginTop: 8, color: msg.toLowerCase().includes('fail') || msg.toLowerCase().includes('not') || msg.toLowerCase().includes('error') || msg.toLowerCase().includes('expired') ? '#fbbf24' : '#94a3b8', fontSize: '0.85rem', lineHeight: 1.45 }}>
               {msg}
             </p>
           )}

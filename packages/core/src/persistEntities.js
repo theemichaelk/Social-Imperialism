@@ -147,6 +147,8 @@ const PERSIST_CHANNELS = new Set([
   'connect-platform',
   'disconnect-platform',
   'save-linked-accounts',
+  'finish-browser-platform-connect',
+  'finish-platform-oauth-connect',
   'add-keyword',
   'update-keyword',
   'delete-keyword',

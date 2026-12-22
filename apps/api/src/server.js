@@ -249,11 +249,37 @@ app.get('/oauth/callback', (req, res) => {
   }
 });
 
+function resolveAllowedWebOrigin(req, fallbackBase) {
+  const candidates = [req.get('origin')];
+  const referer = req.get('referer');
+  if (referer) {
+    try { candidates.push(new URL(referer).origin); } catch { /* ignore */ }
+  }
+  const envOrigin = (() => {
+    try { return process.env.WEB_URL ? new URL(process.env.WEB_URL).origin : null; } catch { return null; }
+  })();
+  for (const raw of candidates) {
+    if (!raw || typeof raw !== 'string') continue;
+    try {
+      const u = new URL(raw);
+      const host = u.hostname.toLowerCase();
+      if (
+        (u.protocol === 'https:' && (host === 'socialimperialism.com' || host === 'www.socialimperialism.com'))
+        || (envOrigin && u.origin === envOrigin)
+        || ((u.protocol === 'http:' || u.protocol === 'https:') && (host === 'localhost' || host === '127.0.0.1'))
+      ) {
+        return u.origin;
+      }
+    } catch { /* ignore */ }
+  }
+  return fallbackBase;
+}
+
 app.get('/api/oauth/callback', async (req, res) => {
   try {
     const oauth = require(path.join(__dirname, '../../desktop/services/oauth'));
     const oauthFlowStore = require(path.join(__dirname, '../../desktop/services/oauthFlowStore'));
-    const { resolveKeysForOAuthCallback } = require(path.join(__dirname, '../../desktop/services/keys'));
+    const { resolveKeysForOAuthCallback, readStoredApiKeys } = require(path.join(__dirname, '../../desktop/services/keys'));
     const webBase = (process.env.WEB_URL || 'https://www.socialimperialism.com').replace(/\/$/, '');
     const qs = new URLSearchParams(req.query).toString();
     const callbackUrl = `${webBase}/oauth/callback${qs ? `?${qs}` : ''}`;
@@ -274,13 +300,39 @@ app.get('/api/oauth/callback', async (req, res) => {
       }
     }
 
+    const oauthErrorRedirect = async (state, rawError) => {
+      const safeError = oauth.sanitizeOAuthErrorMessage(rawError);
+      let flow = null;
+      if (state) {
+        try { flow = await oauthFlowStore.getFlow(state); } catch (e) { flow = null; }
+        await oauthFlowStore.markError(state, safeError).catch(() => {});
+      }
+      if (flow && flow.browserLoginOnly) return null;
+      const base = ((flow && flow.returnOrigin) || webBase).replace(/\/$/, '');
+      const q = new URLSearchParams({ oauth: 'error', error: safeError });
+      if (flow && flow.platform) q.set('platform', String(flow.platform));
+      if (flow && flow.campaignId) q.set('campaignId', String(flow.campaignId));
+      if (state) q.set('state', String(state));
+      return res.redirect(302, base + '/account-hub?' + q.toString());
+    };
+
     if (result?.error) {
-      if (result.state) await oauthFlowStore.markError(result.state, result.error);
+      const redirected = await oauthErrorRedirect(result.state, result.error);
+      if (redirected) return redirected;
       return res.status(400).type('html').send(oauth.oauthErrorHtml(result.error));
     }
 
+    let callbackFlow = null;
     if (result?.state && result?.code) {
       const flow = await oauthFlowStore.getFlow(result.state);
+      callbackFlow = flow;
+      if (!flow) {
+        // Unknown/expired state: never pretend success — tell Account Hub exactly what happened.
+        const q = new URLSearchParams({ oauth: 'error', error: 'OAuth session expired or was already used — start Connect again', state: String(result.state) });
+        const plat = String(result.state).split('_')[0];
+        if (/^[A-Za-z0-9-]{1,40}$/.test(plat)) q.set('platform', plat);
+        return res.redirect(302, webBase.replace(/\/$/, '') + '/account-hub?' + q.toString());
+      }
       if (flow) {
         try {
           const project = await prisma.project.findUnique({
@@ -290,26 +342,31 @@ app.get('/api/oauth/callback', async (req, res) => {
           if (project) {
             const store = await createPrismaStore({ projectId: project.id, organizationId: project.organizationId });
             await syncProjectToStore(store, project.id);
-            const keys = resolveKeysForOAuthCallback(flow, JSON.parse(store.getItem('globalApiKeys') || '{}'));
+            const storedKeys = readStoredApiKeys(store, flow.campaignId);
+            const keys = resolveKeysForOAuthCallback(flow, storedKeys);
             const tokens = await oauth.exchangeToken(
               flow.platform,
               result.code,
               keys,
               flow.pkceVerifier,
-              flow.redirectUri,
+              // Reuse the exact redirect_uri sent in the authorize request (stored on the flow).
+              flow.redirectUri || oauth.getRedirectUri(flow.platform),
             );
             await oauthFlowStore.markComplete(result.state, tokens);
           }
         } catch (e) {
-          console.error('OAuth token exchange:', e.message);
-          await oauthFlowStore.markError(result.state, e.message);
-          return res.status(400).type('html').send(oauth.oauthErrorHtml(e.message));
+          console.error('OAuth token exchange:', oauth.sanitizeOAuthErrorMessage(e));
+          const redirected = await oauthErrorRedirect(result.state, e);
+          if (redirected) return redirected;
+          return res.status(400).type('html').send(oauth.oauthErrorHtml(oauth.sanitizeOAuthErrorMessage(e)));
         }
       }
     }
 
+    const redirectBase = (callbackFlow?.returnOrigin || webBase).replace(/\/$/, '');
     const stateQs = result?.state ? `&state=${encodeURIComponent(result.state)}` : '';
-    return res.redirect(302, `${webBase}/account-hub?oauth=success${stateQs}`);
+    const campaignQs = callbackFlow?.campaignId ? `&campaignId=${encodeURIComponent(callbackFlow.campaignId)}` : '';
+    return res.redirect(302, `${redirectBase}/account-hub?oauth=success${stateQs}${campaignQs}`);
   } catch (e) {
     console.error('OAuth callback:', e.message);
     res.status(500).type('text/plain').send('OAuth callback failed');
@@ -374,6 +431,7 @@ app.post('/api/invoke/:channel', requireAuth, requireActiveSubscriptionForInvoke
         userId: req.user.userId,
         email: req.user.email,
         orgId: req.user.orgId,
+        origin: resolveAllowedWebOrigin(req, null),
       },
     });
     let data = result;

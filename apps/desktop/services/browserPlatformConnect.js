@@ -332,8 +332,11 @@ async function beginBrowserPlatformConnect({
     const projectId = store.projectId || store.getItem('activeCampaignId');
     if (!projectId) return { success: false, error: 'No active project' };
 
+    const activeCampaignId = store.getItem('activeCampaignId') || projectId;
     await oauthFlowStore.saveFlow(projectId, prepared.state, {
       platform: prepared.platform,
+      campaignId: activeCampaignId,
+      returnOrigin: store._invokeContext?.origin || null,
       pkceVerifier: prepared.pkce.verifier,
       redirectUri: prepared.redirectUri,
       loginEmail,
@@ -722,11 +725,20 @@ async function finishBrowserPlatformConnect({
     };
   }
 
+  if (flow.status === 'linked' && flow.linkedResult) {
+    return flow.linkedResult;
+  }
+
+  if (flow.status === 'error') {
+    return { success: false, error: (flow.platform || platformHint || 'Account') + ' authorization failed: ' + (flow.error || 'Authorization failed') + ' — please try OAuth Connect again.' };
+  }
+
   if (flow.status !== 'complete' || !flow.tokens) {
     return { success: false, error: 'Authorization not complete yet — finish signing in in the browser tab' };
   }
 
-  const keys = store ? resolveKeysFromStore(store, rawKeys) : resolveKeys(rawKeys || {});
+  const targetCampaignId = flow.campaignId || store.getItem('activeCampaignId') || store.projectId || 'default';
+  const keys = store ? resolveKeysFromStore(store, flow.campaignId ? undefined : rawKeys, targetCampaignId) : resolveKeys(rawKeys || {});
   const platform = flow.platform || platformHint;
   const loginEmail = (flow.loginEmail || email || username || `${String(platform).toLowerCase()}@oauth.local`).trim().toLowerCase();
 
@@ -737,8 +749,6 @@ async function finishBrowserPlatformConnect({
     useCredentials: false,
     oauthTokens: flow.tokens,
   }, keys, () => {});
-
-  await oauthFlowStore.removeFlow(state);
 
   if (!discovered?.length) {
     return { success: false, error: `No accounts returned from ${platform} after browser login` };
@@ -765,7 +775,9 @@ async function finishBrowserPlatformConnect({
       integrations,
       keys,
       discovered: withProxy,
+      campaignId: targetCampaignId,
       meta: {
+        campaignId: targetCampaignId,
         loginEmail,
         connectionId: withProxy[0].connectionId,
         encryptedPassword,
@@ -792,7 +804,8 @@ async function finishBrowserPlatformConnect({
       }
     }
 
-    return {
+    const safeSummaryAccounts = enriched.map(({ encryptedTokens: _et, accessToken: _at, refreshToken: _rt, encryptedPassword: _ep, oauthTokens: _ot, ...pub }) => pub);
+    const finalResult = {
       success: true,
       linked: enriched.length,
       accounts: enriched,
@@ -800,11 +813,19 @@ async function finishBrowserPlatformConnect({
       browserConnect: true,
       savedCredentials: !!encryptedPassword,
       platform,
+      campaignId: targetCampaignId,
       message: `Linked ${enriched.length} ${platform} account(s) and pulled profile details for automations.`,
     };
+    await oauthFlowStore.updateFlow(state, {
+      status: 'linked',
+      tokens: null,
+      linkedResult: { ...finalResult, accounts: safeSummaryAccounts },
+    }).catch(() => {});
+    return finalResult;
   }
 
-  return { success: true, accounts: withProxy, needsSelection: true, platform };
+  await oauthFlowStore.removeFlow(state).catch(() => {});
+  return { success: true, accounts: withProxy, needsSelection: true, platform, campaignId: targetCampaignId };
 }
 
 module.exports = {

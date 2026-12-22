@@ -360,9 +360,10 @@ function accountAlreadyLinked(accounts, acc, loginEmail) {
 }
 
 async function linkAllDiscoveredAccounts({
-  store, integrations, keys, discovered, meta = {},
+  store, integrations, keys, discovered, meta = {}, campaignId = null,
 }) {
-  let accounts = getLinkedAccounts(store);
+  const targetCampaignId = campaignId || meta.campaignId || store.getItem('activeCampaignId') || 'default';
+  let accounts = getLinkedAccounts(store, targetCampaignId);
   const {
     loginEmail,
     connectionId,
@@ -381,7 +382,29 @@ async function linkAllDiscoveredAccounts({
 
   for (const acc of discovered) {
     const newId = acc.id ? String(acc.id) : `acc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    if (accountAlreadyLinked(accounts, { ...acc, id: newId }, loginEmail)) continue;
+    const existingIdx = accounts.findIndex((a) => accountAlreadyLinked([a], { ...acc, id: newId }, loginEmail));
+    if (existingIdx >= 0) {
+      const tokenPayloadUpdate = acc.encryptedTokens
+        || (acc.accessToken ? Buffer.from(JSON.stringify({ access_token: acc.accessToken })).toString('base64') : null)
+        || sharedTokens;
+      const existing = accounts[existingIdx];
+      accounts[existingIdx] = {
+        ...existing,
+        ...(tokenPayloadUpdate ? { encryptedTokens: tokenPayloadUpdate } : {}),
+        ...(acc.accessToken ? { accessToken: acc.accessToken } : {}),
+        ...(acc.refreshToken ? { refreshToken: acc.refreshToken } : {}),
+        ...(acc.tokenExpiresAt ? { tokenExpiresAt: acc.tokenExpiresAt } : {}),
+        ...(loginEmail ? { loginEmail } : {}),
+        ...(acc.platform === 'Tumblr' ? {
+          blogName: acc.blogName || existing.blogName || null,
+          blogUrl: acc.blogUrl || acc.url || existing.blogUrl || null,
+        } : {}),
+        status: 'connected',
+        relinkedAt: new Date().toISOString(),
+      };
+      linked.push(accounts[existingIdx]);
+      continue;
+    }
 
     const tokenPayload = acc.encryptedTokens
       || (acc.accessToken ? Buffer.from(JSON.stringify({ access_token: acc.accessToken })).toString('base64') : null)
@@ -485,7 +508,7 @@ async function linkAllDiscoveredAccounts({
         });
       }
     }
-    saveLinkedAccounts(store, null, accounts);
+    saveLinkedAccounts(store, targetCampaignId, accounts);
   }
   return { linked, accounts, profileAccountId };
 }

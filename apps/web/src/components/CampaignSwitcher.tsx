@@ -2,9 +2,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke, setProjectId } from '@/lib/api';
-import { dispatchCampaignChanged, SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
-
-const ACTIVE_CAMPAIGN_STORAGE_KEY = 'siActiveCampaignId';
+import { dispatchCampaignChanged, getStoredActiveCampaignId, setStoredActiveCampaignId, SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 
 type Campaign = { id: string; brandName?: string; domain?: string; status?: string };
 
@@ -45,22 +43,12 @@ export function CampaignSwitcher({ onSwitch, variant = 'bar', onNavigate }: Camp
       campaignsRef.current = items;
       setCampaigns(items);
 
-      let storedId = '';
-      try {
-        storedId = localStorage.getItem(ACTIVE_CAMPAIGN_STORAGE_KEY) || '';
-      } catch {
-        /* ignore */
-      }
-
+      const storedId = getStoredActiveCampaignId();
       const validStored = storedId && items.some((c) => c.id === storedId) ? storedId : '';
       const id = active?.id || validStored || items[0]?.id || '';
       setActiveId(id);
       if (id) {
-        try {
-          localStorage.setItem(ACTIVE_CAMPAIGN_STORAGE_KEY, id);
-        } catch {
-          /* ignore */
-        }
+        setStoredActiveCampaignId(id);
         if (!id.startsWith('camp_')) setProjectId(id);
         if (!active?.id && validStored) {
           invoke('set-active-campaign', validStored).catch(() => {});
@@ -86,11 +74,7 @@ export function CampaignSwitcher({ onSwitch, variant = 'bar', onNavigate }: Camp
       const id = (ev as CustomEvent<{ campaignId?: string }>).detail?.campaignId;
       if (!id) return;
       setActiveId(id);
-      try {
-        localStorage.setItem(ACTIVE_CAMPAIGN_STORAGE_KEY, id);
-      } catch {
-        /* ignore */
-      }
+      setStoredActiveCampaignId(id);
       if (!campaignsRef.current.some((c) => c.id === id)) {
         load();
       }
@@ -106,11 +90,7 @@ export function CampaignSwitcher({ onSwitch, variant = 'bar', onNavigate }: Camp
       await invoke('set-active-campaign', id);
       if (!mountedRef.current) return;
       setActiveId(id);
-      try {
-        localStorage.setItem(ACTIVE_CAMPAIGN_STORAGE_KEY, id);
-      } catch {
-        /* ignore */
-      }
+      setStoredActiveCampaignId(id);
       if (!id.startsWith('camp_')) setProjectId(id);
       dispatchCampaignChanged(id);
       onSwitch?.(id);

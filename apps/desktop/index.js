@@ -3427,7 +3427,7 @@ async function completeDesktopOAuthCallback(url) {
   try {
     const { resolveKeysFromStore } = require('./services/keys');
     const keys = resolveKeysFromStore(store, undefined, flow.projectId || undefined);
-    const tokens = await oauthSvc.exchangeToken(flow.platform, parsed.code, keys, flow.pkceVerifier, flow.redirectUri);
+    const tokens = await oauthSvc.exchangeToken(flow.platform, parsed.code, keys, flow.pkceVerifier, flow.redirectUri || oauthSvc.getRedirectUri(flow.platform));
     await oauthFlowStore.markComplete(state, tokens);
   } catch (e) {
     await oauthFlowStore.markError(state, e.message);

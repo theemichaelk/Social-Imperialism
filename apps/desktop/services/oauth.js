@@ -58,8 +58,47 @@ function usesLoopbackRedirect(platform) {
   return /^http:\/\/(127\.0\.0\.1|localhost)[:\/]/.test(uri);
 }
 
+/**
+ * Tumblr registers exactly https://www.socialimperialism.com/oauth/callback. When production
+ * WEB_URL is the apex host (https://socialimperialism.com), the generic resolver produced the
+ * apex callback and Tumblr rejected the token exchange. Tumblr alone is pinned to the
+ * registered www callback on the production hosts; other platforms, localhost, custom and
+ * legacy desktop redirect URIs are untouched.
+ */
+function canonicalizeTumblrRedirectUri(platform, redirectUri) {
+  if (String(platform || '').trim().toLowerCase() !== 'tumblr') return redirectUri;
+  try {
+    const u = new URL(String(redirectUri || ''));
+    if (u.protocol === 'https:' && u.hostname.toLowerCase() === 'socialimperialism.com'
+      && u.pathname.replace(/\/+$/, '') === '/oauth/callback') {
+      return REGISTERED_WEB_REDIRECT_URI;
+    }
+  } catch (e) { /* non-URL redirect (custom scheme) — leave unchanged */ }
+  return redirectUri;
+}
+
 function getRedirectUri(platform) {
-  return getRedirectUriInfo(platform).redirectUri;
+  return canonicalizeTumblrRedirectUri(platform, getRedirectUriInfo(platform).redirectUri);
+}
+
+/** Safe, secret-free OAuth error text (strips tokens/secrets/codes, collapses whitespace, caps length). */
+function sanitizeOAuthErrorMessage(err) {
+  let msg = '';
+  const data = err && err.response && err.response.data;
+  if (data && typeof data === 'object') {
+    msg = data.error_description || (data.meta && data.meta.msg) || (Array.isArray(data.errors) && data.errors[0] && (data.errors[0].detail || data.errors[0].title)) || (typeof data.error === 'string' ? data.error : '') || '';
+    if (data.error && typeof data.error === 'object' && data.error.message) msg = data.error.message;
+  } else if (typeof data === 'string' && data.length < 300 && !/^\s*</.test(data)) {
+    msg = data;
+  }
+  if (!msg) msg = (err && err.message) || String(err || '') || 'Authorization failed';
+  if (err && err.response && err.response.status && !/HTTP \d+/.test(msg)) msg = msg + ' (HTTP ' + err.response.status + ')';
+  msg = String(msg)
+    .replace(/(access_token|refresh_token|client_secret|code_verifier|code|token|secret)("|')?\s*[:=]\s*("|')?[^\s"',&}]+/gi, '$1=[redacted]')
+    .replace(/\b[A-Za-z0-9_\-\.]{40,}\b/g, '[redacted]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return msg.slice(0, 240) || 'Authorization failed';
 }
 
 function sanitizeStatePlatform(platform) {
@@ -594,6 +633,8 @@ module.exports = {
   generatePkce,
   ensureOAuthLoopbackServer,
   getRedirectUri,
+  canonicalizeTumblrRedirectUri,
+  sanitizeOAuthErrorMessage,
   getOAuthRedirectUris,
   getWebOAuthRedirect,
   usesLoopbackRedirect,

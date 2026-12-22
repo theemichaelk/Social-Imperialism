@@ -116,13 +116,10 @@ async function syncProjectToStore(store, projectId) {
   }
   store.setItem('campaigns', JSON.stringify(campaigns));
 
-  const isSaas = process.env.SAAS_MODE === '1' || process.env.SAAS_MODE === 'true';
   const previousActive = store.getItem('activeCampaignId');
-  if (isSaas) {
+  const hasValidActive = !!(previousActive && campaigns.some((c) => c.id === previousActive));
+  if (!hasValidActive) {
     store.setItem('activeCampaignId', project.id);
-  } else {
-    const hasValidActive = previousActive && campaigns.some((c) => c.id === previousActive);
-    if (!hasValidActive) store.setItem('activeCampaignId', project.id);
   }
   // Keys are resolved at request time (admin gets .env merge; clients use saved keys only).
 
@@ -130,24 +127,26 @@ async function syncProjectToStore(store, projectId) {
   ensureProjectDefaults(store, project);
   stripDemoSeedData(store, project.id);
 
-  const activeCampaignId = store.getItem('activeCampaignId') || project.id;
-  const linkedKey = `linkedAccounts_${activeCampaignId}`;
-  let linked = [];
-  try { linked = JSON.parse(store.getItem(linkedKey) || '[]'); } catch (e) { linked = []; }
-  let linkedEmpty = !Array.isArray(linked) || !linked.length;
+  // Only hydrate project-level SocialAccount rows into the project's own default campaign,
+  // never into other campaigns (prevents cross-campaign account leakage).
+  const projectLinkedKey = `linkedAccounts_${project.id}`;
+  let projectLinked = [];
+  try { projectLinked = JSON.parse(store.getItem(projectLinkedKey) || '[]'); } catch (e) { projectLinked = []; }
+  let projectLinkedEmpty = !Array.isArray(projectLinked) || !projectLinked.length;
 
-  if (linkedEmpty && previousActive && previousActive !== activeCampaignId) {
+  const previousIsLegacyDefault = previousActive === 'default' && !campaigns.some((c) => c.id === 'default');
+  if (projectLinkedEmpty && previousIsLegacyDefault && project.id !== 'default') {
     try {
-      const legacy = JSON.parse(store.getItem(`linkedAccounts_${previousActive}`) || '[]');
+      const legacy = JSON.parse(store.getItem('linkedAccounts_default') || '[]');
       const realLegacy = Array.isArray(legacy) ? legacy.filter((a) => !isDemoLinkedAccount(a)) : [];
       if (realLegacy.length) {
-        store.setItem(linkedKey, JSON.stringify(realLegacy));
-        linkedEmpty = false;
+        store.setItem(projectLinkedKey, JSON.stringify(realLegacy));
+        projectLinkedEmpty = false;
       }
     } catch (e) { /* ignore */ }
   }
 
-  if (project.socialAccounts?.length && linkedEmpty) {
+  if (project.socialAccounts?.length && projectLinkedEmpty) {
     const accounts = project.socialAccounts
       .filter((a) => !isDemoLinkedAccount({ id: a.id, handle: a.handle, platform: a.platform }))
       .map((a) => ({
@@ -157,7 +156,7 @@ async function syncProjectToStore(store, projectId) {
         type: a.accountType,
         ...(a.metadata ? JSON.parse(a.metadata) : {}),
       }));
-    if (accounts.length) store.setItem(linkedKey, JSON.stringify(accounts));
+    if (accounts.length) store.setItem(projectLinkedKey, JSON.stringify(accounts));
   }
 
   try {

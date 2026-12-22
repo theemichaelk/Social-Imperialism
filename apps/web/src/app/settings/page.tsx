@@ -9,6 +9,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { auth, invoke, logout } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import { CampaignSwitcher } from '@/components/CampaignSwitcher';
+import { dispatchCampaignChanged, setStoredActiveCampaignId, SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 import { IntegrationKeyForm } from '@/components/IntegrationKeyForm';
 import { OAuthKeyScopeBar } from '@/components/OAuthKeyScopeBar';
 import { TumblrConnectButton } from '@/components/TumblrConnectButton';
@@ -218,6 +219,14 @@ function SettingsContent() {
   useEffect(() => { refresh().catch(console.error); }, [refresh]);
 
   useEffect(() => {
+    const onCampaignChanged = () => {
+      refresh().catch(console.error);
+    };
+    window.addEventListener(SI_CAMPAIGN_CHANGED, onCampaignChanged);
+    return () => window.removeEventListener(SI_CAMPAIGN_CHANGED, onCampaignChanged);
+  }, [refresh]);
+
+  useEffect(() => {
     const q = searchParams.get('tab');
     if (!q) return;
     setTabAndUrl(q);
@@ -297,7 +306,9 @@ function SettingsContent() {
       const id = `camp_${Date.now()}`;
       const updated = [...campaigns, { id, ...newCamp, status: 'Active' }];
       await invoke('save-settings', updated);
+      setStoredActiveCampaignId(id);
       await invoke('set-active-campaign', id);
+      dispatchCampaignChanged(id);
       setCampaigns(updated);
       setActiveId(id);
       setNewCamp({ brandName: '', domain: '', description: '', tone: 'Professional', utmSource: 'social_imperialism', utmMedium: 'ai_reply' });
@@ -319,7 +330,9 @@ function SettingsContent() {
   }
 
   async function switchCampaign(id: string) {
+    setStoredActiveCampaignId(id);
     await invoke('set-active-campaign', id);
+    dispatchCampaignChanged(id);
     setActiveId(id);
     setMsg('Active campaign switched');
   }
@@ -481,7 +494,7 @@ function SettingsContent() {
             <button className="btn" onClick={testConnections} disabled={loading}>Test Connections</button>
             <button className="btn" onClick={() => setTabAndUrl('live-probes')}>Live Audit →</button>
           </div>
-          <OAuthKeyScopeBar />
+          <OAuthKeyScopeBar onScopeChange={() => { refresh().catch(console.error); }} />
           <TumblrConnectButton beforeConnect={async () => { await invoke('save-global-keys', keys); }} />
           <IntegrationKeyForm
             keys={keys}

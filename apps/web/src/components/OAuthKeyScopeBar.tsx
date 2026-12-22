@@ -2,24 +2,25 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { dispatchCampaignChanged, setStoredActiveCampaignId, SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 
 type Scope = {
   campaignId?: string | null;
   campaignName?: string | null;
   storage?: 'campaign' | 'global';
   redirectUri?: string | null;
-  redirectSource?: string | null;
 };
-
 type Campaign = { id: string; brandName?: string; name?: string };
 
 /**
- * Shows which campaign's OAuth keys are being edited, lets the user switch
- * campaign, and displays the exact OAuth redirect URI in use.
+ * Shows which campaign's OAuth keys are being edited and lets the user switch
+ * campaigns right from Integrations, plus shows the exact Redirect URI to paste
+ * into every developer console.
  */
 export function OAuthKeyScopeBar({ onScopeChange }: { onScopeChange?: () => void }) {
   const [scope, setScope] = useState<Scope>({});
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [switching, setSwitching] = useState(false);
 
   const load = useCallback(async () => {
     const [s, list, active] = await Promise.all([
@@ -27,7 +28,8 @@ export function OAuthKeyScopeBar({ onScopeChange }: { onScopeChange?: () => void
       invoke<Campaign[]>('get-settings').catch(() => [] as Campaign[]),
       invoke<Campaign | null>('get-active-campaign').catch(() => null),
     ]);
-    setScope({ ...(s || {}), campaignId: s?.campaignId || active?.id || null, campaignName: s?.campaignName || active?.brandName || null });
+    const resolvedId = s?.campaignId || active?.id || null;
+    setScope({ ...(s || {}), campaignId: resolvedId, campaignName: s?.campaignName || active?.brandName || null });
     setCampaigns(Array.isArray(list) ? list : []);
   }, []);
 
@@ -35,18 +37,35 @@ export function OAuthKeyScopeBar({ onScopeChange }: { onScopeChange?: () => void
     load();
   }, [load]);
 
+  useEffect(() => {
+    const onChanged = () => {
+      load().catch(() => {});
+    };
+    window.addEventListener(SI_CAMPAIGN_CHANGED, onChanged);
+    return () => window.removeEventListener(SI_CAMPAIGN_CHANGED, onChanged);
+  }, [load]);
+
   async function switchCampaign(id: string) {
-    if (!id) return;
-    await invoke('set-active-campaign', id).catch(() => null);
-    await load();
-    onScopeChange?.();
+    if (!id || id === scope.campaignId) return;
+    setSwitching(true);
+    try {
+      setStoredActiveCampaignId(id);
+      await invoke('set-active-campaign', id);
+      dispatchCampaignChanged(id);
+      await load();
+      onScopeChange?.();
+    } catch {
+      /* ignore */
+    } finally {
+      setSwitching(false);
+    }
   }
 
   return (
     <div className="oauth-key-scope" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '0 0 12px', fontSize: '0.8rem', color: '#94a3b8' }}>
       <span>Editing OAuth keys for campaign:</span>
       {campaigns.length > 0 ? (
-        <select value={scope.campaignId || ''} onChange={(e) => switchCampaign(e.target.value)} style={{ width: 'auto' }}>
+        <select value={scope.campaignId || ''} disabled={switching} onChange={(e) => switchCampaign(e.target.value)} style={{ width: 'auto' }}>
           {campaigns.map((c) => (
             <option key={c.id} value={c.id}>{c.brandName || c.name || c.id}</option>
           ))}

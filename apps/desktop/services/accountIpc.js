@@ -356,8 +356,11 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
         });
         const projectId = store.projectId || store.getItem('activeCampaignId');
         if (!projectId) return { success: false, error: 'No active project' };
+        const activeCampaignId = store.getItem('activeCampaignId') || projectId;
         await oauthFlowStore.saveFlow(projectId, prepared.state, {
           platform: prepared.platform,
+          campaignId: activeCampaignId,
+          returnOrigin: store._invokeContext?.origin || null,
           pkceVerifier: prepared.pkce.verifier,
           redirectUri: prepared.redirectUri,
           loginEmail: validation.email,
@@ -386,7 +389,8 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
       return { status: 'error', error: 'OAuth session timed out — try again' };
     }
     if (flow.status === 'error') return { status: 'error', error: flow.error || 'Authorization failed' };
-    if (flow.status === 'complete' && flow.tokens) return { status: 'complete', state };
+    if (flow.status === 'linked') return { status: 'complete', state, campaignId: flow.campaignId || null };
+    if (flow.status === 'complete' && flow.tokens) return { status: 'complete', state, campaignId: flow.campaignId || null };
     return { status: 'pending' };
   });
 
