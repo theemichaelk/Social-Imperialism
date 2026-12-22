@@ -198,6 +198,57 @@ app.get('/api/oauth/setup', (req, res) => {
   }
 });
 
+// Registered production OAuth redirect (https://www.socialimperialism.com/oauth/callback).
+// Production nginx proxies /oauth/callback to this API, so the Next.js page at the same
+// path is never reached in production. Handle it here:
+//   - Desktop-originated flows (state <Platform>_dsk_<hex>) get a hand-back page that
+//     forwards the untouched query to social-imperialism://oauth-callback, where the
+//     desktop app exchanges the code with the active campaign's keys.
+//   - Everything else (web SaaS flows, storage OAuth, provider errors) is forwarded to
+//     /api/oauth/callback, which performs the exchange and redirects to Account Hub.
+function escapeHtmlAttr(value) {
+  return String(value).replace(/[<>&"']/g, (c) => (
+    { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+function desktopOAuthHandoffHtml(target) {
+  const href = escapeHtmlAttr(target);
+  const jsTarget = JSON.stringify(target).replace(/</g, '\\u003c');
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Returning to Social Imperialism</title>
+<style>body{font-family:system-ui,sans-serif;background:#0f1117;color:#e8eaed;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+.card{text-align:center;padding:2rem;border:1px solid #2b3150;border-radius:12px;background:#1a1d2e;max-width:440px}
+h1{font-size:1.25rem;margin:0 0 .5rem}p{color:#9aa0b8;margin:.5rem 0}a.btn{display:inline-block;margin-top:1rem;padding:.6rem 1.1rem;border-radius:8px;background:#4f6df5;color:#fff;text-decoration:none}</style></head>
+<body><div class="card"><h1>Returning to the Social Imperialism desktop app&hellip;</h1>
+<p>If nothing happens, click the button below and allow the browser to open Social Imperialism.</p>
+<a class="btn" id="open-app" href="${href}">Open Social Imperialism</a>
+<p>You can close this tab once the app shows the account as connected.</p></div>
+<script>try{window.location.href=${jsTarget};}catch(e){}</script>
+</body></html>`;
+}
+
+app.get('/oauth/callback', (req, res) => {
+  try {
+    const oauth = require(path.join(__dirname, '../../desktop/services/oauth'));
+    const qIndex = req.originalUrl.indexOf('?');
+    const qs = qIndex >= 0 ? req.originalUrl.slice(qIndex + 1) : '';
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    res.set('Cache-Control', 'no-store');
+    res.set('Referrer-Policy', 'no-referrer');
+    if (oauth.isDesktopOriginState(state)) {
+      const target = `social-imperialism://oauth-callback${qs ? `?${qs}` : ''}`;
+      return res.status(200).type('html').send(desktopOAuthHandoffHtml(target));
+    }
+    return res.redirect(302, `/api/oauth/callback${qs ? `?${qs}` : ''}`);
+  } catch (e) {
+    console.error('OAuth callback page:', e.message);
+    return res.status(500).type('text/plain').send('OAuth callback failed');
+  }
+});
+
 app.get('/api/oauth/callback', async (req, res) => {
   try {
     const oauth = require(path.join(__dirname, '../../desktop/services/oauth'));
