@@ -1,6 +1,14 @@
 const axios = require('axios');
 
+const fs = require('fs');
+const path = require('path');
+const FormData = require('form-data');
+const { resolveMediaSource, validateLocalMediaFile, guessMimeType } = require('./localMedia');
+
 const GRAPH = 'https://graph.facebook.com/v21.0';
+const GRAPH_VIDEO = 'https://graph-video.facebook.com/v21.0';
+const MAX_FACEBOOK_VIDEO_BYTES = 1024 * 1024 * 1024;
+const MAX_FACEBOOK_IMAGE_BYTES = 10 * 1024 * 1024;
 
 function parseGraphError(err) {
   const data = err?.response?.data?.error;
@@ -326,30 +334,90 @@ function isImageMedia(postData, mediaUrl) {
   return /\/api\/media\/public\?t=/i.test(String(mediaUrl || '')) && postData.mediaType !== 'link';
 }
 
-async function publish(postData, accessToken, pageId, accountType) {
+async function publish(postData = {}, accessToken, pageId, accountType) {
   if (!accessToken) throw new Error('Meta access token required');
 
   const target = resolvePublishTarget(postData, pageId, accountType);
-  const mediaUrl = postData.hasMedia && postData.mediaUrl ? String(postData.mediaUrl) : '';
+  const media = resolveMediaSource(postData);
 
-  if (mediaUrl && isVideoMedia(postData, mediaUrl)) {
-    const res = await axios.post(`${GRAPH}/${target}/videos`, null, {
-      params: { file_url: mediaUrl, description: postData.content || '', access_token: accessToken },
-      timeout: 30000,
-    });
-    return res.data;
+  if (media.localPath && String(postData.platform || '').toLowerCase() === 'instagram') {
+    throw new Error('Instagram Graph API requires a publicly reachable HTTPS mediaUrl (local file upload is not supported directly by Instagram Graph API).');
   }
 
-  if (mediaUrl && isImageMedia(postData, mediaUrl)) {
+  if (media.isVideo && media.localPath) {
+    validateLocalMediaFile(media.localPath, { maxBytes: MAX_FACEBOOK_VIDEO_BYTES, label: 'Facebook video' });
+    const form = new FormData();
+    form.append('source', fs.createReadStream(media.localPath), {
+      filename: path.basename(media.localPath),
+      contentType: guessMimeType(media.localPath, 'video/mp4'),
+    });
+    form.append('description', postData.content || postData.description || '');
+    if (postData.title) form.append('title', String(postData.title));
+    form.append('access_token', accessToken);
+
+    try {
+      const res = await axios.post(`${GRAPH_VIDEO}/${target}/videos`, form, {
+        headers: form.getHeaders(),
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
+        timeout: 300000,
+      });
+      return res.data;
+    } catch (err) {
+      throw new Error(`Facebook video upload failed: ${parseGraphError(err)}`);
+    }
+  }
+
+  if (media.isVideo && media.remoteUrl) {
+    try {
+      const res = await axios.post(`${GRAPH}/${target}/videos`, null, {
+        params: {
+          file_url: media.remoteUrl,
+          description: postData.content || '',
+          ...(postData.title ? { title: String(postData.title) } : {}),
+          access_token: accessToken,
+        },
+        timeout: 60000,
+      });
+      return res.data;
+    } catch (err) {
+      throw new Error(`Facebook remote video publish failed: ${parseGraphError(err)}`);
+    }
+  }
+
+  if (media.isImage && media.localPath) {
+    validateLocalMediaFile(media.localPath, { maxBytes: MAX_FACEBOOK_IMAGE_BYTES, label: 'Facebook image' });
+    const form = new FormData();
+    form.append('source', fs.createReadStream(media.localPath), {
+      filename: path.basename(media.localPath),
+      contentType: guessMimeType(media.localPath, 'image/jpeg'),
+    });
+    form.append('caption', postData.content || '');
+    form.append('access_token', accessToken);
+
+    try {
+      const res = await axios.post(`${GRAPH}/${target}/photos`, form, {
+        headers: form.getHeaders(),
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
+        timeout: 60000,
+      });
+      return res.data;
+    } catch (err) {
+      throw new Error(`Facebook photo upload failed: ${parseGraphError(err)}`);
+    }
+  }
+
+  if (media.isImage && media.remoteUrl) {
     const res = await axios.post(`${GRAPH}/${target}/photos`, null, {
-      params: { url: mediaUrl, caption: postData.content || '', access_token: accessToken },
+      params: { url: media.remoteUrl, caption: postData.content || '', access_token: accessToken },
       timeout: 30000,
     });
     return res.data;
   }
 
   const params = { message: postData.content, access_token: accessToken };
-  if (mediaUrl) params.link = mediaUrl;
+  if (media.remoteUrl) params.link = media.remoteUrl;
 
   const res = await axios.post(`${GRAPH}/${target}/feed`, null, { params, timeout: 30000 });
   return res.data;

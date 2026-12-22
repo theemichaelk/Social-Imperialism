@@ -1,6 +1,12 @@
 const axios = require('axios');
 
+const fs = require('fs');
+const path = require('path');
+const { resolveMediaSource, validateLocalMediaFile } = require('./localMedia');
+
 const LINKEDIN_REST_VERSION = '202306';
+const LINKEDIN_VIDEO_REST_VERSION = '202401';
+const MAX_LINKEDIN_VIDEO_BYTES = 5 * 1024 * 1024 * 1024;
 
 function parseLinkedInError(err) {
   const status = err?.response?.status;
@@ -194,17 +200,144 @@ async function discoverAccounts(keys, username, accessToken, options = {}) {
   }];
 }
 
-async function publish(postData, accessToken) {
+function readFileRange(filePath, firstByte, lastByte) {
+  const length = lastByte - firstByte + 1;
+  if (length <= 0) throw new Error(`Invalid LinkedIn upload byte range: ${firstByte}-${lastByte}`);
+  const buffer = Buffer.alloc(length);
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const bytesRead = fs.readSync(fd, buffer, 0, length, firstByte);
+    return bytesRead < length ? buffer.subarray(0, bytesRead) : buffer;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+async function uploadLocalVideo(localPath, author, token) {
+  const stat = validateLocalMediaFile(localPath, { maxBytes: MAX_LINKEDIN_VIDEO_BYTES, label: 'LinkedIn video' });
+  const restHeaders = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+    'LinkedIn-Version': LINKEDIN_VIDEO_REST_VERSION,
+    'X-Restli-Protocol-Version': '2.0.0',
+  };
+
+  const initRes = await axios.post(
+    'https://api.linkedin.com/rest/videos?action=initializeUpload',
+    {
+      initializeUploadRequest: {
+        owner: author,
+        fileSizeBytes: stat.size,
+        uploadCaptions: false,
+        uploadThumbnail: false,
+      },
+    },
+    { headers: restHeaders, timeout: 30000 }
+  );
+
+  const initValue = initRes.data?.value || {};
+  const videoUrn = initValue.video;
+  const uploadToken = initValue.uploadToken || '';
+  const instructions = Array.isArray(initValue.uploadInstructions) ? initValue.uploadInstructions : [];
+  if (!videoUrn || !instructions.length) {
+    throw new Error('LinkedIn video initializeUpload did not return a video URN and upload instructions');
+  }
+
+  const uploadedPartIds = [];
+  for (let i = 0; i < instructions.length; i += 1) {
+    const part = instructions[i];
+    if (!part?.uploadUrl) {
+      throw new Error(`LinkedIn video upload instruction #${i} is missing uploadUrl`);
+    }
+    const firstByte = Number(part.firstByte ?? 0);
+    const lastByte = Math.min(Number(part.lastByte ?? (stat.size - 1)), stat.size - 1);
+    const chunk = readFileRange(localPath, firstByte, lastByte);
+
+    const putRes = await axios.put(part.uploadUrl, chunk, {
+      headers: { 'Content-Type': 'application/octet-stream' },
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+      timeout: 300000,
+    });
+    const rawEtag = putRes.headers?.etag || putRes.headers?.ETag || '';
+    const etag = String(rawEtag).trim().replace(/^"|"$/g, '');
+    if (!etag) {
+      throw new Error(`LinkedIn video chunk #${i} upload did not return an ETag header`);
+    }
+    uploadedPartIds.push(etag);
+  }
+
+  await axios.post(
+    'https://api.linkedin.com/rest/videos?action=finalizeUpload',
+    {
+      finalizeUploadRequest: {
+        video: videoUrn,
+        uploadToken,
+        uploadedPartIds,
+      },
+    },
+    { headers: restHeaders, timeout: 30000 }
+  );
+
+  return videoUrn;
+}
+
+async function publish(postData = {}, accessToken) {
   const token = accessToken || postData.accessToken;
   if (!token) throw new Error('LinkedIn access token required');
 
   let author = null;
   if (postData.orgUrn) {
     author = postData.orgUrn.startsWith('urn:') ? postData.orgUrn : `urn:li:organization:${postData.orgUrn}`;
-  } else if (postData.accountType === 'Page' && postData.pageId) {
-    author = `urn:li:organization:${postData.pageId}`;
+  } else if ((postData.accountType === 'Page' || postData.accountType === 'Company Page') && postData.pageId && (/^\d+$/.test(String(postData.pageId)) || String(postData.pageId).startsWith('urn:'))) {
+    author = String(postData.pageId).startsWith('urn:') ? postData.pageId : `urn:li:organization:${postData.pageId}`;
   } else {
     author = await getActorUrn(token);
+  }
+
+  const media = resolveMediaSource(postData);
+  if (media.isVideo && media.localPath) {
+    try {
+      const videoUrn = await uploadLocalVideo(media.localPath, author, token);
+      const videoPostPayload = {
+        author,
+        commentary: postData.content || '',
+        visibility: 'PUBLIC',
+        distribution: {
+          feedDistribution: 'MAIN_FEED',
+          targetEntities: [],
+          thirdPartyDistributionChannels: [],
+        },
+        content: {
+          media: {
+            title: postData.title || path.basename(media.localPath, path.extname(media.localPath)),
+            id: videoUrn,
+          },
+        },
+        lifecycleState: 'PUBLISHED',
+        isReshareDisabledByAuthor: false,
+      };
+      const res = await axios.post('https://api.linkedin.com/rest/posts', videoPostPayload, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'LinkedIn-Version': LINKEDIN_VIDEO_REST_VERSION,
+          'X-Restli-Protocol-Version': '2.0.0',
+        },
+        timeout: 30000,
+      });
+      const postId = res.headers?.['x-restli-id'] || res.data?.id || videoUrn;
+      return { success: true, id: postId, videoUrn, data: res.data, platform: 'LinkedIn' };
+    } catch (e) {
+      const status = e.response?.status;
+      const detail = parseLinkedInError(e);
+      return {
+        success: false,
+        error: status === 422 ? `LinkedIn rejected video post (${detail}). Try unique content or wait before republishing.` : detail,
+        statusCode: status,
+        platform: 'LinkedIn',
+      };
+    }
   }
 
   const payload = {
@@ -335,6 +468,7 @@ module.exports = {
   discoverOrganizations,
   discoverOrganizationsDetailed,
   publish,
+  uploadLocalVideo,
   engage,
   fetchRecentPostsForMember,
   getActorUrn,

@@ -1,4 +1,11 @@
+const fs = require('fs');
 const axios = require('axios');
+const { resolveMediaSource, validateLocalMediaFile, guessMimeType } = require('./localMedia');
+
+const TWITTER_UPLOAD_PREFIX = 'https://upload.twitter.com/1.1/';
+const TWITTER_CHUNK_SIZE = 4 * 1024 * 1024;
+const MAX_TWITTER_VIDEO_BYTES = 512 * 1024 * 1024;
+const MAX_TWITTER_IMAGE_BYTES = 5 * 1024 * 1024;
 const { TwitterApi } = require('twitter-api-v2');
 const { twitterConsumerKey, twitterConsumerSecret } = require('../keys');
 
@@ -110,21 +117,127 @@ function getClientForPublish(keys, accessToken) {
   return getClient(keys);
 }
 
-async function publish(postData, keys, accessToken) {
-  const client = getClientForPublish(keys, accessToken);
+function defaultSleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function uploadLocalVideoChunked(client, localPath, options = {}) {
+  const stat = validateLocalMediaFile(localPath, { maxBytes: MAX_TWITTER_VIDEO_BYTES, label: 'X video' });
+  const mimeType = guessMimeType(localPath, 'video/mp4');
+  const chunkSize = options.chunkSize || TWITTER_CHUNK_SIZE;
+  const sleep = typeof options.sleep === 'function' ? options.sleep : defaultSleep;
+  const maxPollAttempts = options.maxPollAttempts || 30;
+  const maxPollMs = options.maxPollMs || 180000;
+
+  const initRes = await client.v1.post(
+    'media/upload.json',
+    {
+      command: 'INIT',
+      total_bytes: stat.size,
+      media_type: mimeType,
+      media_category: 'tweet_video',
+    },
+    { prefix: TWITTER_UPLOAD_PREFIX }
+  );
+
+  const mediaId = initRes?.media_id_string || (initRes?.media_id != null ? String(initRes.media_id) : null);
+  if (!mediaId) {
+    throw new Error('X chunked video upload INIT did not return media_id_string');
+  }
+
+  const fd = fs.openSync(localPath, 'r');
+  try {
+    let offset = 0;
+    let segmentIndex = 0;
+    while (offset < stat.size) {
+      const bytesToRead = Math.min(chunkSize, stat.size - offset);
+      const buffer = Buffer.alloc(bytesToRead);
+      const bytesRead = fs.readSync(fd, buffer, 0, bytesToRead, offset);
+      if (bytesRead <= 0) break;
+      const chunk = bytesRead < bytesToRead ? buffer.subarray(0, bytesRead) : buffer;
+
+      await client.v1.post(
+        'media/upload.json',
+        {
+          command: 'APPEND',
+          media_id: mediaId,
+          segment_index: segmentIndex,
+          media_data: chunk.toString('base64'),
+        },
+        { prefix: TWITTER_UPLOAD_PREFIX }
+      );
+
+      offset += bytesRead;
+      segmentIndex += 1;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  const finalizeRes = await client.v1.post(
+    'media/upload.json',
+    {
+      command: 'FINALIZE',
+      media_id: mediaId,
+    },
+    { prefix: TWITTER_UPLOAD_PREFIX }
+  );
+
+  let processing = finalizeRes?.processing_info;
+  const startedAt = Date.now();
+  let attempts = 0;
+
+  while (processing && processing.state && processing.state !== 'succeeded') {
+    if (processing.state === 'failed') {
+      const errMsg = processing.error?.message || processing.error?.name || 'Unknown video processing error';
+      throw new Error(`X video processing failed: ${errMsg}`);
+    }
+    attempts += 1;
+    if (attempts > maxPollAttempts || (Date.now() - startedAt) > maxPollMs) {
+      throw new Error(`X video processing timed out after ${attempts} status checks (last state: ${processing.state})`);
+    }
+    const waitSecs = Math.min(Math.max(Number(processing.check_after_secs) || 2, 1), 30);
+    await sleep(waitSecs * 1000);
+
+    const statusRes = await client.v1.get(
+      'media/upload.json',
+      {
+        command: 'STATUS',
+        media_id: mediaId,
+      },
+      { prefix: TWITTER_UPLOAD_PREFIX }
+    );
+    processing = statusRes?.processing_info;
+  }
+
+  return mediaId;
+}
+
+async function publish(postData = {}, keys, accessToken, options = {}) {
+  const client = options.client || getClientForPublish(keys, accessToken);
   if (!client) throw new Error('Twitter API credentials not configured');
 
   let mediaId = null;
-  if (postData.hasMedia && postData.mediaUrl) {
-    const imageRes = await axios.get(postData.mediaUrl, { responseType: 'arraybuffer' });
-    const imageBuffer = Buffer.from(imageRes.data, 'binary');
-    mediaId = await client.v1.uploadMedia(imageBuffer, { mimeType: 'image/jpeg' });
+  const media = resolveMediaSource(postData);
+
+  if (media.isVideo && media.localPath) {
+    mediaId = await uploadLocalVideoChunked(client, media.localPath, options);
+  } else if (media.localPath) {
+    validateLocalMediaFile(media.localPath, { maxBytes: MAX_TWITTER_IMAGE_BYTES, label: 'X image' });
+    const fileBuffer = fs.readFileSync(media.localPath);
+    const mimeType = guessMimeType(media.localPath, 'image/jpeg');
+    mediaId = await client.v1.uploadMedia(fileBuffer, { mimeType });
+  } else if (media.remoteUrl) {
+    const mediaRes = await axios.get(media.remoteUrl, { responseType: 'arraybuffer', timeout: 60000 });
+    const mediaBuffer = Buffer.from(mediaRes.data);
+    const mimeType = (mediaRes.headers?.['content-type'] || '').split(';')[0].trim() || guessMimeType(media.remoteUrl, 'image/jpeg');
+    mediaId = await client.v1.uploadMedia(mediaBuffer, { mimeType });
   }
 
   if (mediaId) {
-    return client.v2.tweet(postData.content, { media: { media_ids: [mediaId] } });
+    return client.v2.tweet(postData.content || '', { media: { media_ids: [mediaId] } });
   }
-  return client.v2.tweet(postData.content);
+  return client.v2.tweet(postData.content || '');
 }
 
 async function engage(payload, keys, accessToken) {

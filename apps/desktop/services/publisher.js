@@ -1,6 +1,7 @@
 const twitter = require('./platforms/twitter');
 const linkedin = require('./platforms/linkedin');
 const meta = require('./platforms/meta');
+const tumblr = require('./platforms/tumblr');
 const reddit = require('./platforms/reddit');
 const tiktok = require('./platforms/tiktok');
 const discord = require('./platforms/discord');
@@ -14,6 +15,52 @@ const { parseTokens } = require('./intelligenceProfile');
 const { waitBeforeAction, humanizeContent } = require('./humanBehavior');
 const { findAccountById } = require('./accountAutomation');
 const { normalizePlatform } = require('./platformCatalog');
+const { resolveMediaSource } = require('./platforms/localMedia');
+
+function buildMissingTokenError(account, platform) {
+  const handle = account?.handle || account?.name || account?.id || platform;
+  const status = String(account?.status || '').toLowerCase();
+  const note = account?.oauthConfig?.note ? ` (${account.oauthConfig.note})` : '';
+
+  if (status === 'configured') {
+    return `Account "${handle}" (${platform}) has developer app keys configured but no user OAuth access token yet. Complete interactive OAuth sign-in in Settings -> Account Hub before publishing${note}.`;
+  }
+  if (status === 'pending_review') {
+    return `Account "${handle}" (${platform}) is pending platform approval/verification and has no user OAuth access token yet${note}.`;
+  }
+  if (status === 'action_required') {
+    return `Account "${handle}" (${platform}) requires action before publishing and has no user OAuth access token${note}.`;
+  }
+  return `No user OAuth access token found for "${handle}" (${platform}). Connect or re-authorize this account in Settings -> Account Hub.`;
+}
+
+function normalizePublishPayload(post, content) {
+  const payload = { ...post, content };
+  const hasExplicitVideo = Boolean(typeof payload.videoPath === 'string' && payload.videoPath.trim());
+  if (payload.hasMedia === false && !hasExplicitVideo) {
+    return payload;
+  }
+  const media = resolveMediaSource(payload);
+
+  if (media.candidate) {
+    payload.hasMedia = true;
+    if (media.localPath) {
+      if (media.isVideo && !payload.videoPath) {
+        payload.videoPath = media.localPath;
+      }
+      if (!payload.mediaUrl || /^file:\/\//i.test(String(payload.mediaUrl))) {
+        payload.mediaUrl = media.localPath;
+      }
+    } else if (media.remoteUrl && !payload.mediaUrl) {
+      payload.mediaUrl = media.remoteUrl;
+    }
+    if (media.isVideo && !payload.mediaType) {
+      payload.mediaType = 'video';
+    }
+  }
+
+  return payload;
+}
 
 async function publishPost(postData, keys, linkedAccounts, options = {}) {
   const post = postData || {};
@@ -25,7 +72,7 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
     || accounts.find((a) => a.platform === post.platform)
     || (normalizedTarget ? accounts.find((a) => normalizePlatform(a.platform) === normalizedTarget) : null);
   const tokens = account ? parseTokens(account) : null;
-  const accessToken = tokens?.access_token;
+  const accessToken = tokens?.access_token || tokens?.accessToken || tokens?.oauth_token || account?.accessToken || null;
 
   if (humanLike && account?.settings) {
     await waitBeforeAction(account.settings);
@@ -35,40 +82,81 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
     ? humanizeContent(post.content, account?.settings)
     : post.content;
 
-  const payload = { ...post, content };
+  const payload = normalizePublishPayload(post, content);
   const rawPlatform = post.platform || account?.platform;
+  const normalizedPlatform = rawPlatform ? normalizePlatform(rawPlatform) : '';
   // Route every spelling of Threads ("threads", "THREADS", " Threads ") to the
   // Threads publisher. Other platforms keep their exact-case matching.
-  const platform = rawPlatform && normalizePlatform(rawPlatform) === 'Threads' ? 'Threads' : rawPlatform;
+  const trimmedRaw = typeof rawPlatform === 'string' ? rawPlatform.trim() : rawPlatform;
+  const platform = normalizedPlatform === 'Threads'
+    ? 'Threads'
+    : (String(trimmedRaw || '').toLowerCase() === 'tumblr' ? 'Tumblr' : trimmedRaw);
 
   switch (platform) {
     case 'Twitter':
     case 'X':
-    case 'Twitter / X':
+    case 'Twitter / X': {
+      const hasFallbackKeys = Boolean(
+        (safeKeys.twAccess && safeKeys.twAccessSecret && (safeKeys.twConsumerKey || safeKeys.twitterConsumerKey || safeKeys.twId))
+        || safeKeys.twBearer
+      );
+      if (account && !accessToken && !hasFallbackKeys) {
+        throw new Error(buildMissingTokenError(account, platform));
+      }
       return twitter.publish(payload, safeKeys, accessToken);
+    }
 
     case 'LinkedIn':
     case 'LinkedIn Page':
+    case 'LinkedIn Company Page': {
+      const resolvedToken = accessToken || safeKeys.linkedinAccessToken;
+      if (account && !resolvedToken) {
+        throw new Error(buildMissingTokenError(account, platform));
+      }
+      const isPage = account?.type === 'Page' || account?.type === 'Company Page' || platform === 'LinkedIn Company Page';
       return linkedin.publish({
         ...payload,
-        accountType: account?.type,
-        pageId: account?.type === 'Page' ? account.id : null,
-        orgUrn: account?.orgUrn,
-      }, accessToken || safeKeys.linkedinAccessToken);
+        accountType: isPage ? 'Page' : account?.type,
+        pageId: isPage ? account?.id : null,
+        orgUrn: account?.orgUrn || payload.orgUrn,
+      }, resolvedToken);
+    }
 
     case 'Facebook':
     case 'Facebook Page':
+    case 'Facebook Business Page':
     case 'Facebook Group':
     case 'Instagram':
-    case 'Facebook Fanpage':
+    case 'Facebook Fanpage': {
+      const resolvedToken = accessToken || safeKeys.metaAccess;
+      if (account && !resolvedToken) {
+        throw new Error(buildMissingTokenError(account, platform));
+      }
+      const isPageOrGroup = account?.type === 'Page'
+        || account?.type === 'Business Page'
+        || account?.type === 'Group'
+        || platform === 'Facebook Business Page';
       return meta.publish(
         payload,
-        accessToken || safeKeys.metaAccess,
-        account?.type === 'Page' || account?.type === 'Group' ? account.id : null,
+        resolvedToken,
+        isPageOrGroup ? account?.id : null,
         account?.type || post.targetType
       );
+    }
+
+    case 'Tumblr': {
+      const resolvedToken = accessToken || safeKeys.tumblrAccessToken;
+      if (account && !resolvedToken) {
+        throw new Error(buildMissingTokenError(account, platform));
+      }
+      const blogIdentifier = payload.blogIdentifier || payload.blogName || account?.blogName || account?.handle || null;
+      return tumblr.publish(payload, resolvedToken, blogIdentifier);
+    }
 
     case 'Reddit': {
+      if (account && !accessToken && !(safeKeys.rdId && safeKeys.rdSecret)) {
+        throw new Error(buildMissingTokenError(account, platform));
+      }
       const subreddit = payload.subreddit
         || account?.subreddit
         || (account?.type === 'Subreddit' ? account.id : null);
@@ -78,14 +166,22 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
     case 'Discord':
       return discord.publishToGuild(payload, safeKeys.discordBotToken, payload.channelId || account?.channelId);
 
-    case 'TikTok':
+    case 'TikTok': {
+      if (account && !accessToken) {
+        throw new Error(buildMissingTokenError(account, platform));
+      }
       return tiktok.publish(payload, accessToken);
+    }
 
-    case 'Pinterest':
+    case 'Pinterest': {
+      if (account && !accessToken) {
+        throw new Error(buildMissingTokenError(account, platform));
+      }
       return pinterest.publish({
         ...payload,
         boardId: account?.boardId || account?.id,
       }, accessToken);
+    }
 
     case 'Telegram':
       return telegram.publish(payload, accessToken || safeKeys.telegramBotToken, payload.chatId || account?.chatId || account?.id);
@@ -98,17 +194,25 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
       );
 
     case 'YouTube':
-    case 'YouTube Channel':
+    case 'YouTube Channel': {
+      if (account && !accessToken) {
+        throw new Error(buildMissingTokenError(account, platform));
+      }
       return youtube.publish(
         payload,
         accessToken,
         account?.id && !String(account.id).startsWith('yt_') ? account.id : null,
       );
+    }
 
     case 'Quora':
       return quora.publish(payload, tokens, account);
 
     case 'Threads': {
+      const resolvedToken = accessToken || safeKeys.metaAccess;
+      if (account && !resolvedToken) {
+        throw new Error(buildMissingTokenError(account, platform));
+      }
       // Linked Threads accounts get local ids like "th_<timestamp>"; only a
       // numeric id can be a real Threads user id. Otherwise fall back to "me".
       const accountId = account?.id != null ? String(account.id).trim() : '';
@@ -119,7 +223,7 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
         || (/^\d+$/.test(accountId) ? accountId : undefined);
       return threads.publish(
         threadsUserId ? { ...payload, threadsUserId } : payload,
-        accessToken || safeKeys.metaAccess,
+        resolvedToken,
       );
     }
 
@@ -128,4 +232,4 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
   }
 }
 
-module.exports = { publishPost };
+module.exports = { publishPost, buildMissingTokenError, normalizePublishPayload };
