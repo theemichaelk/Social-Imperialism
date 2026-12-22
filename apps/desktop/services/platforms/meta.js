@@ -3,7 +3,7 @@ const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
 const FormData = require('form-data');
-const { resolveMediaSource, validateLocalMediaFile, guessMimeType } = require('./localMedia');
+const { resolveMediaSource, resolveLocalFilePath, validateLocalMediaFile, guessMimeType } = require('./localMedia');
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const GRAPH_VIDEO = 'https://graph-video.facebook.com/v21.0';
@@ -72,7 +72,7 @@ async function discoverInstagramAccounts(accessToken, username) {
   const errors = [];
   try {
     const pages = await graphGetAll('/me/accounts', accessToken, {
-      fields: 'name,id,instagram_business_account{id,username,name}',
+      fields: 'name,id,access_token,instagram_business_account{id,username,name,profile_picture_url}',
     });
 
     for (const page of pages) {
@@ -84,7 +84,12 @@ async function discoverInstagramAccounts(accessToken, username) {
           type: 'Profile',
           id: ig.id,
           pageId: page.id,
-          accessToken,
+          igUserId: ig.id,
+          linkedFacebookPageId: page.id,
+          // Page token when Meta returns one; otherwise the (long-lived) user token.
+          accessToken: page.access_token || accessToken,
+          pageAccessToken: page.access_token || null,
+          userAccessToken: accessToken,
         });
       }
     }
@@ -127,7 +132,7 @@ async function discoverBusinessPages(accessToken, errors) {
     for (const biz of businesses) {
       try {
         const owned = await graphGetAll(`/${biz.id}/owned_pages`, accessToken, {
-          fields: 'name,id,category,access_token',
+          fields: 'name,id,category,access_token,instagram_business_account{id,username,name,profile_picture_url}',
         });
         owned.forEach((page) => pages.push({ ...page, businessId: biz.id }));
       } catch (e) {
@@ -135,7 +140,7 @@ async function discoverBusinessPages(accessToken, errors) {
       }
       try {
         const client = await graphGetAll(`/${biz.id}/client_pages`, accessToken, {
-          fields: 'name,id,category,access_token',
+          fields: 'name,id,category,access_token,instagram_business_account{id,username,name,profile_picture_url}',
         });
         client.forEach((page) => pages.push({ ...page, businessId: biz.id }));
       } catch (e) {
@@ -213,7 +218,7 @@ async function discoverAccounts(accessToken, username, options = {}) {
     }
 
     const pages = await graphGetAll('/me/accounts', token, {
-      fields: 'name,id,category,access_token,fan_count,tasks',
+      fields: 'name,id,category,access_token,fan_count,tasks,instagram_business_account{id,username,name,profile_picture_url}',
     }).catch((e) => {
       errors.push(`Pages: ${parseGraphError(e)}`);
       return [];
@@ -226,10 +231,32 @@ async function discoverAccounts(accessToken, username, options = {}) {
         type: 'Page',
         id: page.id,
         accessToken: page.access_token || token,
+        pageAccessToken: page.access_token || null,
         category: page.category || null,
         fanCount: page.fan_count || null,
       });
     });
+
+    // Linked Instagram Business/Creator accounts (publish with the linked Page token,
+    // falling back to the long-lived user token).
+    const pushInstagram = (page) => {
+      const ig = page && page.instagram_business_account;
+      if (!ig || !ig.id) return;
+      pushAccount({
+        platform: 'Instagram',
+        handle: '@' + (ig.username || ig.name || 'instagram'),
+        type: 'Business',
+        id: ig.id,
+        igUserId: ig.id,
+        pageId: page.id,
+        linkedFacebookPageId: page.id,
+        accessToken: page.access_token || token,
+        pageAccessToken: page.access_token || null,
+        userAccessToken: token,
+        profilePictureUrl: ig.profile_picture_url || null,
+      });
+    };
+    pages.forEach(pushInstagram);
 
     const bizPages = await discoverBusinessPages(token, errors);
     bizPages.forEach((page) => {
@@ -239,10 +266,12 @@ async function discoverAccounts(accessToken, username, options = {}) {
         type: 'Page',
         id: page.id,
         accessToken: page.access_token || token,
+        pageAccessToken: page.access_token || null,
         category: page.category || null,
         businessId: page.businessId || null,
       });
     });
+    bizPages.forEach(pushInstagram);
 
     const groups = await discoverGroups(token, profile?.id, errors);
     groups.forEach((group) => {
@@ -334,15 +363,16 @@ function isImageMedia(postData, mediaUrl) {
   return /\/api\/media\/public\?t=/i.test(String(mediaUrl || '')) && postData.mediaType !== 'link';
 }
 
-async function publish(postData = {}, accessToken, pageId, accountType) {
+async function publish(postData = {}, accessToken, pageId, accountType, options = {}) {
   if (!accessToken) throw new Error('Meta access token required');
+
+  if (isInstagramPost(postData, accountType)) {
+    return publishToInstagram({ ...postData, igUserId: postData.igUserId || pageId || undefined }, accessToken, options || {});
+  }
 
   const target = resolvePublishTarget(postData, pageId, accountType);
   const media = resolveMediaSource(postData);
 
-  if (media.localPath && String(postData.platform || '').toLowerCase() === 'instagram') {
-    throw new Error('Instagram Graph API requires a publicly reachable HTTPS mediaUrl (local file upload is not supported directly by Instagram Graph API).');
-  }
 
   if (media.isVideo && media.localPath) {
     validateLocalMediaFile(media.localPath, { maxBytes: MAX_FACEBOOK_VIDEO_BYTES, label: 'Facebook video' });
@@ -457,6 +487,221 @@ async function engage(payload, accessToken) {
   throw new Error(`Unsupported Meta action: ${payload.action}`);
 }
 
+const MAX_INSTAGRAM_VIDEO_BYTES = 1024 * 1024 * 1024;
+const MAX_INSTAGRAM_IMAGE_BYTES = 8 * 1024 * 1024;
+const IG_POLL_INTERVAL_MS = 5000;
+const IG_POLL_MAX_ATTEMPTS = 60; // ~5 minutes for Reels processing
+
+function isInstagramPost(postData, accountType) {
+  const p = String(postData?.platform || '').toLowerCase();
+  if (p.includes('instagram')) return true;
+  if (p.includes('facebook') || p === 'meta') return false;
+  if (String(accountType || '').toLowerCase().includes('instagram')) return true;
+  return Boolean(postData?.igUserId);
+}
+
+function resolveInstagramUserId(postData, pageId) {
+  const candidates = [postData?.igUserId, postData?.instagramBusinessAccountId, pageId];
+  for (const c of candidates) {
+    const v = c == null ? '' : String(c).trim();
+    if (/^\d+$/.test(v)) return v;
+  }
+  return null;
+}
+
+function defaultSleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isHttpsUrl(value) {
+  return /^https:\/\//i.test(String(value || '').trim());
+}
+
+async function hostLocalMediaForInstagram(localPath, isVideo, options) {
+  const label = isVideo ? 'Instagram Reels video' : 'Instagram image';
+  validateLocalMediaFile(localPath, {
+    maxBytes: isVideo ? MAX_INSTAGRAM_VIDEO_BYTES : MAX_INSTAGRAM_IMAGE_BYTES,
+    label,
+  });
+
+  const hint = 'Instagram publishing requires a public HTTPS media URL. Provide a public HTTPS mediaUrl, or configure valid S3 storage credentials in Settings so local files can be hosted temporarily.';
+
+  let uploader = typeof options.uploadLocalVideo === 'function' && isVideo ? options.uploadLocalVideo : null;
+  if (!uploader && typeof options.uploadLocalMedia === 'function') uploader = options.uploadLocalMedia;
+  if (!uploader) {
+    try {
+      const s3 = require('../s3Upload');
+      if (typeof s3.uploadLocalMediaFile === 'function') {
+        uploader = (filePath) => s3.uploadLocalMediaFile(filePath, { folder: 'instagram-publish' });
+      }
+    } catch (e) {
+      uploader = null;
+    }
+  }
+  if (!uploader) {
+    throw new Error('No media hosting service is available for local files. ' + hint);
+  }
+
+  let uploaded;
+  try {
+    uploaded = await uploader(localPath, { isVideo });
+  } catch (err) {
+    const detail = err?.message || String(err);
+    // Always name Instagram in the error; only append the generic hint when the
+    // underlying storage error is not already actionable.
+    const alreadyActionable = /storage credentials in Settings|public HTTPS media URL/i.test(detail);
+    throw new Error('Could not host local file ' + path.basename(localPath) + ' for Instagram: ' + detail + (alreadyActionable ? '' : ' ' + hint));
+  }
+
+  const hosted = typeof uploaded === 'string' ? { url: uploaded } : (uploaded || {});
+  if (!isHttpsUrl(hosted.url)) {
+    if (typeof hosted.cleanup === 'function') { try { await hosted.cleanup(); } catch { /* ignore */ } }
+    throw new Error('Media hosting did not return a public HTTPS URL for ' + path.basename(localPath) + '. ' + hint);
+  }
+  return {
+    url: String(hosted.url).trim(),
+    cleanup: typeof hosted.cleanup === 'function' ? hosted.cleanup : null,
+    expiresInSeconds: hosted.expiresInSeconds ?? null,
+  };
+}
+
+async function waitForInstagramContainer(creationId, accessToken, options) {
+  const intervalMs = Number.isFinite(Number(options.pollIntervalMs)) ? Math.max(0, Number(options.pollIntervalMs)) : IG_POLL_INTERVAL_MS;
+  const maxAttempts = Number.isFinite(Number(options.maxPollAttempts)) && Number(options.maxPollAttempts) > 0
+    ? Math.floor(Number(options.maxPollAttempts))
+    : IG_POLL_MAX_ATTEMPTS;
+  const sleep = typeof options.sleep === 'function' ? options.sleep : defaultSleep;
+
+  let last = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    let data;
+    try {
+      data = await graphGet('/' + creationId, accessToken, { fields: 'status_code,status' });
+    } catch (err) {
+      const status = err?.response?.status;
+      const transient = !err?.response || status >= 500 || status === 429;
+      if (transient && attempt < maxAttempts) {
+        last = { status_code: 'STATUS_CHECK_FAILED', status: parseGraphError(err) };
+        await sleep(intervalMs);
+        continue;
+      }
+      throw new Error('Instagram container status check failed: ' + parseGraphError(err));
+    }
+    last = data || {};
+    const code = String(last.status_code || '').toUpperCase();
+    if (code === 'FINISHED' || code === 'PUBLISHED') return last;
+    if (code === 'ERROR' || code === 'EXPIRED') {
+      throw new Error('Instagram media container ' + creationId + ' failed with status ' + code + (last.status ? ': ' + last.status : ''));
+    }
+    if (attempt < maxAttempts) await sleep(intervalMs);
+  }
+  throw new Error('Instagram media container ' + creationId + ' was not ready after ' + maxAttempts + ' status checks (last status: ' + (last?.status_code || 'unknown') + (last?.status ? ', ' + last.status : '') + '). Try again later.');
+}
+
+/**
+ * Publish an image or Reel/video to an Instagram professional account through the
+ * Instagram content publishing API: create container -> poll status -> media_publish.
+ */
+async function publishToInstagram(postData = {}, accessToken, options = {}) {
+  postData = postData || {};
+  options = options || {};
+  if (!accessToken) throw new Error('Instagram access token required');
+
+  const igUserId = resolveInstagramUserId(postData, options.igUserId);
+  if (!igUserId) {
+    throw new Error('Instagram Business/Creator account ID is missing. Re-link the Instagram account in Settings -> Account Hub so its numeric Instagram user ID is saved.');
+  }
+
+  // Explicit public video URL fields take precedence over generic media fields.
+  const explicitVideoUrl = [postData.videoUrl, postData.video_url]
+    .map((v) => (typeof v === 'string' ? v.trim() : ''))
+    .find(Boolean) || '';
+  const media = explicitVideoUrl
+    ? (() => {
+        const remote = /^https?:\/\//i.test(explicitVideoUrl);
+        const local = remote || /^data:/i.test(explicitVideoUrl) ? null : resolveLocalFilePath(explicitVideoUrl);
+        return { candidate: explicitVideoUrl, localPath: local, remoteUrl: remote ? explicitVideoUrl : null, isVideo: true, isImage: false };
+      })()
+    : resolveMediaSource(postData);
+
+  if (!media.candidate) {
+    throw new Error('Instagram publishing requires an image or video. Text-only posts are not supported by the Instagram API.');
+  }
+
+  const isVideo = media.isVideo || Boolean(explicitVideoUrl) || postData.isVideo === true;
+
+  let mediaUrl = null;
+  let hosted = null;
+  if (media.localPath) {
+    hosted = await hostLocalMediaForInstagram(media.localPath, isVideo, options);
+    mediaUrl = hosted.url;
+  } else if (media.remoteUrl) {
+    if (!isHttpsUrl(media.remoteUrl)) {
+      throw new Error('Instagram requires a public HTTPS media URL (got ' + media.remoteUrl.slice(0, 80) + ').');
+    }
+    mediaUrl = media.remoteUrl;
+  } else {
+    throw new Error('Instagram media must be a local file or a public HTTPS URL: ' + String(media.candidate).slice(0, 80));
+  }
+
+  try {
+    const caption = postData.content || postData.caption || '';
+    const containerParams = isVideo
+      ? { media_type: 'REELS', video_url: mediaUrl, caption }
+      : { image_url: mediaUrl, caption };
+    if (isVideo && typeof postData.shareToFeed === 'boolean') containerParams.share_to_feed = postData.shareToFeed;
+    if (isVideo && postData.coverUrl && isHttpsUrl(postData.coverUrl)) containerParams.cover_url = postData.coverUrl;
+
+    let creationId;
+    try {
+      const res = await axios.post(GRAPH + '/' + igUserId + '/media', null, {
+        params: { ...containerParams, access_token: accessToken },
+        timeout: 60000,
+      });
+      creationId = res.data?.id;
+    } catch (err) {
+      throw new Error('Instagram ' + (isVideo ? 'Reels' : 'image') + ' container creation failed: ' + parseGraphError(err));
+    }
+    if (!creationId) throw new Error('Instagram did not return a media container ID.');
+
+    await waitForInstagramContainer(creationId, accessToken, options);
+
+    let publishedId;
+    try {
+      const res = await axios.post(GRAPH + '/' + igUserId + '/media_publish', null, {
+        params: { creation_id: creationId, access_token: accessToken },
+        timeout: 60000,
+      });
+      publishedId = res.data?.id;
+    } catch (err) {
+      throw new Error('Instagram publish failed: ' + parseGraphError(err));
+    }
+    if (!publishedId) throw new Error('Instagram did not return a published media ID.');
+
+    let permalink = null;
+    try {
+      const info = await graphGet('/' + publishedId, accessToken, { fields: 'permalink' });
+      permalink = info?.permalink || null;
+    } catch {
+      permalink = null;
+    }
+
+    return {
+      success: true,
+      id: publishedId,
+      creationId,
+      platform: 'Instagram',
+      mediaType: isVideo ? 'REELS' : 'IMAGE',
+      permalink,
+      url: permalink,
+    };
+  } finally {
+    if (hosted?.cleanup) {
+      try { await hosted.cleanup(); } catch { /* ignore */ }
+    }
+  }
+}
+
 module.exports = {
   discoverAccounts,
   discoverInstagramAccounts,
@@ -468,4 +713,5 @@ module.exports = {
   exchangeLongLivedUserToken,
   isFacebookPlatform,
   parseGraphError,
+  publishToInstagram,
 };

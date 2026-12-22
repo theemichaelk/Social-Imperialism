@@ -37,10 +37,20 @@ function buildMissingTokenError(account, platform) {
 function normalizePublishPayload(post, content) {
   const payload = { ...post, content };
   const hasExplicitVideo = Boolean(typeof payload.videoPath === 'string' && payload.videoPath.trim());
+  const declaresVideo = payload.isVideo === true || String(payload.mediaType || '').toLowerCase() === 'video';
   if (payload.hasMedia === false && !hasExplicitVideo) {
+    if (declaresVideo) payload.isVideo = true;
     return payload;
   }
   const media = resolveMediaSource(payload);
+
+  // Keep the legacy isVideo flag in sync with detected video media so platform
+  // publishers that still check postData.isVideo (e.g. YouTube) see video posts
+  // described only by mediaType: 'video', videoPath, or a video file extension.
+  if (media.isVideo || declaresVideo) {
+    payload.isVideo = true;
+    if (!payload.mediaType) payload.mediaType = 'video';
+  }
 
   if (media.candidate) {
     payload.hasMedia = true;
@@ -70,6 +80,7 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
   const normalizedTarget = post.platform ? normalizePlatform(post.platform) : '';
   const account = findAccountById(accounts, post.accountId)
     || accounts.find((a) => a.platform === post.platform)
+    || (post.platform ? accounts.find((a) => String(a.platform || '').trim().toLowerCase() === String(post.platform).trim().toLowerCase()) : null)
     || (normalizedTarget ? accounts.find((a) => normalizePlatform(a.platform) === normalizedTarget) : null);
   const tokens = account ? parseTokens(account) : null;
   const accessToken = tokens?.access_token || tokens?.accessToken || tokens?.oauth_token || account?.accessToken || null;
@@ -91,8 +102,18 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
   const platform = normalizedPlatform === 'Threads'
     ? 'Threads'
     : (String(trimmedRaw || '').toLowerCase() === 'tumblr' ? 'Tumblr' : trimmedRaw);
+  // Instagram, Discord and YouTube callers may pass any casing/whitespace
+  // ("instagram", " DISCORD "); route them to the same publisher.
+  const canonicalPlatform = (() => {
+    const lower = String(platform || '').trim().toLowerCase();
+    if (lower === 'instagram') return 'Instagram';
+    if (lower === 'discord') return 'Discord';
+    if (lower === 'youtube') return 'YouTube';
+    if (lower === 'youtube channel') return 'YouTube Channel';
+    return platform;
+  })();
 
-  switch (platform) {
+  switch (canonicalPlatform) {
     case 'Twitter':
     case 'X':
     case 'Twitter / X': {
@@ -126,9 +147,13 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
     case 'Facebook Page':
     case 'Facebook Business Page':
     case 'Facebook Group':
-    case 'Instagram':
     case 'Facebook Fanpage': {
-      const resolvedToken = accessToken || safeKeys.metaAccess;
+      // Facebook Pages publish with the Page's own access token when one was saved from /me/accounts.
+      const pageOwnToken = account && typeof account.pageAccessToken === 'string' && account.pageAccessToken.trim()
+        && String(account.type || '').toLowerCase().includes('page')
+        ? account.pageAccessToken.trim()
+        : null;
+      const resolvedToken = pageOwnToken || accessToken || safeKeys.metaAccess;
       if (account && !resolvedToken) {
         throw new Error(buildMissingTokenError(account, platform));
       }
@@ -141,6 +166,30 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
         resolvedToken,
         isPageOrGroup ? account?.id : null,
         account?.type || post.targetType
+      );
+    }
+
+    case 'Instagram': {
+      // Instagram posts (images and Reels/video) go through the Instagram
+      // content publishing flow, never the Facebook Page endpoints.
+      // Instagram Business accounts linked to a Facebook Page can publish with that Page's token.
+      const igPageToken = account && typeof account.pageAccessToken === 'string' && account.pageAccessToken.trim()
+        ? account.pageAccessToken.trim()
+        : null;
+      const resolvedToken = igPageToken || accessToken || safeKeys.metaAccess;
+      if (account && !resolvedToken) {
+        throw new Error(buildMissingTokenError(account, platform));
+      }
+      const accountId = account?.id != null ? String(account.id).trim() : '';
+      const igUserId = payload.igUserId
+        || account?.igUserId
+        || account?.instagramBusinessAccountId
+        || account?.instagram_business_account?.id
+        || (/^\d+$/.test(accountId) ? accountId : undefined);
+      return meta.publishToInstagram(
+        igUserId ? { ...payload, igUserId: String(igUserId) } : payload,
+        resolvedToken,
+        options,
       );
     }
 
@@ -164,7 +213,12 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
     }
 
     case 'Discord':
-      return discord.publishToGuild(payload, safeKeys.discordBotToken, payload.channelId || account?.channelId);
+      return discord.publishToGuild(
+        payload,
+        safeKeys.discordBotToken,
+        payload.channelId || account?.channelId,
+        options,
+      );
 
     case 'TikTok': {
       if (account && !accessToken) {
@@ -228,7 +282,7 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
     }
 
     default:
-      throw new Error(`Publishing to ${platform || 'unknown'} is not supported. Link the account and configure API keys in Settings.`);
+      throw new Error(`Publishing to ${canonicalPlatform || 'unknown'} is not supported. Link the account and configure API keys in Settings.`);
   }
 }
 

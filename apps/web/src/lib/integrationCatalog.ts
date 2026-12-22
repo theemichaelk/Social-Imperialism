@@ -49,6 +49,7 @@ export const INTEGRATION_GROUPS: IntegrationGroup[] = [
       { key: 'rdSecret', label: 'Reddit Client Secret', type: 'password', metric: 'Reddit OAuth' },
       { key: 'fbId', label: 'Meta App ID', type: 'text', metric: 'Meta / Facebook' },
       { key: 'fbSecret', label: 'Meta App Secret', type: 'password', metric: 'Meta / Facebook' },
+      { key: 'metaLoginConfigId', label: 'Meta Login Configuration ID (optional)', type: 'text', metric: 'Meta / Facebook', hint: 'Facebook Login for Business configuration ID. When set, Facebook and Instagram connect with this configuration instead of individual permissions.' },
       { key: 'metaAccess', label: 'Meta Access Token', type: 'password', metric: 'Meta / Facebook' },
       { key: 'ytId', label: 'YouTube Client ID', type: 'text', metric: 'YouTube' },
       { key: 'ytSecret', label: 'YouTube Client Secret', type: 'password', metric: 'YouTube' },

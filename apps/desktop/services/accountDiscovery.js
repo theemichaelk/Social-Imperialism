@@ -190,17 +190,23 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
       if (!accounts.length) {
         throw new Error(`No ${platform} accounts returned. Re-authorize with pages_show_list and business_management permissions.`);
       }
-      const tokenBase = oauthTokens || (token ? { access_token: token } : null);
-      return accounts.map((a) => ({
-        ...a,
-        platform: (platform === 'Facebook Business Page' || platform === 'Facebook Pages') && a.type === 'Page'
-          ? platform
-          : a.platform,
-        loginEmail,
-        oauthTokens: tokenBase,
-        encryptedTokens: Buffer.from(JSON.stringify({ access_token: a.accessToken || token })).toString('base64'),
-        encryptedPassword,
-      }));
+      return accounts.map((a) => {
+        // Facebook Pages (and IG Business accounts linked to a Page) publish with the Page's own
+        // token from /me/accounts. Never let the shared user token blob override it.
+        const ownToken = a.accessToken || token;
+        const usesPageToken = !!a.pageAccessToken;
+        const tokenBase = oauthTokens || (token ? { access_token: token } : null);
+        return {
+          ...a,
+          platform: (platform === 'Facebook Business Page' || platform === 'Facebook Pages') && a.type === 'Page'
+            ? platform
+            : a.platform,
+          loginEmail,
+          oauthTokens: usesPageToken ? { ...(tokenBase || {}), access_token: ownToken } : tokenBase,
+          encryptedTokens: Buffer.from(JSON.stringify({ access_token: ownToken })).toString('base64'),
+          encryptedPassword,
+        };
+      });
     }
 
     case 'Instagram': {
@@ -210,14 +216,18 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
       }
       const accounts = await meta.discoverInstagramAccounts(token, username || email);
       if (!accounts.length) throw new Error('No Instagram accounts returned. Token needs instagram_basic scope.');
-      const tokenBase = oauthTokens || (token ? { access_token: token } : null);
-      return accounts.map((a) => ({
-        ...a,
-        loginEmail,
-        oauthTokens: tokenBase,
-        encryptedTokens: Buffer.from(JSON.stringify({ access_token: a.accessToken || token })).toString('base64'),
-        encryptedPassword,
-      }));
+      return accounts.map((a) => {
+        const ownToken = a.accessToken || token;
+        const usesPageToken = !!a.pageAccessToken;
+        const tokenBase = oauthTokens || (token ? { access_token: token } : null);
+        return {
+          ...a,
+          loginEmail,
+          oauthTokens: usesPageToken ? { ...(tokenBase || {}), access_token: ownToken } : tokenBase,
+          encryptedTokens: Buffer.from(JSON.stringify({ access_token: ownToken })).toString('base64'),
+          encryptedPassword,
+        };
+      });
     }
 
     case 'YouTube':

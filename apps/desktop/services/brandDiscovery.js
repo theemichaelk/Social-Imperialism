@@ -202,6 +202,8 @@ async function discoverMetaDeep({ accessToken, email, parentAccountId, httpGet =
             accessToken: pageToken,
             linkedFacebookPageId: String(page.id),
             profilePictureUrl: ig.profile_picture_url || null,
+            igUserId: String(ig.id),
+            pageAccessToken: page.access_token || null,
           }, { platform: 'Instagram', parentEmail: resolvedEmail, parentAccountId: rootUserId }));
         }
       }
@@ -442,6 +444,44 @@ async function deepDiscoverPlatformAccounts({
   return { accounts: discovered, warnings };
 }
 
+function encodeTokenBlob(token) {
+  return Buffer.from(JSON.stringify({ access_token: token }), 'utf8').toString('base64');
+}
+
+function decodeTokenBlob(blob) {
+  if (!blob || typeof blob !== 'string') return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(blob, 'base64').toString('utf8'));
+    if (parsed && typeof parsed === 'object') {
+      return parsed.access_token || parsed.accessToken ? String(parsed.access_token || parsed.accessToken) : null;
+    }
+  } catch {
+    /* not JSON — fall through to raw base64 token check */
+  }
+  // Legacy records stored the bare token base64-encoded.
+  try {
+    const raw = Buffer.from(blob, 'base64').toString('utf8').trim();
+    return /^[A-Za-z0-9_|\-.]+$/.test(raw) && raw.length >= 8 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Facebook Pages (and Instagram Business accounts linked to a Page) must publish with the
+ * Page's own access token. Returns that fresh Page token from a discovered account, or null.
+ */
+function freshMetaPageToken(acc) {
+  if (!acc || typeof acc !== 'object') return null;
+  const platform = String(acc.platform || '').toLowerCase();
+  const type = String(acc.type || acc.accountType || '').toLowerCase();
+  const isPage = platform.includes('facebook') && type.includes('page');
+  const isLinkedIg = platform === 'instagram' && !!(acc.linkedFacebookPageId || acc.pageId || acc.igUserId);
+  if (!isPage && !isLinkedIg) return null;
+  const tok = acc.pageAccessToken;
+  return typeof tok === 'string' && tok.trim() ? tok.trim() : null;
+}
+
 function accountDedupKey(acc) {
   const plat = canonicalPlatform(acc?.platform).toLowerCase();
   const id = String(acc?.id || '').trim().toLowerCase();
@@ -500,6 +540,24 @@ function upsertDiscoveredAccounts(store, campaignId, discoveredAccounts = [], co
         oauthTokens: prev.oauthTokens || norm.oauthTokens,
         encryptedTokens: prev.encryptedTokens || norm.encryptedTokens,
       };
+      // Reconnect/refresh with a fresh Page token: replace a stale token (e.g. the personal
+      // user token saved by older connects) with the Page's own token. Only a token that came
+      // directly from /me/accounts (pageAccessToken) is trusted for this replacement.
+      const freshPageToken = freshMetaPageToken(norm);
+      if (freshPageToken) {
+        const storedBlobToken = decodeTokenBlob(prev.encryptedTokens);
+        merged[idx].pageAccessToken = freshPageToken;
+        merged[idx].accessToken = freshPageToken;
+        if (!prev.encryptedTokens || storedBlobToken) {
+          merged[idx].encryptedTokens = encodeTokenBlob(freshPageToken);
+        }
+        if (prev.oauthTokens && typeof prev.oauthTokens === 'object' && prev.oauthTokens.access_token
+          && prev.oauthTokens.access_token !== freshPageToken) {
+          merged[idx].oauthTokens = { ...prev.oauthTokens, access_token: freshPageToken };
+        }
+        if (norm.igUserId && !prev.igUserId) merged[idx].igUserId = norm.igUserId;
+        if (norm.linkedFacebookPageId && !prev.linkedFacebookPageId) merged[idx].linkedFacebookPageId = norm.linkedFacebookPageId;
+      }
       updatedCount++;
     } else {
       byKey.set(dKey, merged.length);
@@ -594,5 +652,6 @@ module.exports = {
   extractSessionDiscoveredAccounts,
   deepDiscoverPlatformAccounts,
   upsertDiscoveredAccounts,
+  freshMetaPageToken,
   runDeepDiscoveryAndMatch,
 };

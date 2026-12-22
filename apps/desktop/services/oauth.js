@@ -143,6 +143,64 @@ const FACEBOOK_SCOPES = [
   'business_management', 'instagram_basic', 'instagram_content_publish',
 ];
 
+/**
+ * Facebook Login for Business configuration ID (Meta App > Facebook Login for Business >
+ * Configurations). Precedence: resolved keys (per-campaign override > global Settings >
+ * .env via keys.js) > process.env.META_LOGIN_CONFIG_ID. Returns '' when unset.
+ */
+function resolveMetaLoginConfigId(keys = {}) {
+  const k = keys || {};
+  const candidates = [k.metaLoginConfigId, k.META_LOGIN_CONFIG_ID, k.facebookLoginConfigId, process.env.META_LOGIN_CONFIG_ID];
+  for (const c of candidates) {
+    if (c === undefined || c === null) continue;
+    const v = String(c).trim();
+    if (!v || /^<.*>$/.test(v) || /^(pending|your[_-]|replace[_-]|todo|changeme|change[_-]me|xxx|placeholder|dummy|example)$/i.test(v)) continue;
+    return v;
+  }
+  return '';
+}
+
+/**
+ * Exchange a short-lived Meta user token for a long-lived (~60 day) user token.
+ * Page tokens fetched later with a long-lived user token do not expire.
+ * Never throws and never logs token values; falls back to the original token.
+ */
+async function exchangeMetaLongLivedUserToken(tokenData, keys = {}) {
+  const data = tokenData && typeof tokenData === 'object' ? tokenData : {};
+  const shortToken = data.access_token;
+  const k = keys || {};
+  if (!shortToken || !k.fbId || !k.fbSecret) return tokenData;
+  try {
+    const res = await axios.get('https://graph.facebook.com/v21.0/oauth/access_token', {
+      params: {
+        grant_type: 'fb_exchange_token',
+        client_id: k.fbId,
+        client_secret: k.fbSecret,
+        fb_exchange_token: shortToken,
+      },
+      timeout: 20000,
+    });
+    const ll = res && res.data;
+    if (!ll || typeof ll.access_token !== 'string' || !ll.access_token) {
+      console.warn('Meta long-lived token exchange returned no access token; keeping the original user token.');
+      return tokenData;
+    }
+    const now = Date.now();
+    return {
+      ...data,
+      access_token: ll.access_token,
+      token_type: ll.token_type || data.token_type || 'bearer',
+      ...(ll.expires_in != null ? { expires_in: ll.expires_in } : {}),
+      longLived: true,
+      obtainedAt: new Date(now).toISOString(),
+      ...(ll.expires_in != null ? { expiresAt: new Date(now + Number(ll.expires_in) * 1000).toISOString() } : {}),
+    };
+  } catch (e) {
+    console.warn('Meta long-lived token exchange failed; keeping the original user token:', sanitizeOAuthErrorMessage(e));
+    return tokenData;
+  }
+}
+
 function generatePkce() {
   const verifier = crypto.randomBytes(32).toString('base64url');
   const challenge = crypto
@@ -238,11 +296,24 @@ function buildAuthUrl(platform, keys, state, pkce, redirectUri = REDIRECT_URI, o
     case 'Facebook Business Page':
     case 'Facebook Pages':
       if (!keys.fbId) return null;
+      {
+        const configId = resolveMetaLoginConfigId(keys);
+        if (configId) {
+          // Facebook Login for Business: permissions come from the configuration, so scope is omitted.
+          return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&state=${encodeURIComponent(state)}&config_id=${encodeURIComponent(configId)}&response_type=code&override_default_response_type=true${loginHint ? `&auth_type=rerequest${loginHint}` : ''}`;
+        }
+      }
       return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&state=${encodeURIComponent(state)}&scope=${encodeURIComponent(FACEBOOK_SCOPES.join(','))}${loginHint ? `&auth_type=rerequest${loginHint}` : ''}`;
 
     case 'Instagram':
       if (!keys.fbId) return null;
       // Meta deprecated Instagram Basic Display; Instagram Business/Creator connects through Facebook Login for Business (Graph v21.0)
+      {
+        const configId = resolveMetaLoginConfigId(keys);
+        if (configId) {
+          return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&state=${encodeURIComponent(state)}&config_id=${encodeURIComponent(configId)}&response_type=code&override_default_response_type=true`;
+        }
+      }
       return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${keys.fbId}&redirect_uri=${encodedRedirect}&state=${encodeURIComponent(state)}&scope=${encodeURIComponent('public_profile,pages_show_list,business_management,instagram_basic,instagram_content_publish')}`;
 
     case 'YouTube':
@@ -337,7 +408,7 @@ async function exchangeToken(platform, code, keys, pkceVerifier, redirectUri = R
           code,
         },
       });
-      return res.data;
+      return exchangeMetaLongLivedUserToken(res.data, keys);
     }
 
     case 'Threads': {
@@ -645,6 +716,8 @@ module.exports = {
   LINKEDIN_BASE_SCOPES,
   LINKEDIN_ORG_SCOPES,
   FACEBOOK_SCOPES,
+  resolveMetaLoginConfigId,
+  exchangeMetaLongLivedUserToken,
   refreshTokens,
   ensureFreshTokens,
   isTokenExpiring,

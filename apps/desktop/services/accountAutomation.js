@@ -359,6 +359,41 @@ function accountAlreadyLinked(accounts, acc, loginEmail) {
   });
 }
 
+function encodeAccessTokenBlob(token) {
+  return Buffer.from(JSON.stringify({ access_token: token }), 'utf8').toString('base64');
+}
+
+/**
+ * Meta accounts that must publish with a Facebook Page's own access token:
+ * Facebook Pages and Instagram Business/Creator accounts linked to a Page.
+ */
+function isMetaPageScopedAccount(acc) {
+  if (!acc) return false;
+  const platform = String(acc.platform || '').toLowerCase();
+  const type = String(acc.type || '').toLowerCase();
+  if (platform.includes('facebook') && type.includes('page')) return true;
+  if (platform === 'instagram' && (acc.linkedFacebookPageId || acc.pageId || acc.igUserId)) return true;
+  return false;
+}
+
+/** The Page token discovered for this account (only when it came from /me/accounts). */
+function discoveredPageToken(acc) {
+  if (!isMetaPageScopedAccount(acc)) return null;
+  const tok = acc.pageAccessToken;
+  return typeof tok === 'string' && tok.trim() ? tok.trim() : null;
+}
+
+function metaAccountFields(acc) {
+  const out = {};
+  if (!acc) return out;
+  if (acc.pageAccessToken) out.pageAccessToken = acc.pageAccessToken;
+  if (acc.igUserId) out.igUserId = String(acc.igUserId);
+  if (acc.linkedFacebookPageId || (acc.platform === 'Instagram' && acc.pageId)) {
+    out.linkedFacebookPageId = String(acc.linkedFacebookPageId || acc.pageId);
+  }
+  return out;
+}
+
 async function linkAllDiscoveredAccounts({
   store, integrations, keys, discovered, meta = {}, campaignId = null,
 }) {
@@ -384,14 +419,24 @@ async function linkAllDiscoveredAccounts({
     const newId = acc.id ? String(acc.id) : `acc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const existingIdx = accounts.findIndex((a) => accountAlreadyLinked([a], { ...acc, id: newId }, loginEmail));
     if (existingIdx >= 0) {
-      const tokenPayloadUpdate = acc.encryptedTokens
+      const pageToken = discoveredPageToken(acc);
+      let tokenPayloadUpdate = acc.encryptedTokens
         || (acc.accessToken ? Buffer.from(JSON.stringify({ access_token: acc.accessToken })).toString('base64') : null)
         || sharedTokens;
+      if (pageToken) {
+        // Reconnect: always replace a stale token (e.g. the personal user token) with the Page's own token.
+        tokenPayloadUpdate = encodeAccessTokenBlob(pageToken);
+      } else if (isMetaPageScopedAccount(acc) && !acc.encryptedTokens && !acc.accessToken) {
+        // No fresh token for this Page: keep whatever is stored instead of the shared user token.
+        tokenPayloadUpdate = null;
+      }
       const existing = accounts[existingIdx];
       accounts[existingIdx] = {
         ...existing,
         ...(tokenPayloadUpdate ? { encryptedTokens: tokenPayloadUpdate } : {}),
         ...(acc.accessToken ? { accessToken: acc.accessToken } : {}),
+        ...(pageToken ? { accessToken: pageToken } : {}),
+        ...metaAccountFields(acc),
         ...(acc.refreshToken ? { refreshToken: acc.refreshToken } : {}),
         ...(acc.tokenExpiresAt ? { tokenExpiresAt: acc.tokenExpiresAt } : {}),
         ...(loginEmail ? { loginEmail } : {}),
@@ -406,7 +451,9 @@ async function linkAllDiscoveredAccounts({
       continue;
     }
 
-    const tokenPayload = acc.encryptedTokens
+    const newPageToken = discoveredPageToken(acc);
+    const tokenPayload = (newPageToken ? encodeAccessTokenBlob(newPageToken) : null)
+      || acc.encryptedTokens
       || (acc.accessToken ? Buffer.from(JSON.stringify({ access_token: acc.accessToken })).toString('base64') : null)
       || sharedTokens;
     let isRoot = ROOT_ACCOUNT_TYPES.has(acc.type) || (!acc.type && !GROUP_TYPES.has(acc.type));
@@ -445,6 +492,8 @@ async function linkAllDiscoveredAccounts({
       status: 'connected',
       profile: generatedProfile,
       linkedAt: new Date().toISOString(),
+      ...metaAccountFields(acc),
+      ...(newPageToken ? { accessToken: newPageToken } : {}),
       ...(acc.platform === 'Tumblr' ? {
         blogName: acc.blogName || null,
         blogUrl: acc.blogUrl || acc.url || null,
@@ -487,6 +536,7 @@ async function linkAllDiscoveredAccounts({
       entry.connectionId = connectionId;
     } else if (!isRoot && profileAccountId) {
       entry.parentAccountId = profileAccountId;
+      // Page-scoped Meta accounts keep their own Page token; only inherit when nothing is stored.
       entry.encryptedTokens = entry.encryptedTokens || accounts.find((a) => a.id === profileAccountId)?.encryptedTokens || sharedTokens;
     }
 
@@ -660,6 +710,7 @@ module.exports = {
   AUTOMATION_TARGET_TYPES,
   accountAlreadyLinked,
   linkAllDiscoveredAccounts,
+  isMetaPageScopedAccount,
   groupAccountsByConnection,
   saveAutomationTargetSelection,
   relatedConnectionAccounts,
