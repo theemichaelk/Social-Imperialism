@@ -14,6 +14,24 @@ const PASS = process.env.SEED_PASSWORD;
 
 const PAGES = [
   {
+    route: '/sheet-automation',
+    name: 'Sheet-to-Social Automation',
+    features: [
+      { name: 'List sheet rules', channel: 'sheet-auto-list-rules', validate: (d) => d?.success !== false },
+      { name: 'Sheet run history', channel: 'sheet-auto-get-history', validate: (d) => d?.success !== false },
+    ],
+  },
+  {
+    route: '/podcast-studio',
+    name: 'AI Podcast Studio',
+    features: [
+      { name: 'Get podcast show', channel: 'podcast-get-show', validate: (d) => d?.success !== false },
+      { name: 'List podcast feeds', channel: 'podcast-list-feeds', validate: (d) => d?.success !== false },
+      { name: 'List podcast episodes', channel: 'podcast-list-episodes', validate: (d) => d?.success !== false },
+      { name: 'List podcast platforms', channel: 'podcast-get-platforms', validate: (d) => Array.isArray(d?.platforms) },
+    ],
+  },
+  {
     route: '/dashboard',
     name: 'Dashboard',
     features: [

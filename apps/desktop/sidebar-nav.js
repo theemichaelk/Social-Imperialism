@@ -20,6 +20,8 @@ const NAV_ITEMS = [
   { id: 'reddit-ai', href: 'reddit-ai-suite.html', icon: 'fa-brain', label: 'Growth Lab' },
   { id: 'quora-traffic', href: 'quora-traffic-ops.html', icon: 'fa-quora', label: 'Quora Ops' },
   { id: 'automations', href: 'automations.html', icon: 'fa-project-diagram', label: 'Automations' },
+  { id: 'sheet-automation', href: '#', icon: 'fa-table', label: 'Sheet Automation', saasPath: '/sheet-automation' },
+  { id: 'podcast-studio', href: '#', icon: 'fa-podcast', label: 'AI Podcast Studio', saasPath: '/podcast-studio' },
   { id: 'rules', href: 'rules.html', icon: 'fa-cogs', label: 'Auto-Rules' },
   { id: 'account-hub', href: 'account-hub.html', icon: 'fa-link', label: 'Accounts' },
   { id: 'account-creator', href: 'account-creator.html', icon: 'fa-user-plus', label: 'Acct Creator' },
@@ -38,7 +40,7 @@ const NAV_SECTIONS = [
   { id: 'create', label: 'Create & Publish', ids: ['onboarding', 'content-hub', 'browse-posts', 'content-library', 'design-studio', 'video-studio', 'brand', 'calendar', 'scheduler'] },
   { id: 'discovery', label: 'Discovery & Replies', ids: ['prompt-vault', 'engagement', 'history', 'keywords', 'seo-tools'] },
   { id: 'labs', label: 'Growth Labs', ids: ['reddit-ai', 'quora-traffic'] },
-  { id: 'automation', label: 'Automation', ids: ['automations', 'rules'] },
+  { id: 'automation', label: 'Automation', ids: ['automations', 'sheet-automation', 'podcast-studio', 'rules'] },
   { id: 'accounts', label: 'Accounts', ids: ['account-hub', 'account-creator'] },
   { id: 'system', label: 'System', ids: ['dashboard-users', 'dashboard-admin', 'dashboard-issues', 'campaign-manager', 'support', 'dns', 'integrations', 'settings'] },
 ];

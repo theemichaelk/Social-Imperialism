@@ -210,6 +210,22 @@ async function tickDailySelfHeal() {
   }
 }
 
+async function tickSheetAndPodcastAutomations() {
+  try {
+    const projects = await prisma.project.findMany({ select: { id: true, organizationId: true }, take: 200 });
+    for (const p of projects) {
+      try {
+        await invoke({ projectId: p.id, organizationId: p.organizationId, channel: 'sheet-auto-run-due', args: [] });
+      } catch (e) { /* project may have no sheet rules */ }
+      try {
+        await invoke({ projectId: p.id, organizationId: p.organizationId, channel: 'podcast-run-due', args: [] });
+      } catch (e) { /* project may have no podcast feeds */ }
+    }
+  } catch (e) {
+    console.warn('[scheduler] sheet/podcast automations:', e.message);
+  }
+}
+
 function startScheduler() {
   if (process.env.DISABLE_SCHEDULER === '1') return;
   timers.forEach(clearInterval);
@@ -227,6 +243,8 @@ function startScheduler() {
   timers.push(setInterval(() => tickOnboardingEmails().catch(console.error), emailInterval));
   const dripInterval = parseInt(process.env.SCHEDULER_DRIP_RULES_MS || '86400000', 10);
   timers.push(setInterval(() => tickDripRules().catch(console.error), dripInterval));
+  const sheetPodcastInterval = parseInt(process.env.SCHEDULER_SHEET_PODCAST_MS || '300000', 10);
+  timers.push(setInterval(() => tickSheetAndPodcastAutomations().catch(console.error), sheetPodcastInterval));
   timers.push(setInterval(() => tickDailySelfHeal().catch(console.error), selfHealInterval));
   tickOnboardingEmails().catch(console.error);
   // Kick due posts shortly after boot so weekly backlog clears without waiting full interval

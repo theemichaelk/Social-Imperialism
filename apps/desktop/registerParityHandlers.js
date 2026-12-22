@@ -144,6 +144,15 @@ function registerParityHandlers(deps) {
     });
   }
 
+  try {
+    const { registerSheetLinkAutomationHandlers } = require('./services/sheetLinkAutomationIpc');
+    registerSheetLinkAutomationHandlers({ ipcMain, store, publishPost: deps.publishPost });
+    const { registerRssPodcastAutomationHandlers } = require('./services/rssPodcastAutomationIpc');
+    registerRssPodcastAutomationHandlers({ ipcMain, store, resolveKeys, publishPost: deps.publishPost });
+  } catch (e) {
+    console.warn('[desktop] Sheet/Podcast automation handlers skipped:', e.message);
+  }
+
   console.log('[desktop] Parity handlers registered (brand, live audit, intelligence, traffic health)');
 }
 

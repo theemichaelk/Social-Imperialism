@@ -16,6 +16,8 @@ const { waitBeforeAction, humanizeContent } = require('./humanBehavior');
 const { findAccountById } = require('./accountAutomation');
 const { normalizePlatform } = require('./platformCatalog');
 const { resolveMediaSource } = require('./platforms/localMedia');
+const browserFallback = require('./browserPublishFallback');
+const { hasThreadChain } = require('./browserAutomationPublisher');
 
 function buildMissingTokenError(account, platform) {
   const handle = account?.handle || account?.name || account?.id || platform;
@@ -72,7 +74,7 @@ function normalizePublishPayload(post, content) {
   return payload;
 }
 
-async function publishPost(postData, keys, linkedAccounts, options = {}) {
+async function publishPostViaApi(postData, keys, linkedAccounts, options = {}) {
   const post = postData || {};
   const safeKeys = keys || {};
   const accounts = Array.isArray(linkedAccounts) ? linkedAccounts.filter((a) => a && typeof a === 'object') : [];
@@ -286,4 +288,54 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
   }
 }
 
-module.exports = { publishPost, buildMissingTokenError, normalizePublishPayload };
+function resolvePublishContext(postData, linkedAccounts) {
+  const post = postData || {};
+  const accounts = Array.isArray(linkedAccounts) ? linkedAccounts.filter((a) => a && typeof a === 'object') : [];
+  const normalizedTarget = post.platform ? normalizePlatform(post.platform) : '';
+  const account = findAccountById(accounts, post.accountId)
+    || accounts.find((a) => a.platform === post.platform)
+    || (post.platform ? accounts.find((a) => String(a.platform || '').trim().toLowerCase() === String(post.platform).trim().toLowerCase()) : null)
+    || (normalizedTarget ? accounts.find((a) => normalizePlatform(a.platform) === normalizedTarget) : null)
+    || null;
+  const rawPlatform = post.platform || account?.platform;
+  const platform = rawPlatform ? String(rawPlatform).trim() : '';
+  return { post, account, platform };
+}
+
+/**
+ * Publish a post through the official API first, with signed-in browser
+ * automation as the automatic second route:
+ * - personal Facebook profiles go to the signed-in browser first (Graph API
+ *   publishing is not available for personal profiles);
+ * - Threads chains (threadPosts / threadItems / replies) go to the browser
+ *   first, because the Threads API publisher only posts a single item;
+ * - any eligible API failure (missing/expired token, permission denied,
+ *   pending review, quota/tier limits, media the API cannot host) falls back
+ *   to the signed-in browser when browser automation is available.
+ * Opt out per call with options.disableBrowserFallback or postData.disableBrowserFallback.
+ */
+async function publishPost(postData, keys, linkedAccounts, options = {}) {
+  const opts = options || {};
+  const { post, account, platform } = resolvePublishContext(postData, linkedAccounts);
+  const apiAttempt = () => publishPostViaApi(postData, keys, linkedAccounts, opts);
+  const personalProfile = browserFallback.isPersonalFacebookProfile(account, post, platform);
+  const threadsChain = String(platform || account?.platform || '').toLowerCase().includes('threads') && hasThreadChain(post);
+  const chainApiAttempt = threadsChain
+    ? async () => {
+      // The Threads API publisher only sends the root post, which would silently
+      // drop the rest of the chain. Refuse instead of publishing a partial thread.
+      throw new Error('Publishing a multi-post Threads chain requires signed-in browser automation, which is not available for this request (enable it in the desktop app, or publish each post separately). Nothing was published.');
+    }
+    : apiAttempt;
+  return browserFallback.publishWithBrowserFallback(chainApiAttempt, {
+    postData: post,
+    platform: platform || account?.platform || '',
+    account,
+    options: opts,
+    browserFirst: personalProfile || threadsChain,
+    browserFirstReason: personalProfile ? 'facebook_personal_profile' : (threadsChain ? 'threads_chain' : null),
+  });
+}
+
+module.exports = { publishPost, publishPostViaApi, buildMissingTokenError, normalizePublishPayload };
+

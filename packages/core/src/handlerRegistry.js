@@ -371,6 +371,23 @@ async function registerAllHandlers(store, deps = {}) {
   ipcMain.handle('test-all-connections', liveAuditFn);
   ipcMain.handle('run-live-connection-audit', liveAuditFn);
 
+  const { registerSheetLinkAutomationHandlers } = require(path.join(DESKTOP_SERVICES, 'sheetLinkAutomationIpc'));
+  registerSheetLinkAutomationHandlers({
+    ipcMain,
+    store,
+    generateAI,
+    publishPost: (postData) => calendarApi.executePublishPost(postData),
+  });
+
+  const { registerRssPodcastAutomationHandlers } = require(path.join(DESKTOP_SERVICES, 'rssPodcastAutomationIpc'));
+  registerRssPodcastAutomationHandlers({
+    ipcMain,
+    store,
+    generateAI,
+    resolveKeys,
+    publishPost: (postData) => calendarApi.executePublishPost(postData),
+  });
+
   return { handlers, calendarApi, integrations, pendingOAuth: () => deps.pendingOAuthUrl };
 }
 
