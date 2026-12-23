@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import * as api from '@/lib/api';
 import type { MeResponse } from '@/lib/api';
+import { setUnauthorizedHandler } from '@/lib/api';
 
 type AuthContextType = {
   ready: boolean;
@@ -29,6 +30,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMe(null);
       return null;
     }
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setToken(null);
+      setMe(null);
+    });
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   useEffect(() => {

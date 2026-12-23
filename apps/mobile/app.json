@@ -3,20 +3,24 @@
     "name": "Social Imperialism",
     "slug": "social-imperialism",
     "sdkVersion": "52.0.0",
-    "version": "2.2.0",
-    "orientation": "portrait",
+    "version": "2.3.0",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "socialimperialism",
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.socialimperialism.mobile",
+      "buildNumber": "23",
       "infoPlist": {
-        "UIBackgroundModes": ["remote-notification"]
+        "UIBackgroundModes": ["remote-notification"],
+        "NSUserNotificationsUsageDescription": "Social Imperialism sends mission alerts for new AI drafts and campaign activity.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
       "package": "com.socialimperialism.mobile",
+      "versionCode": 23,
       "adaptiveIcon": {
         "backgroundColor": "#020408",
         "foregroundImage": "./assets/images/android-icon-foreground.png"

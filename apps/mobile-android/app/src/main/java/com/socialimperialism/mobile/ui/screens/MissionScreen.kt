@@ -13,14 +13,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.socialimperialism.mobile.core.ApiClient
+import com.socialimperialism.mobile.core.AuthStore
 import com.socialimperialism.mobile.core.DashboardStats
 import com.socialimperialism.mobile.core.SITheme
+import com.socialimperialism.mobile.ui.CampaignBar
 import com.socialimperialism.mobile.ui.SICard
+import com.socialimperialism.mobile.ui.SIErrorBanner
 import com.socialimperialism.mobile.ui.SIScreenBg
 import kotlinx.coroutines.launch
 
 @Composable
-fun MissionScreen(api: ApiClient) {
+fun MissionScreen(api: ApiClient, auth: AuthStore, onCampaign: () -> Unit = {}) {
     var stats by remember { mutableStateOf<DashboardStats?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
@@ -44,11 +47,12 @@ fun MissionScreen(api: ApiClient) {
     SIScreenBg {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text("Mission Control", color = SITheme.Text, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
+            CampaignBar(auth, onCampaign)
             when {
                 loading -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = SITheme.Accent)
                 }
-                error.isNotBlank() -> Text(error, color = SITheme.Warn)
+                error.isNotBlank() -> SIErrorBanner(error) { load() }
                 stats != null -> {
                     val s = stats!!
                     val cards = listOf(

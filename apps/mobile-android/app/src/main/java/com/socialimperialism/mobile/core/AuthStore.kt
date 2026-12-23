@@ -22,6 +22,9 @@ class AuthStore(context: Context) {
     private val _projectId = MutableStateFlow(loadProjectId())
     val projectId: StateFlow<String?> = _projectId.asStateFlow()
 
+    private val _projects = MutableStateFlow<List<ProjectRef>>(emptyList())
+    val projects: StateFlow<List<ProjectRef>> = _projects.asStateFlow()
+
     private val _bootstrapped = MutableStateFlow(false)
     val bootstrapped: StateFlow<Boolean> = _bootstrapped.asStateFlow()
 
@@ -34,18 +37,25 @@ class AuthStore(context: Context) {
     }
 
     fun clearSession() {
-        prefs.edit().remove(KEY_TOKEN).remove(KEY_PROJECT).apply()
+        prefs.edit().remove(KEY_TOKEN).remove(KEY_PROJECT).remove(KEY_CAMPAIGN).apply()
         _token.value = null
         _projectId.value = null
+        _projects.value = emptyList()
+    }
+
+    suspend fun signOut(api: ApiClient) {
+        api.logout()
+        clearSession()
     }
 
     fun setProjectId(id: String?) {
-        if (id == null) {
-            prefs.edit().remove(KEY_PROJECT).apply()
+        val clean = sanitize(id)
+        if (clean == null) {
+            prefs.edit().remove(KEY_PROJECT).remove(KEY_CAMPAIGN).apply()
             _projectId.value = null
         } else {
-            prefs.edit().putString(KEY_PROJECT, id).apply()
-            _projectId.value = id
+            prefs.edit().putString(KEY_PROJECT, clean).putString(KEY_CAMPAIGN, clean).apply()
+            _projectId.value = clean
         }
     }
 
@@ -61,19 +71,39 @@ class AuthStore(context: Context) {
 
     suspend fun repairSession(api: ApiClient) {
         val me = api.me()
-        val active = me.project?.id
-            ?: me.projects?.firstOrNull { it.isActive == true }?.id
-            ?: me.projects?.firstOrNull()?.id
+        var list = me.projects.orEmpty()
+        if (list.isEmpty()) list = runCatching { api.listProjects() }.getOrDefault(emptyList())
+        _projects.value = list
+        val stored = sanitize(_projectId.value)
+        val active = stored?.takeIf { id -> list.any { it.id == id } }
+            ?: sanitize(me.project?.id)
+            ?: list.firstOrNull { it.isActive == true }?.id
+            ?: list.firstOrNull()?.id
         setProjectId(active)
     }
 
+    suspend fun switchCampaign(api: ApiClient, id: String) {
+        try {
+            api.activateProject(id)
+            repairSession(api)
+        } catch (_: Exception) {
+            setProjectId(id)
+        }
+    }
+
     private fun loadProjectId(): String? {
-        val raw = prefs.getString(KEY_PROJECT, null)
-        return if (raw?.startsWith("camp_") == true) null else raw
+        val raw = prefs.getString(KEY_PROJECT, null) ?: prefs.getString(KEY_CAMPAIGN, null)
+        return sanitize(raw)
+    }
+
+    private fun sanitize(id: String?): String? {
+        if (id.isNullOrBlank() || id.startsWith("camp_")) return null
+        return id
     }
 
     companion object {
         private const val KEY_TOKEN = "si_token"
         private const val KEY_PROJECT = "si_project_id"
+        private const val KEY_CAMPAIGN = "siActiveCampaignId"
     }
 }

@@ -1,0 +1,88 @@
+import { useCallback, useState } from 'react';
+import { StyleSheet, Text } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { RequireAuth } from '@/components/RequireAuth';
+import { CampaignBar } from '@/components/CampaignBar';
+import { Btn, Card, ErrorBanner, Field, Loader, Muted, Screen, SectionLabel } from '@/components/ui';
+import { invoke } from '@/lib/api';
+import { theme } from '@/lib/theme';
+import { useBrand } from '@/context/BrandContext';
+
+export default function VideoScreen() {
+  return (
+    <RequireAuth>
+      <VideoBody />
+    </RequireAuth>
+  );
+}
+
+function VideoBody() {
+  const { activeBrand } = useBrand();
+  const [config, setConfig] = useState<Record<string, unknown> | null>(null);
+  const [brief, setBrief] = useState('');
+  const [result, setResult] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await invoke<Record<string, unknown>>('get-imperial-video-studio-config');
+      setConfig(res && typeof res === 'object' ? res : null);
+    } catch (e) {
+      setError((e as Error).message || 'Could not load video studio');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  async function run() {
+    if (!brief.trim()) return;
+    setBusy(true);
+    setResult('');
+    try {
+      const res = await invoke('run-imperial-video-pipeline', {
+        pipelineId: 'social-explainer',
+        brief: brief.trim(),
+        brandName: activeBrand?.brandName || activeBrand?.name,
+        quick: true,
+      });
+      setResult(JSON.stringify(res, null, 2));
+    } catch (e) {
+      setError((e as Error).message || 'Pipeline failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Screen title="Video Studio" subtitle="Campaign video pipelines" refreshing={loading} onRefresh={load}>
+      <CampaignBar />
+      {error ? <ErrorBanner message={error} onRetry={load} /> : null}
+      {loading ? <Loader label="Loading video studio…" /> : null}
+      {config ? (
+        <Card>
+          <Text style={styles.title}>Studio config</Text>
+          <Muted>{JSON.stringify(config).slice(0, 220)}</Muted>
+        </Card>
+      ) : null}
+      <SectionLabel>Quick pipeline</SectionLabel>
+      <Field value={brief} onChangeText={setBrief} placeholder="Video brief or topic" multiline />
+      <Btn title={busy ? 'Running…' : 'Run quick pipeline'} onPress={run} disabled={busy} />
+      {result ? (
+        <Card style={{ marginTop: 12 }}>
+          <Text style={styles.result}>{result}</Text>
+        </Card>
+      ) : null}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  title: { color: theme.text, fontWeight: '800', marginBottom: 6 },
+  result: { color: theme.textSoft, fontSize: 12, lineHeight: 18 },
+});

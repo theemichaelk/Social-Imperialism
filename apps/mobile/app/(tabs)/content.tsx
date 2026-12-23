@@ -1,7 +1,10 @@
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { invoke } from '@/lib/api';
+import { invoke, invokeText } from '@/lib/api';
+import { CampaignBar } from '@/components/CampaignBar';
+import { accountStableId } from '@/lib/session';
+import { useRouter } from 'expo-router';
 import { theme } from '@/lib/theme';
 import { clip } from '@/lib/format';
 import { useBrand } from '@/context/BrandContext';
@@ -21,6 +24,7 @@ import {
 type Tab = 'compose' | 'schedule' | 'replies';
 
 export default function ContentScreen() {
+  const router = useRouter();
   const { activeBrand } = useBrand();
   const [tab, setTab] = useState<Tab>('compose');
   const [accounts, setAccounts] = useState<LinkedAccount[]>([]);
@@ -69,14 +73,8 @@ export default function ContentScreen() {
     try {
       const brand = activeBrand?.brandName || activeBrand?.name || 'our brand';
       const full = `Write a social post for ${brand}. Tone: confident, helpful, not spammy. Topic: ${prompt.trim()}`;
-      const res = await invoke<string | { text?: string; content?: string }>('generate-ai', full);
-      const text =
-        typeof res === 'string'
-          ? res
-          : (res && typeof res === 'object'
-            ? (res.text || res.content || JSON.stringify(res))
-            : '');
-      setDraft(String(text || '').trim());
+      const text = await invokeText('generate-ai', full);
+      setDraft(text);
       setMessage('Draft ready — edit then publish or schedule.');
     } catch (e) {
       setMessage((e as Error).message || 'AI generate failed');
@@ -97,7 +95,7 @@ export default function ContentScreen() {
     setBusy(true);
     setMessage('');
     try {
-      const accountId = selected.accountId || selected.id;
+      const accountId = accountStableId(selected);
       const res = await invoke<{ success?: boolean; error?: string }>('publish-post', {
         accountId,
         platform: selected.platform,
@@ -132,7 +130,7 @@ export default function ContentScreen() {
     setBusy(true);
     setMessage('');
     try {
-      const accountId = selected.accountId || selected.id;
+      const accountId = accountStableId(selected);
       await invoke('schedule-post', {
         platform: selected.platform,
         accountId,
@@ -175,6 +173,7 @@ export default function ContentScreen() {
       refreshing={loading}
       onRefresh={load}
     >
+      <CampaignBar />
       <View style={styles.tabs}>
         {([
           ['compose', 'Compose'],
@@ -201,15 +200,18 @@ export default function ContentScreen() {
         <>
           <SectionLabel>Account</SectionLabel>
           {accounts.length === 0 && !loading ? (
+            <>
             <EmptyState
               title="No linked accounts"
-              body="Connect platforms in Account Hub on web, then pull to refresh here."
+              body="Connect platforms in Account Hub, then pull to refresh here."
             />
+            <Btn title="Open Account Hub" variant="ghost" onPress={() => router.push('/accounts')} />
+            </>
           ) : (
             <View style={styles.accountRow}>
               {accounts.map((acc) => {
-                const id = acc.accountId || acc.id;
-                const active = (selected?.accountId || selected?.id) === id;
+                const id = accountStableId(acc);
+                const active = accountStableId(selected) === id;
                 return (
                   <Pressable
                     key={String(id)}

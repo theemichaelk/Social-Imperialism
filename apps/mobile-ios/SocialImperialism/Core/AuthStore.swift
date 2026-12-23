@@ -7,36 +7,58 @@ final class AuthStore: ObservableObject {
 
     @Published private(set) var token: String?
     @Published private(set) var projectId: String?
+    @Published private(set) var projects: [ProjectRef] = []
     @Published private(set) var isBootstrapped = false
+    @Published var lastError = ""
 
     var isAuthenticated: Bool { token != nil }
 
     private let tokenKey = "si_token"
     private let projectKey = "si_project_id"
+    private let campaignKey = "siActiveCampaignId"
 
     init() {
         token = KeychainHelper.load(key: tokenKey)
-        projectId = KeychainHelper.load(key: projectKey)
-        if projectId?.hasPrefix("camp_") == true {
-            projectId = nil
+        let stored = KeychainHelper.load(key: projectKey) ?? KeychainHelper.load(key: campaignKey)
+        projectId = sanitize(stored)
+        if stored != projectId {
             KeychainHelper.delete(key: projectKey)
+            KeychainHelper.delete(key: campaignKey)
         }
     }
 
     func setSession(_ session: SessionResponse) {
         token = session.token
         KeychainHelper.save(key: tokenKey, value: session.token)
-        if let id = session.project?.id {
-            projectId = id
-            KeychainHelper.save(key: projectKey, value: id)
+        if let id = sanitize(session.project?.id) {
+            setProjectId(id)
+        }
+    }
+
+    func setProjectId(_ id: String?) {
+        let clean = sanitize(id)
+        projectId = clean
+        if let clean {
+            KeychainHelper.save(key: projectKey, value: clean)
+            KeychainHelper.save(key: campaignKey, value: clean)
+        } else {
+            KeychainHelper.delete(key: projectKey)
+            KeychainHelper.delete(key: campaignKey)
         }
     }
 
     func clearSession() {
         token = nil
         projectId = nil
+        projects = []
         KeychainHelper.delete(key: tokenKey)
         KeychainHelper.delete(key: projectKey)
+        KeychainHelper.delete(key: campaignKey)
+    }
+
+    func signOut() async {
+        await APIClient.shared.logout()
+        clearSession()
     }
 
     func bootstrap() async {
@@ -51,16 +73,32 @@ final class AuthStore: ObservableObject {
 
     func repairSession() async throws {
         let me = try await APIClient.shared.me()
-        let active = me.project?.id
-            ?? me.projects?.first(where: { $0.isActive == true })?.id
-            ?? me.projects?.first?.id
-        if let active {
-            projectId = active
-            KeychainHelper.save(key: projectKey, value: active)
-        } else {
-            projectId = nil
-            KeychainHelper.delete(key: projectKey)
+        projects = me.projects ?? []
+        let stored = sanitize(projectId)
+        let active = (stored.flatMap { id in projects.contains(where: { $0.id == id }) ? id : nil })
+            ?? sanitize(me.project?.id)
+            ?? projects.first(where: { $0.isActive == true })?.id
+            ?? projects.first?.id
+        setProjectId(active)
+        if projects.isEmpty {
+            projects = (try? await APIClient.shared.listProjects()) ?? []
         }
+    }
+
+    func switchCampaign(_ id: String) async {
+        lastError = ""
+        do {
+            try await APIClient.shared.activateProject(id)
+            try await repairSession()
+        } catch {
+            setProjectId(id)
+            lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func sanitize(_ id: String?) -> String? {
+        guard let id, !id.isEmpty, !id.hasPrefix("camp_") else { return nil }
+        return id
     }
 }
 

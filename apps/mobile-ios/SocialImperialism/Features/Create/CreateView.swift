@@ -17,7 +17,7 @@ struct CreateView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
                             if accounts.isEmpty {
-                                Text("Link an account in web Settings → Account Hub first.")
+                                Text("Link an account in Account Hub, then return here.")
                                     .foregroundStyle(SITheme.muted)
                                     .font(.footnote)
                             } else {
@@ -87,7 +87,7 @@ struct CreateView: View {
         defer { loading = false }
         do {
             let prompt = "Enhance this social post: \(content)"
-            content = try await APIClient.shared.invoke("generate-ai", args: [prompt])
+            content = try await APIClient.shared.invokeText("generate-ai", args: [prompt])
             status = "Enhanced"
         } catch {
             status = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -101,7 +101,7 @@ struct CreateView: View {
         defer { loading = false }
         do {
             let res: PublishResult = try await APIClient.shared.invoke("publish-post", args: [[
-                "accountId": acc.id,
+                "accountId": acc.stableId,
                 "platform": acc.platform ?? "LinkedIn",
                 "content": content,
                 "hasMedia": false,
@@ -121,7 +121,7 @@ struct CreateView: View {
             let when = ISO8601DateFormatter().string(from: Date().addingTimeInterval(86400))
             try await APIClient.shared.invoke("schedule-post", args: [[
                 "platform": acc.platform ?? "LinkedIn",
-                "accountId": acc.id,
+                "accountId": acc.stableId,
                 "content": content,
                 "scheduleTime": when,
             ]] as [Any])

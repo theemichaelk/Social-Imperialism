@@ -9,6 +9,7 @@ import { FeedCard } from '@/components/FeedCard';
 import { ReplySheet } from '@/components/ReplySheet';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { EmptyState, ErrorBanner, Loader, Screen, SectionLabel } from '@/components/ui';
+import { CampaignBar } from '@/components/CampaignBar';
 
 const FILTERS = ['All', 'X', 'LinkedIn', 'Reddit', 'Facebook', 'Instagram'] as const;
 
@@ -77,6 +78,7 @@ export default function BrowseScreen() {
       refreshing={refreshing}
       onRefresh={() => load(true)}
     >
+      <CampaignBar />
       <OfflineBanner offline={offline} fromCache={fromCache && !offline} onRetry={() => load(true)} />
 
       <View style={styles.searchWrap}>

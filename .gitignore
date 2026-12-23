@@ -69,3 +69,12 @@ apps/api/storage/
 apps/desktop/tools/openserp/*.exe
 apps/desktop/tools/openserp/logs.txt
 
+# Native mobile build artifacts
+apps/mobile-android/.gradle/
+apps/mobile-android/.kotlin/
+apps/mobile-android/app/build/
+apps/mobile-android/build/
+apps/mobile-android/local.properties
+apps/mobile-ios/DerivedData/
+apps/mobile/.expo/
+

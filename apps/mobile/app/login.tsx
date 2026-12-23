@@ -34,7 +34,17 @@ export default function LoginScreen() {
     try {
       await signIn(email.trim(), password);
     } catch (e) {
-      setError((e as Error).message || 'Sign in failed');
+      const err = e as Error & { subscribeUrl?: string; setupUrl?: string };
+      if (err.setupUrl) {
+        setError('Complete account setup with your subscription email.');
+        const setup = err.setupUrl.startsWith('http') ? err.setupUrl : webUrl(err.setupUrl);
+        Linking.openURL(setup).catch(() => undefined);
+      } else if (err.subscribeUrl) {
+        setError(err.message || 'Subscription required');
+        Linking.openURL(webUrl('/subscribe')).catch(() => undefined);
+      } else {
+        setError(err.message || 'Sign in failed');
+      }
     } finally {
       setLoading(false);
     }

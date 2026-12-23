@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -18,6 +19,7 @@ import com.socialimperialism.mobile.ui.SIScreenBg
 import kotlinx.coroutines.launch
 import java.time.Instant
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateScreen(api: ApiClient, billing: BillingGate) {
     if (billing.needsPaywall) {
@@ -35,7 +37,7 @@ fun CreateScreen(api: ApiClient, billing: BillingGate) {
     LaunchedEffect(Unit) {
         try {
             accounts = api.invokeLinkedAccounts()
-            selectedId = accounts.firstOrNull()?.id ?: ""
+            selectedId = accounts.firstOrNull()?.stableId ?: ""
         } catch (e: Exception) {
             status = e.message ?: "Failed to load accounts"
         }
@@ -48,10 +50,10 @@ fun CreateScreen(api: ApiClient, billing: BillingGate) {
         ) {
             Text("Create", color = SITheme.Text, fontWeight = FontWeight.Bold)
             if (accounts.isEmpty()) {
-                Text("Link an account in web Settings → Account Hub first.", color = SITheme.Muted, fontSize = 12.sp)
+                Text("Link an account in Account Hub, then return here.", color = SITheme.Muted, fontSize = 12.sp)
             } else {
                 var expanded by remember { mutableStateOf(false) }
-                val selected = accounts.find { it.id == selectedId } ?: accounts.first()
+                val selected = accounts.find { it.stableId == selectedId } ?: accounts.first()
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                     OutlinedTextField(
                         readOnly = true,
@@ -64,7 +66,7 @@ fun CreateScreen(api: ApiClient, billing: BillingGate) {
                         accounts.forEach { acc ->
                             DropdownMenuItem(
                                 text = { Text("${acc.platform} — ${acc.name ?: acc.id}") },
-                                onClick = { selectedId = acc.id; expanded = false },
+                                onClick = { selectedId = acc.stableId; expanded = false },
                             )
                         }
                     }
@@ -81,20 +83,20 @@ fun CreateScreen(api: ApiClient, billing: BillingGate) {
                     scope.launch {
                         loading = true
                         try {
-                            content = api.invoke<String>("generate-ai", listOf("Enhance this social post: $content"))
+                            content = api.invokeText("generate-ai", listOf("Enhance this social post: $content"))
                             status = "Enhanced"
                         } catch (e: Exception) { status = e.message ?: "Error" }
                         loading = false
                     }
                 }) { Text("AI Enhance") }
                 OutlinedButton(onClick = {
-                    val acc = accounts.find { it.id == selectedId } ?: return@OutlinedButton
+                    val acc = accounts.find { it.stableId == selectedId } ?: return@OutlinedButton
                     scope.launch {
                         loading = true
                         try {
                             api.invokeRaw("schedule-post", listOf(mapOf(
                                 "platform" to (acc.platform ?: "LinkedIn"),
-                                "accountId" to acc.id,
+                                "accountId" to acc.stableId,
                                 "content" to content,
                                 "scheduleTime" to Instant.now().plusSeconds(86400).toString(),
                             )))
@@ -105,13 +107,13 @@ fun CreateScreen(api: ApiClient, billing: BillingGate) {
                 }) { Text("Schedule +24h") }
             }
             SIPrimaryButton(if (loading) "Publishing…" else "Publish Now", !loading && content.isNotBlank()) {
-                val acc = accounts.find { it.id == selectedId } ?: return@SIPrimaryButton
+                val acc = accounts.find { it.stableId == selectedId } ?: return@SIPrimaryButton
                 scope.launch {
                     loading = true
                     status = "Publishing…"
                     try {
                         val res = api.invoke<com.socialimperialism.mobile.core.PublishResult>("publish-post", listOf(mapOf(
-                            "accountId" to acc.id,
+                            "accountId" to acc.stableId,
                             "platform" to (acc.platform ?: "LinkedIn"),
                             "content" to content,
                             "hasMedia" to false,

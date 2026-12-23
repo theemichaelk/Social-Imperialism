@@ -9,6 +9,7 @@ import { invokeWithCache } from '@/hooks/useCachedInvoke';
 import { notifyLocal } from '@/lib/push';
 import { AppHeader } from '@/components/LogoMark';
 import { BrandSwitcherCard } from '@/components/BrandSwitcher';
+import { CampaignBar } from '@/components/CampaignBar';
 import { MetricCards } from '@/components/MetricCards';
 import { FeedCard } from '@/components/FeedCard';
 import { QuickActions } from '@/components/QuickActions';
@@ -126,6 +127,7 @@ export default function HomeScreen() {
         fromCache={fromCache && !offline}
         onRetry={() => load(true)}
       />
+      <CampaignBar />
       <BrandSwitcherCard />
 
       {error && !offline ? <ErrorBanner message={error} onRetry={() => load(false)} /> : null}

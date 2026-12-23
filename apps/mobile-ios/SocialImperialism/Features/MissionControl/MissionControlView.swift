@@ -9,10 +9,11 @@ struct MissionControlView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    CampaignBar()
                     if loading {
                         ProgressView().tint(SITheme.accent).padding(.top, 40)
                     } else if !error.isEmpty {
-                        Text(error).foregroundStyle(SITheme.warn)
+                        SIErrorBanner(message: error) { Task { await load() } }
                     } else if let s = stats {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                             StatCard(label: "Posts", value: "\(s.totalPosts ?? 0)")

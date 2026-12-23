@@ -10,6 +10,7 @@ import {
   ViewStyle,
   TextStyle,
   RefreshControl,
+  useWindowDimensions,
 } from 'react-native';
 import { theme } from '@/lib/theme';
 
@@ -30,10 +31,16 @@ export function Screen({
   right?: ReactNode;
   noPad?: boolean;
 }) {
+  const { width } = useWindowDimensions();
+  const tablet = width >= 768;
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={[styles.content, noPad && { paddingHorizontal: 0 }]}
+      contentContainerStyle={[
+        styles.content,
+        noPad && { paddingHorizontal: 0 },
+        tablet && styles.contentTablet,
+      ]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       refreshControl={
@@ -42,16 +49,18 @@ export function Screen({
           : undefined
       }
     >
-      {(title || right) ? (
-        <View style={styles.headerRow}>
-          <View style={{ flex: 1 }}>
-            {title ? <Text style={styles.title}>{title}</Text> : null}
-            {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+      <View style={tablet ? styles.tabletInner : undefined}>
+        {(title || right) ? (
+          <View style={styles.headerRow}>
+            <View style={{ flex: 1 }}>
+              {title ? <Text style={styles.title}>{title}</Text> : null}
+              {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+            </View>
+            {right}
           </View>
-          {right}
-        </View>
-      ) : null}
-      {children}
+        ) : null}
+        {children}
+      </View>
     </ScrollView>
   );
 }
@@ -195,6 +204,8 @@ export function EmptyState({ title, body }: { title: string; body?: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: theme.bg },
   content: { padding: 16, paddingBottom: 48 },
+  contentTablet: { paddingHorizontal: 28, paddingTop: 20 },
+  tabletInner: { width: '100%', maxWidth: 920, alignSelf: 'center' },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',

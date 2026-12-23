@@ -28,7 +28,7 @@ struct SettingsView: View {
                         LabeledContent("Project", value: pid)
                     }
                     Button("Sign out", role: .destructive) {
-                        auth.clearSession()
+                        Task { await auth.signOut() }
                     }
                 } header: {
                     Text("Account").foregroundStyle(SITheme.accent)
