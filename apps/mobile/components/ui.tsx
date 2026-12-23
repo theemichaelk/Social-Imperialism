@@ -1,6 +1,5 @@
 import { ReactNode } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,8 +9,11 @@ import {
   ViewStyle,
   TextStyle,
   RefreshControl,
+  useWindowDimensions,
 } from 'react-native';
 import { theme } from '@/lib/theme';
+import { haptic } from '@/lib/haptics';
+import { ListSkeleton } from '@/components/Skeleton';
 
 export function Screen({
   children,
@@ -30,10 +32,16 @@ export function Screen({
   right?: ReactNode;
   noPad?: boolean;
 }) {
+  const { width } = useWindowDimensions();
+  const tablet = width >= 768;
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={[styles.content, noPad && { paddingHorizontal: 0 }]}
+      contentContainerStyle={[
+        styles.content,
+        noPad && { paddingHorizontal: 0 },
+        tablet && styles.contentTablet,
+      ]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       refreshControl={
@@ -42,16 +50,18 @@ export function Screen({
           : undefined
       }
     >
-      {(title || right) ? (
-        <View style={styles.headerRow}>
-          <View style={{ flex: 1 }}>
-            {title ? <Text style={styles.title}>{title}</Text> : null}
-            {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+      <View style={tablet ? styles.tabletInner : undefined}>
+        {(title || right) ? (
+          <View style={styles.headerRow}>
+            <View style={{ flex: 1 }}>
+              {title ? <Text style={styles.title}>{title}</Text> : null}
+              {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+            </View>
+            {right}
           </View>
-          {right}
-        </View>
-      ) : null}
-      {children}
+        ) : null}
+        {children}
+      </View>
     </ScrollView>
   );
 }
@@ -108,7 +118,10 @@ export function Btn({
         disabled && styles.btnDisabled,
         style,
       ]}
-      onPress={onPress}
+      onPress={() => {
+        haptic(variant === 'danger' ? 'warning' : 'medium');
+        onPress();
+      }}
       disabled={disabled}
     >
       <Text style={[styles.btnText, { color }]}>{title}</Text>
@@ -147,8 +160,48 @@ export function Field({
 export function Loader({ label }: { label?: string }) {
   return (
     <View style={styles.loader}>
-      <ActivityIndicator color={theme.accent} size="large" />
+      <ListSkeleton rows={3} />
       {label ? <Text style={styles.loaderLabel}>{label}</Text> : null}
+    </View>
+  );
+}
+
+export function StatusPill({
+  label,
+  tone = 'cyan',
+}: {
+  label: string;
+  tone?: 'cyan' | 'green' | 'warn' | 'purple' | 'danger';
+}) {
+  const color =
+    tone === 'green' ? theme.success
+      : tone === 'warn' ? theme.warn
+        : tone === 'purple' ? theme.accent2
+          : tone === 'danger' ? theme.danger
+            : theme.accent;
+  return (
+    <View style={[styles.pill, { borderColor: color, backgroundColor: `${color}22` }]}>
+      <Text style={[styles.pillText, { color }]}>{label}</Text>
+    </View>
+  );
+}
+
+export function Feedback({
+  message,
+  tone = 'cyan',
+}: {
+  message: string;
+  tone?: 'cyan' | 'green' | 'warn' | 'danger';
+}) {
+  if (!message) return null;
+  const color =
+    tone === 'green' ? theme.success
+      : tone === 'warn' ? theme.warn
+        : tone === 'danger' ? theme.danger
+          : theme.accent;
+  return (
+    <View style={[styles.feedback, { borderColor: `${color}66`, backgroundColor: `${color}18` }]}>
+      <Text style={[styles.feedbackText, { color }]}>{message}</Text>
     </View>
   );
 }
@@ -195,14 +248,16 @@ export function EmptyState({ title, body }: { title: string; body?: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: theme.bg },
   content: { padding: 16, paddingBottom: 48 },
+  contentTablet: { paddingHorizontal: 28, paddingTop: 20 },
+  tabletInner: { width: '100%', maxWidth: 920, alignSelf: 'center' },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     marginBottom: 14,
     gap: 10,
   },
-  title: { color: theme.text, fontSize: 24, fontWeight: '800', letterSpacing: 0.2 },
-  subtitle: { color: theme.muted, fontSize: 13, marginTop: 4 },
+  title: { color: theme.text, fontSize: theme.type.title, fontWeight: '800', letterSpacing: 0.2 },
+  subtitle: { color: theme.muted, fontSize: 13, marginTop: 4, lineHeight: 18 },
   card: {
     backgroundColor: theme.panel,
     borderRadius: theme.radius.lg,
@@ -210,6 +265,10 @@ const styles = StyleSheet.create({
     borderColor: theme.panelBorder,
     padding: 16,
     marginBottom: 12,
+    shadowColor: '#00d4ff',
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
   },
   btn: {
     borderRadius: 12,
@@ -230,8 +289,24 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     fontSize: 15,
   },
-  loader: { alignItems: 'center', justifyContent: 'center', paddingVertical: 48 },
-  loaderLabel: { color: theme.muted, marginTop: 12, fontSize: 13 },
+  loader: { paddingVertical: 8 },
+  loaderLabel: { color: theme.muted, marginTop: 8, fontSize: 13, textAlign: 'center' },
+  pill: {
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  pillText: { fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.4 },
+  feedback: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 10,
+    marginBottom: 8,
+  },
+  feedbackText: { fontSize: 13, fontWeight: '700', lineHeight: 18 },
   muted: { color: theme.muted, fontSize: 13, lineHeight: 18 },
   sectionRow: {
     flexDirection: 'row',

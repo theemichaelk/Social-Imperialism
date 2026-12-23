@@ -9,10 +9,11 @@ struct MissionControlView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
+                    CampaignBar()
                     if loading {
-                        ProgressView().tint(SITheme.accent).padding(.top, 40)
+                        SISkeleton(rows: 4).padding(.top, 12)
                     } else if !error.isEmpty {
-                        Text(error).foregroundStyle(SITheme.warn)
+                        SIErrorBanner(message: error) { Task { await load() } }
                     } else if let s = stats {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                             StatCard(label: "Posts", value: "\(s.totalPosts ?? 0)")
@@ -41,7 +42,7 @@ struct MissionControlView: View {
             .navigationTitle("Mission Control")
             .refreshable { await load() }
         }
-        .task { await load() }
+        .task(id: AuthStore.shared.projectId) { await load() }
     }
 
     private func load() async {

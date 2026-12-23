@@ -35,9 +35,32 @@ struct LoadPromptResponse: Decodable {
 
 struct LinkedAccount: Decodable, Identifiable {
     let id: String
+    let accountId: String?
     let platform: String?
     let name: String?
     let handle: String?
+    let username: String?
+
+    var stableId: String { accountId ?? id }
+
+    enum CodingKeys: String, CodingKey {
+        case id, accountId, platform, name, handle, username
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedId = try c.decodeIfPresent(String.self, forKey: .id)
+        let decodedAccountId = try c.decodeIfPresent(String.self, forKey: .accountId)
+        guard let resolved = decodedId ?? decodedAccountId else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Missing account id"))
+        }
+        id = resolved
+        accountId = decodedAccountId
+        platform = try c.decodeIfPresent(String.self, forKey: .platform)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        handle = try c.decodeIfPresent(String.self, forKey: .handle)
+        username = try c.decodeIfPresent(String.self, forKey: .username)
+    }
 }
 
 struct PublishResult: Decodable {

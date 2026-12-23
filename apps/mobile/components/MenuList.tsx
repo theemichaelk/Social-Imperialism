@@ -1,13 +1,14 @@
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/lib/theme';
-import { webUrl } from '@/lib/api';
 
 export type MenuItem = {
   key: string;
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
   path?: string;
+  href?: string;
   onPress?: () => void;
 };
 
@@ -18,6 +19,7 @@ export function MenuSection({
   title: string;
   items: MenuItem[];
 }) {
+  const router = useRouter();
   return (
     <View style={styles.section}>
       <Text style={styles.title}>{title}</Text>
@@ -28,7 +30,8 @@ export function MenuSection({
             style={[styles.row, idx < items.length - 1 && styles.rowBorder]}
             onPress={() => {
               if (item.onPress) item.onPress();
-              else if (item.path) Linking.openURL(webUrl(item.path));
+              else if (item.href) router.push(item.href as never);
+              else if (item.path) router.push(item.path as never);
             }}
           >
             <View style={styles.iconWrap}>

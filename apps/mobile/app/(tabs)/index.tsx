@@ -9,6 +9,7 @@ import { invokeWithCache } from '@/hooks/useCachedInvoke';
 import { notifyLocal } from '@/lib/push';
 import { AppHeader } from '@/components/LogoMark';
 import { BrandSwitcherCard } from '@/components/BrandSwitcher';
+import { CampaignBar } from '@/components/CampaignBar';
 import { MetricCards } from '@/components/MetricCards';
 import { FeedCard } from '@/components/FeedCard';
 import { QuickActions } from '@/components/QuickActions';
@@ -17,9 +18,11 @@ import { ReplySheet } from '@/components/ReplySheet';
 import { HomeSkeleton } from '@/components/Skeleton';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { Card, EmptyState, ErrorBanner, Screen, SectionLabel } from '@/components/ui';
+import { useBrand } from '@/context/BrandContext';
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { campaignEpoch, activeBrand } = useBrand();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [feed, setFeed] = useState<FeedPost[]>([]);
   const [drafts, setDrafts] = useState<AiReply[]>([]);
@@ -105,7 +108,7 @@ export default function HomeScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [campaignEpoch, activeBrand?.id]);
 
   useFocusEffect(
     useCallback(() => {
@@ -126,6 +129,7 @@ export default function HomeScreen() {
         fromCache={fromCache && !offline}
         onRetry={() => load(true)}
       />
+      <CampaignBar />
       <BrandSwitcherCard />
 
       {error && !offline ? <ErrorBanner message={error} onRetry={() => load(false)} /> : null}

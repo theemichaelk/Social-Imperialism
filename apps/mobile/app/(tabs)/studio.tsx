@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { invoke, webUrl } from '@/lib/api';
+import { invokeText } from '@/lib/api';
+import { CampaignBar } from '@/components/CampaignBar';
 import { theme } from '@/lib/theme';
 import { useBrand } from '@/context/BrandContext';
 import { Btn, Card, Field, Muted, Screen, SectionLabel } from '@/components/ui';
@@ -14,13 +16,14 @@ const PRESETS = [
 ];
 
 const STUDIOS = [
-  { label: 'Design Studio', path: '/design-studio', icon: 'color-palette-outline' as const, desc: 'Compositor + Grok Imagine' },
-  { label: 'Video Studio', path: '/video-studio', icon: 'videocam-outline' as const, desc: 'Imperial video pipelines' },
-  { label: 'Prompt Vault', path: '/prompt-vault', icon: 'lock-closed-outline' as const, desc: 'Reusable creative prompts' },
-  { label: 'Content Library', path: '/content-library', icon: 'folder-outline' as const, desc: 'Assets & past creatives' },
+  { label: 'Design Studio', href: '/design', icon: 'color-palette-outline' as const, desc: 'Templates and campaign renders' },
+  { label: 'Video Studio', href: '/video', icon: 'videocam-outline' as const, desc: 'Imperial video pipelines' },
+  { label: 'Prompt Vault', href: '/vault', icon: 'lock-closed-outline' as const, desc: 'Reusable creative prompts' },
+  { label: 'Content Library', href: '/library', icon: 'folder-outline' as const, desc: 'Assets & past creatives' },
 ];
 
 export default function StudioScreen() {
+  const router = useRouter();
   const { activeBrand } = useBrand();
   const [prompt, setPrompt] = useState('');
   const [result, setResult] = useState('');
@@ -36,7 +39,8 @@ export default function StudioScreen() {
     setMessage('');
     try {
       const brand = activeBrand?.brandName || activeBrand?.name || 'the brand';
-      const res = await invoke<string | { text?: string }>('generate-ai',
+      const text = await invokeText(
+        'generate-ai',
         `You are Social Imperialism Design Studio for ${brand}. Create a concise production brief for: ${prompt.trim()}.
 Include:
 1) Concept (2 sentences)
@@ -45,10 +49,10 @@ Include:
 4) On-image copy (headline + CTA)
 5) Platform crops (1:1, 9:16, 16:9 notes)
 6) Motion note if video/reel
-Keep it production-ready and tight.`);
-      const text = typeof res === 'string' ? res : res?.text || JSON.stringify(res);
-      setResult(String(text || '').trim());
-      setMessage('Brief ready. Open full Design Studio on web for renders.');
+Keep it production-ready and tight.`,
+      );
+      setResult(text);
+      setMessage('Brief ready. Open Design Studio to render a template.');
     } catch (e) {
       setMessage((e as Error).message || 'Studio request failed');
     } finally {
@@ -57,7 +61,8 @@ Keep it production-ready and tight.`);
   }
 
   return (
-    <Screen title="Studio" subtitle="Mobile creative command · finish on full studio">
+    <Screen title="Studio" subtitle="Mobile creative command · campaign scoped">
+      <CampaignBar />
       <Card accent="purple">
         <Text style={styles.kicker}>IMPERIAL CREATIVE</Text>
         <Text style={styles.title}>Brief on the go</Text>
@@ -90,9 +95,9 @@ Keep it production-ready and tight.`);
           <Text style={styles.resultLabel}>BRIEF</Text>
           <Text style={styles.result} selectable>{result}</Text>
           <Btn
-            title="Copy workflow → Design Studio"
+            title="Open Design Studio"
             variant="ghost"
-            onPress={() => Linking.openURL(webUrl('/design-studio'))}
+            onPress={() => router.push('/design')}
             style={{ marginTop: 12 }}
           />
         </Card>
@@ -102,9 +107,9 @@ Keep it production-ready and tight.`);
       <View style={styles.grid}>
         {STUDIOS.map((item) => (
           <Pressable
-            key={item.path}
+            key={item.href}
             style={styles.tile}
-            onPress={() => Linking.openURL(webUrl(item.path))}
+            onPress={() => router.push(item.href as never)}
           >
             <View style={styles.tileIcon}>
               <Ionicons name={item.icon} size={18} color={theme.accent} />

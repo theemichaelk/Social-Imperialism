@@ -42,6 +42,7 @@ export type LinkedAccount = {
   platform?: string;
   name?: string;
   username?: string;
+  handle?: string;
 };
 
 export type BillingPlan = {

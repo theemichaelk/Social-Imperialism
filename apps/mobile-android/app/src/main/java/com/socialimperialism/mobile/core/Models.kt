@@ -1,8 +1,21 @@
 package com.socialimperialism.mobile.core
 
 data class SessionResponse(val token: String, val project: ProjectRef? = null)
-data class MeResponse(val project: ProjectRef? = null, val projects: List<ProjectRef>? = null)
-data class ProjectRef(val id: String, val name: String? = null, val isActive: Boolean? = null)
+data class MeResponse(
+    val project: ProjectRef? = null,
+    val projects: List<ProjectRef>? = null,
+    val email: String? = null,
+)
+data class ProjectRef(
+    val id: String,
+    val name: String? = null,
+    val brandName: String? = null,
+    val domain: String? = null,
+    val description: String? = null,
+    val isActive: Boolean? = null,
+) {
+    val displayName: String get() = brandName?.ifBlank { null } ?: name?.ifBlank { null } ?: "Untitled campaign"
+}
 
 data class DashboardStats(
     val totalPosts: Int? = null,
@@ -13,6 +26,7 @@ data class DashboardStats(
     val scheduled: Int? = null,
     val workerStatus: String? = null,
     val autoRulesEnabled: Boolean? = null,
+    val leadsGenerated: Int? = null,
 )
 
 data class VaultPrompt(
@@ -27,10 +41,13 @@ data class LoadPromptResponse(val success: Boolean? = null, val prompt: String? 
 
 data class LinkedAccount(
     val id: String,
+    val accountId: String? = null,
     val platform: String? = null,
     val name: String? = null,
     val handle: String? = null,
-)
+) {
+    val stableId: String get() = accountId?.ifBlank { null } ?: id
+}
 
 data class PublishResult(val success: Boolean? = null, val error: String? = null)
 

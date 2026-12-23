@@ -170,26 +170,32 @@ export default function MoreScreen() {
       <MenuSection
         title="STUDIO & GROWTH"
         items={[
-          { key: 'design', label: 'Design Studio', icon: 'color-palette-outline', path: '/design-studio' },
-          { key: 'video', label: 'Video Studio', icon: 'videocam-outline', path: '/video-studio' },
-          { key: 'growth', label: 'Growth Lab', icon: 'rocket-outline', path: '/reddit-ai' },
-          { key: 'quora', label: 'Quora Ops', icon: 'chatbox-ellipses-outline', path: '/quora-traffic' },
-          { key: 'vault', label: 'Prompt Vault', icon: 'lock-closed-outline', path: '/prompt-vault' },
-          { key: 'campaigns', label: 'Campaigns', icon: 'flag-outline', path: '/campaign-manager' },
-          { key: 'auto', label: 'Automations', icon: 'git-network-outline', path: '/automations' },
-          { key: 'keywords', label: 'Keywords', icon: 'key-outline', path: '/keywords' },
-          { key: 'seo', label: 'SEO Tools', icon: 'search-outline', path: '/seo-tools' },
+          { key: 'design', label: 'Design Studio', icon: 'color-palette-outline', href: '/design' },
+          { key: 'video', label: 'Video Studio', icon: 'videocam-outline', href: '/video' },
+          { key: 'library', label: 'Content Library', icon: 'folder-outline', href: '/library' },
+          { key: 'vault', label: 'Prompt Vault', icon: 'lock-closed-outline', href: '/vault' },
+          { key: 'campaigns', label: 'Campaigns', icon: 'flag-outline', href: '/campaigns' },
+          { key: 'brand', label: 'Brand Brain', icon: 'ribbon-outline', href: '/brand' },
+          { key: 'keywords', label: 'Keywords', icon: 'key-outline', href: '/keywords' },
+          { key: 'seo', label: 'SEO Tools', icon: 'search-outline', href: '/seo' },
+          { key: 'analytics', label: 'Analytics & Leads', icon: 'stats-chart-outline', href: '/analytics' },
+          { key: 'engage', label: 'Engagement Queue', icon: 'chatbubbles-outline', href: '/engage' },
         ]}
       />
 
       <MenuSection
         title="SYSTEM"
         items={[
-          { key: 'accounts', label: 'Account Hub', icon: 'people-outline', path: '/account-hub' },
-          { key: 'settings', label: 'Settings', icon: 'settings-outline', path: '/settings' },
-          { key: 'integrations', label: 'Integrations', icon: 'extension-puzzle-outline', path: '/integrations' },
-          { key: 'dns', label: 'DNS', icon: 'globe-outline', path: '/dns' },
-          { key: 'calendar', label: 'Calendar', icon: 'calendar-outline', path: '/calendar' },
+          { key: 'accounts', label: 'Account Hub', icon: 'people-outline', href: '/accounts' },
+          { key: 'calendar', label: 'Calendar', icon: 'calendar-outline', href: '/calendar' },
+          { key: 'scheduler', label: 'Scheduler', icon: 'timer-outline', href: '/scheduler' },
+          { key: 'settings', label: 'Settings', icon: 'settings-outline', href: '/settings' },
+          {
+            key: 'integrations',
+            label: 'Integrations (web)',
+            icon: 'extension-puzzle-outline',
+            onPress: () => Linking.openURL(webUrl('/integrations')),
+          },
           {
             key: 'billing',
             label: 'Billing & Plan',

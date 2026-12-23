@@ -4,8 +4,6 @@ struct LoginView: View {
     @ObservedObject private var auth = AuthStore.shared
     @State private var email = ""
     @State private var password = ""
-    @State private var name = ""
-    @State private var isRegister = false
     @State private var loading = false
     @State private var error = ""
 
@@ -16,13 +14,10 @@ struct LoginView: View {
                     Text("Social Imperialism")
                         .font(.system(size: 28, weight: .bold, design: .rounded))
                         .foregroundStyle(SITheme.accent)
-                    Text(isRegister ? "Create your command center account" : "Sign in to Mission Control")
+                    Text("Sign in with your subscription email.")
                         .foregroundStyle(SITheme.muted)
                 }
 
-                if isRegister {
-                    SITextField(placeholder: "Name (optional)", text: $name)
-                }
                 SITextField(placeholder: "Email", text: $email)
                 SITextField(placeholder: "Password", text: $password, secure: true)
 
@@ -30,19 +25,23 @@ struct LoginView: View {
                     Text(error).foregroundStyle(SITheme.warn).font(.footnote)
                 }
 
-                SIPrimaryButton(title: loading ? "Please wait…" : (isRegister ? "Create Account" : "Sign In")) {
+                SIPrimaryButton(title: loading ? "Please wait…" : "Sign In") {
                     Task { await submit() }
                 }
                 .disabled(loading || email.isEmpty || password.isEmpty)
 
-                Button(isRegister ? "Already have an account? Sign in" : "Need an account? Register") {
-                    isRegister.toggle()
-                    error = ""
-                }
-                .foregroundStyle(SITheme.accent2)
-                .font(.footnote)
+                Link("No account yet? Subscribe", destination: URL(string: "\(APIClient.webBase)/subscribe")!)
+                    .foregroundStyle(SITheme.accent2)
+                    .font(.footnote)
+                Link("Set up password after checkout", destination: URL(string: "\(APIClient.webBase)/setup-account")!)
+                    .foregroundStyle(SITheme.muted)
+                    .font(.footnote)
+                Link("Forgot password?", destination: URL(string: "\(APIClient.webBase)/forgot-password")!)
+                    .foregroundStyle(SITheme.muted)
+                    .font(.footnote)
             }
             .padding(24)
+            .frame(maxWidth: 560)
         }
         .background(SITheme.bg.ignoresSafeArea())
     }
@@ -52,12 +51,7 @@ struct LoginView: View {
         error = ""
         defer { loading = false }
         do {
-            let session: SessionResponse
-            if isRegister {
-                session = try await APIClient.shared.register(email: email, password: password, name: name)
-            } else {
-                session = try await APIClient.shared.login(email: email, password: password)
-            }
+            let session = try await APIClient.shared.login(email: email, password: password)
             auth.setSession(session)
             try? await auth.repairSession()
         } catch {
