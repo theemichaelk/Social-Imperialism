@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { FacebookPublishOptions, FacebookPlacement, FacebookTarget } from '@/components/FacebookPublishOptions';
 import { executeLiveSupportAction } from '@/lib/liveSupportActions';
 import { PromptVaultPicker, type VaultPrompt } from '@/components/PromptVaultPicker';
 import { briefFromVaultLoad } from '@/lib/promptVaultGallery';
@@ -216,6 +217,9 @@ export function ImperialVideoStudioPanel() {
   const [running, setRunning] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [composeMsg, setComposeMsg] = useState('');
+  const [fbVideoTarget, setFbVideoTarget] = useState<FacebookTarget>('page');
+  const [fbVideoPlacement, setFbVideoPlacement] = useState<FacebookPlacement>('both');
+  const [fbVideoBusy, setFbVideoBusy] = useState(false);
   const [brandName, setBrandName] = useState('Social Imperialism');
   const [showToolDetail, setShowToolDetail] = useState(false);
   const [suggestedBrief, setSuggestedBrief] = useState('');
@@ -1504,7 +1508,49 @@ export function ImperialVideoStudioPanel() {
             <div className="imperial-video-studio-deliverable">
               <h4>Deliverable preview</h4>
               <pre>{formatDeliverablePreview(job.deliverable).slice(0, 1400)}{job.deliverable.length > 1400 ? '…' : ''}</pre>
+              <div style={{ marginTop: 12 }}>
+                <FacebookPublishOptions
+                  label="Post Video to Facebook (Page / Personal Profile & Feed / Story)"
+                  placement={fbVideoPlacement}
+                  onPlacementChange={setFbVideoPlacement}
+                  target={fbVideoTarget}
+                  onTargetChange={setFbVideoTarget}
+                  compact
+                />
+              </div>
               <div className="imperial-video-studio-publish-row" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={running || fbVideoBusy}
+                  onClick={async () => {
+                    setFbVideoBusy(true);
+                    setComposeMsg('Publishing video to Facebook…');
+                    try {
+                      const res = await invoke<{ success?: boolean; error?: string; partialFailure?: boolean; warnings?: string[] }>('publish-post', {
+                        platform: 'Facebook',
+                        content: (job?.deliverable || '').slice(0, 1200) || 'New AI Video',
+                        isVideo: true,
+                        mediaType: 'video',
+                        facebookTarget: fbVideoTarget,
+                        facebookPlacement: fbVideoPlacement,
+                      });
+                      if (res?.success === false) {
+                        setComposeMsg(res.error || 'Facebook video publish failed');
+                      } else if (res?.partialFailure && res.warnings?.length) {
+                        setComposeMsg('Published with warnings: ' + res.warnings.join(' | '));
+                      } else {
+                        setComposeMsg('Posted video to Facebook (' + fbVideoTarget + ' · ' + fbVideoPlacement + ')');
+                      }
+                    } catch (err) {
+                      setComposeMsg(err instanceof Error ? err.message : 'Facebook video publish failed');
+                    } finally {
+                      setFbVideoBusy(false);
+                    }
+                  }}
+                >
+                  {fbVideoBusy ? 'Posting to Facebook…' : 'Post Video to Facebook'}
+                </button>
                 <button type="button" className="btn primary" disabled={running} onClick={() => queueComposition()}>
                   Queue composition
                 </button>

@@ -23,6 +23,30 @@ const service = require(path.join(__dirname, '../../../desktop/services/brandBra
 
 const SIGNED_PATHS = ['/api/bridge/publish', '/webhooks/content-published'];
 
+const projectLocks = new Map();
+
+async function flushStore(store) {
+  if (store && typeof store.flush === 'function') {
+    await store.flush();
+  }
+}
+
+async function withProjectLock(key, fn) {
+  const k = String(key || 'default');
+  const prev = projectLocks.get(k) || Promise.resolve();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const chained = prev.then(() => gate, () => gate);
+  projectLocks.set(k, chained);
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (projectLocks.get(k) === chained) projectLocks.delete(k);
+  }
+}
+
 function rawBodyOf(req) {
   if (Buffer.isBuffer(req.body)) return req.body;
   if (req.rawBody && Buffer.isBuffer(req.rawBody)) return req.rawBody;
@@ -87,6 +111,7 @@ function createBrandBrainRouter(options = {}) {
     const brains = service.listBrandBrains(store, { brand_group: req.query.brand_group });
     if (!brains.length && !req.query.brand_group && !service.listBrandBrains(store).length) {
       service.seedBrandBrains(store);
+      await flushStore(store);
       return res.json({ success: true, brains: service.listBrandBrains(store), seeded: true });
     }
     res.json({ success: true, brains, total: brains.length });
@@ -95,16 +120,19 @@ function createBrandBrainRouter(options = {}) {
   router.post('/brand-brains', wrap(async (req, res, store) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const result = await service.createOrCrawlBrandBrain(store, body, {});
+    await flushStore(store);
     res.status(result.created ? 201 : 200).json({ success: true, ...result });
   }));
 
   router.patch('/brand-brains/:site_id', wrap(async (req, res, store) => {
     const brain = service.updateBrandBrain(store, req.params.site_id, req.body || {});
+    await flushStore(store);
     res.json({ success: true, brain });
   }));
 
   router.post('/brand-brains/:site_id/refresh', wrap(async (req, res, store) => {
     const brain = await service.refreshBrandBrain(store, req.params.site_id, {});
+    await flushStore(store);
     res.json({ success: true, brain });
   }));
 
@@ -115,6 +143,7 @@ function createBrandBrainRouter(options = {}) {
   router.post('/content-listeners/poll', wrap(async (req, res, store) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const result = await service.pollContentListeners(store, { ...body, force: body.force !== false }, {});
+    await flushStore(store);
     res.status(result.skipped ? 409 : 200).json(result);
   }));
 
@@ -124,6 +153,7 @@ function createBrandBrainRouter(options = {}) {
 
   router.patch('/automations/recipes/:id', wrap(async (req, res, store) => {
     const recipe = service.updateRecipe(store, req.params.id, req.body || {});
+    await flushStore(store);
     res.json({ success: true, recipe });
   }));
 
@@ -132,7 +162,9 @@ function createBrandBrainRouter(options = {}) {
   }));
 
   router.post('/bridge/outbox/:id/approve', wrap(async (req, res, store) => {
-    res.json(await service.approveOutboxDraft(store, req.params.id, {}, { publish: req.body?.publish === true }));
+    const out = await service.approveOutboxDraft(store, req.params.id, {}, { publish: req.body?.publish === true });
+    await flushStore(store);
+    res.json(out);
   }));
 
   return router;
@@ -148,11 +180,18 @@ function createSignedBridgeRouter(options = {}) {
   const raw = express.raw({ type: () => true, limit: '1mb' });
 
   const handler = (fn) => [raw, async (req, res) => {
+    const rawProjHeader = req.headers['x-si-project-id'];
+    const projHeader = Array.isArray(rawProjHeader) ? rawProjHeader[0] : rawProjHeader;
+    const lockKey = String(projHeader || process.env.SOCIAL_IMPERIALISM_BRIDGE_PROJECT_ID || '__default_bridge_project__').trim() || '__default_bridge_project__';
     try {
-      const store = await getStore(req);
-      if (!store) return res.status(503).json({ ok: false, error: 'bridge_project_not_configured' });
-      const deps = options.getDeps ? await options.getDeps(req, store) : await defaultDeps(req, store);
-      const out = await fn(store, rawBodyOf(req), req.headers, req.query || {}, deps);
+      const out = await withProjectLock(lockKey, async () => {
+        const store = await getStore(req);
+        if (!store) return { statusCode: 503, body: { ok: false, error: 'bridge_project_not_configured' } };
+        const deps = options.getDeps ? await options.getDeps(req, store) : await defaultDeps(req, store);
+        const result = await fn(store, rawBodyOf(req), req.headers, req.query || {}, deps);
+        await flushStore(store);
+        return result;
+      });
       res.setHeader('Cache-Control', 'no-store');
       return res.status(out.statusCode).json(out.body);
     } catch (e) {

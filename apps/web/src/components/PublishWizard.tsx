@@ -6,6 +6,7 @@ import { IntelligenceProfilePanel } from '@/components/IntelligenceProfilePanel'
 import { normalizeProfile } from '@/lib/intelligenceProfile';
 import { SocialPostCard } from '@/components/SocialPostCard';
 import { enrichGeneratedItem } from '@/lib/imperialContentTemplates';
+import { FacebookPublishOptions, FacebookPlacement, FacebookTarget, isFacebookPlatformName } from '@/components/FacebookPublishOptions';
 
 type Account = {
   id: string;
@@ -35,6 +36,8 @@ export function PublishWizard({ accounts }: { accounts: Account[] }) {
   const [groups, setGroups] = useState<Group[]>([]);
   const [selectedGroup, setSelectedGroup] = useState('');
   const [humanLike, setHumanLike] = useState(true);
+  const [facebookPlacement, setFacebookPlacement] = useState<FacebookPlacement>('feed');
+  const [facebookTarget, setFacebookTarget] = useState<FacebookTarget>('page');
   const [activity, setActivity] = useState<HistoryPost[]>([]);
   const [status, setStatus] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -62,14 +65,21 @@ export function PublishWizard({ accounts }: { accounts: Account[] }) {
   async function publish() {
     if (!account) { setStatus('Link an account first'); return; }
     setStatus('Publishing…');
-    await invoke('publish-post', {
+    const res = await invoke<{ success?: boolean; error?: string; partialFailure?: boolean; warnings?: string[] }>('publish-post', {
       accountId: account.id,
       platform: account.platform,
       content,
       hasMedia: false,
       humanLike,
+      ...(isFacebookPlatformName(account.platform) ? { facebookPlacement, facebookTarget } : {}),
     });
-    setStatus(`Published via ${account.platform}`);
+    if (res?.success === false) {
+      setStatus(res.error || 'Publish failed');
+    } else if (res?.partialFailure && res.warnings?.length) {
+      setStatus('Published with warnings: ' + res.warnings.join(' | '));
+    } else {
+      setStatus('Published via ' + account.platform);
+    }
     loadActivity();
   }
 
@@ -149,6 +159,17 @@ export function PublishWizard({ accounts }: { accounts: Account[] }) {
               onChange={(e) => setContent(e.target.value)}
               placeholder="Write your post — Social Imperialism keeps it on-brand…"
             />
+            {isFacebookPlatformName(account?.platform) && (
+              <div style={{ marginTop: 10 }}>
+                <FacebookPublishOptions
+                  placement={facebookPlacement}
+                  onPlacementChange={setFacebookPlacement}
+                  target={facebookTarget}
+                  onTargetChange={setFacebookTarget}
+                  compact
+                />
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.85rem', color: '#94a3b8' }}>
                 <input type="checkbox" checked={humanLike} onChange={(e) => setHumanLike(e.target.checked)} />

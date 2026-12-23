@@ -11,6 +11,7 @@
  * longer allows Graph API publishing on personal profiles.
  */
 const browserAutomation = require('./browserAutomationPublisher');
+const { normalizeFacebookTarget, isFacebookPlatform } = require('./platforms/facebookStories');
 
 const SECRET_KEY_RE = /(access[_-]?token|refresh[_-]?token|oauth[_-]?token|client[_-]?secret|app[_-]?secret|api[_-]?key|password|passwd|secret|token|signature|sig|auth|key|code)=([^&\s"'#,;]+)/gi;
 
@@ -111,6 +112,10 @@ const FALLBACK_PATTERNS = [
   /host(ing)? (the )?(local )?(video|media)/i,
   /local (video|media) files?/i,
   /does not support (local )?video/i,
+  /photo_stories|video_stories/i,
+  /require a facebook page id/i,
+  /must use signed-in browser automation/i,
+  /unsupported post request/i,
 ];
 
 /**
@@ -168,6 +173,9 @@ const PERSONAL_WORDS = new Set(['profile', 'personal', 'personal profile', 'face
  */
 function isPersonalFacebookProfile(account, postData, platform) {
   const post = postData || {};
+  const explicitTarget = normalizeFacebookTarget(post, account, platform);
+  if (explicitTarget === 'personal') return true;
+  if (explicitTarget === 'page') return false;
   const labels = [platform, post.platform, account?.platform]
     .map((v) => String(v || '').trim().toLowerCase())
     .filter(Boolean);
@@ -207,6 +215,13 @@ function standardizeBrowserResult(outcome, { platform, job, apiError, reason }) 
   if (raw.url) result.url = raw.url;
   if (raw.id) result.id = raw.id;
   if (job?.isThread) result.threadCount = job.items.length;
+  if (job?.facebookPlacement && isFacebookPlatform(platform)) {
+    result.placement = job.facebookPlacement;
+    result.facebookPlacement = job.facebookPlacement;
+  }
+  if (job?.facebookTarget && isFacebookPlatform(platform)) {
+    result.facebookTarget = job.facebookTarget;
+  }
   return result;
 }
 

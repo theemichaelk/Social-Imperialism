@@ -86,7 +86,7 @@ type Variant = {
 
 type Tab = 'brains' | 'listeners' | 'recipes' | 'bridge';
 
-const PLATFORMS = ['facebook', 'instagram', 'threads', 'linkedin', 'x', 'short_video', 'pinterest'];
+const PLATFORMS = ['facebook', 'facebook_stories', 'instagram', 'threads', 'linkedin', 'x', 'short_video', 'pinterest'];
 
 const lines = (value?: string[]) => (value || []).join('\n');
 const splitLines = (value: string) => value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
@@ -616,7 +616,7 @@ export default function BrandBrainPage() {
           </div>
 
           <form className="card" onSubmit={runPreview} style={{ padding: 16, display: 'grid', gap: 10 }}>
-            <h3 style={{ margin: 0 }}>7-Platform Repurposing Preview</h3>
+            <h3 style={{ margin: 0 }}>Multi-Platform Repurposing Preview (incl. Facebook Stories)</h3>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <select className="input" value={previewSite} onChange={(e) => setPreviewSite(e.target.value)}>
                 <option value="">First Brand Brain</option>

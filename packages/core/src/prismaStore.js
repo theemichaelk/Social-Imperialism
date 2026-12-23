@@ -76,26 +76,55 @@ class PrismaStore {
   _scheduleFlush() {
     if (this._flushTimer) return;
     this._flushTimer = setImmediate(() => {
+      this._flushTimer = null;
       this.flush().catch((e) => console.error('[PrismaStore] flush error:', e.message));
     });
   }
 
   async flush() {
-    this._flushTimer = null;
+    if (this._flushTimer) {
+      clearImmediate(this._flushTimer);
+      this._flushTimer = null;
+    }
+    if (this._flushing) {
+      await this._flushing;
+      if (!this._pending?.size) return;
+    }
     if (!this._pending?.size) return;
-    const batch = new Map(this._pending);
-    this._pending.clear();
-    for (const [key, value] of batch) {
-      if (value === null) {
-        if (this._isOrgKey(key)) {
-          await prisma.orgSetting.deleteMany({ where: { organizationId: this.organizationId, key } });
-        } else {
-          await prisma.projectSetting.deleteMany({ where: { projectId: this.projectId, key } });
+
+    const run = (async () => {
+      while (this._pending?.size) {
+        const batch = new Map(this._pending);
+        this._pending.clear();
+        try {
+          for (const [key, value] of batch) {
+            if (value === null) {
+              if (this._isOrgKey(key)) {
+                await prisma.orgSetting.deleteMany({ where: { organizationId: this.organizationId, key } });
+              } else {
+                await prisma.projectSetting.deleteMany({ where: { projectId: this.projectId, key } });
+              }
+              this._cache.delete(key);
+            } else {
+              await this._persist(key, value);
+            }
+            batch.delete(key);
+          }
+        } catch (err) {
+          this._pending = this._pending || new Map();
+          for (const [k, v] of batch) {
+            if (!this._pending.has(k)) this._pending.set(k, v);
+          }
+          throw err;
         }
-        this._cache.delete(key);
-      } else {
-        await this._persist(key, value);
       }
+    })();
+
+    this._flushing = run;
+    try {
+      await run;
+    } finally {
+      if (this._flushing === run) this._flushing = null;
     }
   }
 

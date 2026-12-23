@@ -18,6 +18,13 @@ const { normalizePlatform } = require('./platformCatalog');
 const { resolveMediaSource } = require('./platforms/localMedia');
 const browserFallback = require('./browserPublishFallback');
 const { hasThreadChain } = require('./browserAutomationPublisher');
+const {
+  isFacebookPlatform,
+  isFacebookStoryPlatform,
+  normalizeFacebookPlacement,
+  normalizeFacebookTarget,
+  redactMetaSecrets,
+} = require('./platforms/facebookStories');
 
 function buildMissingTokenError(account, platform) {
   const handle = account?.handle || account?.name || account?.id || platform;
@@ -112,6 +119,7 @@ async function publishPostViaApi(postData, keys, linkedAccounts, options = {}) {
     if (lower === 'discord') return 'Discord';
     if (lower === 'youtube') return 'YouTube';
     if (lower === 'youtube channel') return 'YouTube Channel';
+    if (isFacebookStoryPlatform(lower) || lower === 'facebook profile' || lower === 'facebook_profile') return 'Facebook';
     return platform;
   })();
 
@@ -163,11 +171,15 @@ async function publishPostViaApi(postData, keys, linkedAccounts, options = {}) {
         || account?.type === 'Business Page'
         || account?.type === 'Group'
         || platform === 'Facebook Business Page';
+      const fbPayload = isFacebookStoryPlatform(rawPlatform) && !payload.facebookPlacement
+        ? { ...payload, facebookPlacement: 'story' }
+        : payload;
       return meta.publish(
-        payload,
+        fbPayload,
         resolvedToken,
         isPageOrGroup ? account?.id : null,
-        account?.type || post.targetType
+        account?.type || post.targetType,
+        options
       );
     }
 
@@ -314,7 +326,7 @@ function resolvePublishContext(postData, linkedAccounts) {
  *   to the signed-in browser when browser automation is available.
  * Opt out per call with options.disableBrowserFallback or postData.disableBrowserFallback.
  */
-async function publishPost(postData, keys, linkedAccounts, options = {}) {
+async function publishSinglePost(postData, keys, linkedAccounts, options = {}) {
   const opts = options || {};
   const { post, account, platform } = resolvePublishContext(postData, linkedAccounts);
   const apiAttempt = () => publishPostViaApi(postData, keys, linkedAccounts, opts);
@@ -322,8 +334,6 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
   const threadsChain = String(platform || account?.platform || '').toLowerCase().includes('threads') && hasThreadChain(post);
   const chainApiAttempt = threadsChain
     ? async () => {
-      // The Threads API publisher only sends the root post, which would silently
-      // drop the rest of the chain. Refuse instead of publishing a partial thread.
       throw new Error('Publishing a multi-post Threads chain requires signed-in browser automation, which is not available for this request (enable it in the desktop app, or publish each post separately). Nothing was published.');
     }
     : apiAttempt;
@@ -335,6 +345,156 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
     browserFirst: personalProfile || threadsChain,
     browserFirstReason: personalProfile ? 'facebook_personal_profile' : (threadsChain ? 'threads_chain' : null),
   });
+}
+
+function findFacebookAccountForTarget(accounts, selectedAccount, target) {
+  const fbAccounts = (Array.isArray(accounts) ? accounts : []).filter((a) => a && isFacebookPlatform(a.platform));
+  if (target === 'personal') {
+    const existingPersonal = fbAccounts.find((a) => browserFallback.isPersonalFacebookProfile(a, {}, a.platform));
+    return existingPersonal || { id: 'facebook_personal_profile', platform: 'Facebook', type: 'Profile', handle: 'Personal Profile' };
+  }
+  if (target === 'page') {
+    if (selectedAccount && isFacebookPlatform(selectedAccount.platform) && !browserFallback.isPersonalFacebookProfile(selectedAccount, {}, selectedAccount.platform)) {
+      return selectedAccount;
+    }
+    return fbAccounts.find((a) => !browserFallback.isPersonalFacebookProfile(a, {}, a.platform)) || selectedAccount || null;
+  }
+  return selectedAccount || null;
+}
+
+async function publishFacebookPlacements(basePost, keys, linkedAccounts, options, target) {
+  const placement = normalizeFacebookPlacement(basePost, basePost.platform);
+  if (placement !== 'both') {
+    const single = { ...basePost, facebookPlacement: placement };
+    if (target) single.facebookTarget = target;
+    return publishSinglePost(single, keys, linkedAccounts, options);
+  }
+  let feedResult = null;
+  let storyResult = null;
+  const warnings = [];
+  const feedPost = { ...basePost, facebookPlacement: 'feed', alsoPostToStory: false };
+  const storyPost = { ...basePost, facebookPlacement: 'story', alsoPostToStory: false };
+  if (target) {
+    feedPost.facebookTarget = target;
+    storyPost.facebookTarget = target;
+  }
+  try {
+    feedResult = await publishSinglePost(feedPost, keys, linkedAccounts, options);
+  } catch (err) {
+    const msg = redactMetaSecrets(err?.message || String(err));
+    feedResult = { success: false, error: msg, placement: 'feed', facebookTarget: target || null };
+    warnings.push((target ? 'Facebook ' + target + ' Feed' : 'Facebook Feed') + ' failed: ' + msg);
+  }
+  try {
+    storyResult = await publishSinglePost(storyPost, keys, linkedAccounts, options);
+  } catch (err) {
+    const msg = redactMetaSecrets(err?.message || String(err));
+    storyResult = { success: false, error: msg, placement: 'story', facebookTarget: target || null };
+    warnings.push((target ? 'Facebook ' + target + ' Story' : 'Facebook Story') + ' failed: ' + msg);
+  }
+  const feedOk = Boolean(feedResult && feedResult.success !== false && !feedResult.error);
+  const storyOk = Boolean(storyResult && storyResult.success !== false && !storyResult.error);
+  if (!feedOk && !storyOk) {
+    throw new Error('Facebook Feed & Story publish failed: ' + warnings.join('; '));
+  }
+  const primaryId = (feedOk ? (feedResult.id || feedResult.postId || feedResult.post_id) : null)
+    || (storyOk ? (storyResult.postId || storyResult.id) : null);
+  return {
+    success: true,
+    id: primaryId,
+    postId: primaryId,
+    platform: 'Facebook',
+    placement: 'both',
+    facebookPlacement: 'both',
+    facebookTarget: target || null,
+    feedResult,
+    storyResult,
+    partialFailure: !(feedOk && storyOk),
+    warnings,
+  };
+}
+
+async function publishPost(postData, keys, linkedAccounts, options = {}) {
+  const opts = options || {};
+  const { post, account, platform } = resolvePublishContext(postData, linkedAccounts);
+  const effectivePlatform = platform || account?.platform || '';
+
+  if (isFacebookPlatform(effectivePlatform)) {
+    const fbTarget = normalizeFacebookTarget(post, account, effectivePlatform);
+    const fbPlacement = normalizeFacebookPlacement(post, effectivePlatform);
+
+    if (fbTarget === 'both') {
+      const accounts = Array.isArray(linkedAccounts) ? linkedAccounts : [];
+      const pageAcc = findFacebookAccountForTarget(accounts, account, 'page');
+      const personalAcc = findFacebookAccountForTarget(accounts, account, 'personal');
+      const pageAccounts = pageAcc && !accounts.includes(pageAcc) ? [...accounts, pageAcc] : accounts;
+      const personalAccounts = personalAcc && !accounts.includes(personalAcc) ? [...accounts, personalAcc] : accounts;
+      const pagePost = {
+        ...post,
+        platform: pageAcc?.platform || 'Facebook Page',
+        accountId: pageAcc?.id || post.accountId,
+        facebookTarget: 'page',
+        facebookPlacement: fbPlacement,
+      };
+      const personalPost = {
+        ...post,
+        platform: 'Facebook',
+        accountId: personalAcc?.id || 'facebook_personal_profile',
+        targetType: 'Profile',
+        facebookTarget: 'personal',
+        facebookPlacement: fbPlacement,
+      };
+
+      let pageResult = null;
+      let personalResult = null;
+      const warnings = [];
+
+      try {
+        pageResult = await publishFacebookPlacements(pagePost, keys, pageAccounts, opts, 'page');
+        if (Array.isArray(pageResult?.warnings) && pageResult.warnings.length) warnings.push(...pageResult.warnings);
+      } catch (err) {
+        const msg = redactMetaSecrets(err?.message || String(err));
+        pageResult = { success: false, error: msg, facebookTarget: 'page' };
+        warnings.push('Facebook Page failed: ' + msg);
+      }
+
+      try {
+        personalResult = await publishFacebookPlacements(personalPost, keys, personalAccounts, opts, 'personal');
+        if (Array.isArray(personalResult?.warnings) && personalResult.warnings.length) warnings.push(...personalResult.warnings);
+      } catch (err) {
+        const msg = redactMetaSecrets(err?.message || String(err));
+        personalResult = { success: false, error: msg, facebookTarget: 'personal' };
+        warnings.push('Facebook Personal Profile failed: ' + msg);
+      }
+
+      const pageOk = Boolean(pageResult && pageResult.success !== false && !pageResult.error);
+      const personalOk = Boolean(personalResult && personalResult.success !== false && !personalResult.error);
+      if (!pageOk && !personalOk) {
+        throw new Error('Facebook Page & Personal Profile publish failed: ' + warnings.join('; '));
+      }
+      const primaryId = (pageOk ? (pageResult.id || pageResult.postId) : null)
+        || (personalOk ? (personalResult.id || personalResult.postId) : null);
+      return {
+        success: true,
+        id: primaryId,
+        postId: primaryId,
+        platform: 'Facebook',
+        placement: fbPlacement,
+        facebookPlacement: fbPlacement,
+        facebookTarget: 'both',
+        pageResult,
+        personalResult,
+        partialFailure: !(pageOk && personalOk) || Boolean(pageResult?.partialFailure) || Boolean(personalResult?.partialFailure),
+        warnings,
+      };
+    }
+
+    if (fbPlacement === 'both') {
+      return publishFacebookPlacements(post, keys, linkedAccounts, opts, fbTarget);
+    }
+  }
+
+  return publishSinglePost(post, keys, linkedAccounts, opts);
 }
 
 module.exports = { publishPost, publishPostViaApi, buildMissingTokenError, normalizePublishPayload };

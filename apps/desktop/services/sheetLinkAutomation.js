@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const axios = require('axios');
+const { isFacebookPlatform, normalizeFacebookPlacement, normalizeFacebookTarget } = require('./platforms/facebookStories');
 const xml2js = require('xml2js');
 
 const execFileAsync = promisify(execFile);
@@ -1127,6 +1128,8 @@ function saveRule(store, ruleInput) {
     staggerMinutes: Math.max(0, Math.min(1440, Number(ruleInput.staggerMinutes ?? existing?.staggerMinutes ?? 60) || 0)),
     publishImmediately: ruleInput.publishImmediately !== undefined ? Boolean(ruleInput.publishImmediately) : Boolean(existing?.publishImmediately),
     targetAccounts: Array.isArray(ruleInput.targetAccounts) ? ruleInput.targetAccounts : (existing?.targetAccounts || []),
+    facebookPlacement: normalizeFacebookPlacement({ facebookPlacement: ruleInput.facebookPlacement ?? existing?.facebookPlacement, alsoPostToStory: ruleInput.alsoPostToStory ?? existing?.alsoPostToStory }),
+    facebookTarget: normalizeFacebookTarget({ facebookTarget: ruleInput.facebookTarget ?? existing?.facebookTarget }) || 'page',
     brandGroupId: ruleInput.brandGroupId !== undefined ? (ruleInput.brandGroupId || null) : (existing?.brandGroupId || null),
     processedLinks: existing?.processedLinks || {},
     lastRunAt: existing?.lastRunAt || null,
@@ -1321,6 +1324,7 @@ async function executeRuleRun(store, ruleId, deps = {}) {
       for (const target of effectiveTargets) {
         const mediaVariants = successfulVideos.length > 0 ? successfulVideos : [null];
         for (const vid of mediaVariants) {
+          const isFbTarget = isFacebookPlatform(target.platform);
           const postRecord = {
             id: `sched_sheet_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
             campaignId: rule.campaignId || store.getItem('activeCampaignId') || 'default',

@@ -4,6 +4,16 @@ const fs = require('fs');
 const path = require('path');
 const FormData = require('form-data');
 const { resolveMediaSource, resolveLocalFilePath, validateLocalMediaFile, guessMimeType } = require('./localMedia');
+const {
+  isFacebookStoryPlatform,
+  normalizeFacebookPlacement,
+  normalizeFacebookTarget,
+  redactMetaSecrets,
+  renderTextStoryCardPng,
+  publishFacebookPhotoStory,
+  publishFacebookVideoStory,
+  publishFacebookStory,
+} = require('./facebookStories');
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
 const GRAPH_VIDEO = 'https://graph-video.facebook.com/v21.0';
@@ -12,8 +22,8 @@ const MAX_FACEBOOK_IMAGE_BYTES = 10 * 1024 * 1024;
 
 function parseGraphError(err) {
   const data = err?.response?.data?.error;
-  if (data) return `${data.message} (code ${data.code}${data.error_subcode ? `/${data.error_subcode}` : ''})`;
-  return err?.message || 'Unknown Meta API error';
+  if (data) return redactMetaSecrets(data.message + ' (code ' + data.code + (data.error_subcode ? '/' + data.error_subcode : '') + ')');
+  return redactMetaSecrets(err?.message || 'Unknown Meta API error');
 }
 
 async function graphGet(path, accessToken, params = {}) {
@@ -371,6 +381,55 @@ async function publish(postData = {}, accessToken, pageId, accountType, options 
   }
 
   const target = resolvePublishTarget(postData, pageId, accountType);
+  const placement = normalizeFacebookPlacement(postData, postData.platform);
+
+  if (placement === 'story') {
+    return publishFacebookStory(postData, accessToken, target, options);
+  }
+
+  if (placement === 'both') {
+    let feedResult = null;
+    let storyResult = null;
+    const warnings = [];
+    try {
+      feedResult = await publishFacebookFeed(postData, accessToken, target, options);
+    } catch (err) {
+      const msg = redactMetaSecrets(err?.message || String(err));
+      feedResult = { success: false, error: msg, placement: 'feed' };
+      warnings.push('Facebook Feed failed: ' + msg);
+    }
+    try {
+      storyResult = await publishFacebookStory(postData, accessToken, target, options);
+    } catch (err) {
+      const msg = redactMetaSecrets(err?.message || String(err));
+      storyResult = { success: false, error: msg, placement: 'story' };
+      warnings.push('Facebook Story failed: ' + msg);
+    }
+    const feedOk = Boolean(feedResult && feedResult.success !== false && !feedResult.error);
+    const storyOk = Boolean(storyResult && storyResult.success !== false && !storyResult.error);
+    if (!feedOk && !storyOk) {
+      throw new Error('Facebook Feed & Story publish failed: ' + warnings.join('; '));
+    }
+    const primaryId = (feedOk ? (feedResult.id || feedResult.post_id) : null) || (storyOk ? (storyResult.postId || storyResult.id) : null);
+    return {
+      success: true,
+      id: primaryId,
+      postId: primaryId,
+      placement: 'both',
+      facebookPlacement: 'both',
+      feedResult,
+      storyResult,
+      partialFailure: !(feedOk && storyOk),
+      warnings,
+      via: 'api',
+      platform: 'Facebook',
+    };
+  }
+
+  return publishFacebookFeed(postData, accessToken, target, options);
+}
+
+async function publishFacebookFeed(postData = {}, accessToken, target, options = {}) {
   const media = resolveMediaSource(postData);
 
 

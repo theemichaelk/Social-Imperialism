@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const { isFacebookPlatform, normalizeFacebookPlacement, normalizeFacebookTarget } = require('./platforms/facebookStories');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const axios = require('axios');
@@ -1476,6 +1477,10 @@ async function generateEpisodeFromItem(store, item, config = {}, deps = {}) {
         status: 'scheduled',
         contentType: primaryVideo ? 'video' : 'post',
         podcastEpisodeId: episode.id,
+        ...(isFacebookPlatform(acc.platform) ? {
+          facebookPlacement: normalizeFacebookPlacement({ facebookPlacement: acc.facebookPlacement ?? config.facebookPlacement, alsoPostToStory: acc.alsoPostToStory ?? config.alsoPostToStory }, acc.platform),
+          facebookTarget: normalizeFacebookTarget({ facebookTarget: acc.facebookTarget ?? config.facebookTarget }) || 'page',
+        } : {}),
         createdAt: nowIso,
       };
       scheduledStore.push(postRec);

@@ -13,6 +13,7 @@
  */
 
 const crypto = require('crypto');
+const { isFacebookPlatform, isFacebookStoryPlatform, normalizeFacebookPlacement, normalizeFacebookTarget } = require('./platforms/facebookStories');
 const dns = require('dns');
 const net = require('net');
 const { validateSafeHttpUrl, safeHttpGet } = require('./sheetLinkAutomation');
@@ -57,7 +58,7 @@ const PUBLISH_JOB_FIELDS = Object.freeze([
 ]);
 
 const PLATFORM_LABELS = Object.freeze({
-  facebook: 'Facebook', facebook_profile: 'Facebook', instagram: 'Instagram', threads: 'Threads',
+  facebook: 'Facebook', facebook_profile: 'Facebook', facebook_stories: 'Facebook Stories', facebook_story: 'Facebook Stories', instagram: 'Instagram', threads: 'Threads',
   linkedin: 'LinkedIn', x: 'X', twitter: 'X', youtube: 'YouTube', tiktok: 'TikTok',
   pinterest: 'Pinterest', discord: 'Discord', tumblr: 'Tumblr', reddit: 'Reddit',
 });
@@ -186,7 +187,8 @@ function nowIso(now) {
 }
 
 function sha256(text) {
-  return crypto.createHash('sha256').update(String(text), 'utf8').digest('hex');
+  const input = Buffer.isBuffer(text) || text instanceof Uint8Array ? text : String(text);
+  return crypto.createHash('sha256').update(input).digest('hex');
 }
 
 function randomId(prefix) {
@@ -1417,6 +1419,38 @@ function buildVariant(platform, item, brain, opts = {}) {
   const pts = takeaways(item, brain);
   const title = (hookPrefix ? hookPrefix + ' ' : '') + item.title;
   const media = item.media_url || null;
+  if (platform === 'facebook_stories' || platform === 'facebook_story') {
+    const tags = cleanHashtags(brain, item, 3);
+    const headline = truncate(title, 90);
+    const hook = truncate(item.summary || pts[0] || title, 160);
+    const storyText = [headline, '', hook, '', cta, utm, tags.join(' ')].filter(Boolean).join('\n').trim();
+    const creative_brief = {
+      format: 'vertical_story_9_16',
+      aspect_ratio: '9:16',
+      resolution: '1080x1920',
+      brand_name: brain.brand_name,
+      visual_tone: brain.voice_and_tone?.style || 'clean, high-contrast vertical story',
+      headline,
+      overlay_copy: hook,
+      cta_sticker: { label: cta, url: utm },
+      needs_asset_generation: !media,
+    };
+    return {
+      platform: 'facebook_stories',
+      text: storyText,
+      utm_url: utm,
+      media_url_or_path: media,
+      allow_browser_fallback: true,
+      creative_brief,
+      metadata: {
+        site_id: brain.site_id,
+        brand_name: brain.brand_name,
+        facebookPlacement: 'story',
+        creative_brief,
+        hashtags: tags,
+      },
+    };
+  }
   if (platform === 'facebook') {
     const tags = cleanHashtags(brain, item, 4);
     const text = [
@@ -1557,7 +1591,7 @@ async function generateVariant(platform, item, brain, deps = {}, opts = {}) {
 
 async function generateAllVariants(item, brain, deps = {}, opts = {}) {
   const platforms = Array.isArray(opts.platforms) && opts.platforms.length
-    ? opts.platforms.map((x) => String(x).toLowerCase()).filter((x) => ALL_PLATFORMS.includes(x))
+    ? opts.platforms.map((x) => String(x).toLowerCase()).filter((x) => (ALL_PLATFORMS.includes(x) || x === 'facebook_stories' || x === 'facebook_story'))
     : [...ALL_PLATFORMS];
   const out = {};
   for (const p of platforms) out[p] = await generateVariant(p, item, brain, deps, opts);
@@ -1608,7 +1642,9 @@ function saveOutbox(store, rows) {
 }
 
 function findOutboxByKey(store, key) {
-  return listOutbox(store).find((r) => r.idempotency_key === key) || null;
+  const needle = String(key == null ? '' : key).trim();
+  if (!needle) return null;
+  return listOutbox(store).find((r) => String(r.idempotency_key == null ? '' : r.idempotency_key).trim() === needle) || null;
 }
 
 function insertOutbox(store, row) {
@@ -1827,6 +1863,18 @@ function buildScheduledRecord(store, job, target, variantPlatform, extra = {}) {
     if (meta.pin_description) rec.pinDescription = meta.pin_description;
   }
   if (variantPlatform) rec.platformVariant = variantPlatform;
+  if (isFacebookPlatform(lp) || isFacebookPlatform(platform)) {
+    const fbPlacement = normalizeFacebookPlacement(
+      { facebookPlacement: meta.facebookPlacement, alsoPostToStory: meta.alsoPostToStory, platform: target.platform },
+      target.platform
+    );
+    const fbTarget = normalizeFacebookTarget({ facebookTarget: meta.facebookTarget })
+      || (lp === 'facebook_profile' ? 'personal' : null);
+    rec.facebookPlacement = fbPlacement;
+    if (fbTarget) rec.facebookTarget = fbTarget;
+    if (meta.alsoPostToStory === true) rec.alsoPostToStory = true;
+    if (isFacebookStoryPlatform(lp) && meta.creative_brief) rec.creativeBrief = meta.creative_brief;
+  }
   return rec;
 }
 
@@ -1925,6 +1973,7 @@ async function queuePublishJob(store, jobInput, deps = {}, options = {}) {
     idempotency_key: job.idempotency_key, event_id: job.event_id, brand_group: job.brand_group, trigger_type: job.trigger_type,
     mode: job.mode, job, status, post_ids: records.map((r) => r.id), source: options.source || 'internal',
     recipe_key: options.recipeKey || null, site_id: options.siteId || null, warnings: check.warnings, dropped_targets: check.dropped,
+    body_hash: options.bodyHash || undefined,
     publish_results: publishResults.length ? publishResults : undefined,
   });
   if (window > 0) cooldownTouch(store, job.brand_group, job.trigger_type, now);
@@ -2045,7 +2094,7 @@ function updateRecipe(store, id, patch = {}) {
   const platforms = cfg.platforms ?? cfg.target_platforms ?? cfg.targetPlatforms;
   if (platforms !== undefined) {
     if (!Array.isArray(platforms)) throw new Error('platforms must be an array');
-    r.config.platforms = [...new Set(platforms.map((p) => String(p).toLowerCase()).filter((p) => ALL_PLATFORMS.includes(p)))];
+    r.config.platforms = [...new Set(platforms.map((p) => String(p).toLowerCase()).filter((p) => (ALL_PLATFORMS.includes(p) || p === 'facebook_stories' || p === 'facebook_story')))];
   }
   if (cfg.evergreen_min_age_days !== undefined) {
     const n = Number(cfg.evergreen_min_age_days);
@@ -2084,7 +2133,7 @@ function brainForItem(store, item) {
 }
 
 async function queueVariantsForItem(store, item, brain, deps, { recipe, platforms, mode, triggerPrefix, idemPrefix, utmContentSuffix, hookPrefix, cooldownSeconds = 0, now }) {
-  const chosen = (platforms && platforms.length ? platforms : ALL_PLATFORMS).filter((p) => ALL_PLATFORMS.includes(p));
+  const chosen = (platforms && platforms.length ? platforms : ALL_PLATFORMS).filter((p) => (ALL_PLATFORMS.includes(p) || p === 'facebook_stories' || p === 'facebook_story'));
   const variants = await generateAllVariants(item, brain, deps, { platforms: chosen, utmContentSuffix, hookPrefix });
   const results = {};
   let queued = 0;
@@ -2485,7 +2534,8 @@ function getListenerOverview(store) {
 
 function bridgeKeys(store) {
   const k = loadJson(store, KEYS.bridgeKeys, {});
-  return k && typeof k === 'object' ? k : {};
+  if (!k || typeof k !== 'object' || Array.isArray(k)) return Object.create(null);
+  return Object.assign(Object.create(null), k);
 }
 
 function rememberBridgeKey(store, key, record) {
@@ -2525,21 +2575,34 @@ async function handleBridgePublish(store, rawBody, headers, deps = {}, options =
   } catch {
     return { statusCode: 400, body: { ok: false, error: 'unparseable_body' } };
   }
-  const bodyHash = sha256(body);
-  const keys = bridgeKeys(store);
-  const prior = keys[verdict.idempotencyKey];
-  const existingOutbox = findOutboxByKey(store, job.idempotency_key || verdict.idempotencyKey);
-  if (prior || existingOutbox) {
-    if (prior && prior.body_hash && prior.body_hash !== bodyHash) {
-      return { statusCode: 409, body: { ok: false, error: 'idempotency_key_reused_with_different_body' } };
-    }
-    const stored = prior ? prior.response : { queued: false, reason: 'duplicate', outbox_id: existingOutbox.id, status: existingOutbox.status };
-    return { statusCode: 200, body: { ok: true, duplicate: true, ...stored } };
-  }
-  if (job.idempotency_key && job.idempotency_key !== verdict.idempotencyKey) {
+  const headerIdemKey = verdict.idempotencyKey;
+  const bodyIdemKey = job.idempotency_key == null ? '' : String(job.idempotency_key).trim();
+  if (bodyIdemKey && bodyIdemKey !== headerIdemKey) {
     return { statusCode: 400, body: { ok: false, error: 'idempotency_key_mismatch' } };
   }
-  if (!job.idempotency_key) job.idempotency_key = verdict.idempotencyKey;
+  job.idempotency_key = headerIdemKey;
+
+  const bodyHash = sha256(body);
+  const keys = bridgeKeys(store);
+  const prior = Object.prototype.hasOwnProperty.call(keys, headerIdemKey) ? keys[headerIdemKey] : null;
+  const existingOutbox = findOutboxByKey(store, headerIdemKey);
+  if (prior || existingOutbox) {
+    const priorHash = (prior && prior.body_hash) || (existingOutbox && existingOutbox.body_hash) || null;
+    if (priorHash && priorHash !== bodyHash) {
+      return { statusCode: 409, body: { ok: false, error: 'idempotency_key_reused_with_different_body' } };
+    }
+    const stored = prior ? prior.response : {
+      queued: false,
+      reason: 'duplicate',
+      outbox_id: existingOutbox.id,
+      status: existingOutbox.status,
+      mode: existingOutbox.mode || 'draft',
+      post_ids: Array.isArray(existingOutbox.post_ids) ? existingOutbox.post_ids : [],
+      warnings: Array.isArray(existingOutbox.warnings) ? existingOutbox.warnings : [],
+      dropped_targets: Array.isArray(existingOutbox.dropped_targets) ? existingOutbox.dropped_targets : [],
+    };
+    return { statusCode: 200, body: { ok: true, duplicate: true, ...stored } };
+  }
   // The bridge may only auto-publish when the owner opted the Brand Group recipe into publish mode.
   let modeNote = null;
   if (job.mode === 'publish' && options.trustPublishMode !== true) {
@@ -2549,7 +2612,7 @@ async function handleBridgePublish(store, rawBody, headers, deps = {}, options =
       modeNote = 'publish requested but Brand Group is draft-only; queued as draft';
     }
   }
-  const result = await queuePublishJob(store, job, deps, { source: 'bridge' });
+  const result = await queuePublishJob(store, job, deps, { source: 'bridge', bodyHash });
   const response = {
     queued: result.queued, reason: result.reason || null, outbox_id: result.outbox_id || null, status: result.status || null,
     mode: result.mode || job.mode, post_ids: result.post_ids || [], warnings: [...(result.warnings || []), ...(modeNote ? [modeNote] : [])],

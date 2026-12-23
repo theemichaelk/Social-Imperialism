@@ -1,3 +1,4 @@
+const { normalizeFacebookPlacement, normalizeFacebookTarget } = require('./platforms/facebookStories');
 /**
  * Signed-in browser automation publishing (posts, images, videos, Threads chains).
  *
@@ -235,6 +236,8 @@ async function buildBrowserPublishJob(postData, platform, account, options = {})
     subreddit: cleanString(post.subreddit) || cleanString(account?.subreddit),
     boardName: cleanString(post.boardName) || cleanString(account?.boardName),
     privacyStatus: cleanString(post.privacyStatus) || cleanString(post.privacy),
+    facebookPlacement: canonical === 'Facebook' ? normalizeFacebookPlacement(post, platform || post.platform) : null,
+    facebookTarget: canonical === 'Facebook' ? normalizeFacebookTarget(post, account, platform || post.platform) : null,
     cleanup: () => { cleanups.forEach((fn) => fn()); },
   };
 }
@@ -708,7 +711,83 @@ const flows = {
   async Facebook(driver, job) {
     const item = job.items[0];
     const account = job.account || {};
-    const isPage = /page|fanpage/i.test(String(account.type || '')) || /page|fanpage/i.test(String(account.platform || ''));
+    const explicitTarget = job.facebookTarget || null;
+    const isPersonal = explicitTarget === 'personal';
+    const isPage = !isPersonal && (
+      explicitTarget === 'page'
+      || /page|fanpage/i.test(String(account.type || ''))
+      || /page|fanpage/i.test(String(account.platform || ''))
+    );
+
+    if (job.facebookPlacement === 'story') {
+      if (isPage && account.id && /^\d+$/.test(String(account.id))) {
+        await driver.page.goto('https://www.facebook.com/' + String(account.id), { waitUntil: 'domcontentloaded', timeout: 90000 });
+        await driver.wait(driver.timing.settleMs);
+      }
+      await driver.page.goto('https://www.facebook.com/stories/create', { waitUntil: 'domcontentloaded', timeout: 90000 });
+      await driver.wait(driver.timing.settleMs);
+
+      if (item.mediaPath) {
+        const hasInput = await driver.evaluate(scriptHasAttached(['input[type="file"]']));
+        if (!hasInput) {
+          await driver.click(
+            ['[aria-label*="Create a photo story" i]', '[aria-label*="photo story" i]'],
+            ['create a photo story', 'photo story'],
+            { timeoutMs: 8000, label: 'Facebook Photo/Video Story button' },
+          );
+        }
+        await driver.attachFile(item.mediaPath, { kind: item.mediaKind, label: 'Facebook Story creator' });
+        if (item.mediaKind === 'video') await driver.wait(4000);
+        if (item.text) {
+          const addedTextBtn = await driver.click(
+            ['[aria-label="Add text"]', '[aria-label="Add Text"]'],
+            ['add text'],
+            { timeoutMs: 3000 },
+          );
+          if (addedTextBtn) {
+            await driver.typeInto(
+              ['textarea', 'div[contenteditable="true"][role="textbox"]', 'div[contenteditable="true"]'],
+              item.text.slice(0, 180),
+              { required: false, label: 'Facebook Story text overlay' },
+            );
+          }
+        }
+      } else {
+        await driver.click(
+          ['[aria-label*="Create a text story" i]', '[aria-label*="text story" i]'],
+          ['create a text story', 'text story'],
+          { required: true, label: 'Facebook Text Story button' },
+        );
+        await driver.typeInto(
+          ['textarea', 'div[contenteditable="true"][role="textbox"]', 'div[contenteditable="true"]'],
+          item.text,
+          { required: true, label: 'Facebook Text Story editor' },
+        );
+      }
+
+      const shared = await driver.click(
+        ['[aria-label="Share to story"]', '[aria-label="Share to Story"]', 'div[role="button"][aria-label*="Share to" i]'],
+        ['share to story', 'share'],
+        { timeoutMs: 12000, label: 'Facebook "Share to story" button' },
+      );
+      if (!shared) throw new BrowserPublishError('Could not find the Facebook "Share to story" button.', 'element_not_found');
+
+      const confirmed = await confirmPublished(driver, {
+        composerSelectors: ['[aria-label="Share to story"]', '[aria-label="Share to Story"]'],
+        successPhrases: ['shared to your story', 'your story', 'story added', 'posted'],
+        timeoutMs: item.mediaKind === 'video' ? 120000 : 60000,
+      });
+      if (!confirmed) throw new BrowserPublishError('Facebook did not confirm the Story publish.', 'not_confirmed');
+      const url = await driver.findHref(['facebook\\.com/stories/']);
+      return {
+        url: url || 'https://www.facebook.com/stories/',
+        confirmed,
+        placement: 'story',
+        facebookPlacement: 'story',
+        facebookTarget: isPersonal ? 'personal' : (isPage ? 'page' : 'personal'),
+      };
+    }
+
     if (isPage && account.id && /^\d+$/.test(String(account.id))) {
       await driver.page.goto('https://www.facebook.com/' + String(account.id), { waitUntil: 'domcontentloaded', timeout: 90000 });
       await driver.wait(driver.timing.settleMs);
@@ -743,7 +822,13 @@ const flows = {
     });
     if (!confirmed) throw new BrowserPublishError('Facebook did not confirm the post (the composer stayed open).', 'not_confirmed');
     const url = await driver.findHref(['facebook\\.com/.+/(posts|videos|reel)/', 'facebook\\.com/reel/']);
-    return { url: url || null, confirmed };
+    return {
+      url: url || null,
+      confirmed,
+      placement: 'feed',
+      facebookPlacement: 'feed',
+      facebookTarget: isPersonal ? 'personal' : (isPage ? 'page' : 'personal'),
+    };
   },
 
   async Instagram(driver, job) {

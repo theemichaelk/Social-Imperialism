@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PageShell } from '@/components/PageShell';
 import { invoke } from '@/lib/api';
+import { FacebookPublishOptions, FacebookPlacement, FacebookTarget } from '@/components/FacebookPublishOptions';
 
 type PodcastShow = {
   id: string;
@@ -135,6 +136,8 @@ export default function PodcastStudioPage() {
   const [generatePodcastAudio, setGeneratePodcastAudio] = useState(true);
   const [videoAspectRatio, setVideoAspectRatio] = useState<'9:16' | '16:9' | '1:1' | 'both'>('16:9');
   const [postTime, setPostTime] = useState('08:00');
+  const [facebookPlacement, setFacebookPlacement] = useState<FacebookPlacement>('feed');
+  const [facebookTarget, setFacebookTarget] = useState<FacebookTarget>('page');
   const [publishImmediately, setPublishImmediately] = useState(false);
 
   const [generatingId, setGeneratingId] = useState<string | null>(null);
@@ -183,6 +186,8 @@ export default function PodcastStudioPage() {
       generateVideo,
       generatePodcastAudio,
       videoAspectRatio,
+      facebookPlacement,
+      facebookTarget,
       postTime,
       publishImmediately,
     });
@@ -439,6 +444,13 @@ export default function PodcastStudioPage() {
                   <option value="both">Both 9:16 + 16:9</option>
                 </select>
               </label>
+              <FacebookPublishOptions
+                placement={facebookPlacement}
+                onPlacementChange={setFacebookPlacement}
+                target={facebookTarget}
+                onTargetChange={setFacebookTarget}
+                compact
+              />
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

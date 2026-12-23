@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PageShell } from '@/components/PageShell';
 import { invoke } from '@/lib/api';
+import { FacebookPublishOptions, FacebookPlacement, FacebookTarget } from '@/components/FacebookPublishOptions';
 import TrendingFeedPanel from './TrendingFeedPanel';
 
 type LinkedAccount = {
@@ -34,6 +35,8 @@ type SheetRule = {
   outputMode: 'post_only' | 'video_only' | 'content_and_video';
   videoAspectRatio: '9:16' | '16:9' | '1:1' | 'both';
   brandTone?: string;
+  facebookPlacement?: FacebookPlacement;
+  facebookTarget?: FacebookTarget;
   postTime: string;
   staggerMinutes: number;
   publishImmediately: boolean;
@@ -104,6 +107,8 @@ export default function SheetAutomationPage() {
   const [videoAspectRatio, setVideoAspectRatio] = useState<'9:16' | '16:9' | '1:1' | 'both'>('9:16');
   const [brandTone, setBrandTone] = useState('authoritative, clear, and engaging');
   const [postTime, setPostTime] = useState('09:00');
+  const [facebookPlacement, setFacebookPlacement] = useState<FacebookPlacement>('feed');
+  const [facebookTarget, setFacebookTarget] = useState<FacebookTarget>('page');
   const [staggerMinutes, setStaggerMinutes] = useState(60);
   const [publishImmediately, setPublishImmediately] = useState(false);
   const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
@@ -203,6 +208,8 @@ export default function SheetAutomationPage() {
         videoAspectRatio,
         brandTone,
         postTime,
+        facebookPlacement,
+        facebookTarget,
         staggerMinutes,
         publishImmediately,
         targetAccounts,
@@ -274,6 +281,8 @@ export default function SheetAutomationPage() {
     setVideoAspectRatio(rule.videoAspectRatio);
     setBrandTone(rule.brandTone || 'authoritative, clear, and engaging');
     setPostTime(rule.postTime || '09:00');
+    setFacebookPlacement(rule.facebookPlacement || 'feed');
+    setFacebookTarget(rule.facebookTarget || 'page');
     setStaggerMinutes(rule.staggerMinutes ?? 60);
     setPublishImmediately(Boolean(rule.publishImmediately));
     setSelectedAccountIds((rule.targetAccounts || []).map((a) => String(a.accountId || '')).filter(Boolean));
@@ -452,6 +461,13 @@ export default function SheetAutomationPage() {
                 <option value="post_only">Social Content Only</option>
               </select>
             </label>
+            <FacebookPublishOptions
+              placement={facebookPlacement}
+              onPlacementChange={setFacebookPlacement}
+              target={facebookTarget}
+              onTargetChange={setFacebookTarget}
+              compact
+            />
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span>Video Size / Aspect Ratio</span>
               <select className="input" value={videoAspectRatio} onChange={(e) => setVideoAspectRatio(e.target.value as typeof videoAspectRatio)}>

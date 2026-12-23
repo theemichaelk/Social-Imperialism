@@ -584,3 +584,192 @@ test('Express: signed bridge verifies raw bytes; REST CRUD, listeners, recipes',
     if (prevSecret === undefined) delete process.env.SOCIAL_IMPERIALISM_BRIDGE_SECRET; else process.env.SOCIAL_IMPERIALISM_BRIDGE_SECRET = prevSecret;
   }
 });
+
+test('bridge idempotency edge cases: omitted/trimmed body key, mismatch before dup lookup, prototype keys, outbox fallback', async () => {
+  const store = seededStore();
+  // 1. Omitted body.idempotency_key uses X-Idempotency-Key header and deduplicates on replay
+  const jobNoKey = sampleJob();
+  delete jobNoKey.idempotency_key;
+  const rawNoKey = JSON.stringify(jobNoKey);
+  const first = await svc.handleBridgePublish(store, Buffer.from(rawNoKey), signedHeaders(rawNoKey, 'hdr-only-1'), {}, { secret: SECRET });
+  assert.equal(first.statusCode, 200);
+  assert.equal(first.body.queued, true);
+  const replay = await svc.handleBridgePublish(store, Buffer.from(rawNoKey), signedHeaders(rawNoKey, 'hdr-only-1'), {}, { secret: SECRET });
+  assert.equal(replay.statusCode, 200);
+  assert.equal(replay.body.duplicate, true);
+  assert.equal(replay.body.outbox_id, first.body.outbox_id);
+  assert.equal(JSON.parse(store.getItem('scheduled_posts')).length, 1);
+
+  // 2. Whitespace around body.idempotency_key matches trimmed header
+  const jobSpaced = sampleJob({ idempotency_key: '  hdr-only-1  ' });
+  const rawSpaced = JSON.stringify(jobSpaced);
+  const spacedConflict = await svc.handleBridgePublish(store, Buffer.from(rawSpaced), signedHeaders(rawSpaced, 'hdr-only-1'), {}, { secret: SECRET });
+  assert.equal(spacedConflict.statusCode, 409, 'same normalized key with different raw body -> 409');
+
+  // 3. Mismatched header vs body key returns 400 even if body key already exists in outbox
+  const mismatch = JSON.stringify(sampleJob({ idempotency_key: 'hdr-only-1' }));
+  const mismatchRes = await svc.handleBridgePublish(store, Buffer.from(mismatch), signedHeaders(mismatch, 'brand-new-hdr'), {}, { secret: SECRET });
+  assert.equal(mismatchRes.statusCode, 400);
+  assert.equal(mismatchRes.body.error, 'idempotency_key_mismatch');
+
+  // 4. Prototype property names (toString / constructor) are not falsely treated as duplicates
+  const protoJob = sampleJob({ idempotency_key: 'toString' });
+  const protoRaw = JSON.stringify(protoJob);
+  const protoRes = await svc.handleBridgePublish(store, Buffer.from(protoRaw), signedHeaders(protoRaw, 'toString'), {}, { secret: SECRET });
+  assert.equal(protoRes.statusCode, 200);
+  assert.equal(protoRes.body.queued, true);
+  assert.notEqual(protoRes.body.duplicate, true);
+
+  // 5. Outbox-only fallback (when bridgeKeys was pruned/cleared) still deduplicates and enforces 409 on body change
+  store.removeItem('brandBrainAutomation_bridge_inbound_keys');
+  const outboxReplay = await svc.handleBridgePublish(store, Buffer.from(rawNoKey), signedHeaders(rawNoKey, 'hdr-only-1'), {}, { secret: SECRET });
+  assert.equal(outboxReplay.statusCode, 200);
+  assert.equal(outboxReplay.body.duplicate, true);
+  assert.equal(outboxReplay.body.outbox_id, first.body.outbox_id);
+  assert.deepEqual(outboxReplay.body.post_ids, first.body.post_ids);
+  const outboxDifferent = JSON.stringify({ ...jobNoKey, text: 'Mutated body after key eviction' });
+  const outboxConflict = await svc.handleBridgePublish(store, Buffer.from(outboxDifferent), signedHeaders(outboxDifferent, 'hdr-only-1'), {}, { secret: SECRET });
+  assert.equal(outboxConflict.statusCode, 409);
+  assert.equal(outboxConflict.body.error, 'idempotency_key_reused_with_different_body');
+});
+
+test('Express: bridge idempotency persists across fresh per-request stores with delayed async flush and concurrent replays', async () => {
+  const prevSecret = process.env.SOCIAL_IMPERIALISM_BRIDGE_SECRET;
+  process.env.SOCIAL_IMPERIALISM_BRIDGE_SECRET = SECRET;
+
+  // Simulate PrismaStore: shared backing DB + fresh per-request preloaded cache + delayed async flush
+  const backingDb = new Map();
+  const seed = seededStore();
+  for (const k of ['brandBrainAutomation_brand_brains', 'brandBrainAutomation_content_listeners', 'brandBrainAutomation_automation_recipes']) {
+    const v = seed.getItem(k);
+    if (v != null) backingDb.set(k, v);
+  }
+
+  function createDelayedPerRequestStore() {
+    const cache = new Map(backingDb);
+    const pending = new Map();
+    let timer = null;
+    let flushing = null;
+
+    const store = {
+      getItem(k) { return cache.has(k) ? cache.get(k) : null; },
+      setItem(k, v) {
+        cache.set(k, String(v));
+        pending.set(k, String(v));
+        if (!timer) {
+          timer = setImmediate(() => {
+            timer = null;
+            store.flush().catch(() => {});
+          });
+        }
+      },
+      removeItem(k) {
+        cache.delete(k);
+        pending.set(k, null);
+      },
+      async flush() {
+        if (timer) { clearImmediate(timer); timer = null; }
+        if (flushing) {
+          await flushing;
+          if (!pending.size) return;
+        }
+        if (!pending.size) return;
+        const run = (async () => {
+          while (pending.size) {
+            const batch = new Map(pending);
+            pending.clear();
+            for (const [k, v] of batch) {
+              // Simulate remote Postgres upsert latency (25ms per key)
+              await new Promise((r) => setTimeout(r, 25));
+              if (v === null) backingDb.delete(k);
+              else backingDb.set(k, v);
+            }
+          }
+        })();
+        flushing = run;
+        try { await run; } finally { if (flushing === run) flushing = null; }
+      },
+    };
+    return store;
+  }
+
+  const app = express();
+  app.use(routes.createSignedBridgeRouter({
+    getSignedStore: async () => createDelayedPerRequestStore(),
+    getDeps: async () => ({}),
+  }));
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    // Back-to-back sequential replay (matches live smoke test Check 1 -> Check 2 -> Check 3)
+    const raw = JSON.stringify(sampleJob({ idempotency_key: 'prod-replay-1' }));
+    const hdrs = { ...signedHeaders(raw, 'prod-replay-1'), 'Content-Type': 'application/json' };
+
+    const r1 = await fetch(base + '/api/bridge/publish', { method: 'POST', headers: hdrs, body: raw });
+    const j1 = await r1.json();
+    assert.equal(r1.status, 200, JSON.stringify(j1));
+    assert.equal(j1.queued, true);
+    assert.equal(j1.status, 'draft');
+
+    // Immediate tampered signature check
+    const r2 = await fetch(base + '/api/bridge/publish', {
+      method: 'POST',
+      headers: { ...hdrs, 'X-SI-Signature': 'sha256=' + 'f'.repeat(64) },
+      body: raw,
+    });
+    assert.equal(r2.status, 401);
+
+    // Immediate exact replay with identical raw body & headers
+    const r3 = await fetch(base + '/api/bridge/publish', { method: 'POST', headers: hdrs, body: raw });
+    const j3 = await r3.json();
+    assert.equal(r3.status, 200, JSON.stringify(j3));
+    assert.equal(j3.duplicate, true, 'replay must return duplicate: true across fresh per-request stores');
+    assert.equal(j3.outbox_id, j1.outbox_id);
+    assert.deepEqual(j3.post_ids, j1.post_ids);
+
+    // Backing DB must have exactly 1 scheduled post and 1 outbox row
+    assert.equal(JSON.parse(backingDb.get('scheduled_posts')).length, 1);
+    assert.equal(JSON.parse(backingDb.get('brandBrainAutomation_si_outbox')).length, 1);
+
+    // Concurrent identical requests with the same X-Idempotency-Key must produce exactly 1 draft + 2 duplicates
+    const rawConc = JSON.stringify(sampleJob({ idempotency_key: 'prod-concurrent-1' }));
+    const hdrsConc = { ...signedHeaders(rawConc, 'prod-concurrent-1'), 'Content-Type': 'application/json' };
+    const [c1, c2, c3] = await Promise.all([
+      fetch(base + '/api/bridge/publish', { method: 'POST', headers: hdrsConc, body: rawConc }).then((r) => r.json()),
+      fetch(base + '/api/bridge/publish', { method: 'POST', headers: hdrsConc, body: rawConc }).then((r) => r.json()),
+      fetch(base + '/api/bridge/publish', { method: 'POST', headers: hdrsConc, body: rawConc }).then((r) => r.json()),
+    ]);
+    const results = [c1, c2, c3];
+    const originals = results.filter((x) => !x.duplicate);
+    const dups = results.filter((x) => x.duplicate === true);
+    assert.equal(originals.length, 1, 'exactly 1 concurrent request should create the draft');
+    assert.equal(dups.length, 2, 'the other 2 concurrent requests must return duplicate: true');
+    for (const d of dups) {
+      assert.equal(d.outbox_id, originals[0].outbox_id);
+      assert.deepEqual(d.post_ids, originals[0].post_ids);
+    }
+    assert.equal(JSON.parse(backingDb.get('scheduled_posts')).length, 2);
+    assert.equal(JSON.parse(backingDb.get('brandBrainAutomation_si_outbox')).length, 2);
+  } finally {
+    await new Promise((r) => server.close(r));
+    if (prevSecret === undefined) delete process.env.SOCIAL_IMPERIALISM_BRIDGE_SECRET; else process.env.SOCIAL_IMPERIALISM_BRIDGE_SECRET = prevSecret;
+  }
+});
+
+test('PrismaStore.flush awaits an already in-flight setImmediate flush before resolving', async () => {
+  const { PrismaStore } = require('../packages/core/src/prismaStore');
+  const persisted = [];
+  const store = new PrismaStore({ projectId: 'p1', organizationId: 'o1' });
+  store._persist = async (key, value) => {
+    await new Promise((r) => setTimeout(r, 30));
+    persisted.push([key, value]);
+  };
+  store.setItem('k1', 'v1');
+  store.setItem('k2', 'v2');
+  // Let setImmediate fire so _flushing is in flight when explicit flush() is called
+  await new Promise((r) => setImmediate(r));
+  await store.flush();
+  assert.deepEqual(persisted, [['k1', 'v1'], ['k2', 'v2']]);
+});
+

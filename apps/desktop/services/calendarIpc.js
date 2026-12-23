@@ -321,6 +321,9 @@ function registerCalendarHandlers({
           isVideo: !!sched.isVideo,
           videoPath: sched.videoPath || null,
           title: sched.title || sched.content?.slice(0, 100),
+          facebookPlacement: sched.facebookPlacement || undefined,
+          facebookTarget: sched.facebookTarget || undefined,
+          alsoPostToStory: sched.alsoPostToStory === true ? true : undefined,
           humanLike: false,
         });
         if (result?.success === false) {
@@ -406,9 +409,13 @@ function registerCalendarHandlers({
       mediaUrls: Array.isArray(postData.mediaUrls) ? postData.mediaUrls : undefined,
       brandGroupId: postData.brandGroupId || null,
       brandGroupName: postData.brandGroupName || null,
+      facebookPlacement: postData.facebookPlacement || null,
+      facebookTarget: postData.facebookTarget || null,
+      alsoPostToStory: postData.alsoPostToStory === true ? true : undefined,
       createdAt: new Date().toISOString(),
     };
     if (newPost.mediaUrls === undefined) delete newPost.mediaUrls;
+    if (newPost.alsoPostToStory === undefined) delete newPost.alsoPostToStory;
     const targetAccounts = Array.isArray(postData.targetAccounts) && postData.targetAccounts.length > 0
       ? postData.targetAccounts
       : null;
@@ -536,6 +543,9 @@ function registerCalendarHandlers({
         isVideo: !!sched.isVideo,
         videoPath: sched.videoPath || null,
         title: sched.title || sched.content?.slice(0, 100),
+        facebookPlacement: sched.facebookPlacement || undefined,
+        facebookTarget: sched.facebookTarget || undefined,
+        alsoPostToStory: sched.alsoPostToStory === true ? true : undefined,
       });
       // Keep the post (e.g. a draft under review) when the platform publish failed.
       if (result && result.success === false) {

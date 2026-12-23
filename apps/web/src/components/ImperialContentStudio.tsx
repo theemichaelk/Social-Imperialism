@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { invoke } from '@/lib/api';
+import { FacebookPublishOptions, FacebookPlacement, FacebookTarget, isFacebookPlatformName } from '@/components/FacebookPublishOptions';
 import {
   WORKFLOW_STEPS,
   WorkflowStep,
@@ -53,6 +54,8 @@ export function ImperialContentStudio() {
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [useLibrary, setUseLibrary] = useState(true);
   const [publishAccountId, setPublishAccountId] = useState('');
+  const [facebookPlacement, setFacebookPlacement] = useState<FacebookPlacement>('feed');
+  const [facebookTarget, setFacebookTarget] = useState<FacebookTarget>('page');
   const [defaultMediaUrl, setDefaultMediaUrl] = useState('');
   const [imperialTopic, setImperialTopic] = useState('');
   const [imperialPipeline, setImperialPipeline] = useState<'content' | 'strategy'>('content');
@@ -208,6 +211,7 @@ export function ImperialContentStudio() {
             hasMedia: !!mediaUrl,
             isVideo: !!item.isVideo,
             humanLike: humanizationLevel !== 'off',
+            ...(isFacebookPlatformName(item.platform || acc.platform) ? { facebookPlacement, facebookTarget } : {}),
           });
           if (res?.success === false) throw new Error(res.error || 'Publish failed');
           published += 1;
@@ -215,7 +219,7 @@ export function ImperialContentStudio() {
         setMsg(`Published ${published} post(s) via ${acc.platform}`);
       } else {
         const sched = await invoke<{ message?: string; count?: number }>('schedule-content-batch', {
-          items: approved,
+          items: approved.map((it) => isFacebookPlatformName(it.platform) ? { ...it, facebookPlacement, facebookTarget } : it),
           scheduleConfig: {
             mode: 'daily',
             frequency,
@@ -471,6 +475,17 @@ export function ImperialContentStudio() {
             {approved.length} approved post(s) ready. Auto-schedule across your calendar or publish immediately.
           </p>
           <AccountSelectField value={publishAccountId} onChange={setPublishAccountId} label="Publish via account" />
+          {(isFacebookPlatformName(accounts.find((a) => a.id === publishAccountId)?.platform) || approved.some((it) => isFacebookPlatformName(it.platform))) && (
+            <div style={{ marginTop: 10 }}>
+              <FacebookPublishOptions
+                placement={facebookPlacement}
+                onPlacementChange={setFacebookPlacement}
+                target={facebookTarget}
+                onTargetChange={setFacebookTarget}
+                compact
+              />
+            </div>
+          )}
           <label className="ac-label" style={{ marginTop: 8 }}>Default media URL (optional)</label>
           <input className="input" value={defaultMediaUrl} onChange={(e) => setDefaultMediaUrl(e.target.value)} placeholder="https://… image or video for all posts" />
           <div className="grid grid-2" style={{ marginTop: 12 }}>

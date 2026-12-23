@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { FacebookPublishOptions, FacebookPlacement, FacebookTarget } from '@/components/FacebookPublishOptions';
 
 export type TrendingLinkedAccount = { id: string; platform: string; name?: string; username?: string };
 export type TrendingBrandGroup = { id: string; name: string; accountIds?: string[] };
@@ -43,6 +44,8 @@ export type TrendingFeed = {
     outputMode?: OutputMode;
     videoAspectRatio?: Aspect;
     postTime?: string;
+    facebookPlacement?: FacebookPlacement;
+    facebookTarget?: FacebookTarget;
     targetAccounts?: Array<{ accountId: string | null; platform: string; label?: string }>;
     brandGroupId?: string | null;
     publishImmediately?: boolean;
@@ -209,6 +212,8 @@ export default function TrendingFeedPanel({
   const [outputMode, setOutputMode] = useState<OutputMode>('content_and_video');
   const [videoAspectRatio, setVideoAspectRatio] = useState<Aspect>('9:16');
   const [postTime, setPostTime] = useState('09:00');
+  const [facebookPlacement, setFacebookPlacement] = useState<FacebookPlacement>('feed');
+  const [facebookTarget, setFacebookTarget] = useState<FacebookTarget>('page');
   const [brandGroupId, setBrandGroupId] = useState('');
   const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([]);
 
@@ -331,6 +336,8 @@ export default function TrendingFeedPanel({
           outputMode,
           videoAspectRatio,
           postTime,
+          facebookPlacement,
+          facebookTarget,
           brandGroupId: brandGroupId || null,
           targetAccounts: targetAccountsPayload(),
         },
@@ -736,6 +743,13 @@ export default function TrendingFeedPanel({
                     <input className="input" type="time" value={postTime} onChange={(e) => setPostTime(e.target.value || '09:00')} />
                   </label>
                 </div>
+                <FacebookPublishOptions
+                  placement={facebookPlacement}
+                  onPlacementChange={setFacebookPlacement}
+                  target={facebookTarget}
+                  onTargetChange={setFacebookTarget}
+                  compact
+                />
                 {brandGroups.length > 0 && (
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <span>Target Brand Group (optional)</span>

@@ -17,6 +17,7 @@ const axios = require('axios');
 const xml2js = require('xml2js');
 
 const sheetAuto = require('./sheetLinkAutomation');
+const { normalizeFacebookPlacement, normalizeFacebookTarget } = require('./platforms/facebookStories');
 
 const STORAGE_FEEDS_KEY = 'trendingSheetFeed_feeds';
 const STORAGE_HISTORY_KEY = 'trendingSheetFeed_history';
@@ -1357,6 +1358,8 @@ function normalizeContentConfig(input = {}, existing = {}) {
     postTime: normalizePostTime(pick('postTime', '09:00')),
     targetAccounts: Array.isArray(pick('targetAccounts', [])) ? pick('targetAccounts', []) : [],
     brandGroupId: pick('brandGroupId', null) || null,
+    facebookPlacement: normalizeFacebookPlacement({ facebookPlacement: pick('facebookPlacement', 'feed'), alsoPostToStory: pick('alsoPostToStory', false) }),
+    facebookTarget: normalizeFacebookTarget({ facebookTarget: pick('facebookTarget', 'page') }) || 'page',
     publishImmediately: Boolean(pick('publishImmediately', false)),
     linksPerRun: clampInt(pick('linksPerRun', 3), 1, 50, 3),
     frequency: VALID_FREQUENCIES.has(pick('contentFrequency', 'daily')) ? pick('contentFrequency', 'daily') : 'daily',
@@ -2059,7 +2062,7 @@ async function connectTrendingFeedToContentRule(store, feedId, options = {}, dep
     rule = existing;
   } else if (feed.linkedSheetRuleId && getSheetRule(store, feed.linkedSheetRuleId)) {
     rule = getSheetRule(store, feed.linkedSheetRuleId);
-    if (opts.updateExisting !== false && Object.keys(opts).some((k) => ['outputMode', 'videoAspectRatio', 'postTime', 'targetAccounts', 'brandGroupId', 'publishImmediately', 'linksPerRun'].includes(k))) {
+    if (opts.updateExisting !== false && Object.keys(opts).some((k) => ['outputMode', 'videoAspectRatio', 'postTime', 'targetAccounts', 'brandGroupId', 'publishImmediately', 'linksPerRun', 'facebookPlacement', 'facebookTarget', 'alsoPostToStory'].includes(k))) {
       rule = sheetAuto.saveRule(store, {
         ...rule,
         fileBase64: rule.fileBase64 || undefined,
@@ -2068,6 +2071,8 @@ async function connectTrendingFeedToContentRule(store, feedId, options = {}, dep
         postTime: cfg.postTime,
         targetAccounts: cfg.targetAccounts,
         brandGroupId: cfg.brandGroupId,
+        facebookPlacement: cfg.facebookPlacement || 'feed',
+        facebookTarget: cfg.facebookTarget || 'page',
         publishImmediately: cfg.publishImmediately,
         linksPerRun: cfg.linksPerRun,
       });
