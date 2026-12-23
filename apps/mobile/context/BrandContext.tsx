@@ -20,6 +20,7 @@ type BrandContextType = {
   selectBrand: (id: string) => Promise<void>;
   createBrand: (name: string) => Promise<{ ok: boolean; error?: string; planLimit?: boolean }>;
   platformCount: number;
+  campaignEpoch: number;
 };
 
 const BrandContext = createContext<BrandContextType | null>(null);
@@ -45,6 +46,7 @@ export function BrandProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [planLimit, setPlanLimit] = useState(false);
   const [platformCount, setPlatformCount] = useState(0);
+  const [campaignEpoch, setCampaignEpoch] = useState(0);
 
   const refresh = useCallback(async () => {
     if (!token) {
@@ -116,11 +118,13 @@ export function BrandProvider({ children }: { children: React.ReactNode }) {
       await api.activateProject(id);
       await refreshMe();
       await refresh();
+      setCampaignEpoch((n) => n + 1);
     } catch (e) {
       // Soft-fail: still switch local project header so invoke works
       await api.setProjectId(id);
       const found = brands.find((b) => b.id === id) || null;
       setActiveBrand(found);
+      setCampaignEpoch((n) => n + 1);
       setError((e as Error)?.message || 'Could not switch brand');
     }
   }, [brands, refresh, refreshMe]);
@@ -134,6 +138,7 @@ export function BrandProvider({ children }: { children: React.ReactNode }) {
       await api.activateProject(project.id);
       await refreshMe();
       await refresh();
+      setCampaignEpoch((n) => n + 1);
       return { ok: true };
     } catch (e) {
       const err = e as api.ApiError;
@@ -158,8 +163,9 @@ export function BrandProvider({ children }: { children: React.ReactNode }) {
       selectBrand,
       createBrand,
       platformCount,
+      campaignEpoch,
     }),
-    [brands, activeBrand, loading, error, planLimit, refresh, selectBrand, createBrand, platformCount],
+    [brands, activeBrand, loading, error, planLimit, refresh, selectBrand, createBrand, platformCount, campaignEpoch],
   );
 
   return <BrandContext.Provider value={value}>{children}</BrandContext.Provider>;

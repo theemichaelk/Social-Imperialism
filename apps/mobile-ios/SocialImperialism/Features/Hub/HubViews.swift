@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct MoreHubView: View {
     @ObservedObject var billing: BillingGate
@@ -62,6 +63,7 @@ struct CampaignsView: View {
             }
             ForEach(auth.projects) { project in
                 Button {
+                    SIHaptics.tap()
                     Task { await auth.switchCampaign(project.id) }
                 } label: {
                     HStack {
@@ -122,10 +124,11 @@ struct AccountsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 CampaignBar()
                 SIErrorBanner(message: error) { Task { await load() } }
-                if loading { ProgressView().tint(SITheme.accent) }
+                if loading { SISkeleton(rows: 3) }
                 if !loading && accounts.isEmpty {
                     SIEmptyState(title: "No linked accounts", bodyText: "Save a handle for this campaign or finish OAuth on the web.")
                 }
+                SIStatusPill(label: accounts.isEmpty ? "No connections" : "\(accounts.count) linked", tone: accounts.isEmpty ? SITheme.warn : SITheme.success)
                 ForEach(accounts) { acc in
                     SICard {
                         Text(acc.platform ?? "Social").font(.caption.bold()).foregroundStyle(SITheme.accent)
@@ -144,7 +147,7 @@ struct AccountsView: View {
         }
         .background(SITheme.bg)
         .navigationTitle("Account Hub")
-        .task { await load() }
+        .task(id: AuthStore.shared.projectId) { await load() }
         .refreshable { await load() }
     }
 
@@ -196,7 +199,7 @@ struct CalendarBody: View {
             VStack(alignment: .leading, spacing: 12) {
                 CampaignBar()
                 SIErrorBanner(message: error) { Task { await load() } }
-                if loading { ProgressView().tint(SITheme.accent) }
+                if loading { SISkeleton(rows: 3) }
                 if !loading && posts.isEmpty {
                     SIEmptyState(title: "Nothing scheduled", bodyText: "Schedule a post from Create.")
                 }
@@ -217,7 +220,7 @@ struct CalendarBody: View {
         }
         .background(SITheme.bg)
         .navigationTitle("Calendar")
-        .task { await load() }
+        .task(id: AuthStore.shared.projectId) { await load() }
         .refreshable { await load() }
     }
 
@@ -249,7 +252,79 @@ struct CalendarBody: View {
     }
 }
 
-struct LibraryView: View { JSONListScreen(title: "Library", channel: "get-content-library", arrayKey: "assets") }
+struct LibraryView: View {
+    @State private var assets: [[String: Any]] = []
+    @State private var query = ""
+    @State private var error = ""
+    @State private var loading = true
+    @State private var message = ""
+
+    var filtered: [[String: Any]] {
+        assets.filter { item in
+            let hay = "\(item["title"] ?? "") \(item["body"] ?? "") \(item["content"] ?? "")".lowercased()
+            return query.isEmpty || hay.contains(query.lowercased())
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                CampaignBar()
+                SITextField(placeholder: "Search library…", text: $query)
+                SIErrorBanner(message: error) { Task { await load() } }
+                if loading { SISkeleton(rows: 3) }
+                if !loading && filtered.isEmpty {
+                    SIEmptyState(title: "No matching assets", bodyText: "Save a caption or clear search.")
+                }
+                ForEach(Array(filtered.enumerated()), id: \.offset) { _, asset in
+                    SICard {
+                        HStack {
+                            Text((asset["title"] as? String) ?? (asset["name"] as? String) ?? "Asset")
+                                .foregroundStyle(SITheme.text)
+                            Spacer()
+                            SIStatusPill(label: (asset["type"] as? String) ?? "item")
+                        }
+                        Text((asset["body"] as? String) ?? (asset["content"] as? String) ?? "")
+                            .font(.footnote)
+                            .foregroundStyle(SITheme.muted)
+                            .lineLimit(4)
+                        Button("Copy") {
+                            UIPasteboard.general.string = (asset["body"] as? String) ?? (asset["content"] as? String) ?? ""
+                            message = "Copied"
+                            SIHaptics.success()
+                        }
+                        if let id = asset["id"] as? String {
+                            Button("Delete", role: .destructive) { Task { await remove(id) } }
+                        }
+                    }
+                }
+                if !message.isEmpty { Text(message).font(.footnote).foregroundStyle(SITheme.muted) }
+            }.padding(16)
+        }
+        .background(SITheme.bg)
+        .navigationTitle("Library")
+        .task(id: AuthStore.shared.projectId) { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        loading = true
+        error = ""
+        defer { loading = false }
+        do {
+            let value = try await APIClient.shared.invokeJSON("get-content-library")
+            if let dict = value as? [String: Any], let list = dict["assets"] as? [[String: Any]] { assets = list }
+            else { assets = value as? [[String: Any]] ?? [] }
+        } catch {
+            self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func remove(_ id: String) async {
+        _ = try? await APIClient.shared.invokeRaw("delete-content-asset", args: [["id": id]])
+        await load()
+    }
+}
 struct KeywordsView: View { JSONListScreen(title: "Keywords", channel: "get-keywords") }
 struct AnalyticsView: View {
     var body: some View {

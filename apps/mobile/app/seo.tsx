@@ -6,6 +6,7 @@ import { CampaignBar } from '@/components/CampaignBar';
 import { Btn, Card, EmptyState, ErrorBanner, Field, Loader, Muted, Screen, SectionLabel } from '@/components/ui';
 import { apiFetch, invoke } from '@/lib/api';
 import { theme } from '@/lib/theme';
+import { useBrand } from '@/context/BrandContext';
 
 type SeoTool = { id?: string; name?: string; label?: string; description?: string };
 
@@ -18,6 +19,7 @@ export default function SeoScreen() {
 }
 
 function SeoBody() {
+  const { campaignEpoch, activeBrand } = useBrand();
   const [tools, setTools] = useState<SeoTool[]>([]);
   const [query, setQuery] = useState('');
   const [result, setResult] = useState('');
@@ -36,7 +38,7 @@ function SeoBody() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [campaignEpoch, activeBrand?.id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 

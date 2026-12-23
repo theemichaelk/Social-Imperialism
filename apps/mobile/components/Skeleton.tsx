@@ -13,18 +13,26 @@ export function Skeleton({
   radius?: number;
   style?: ViewStyle;
 }) {
-  const opacity = useRef(new Animated.Value(0.35)).current;
+  const opacity = useRef(new Animated.Value(0.28)).current;
+  const translate = useRef(new Animated.Value(-40)).current;
 
   useEffect(() => {
-    const loop = Animated.loop(
+    const pulse = Animated.loop(
       Animated.sequence([
-        Animated.timing(opacity, { toValue: 0.85, duration: 700, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.35, duration: 700, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.9, duration: 720, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.28, duration: 720, useNativeDriver: true }),
       ]),
     );
-    loop.start();
-    return () => loop.stop();
-  }, [opacity]);
+    const shimmer = Animated.loop(
+      Animated.timing(translate, { toValue: 220, duration: 1400, useNativeDriver: true }),
+    );
+    pulse.start();
+    shimmer.start();
+    return () => {
+      pulse.stop();
+      shimmer.stop();
+    };
+  }, [opacity, translate]);
 
   return (
     <Animated.View
@@ -33,7 +41,9 @@ export function Skeleton({
         { height, width: width as number | `${number}%`, borderRadius: radius, opacity },
         style,
       ]}
-    />
+    >
+      <Animated.View style={[styles.shimmer, { transform: [{ translateX: translate }] }]} />
+    </Animated.View>
   );
 }
 
@@ -53,10 +63,28 @@ export function HomeSkeleton() {
   );
 }
 
+export function ListSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <View style={{ gap: 10, paddingVertical: 8 }}>
+      {Array.from({ length: rows }).map((_, i) => (
+        <Skeleton key={i} height={i === 0 ? 72 : 96} radius={16} />
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   base: {
-    backgroundColor: 'rgba(123, 148, 184, 0.18)',
+    overflow: 'hidden',
+    backgroundColor: 'rgba(123, 148, 184, 0.16)',
     borderWidth: 1,
-    borderColor: 'rgba(0, 212, 255, 0.08)',
+    borderColor: 'rgba(0, 212, 255, 0.1)',
+  },
+  shimmer: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 80,
+    backgroundColor: 'rgba(0, 212, 255, 0.12)',
   },
 });

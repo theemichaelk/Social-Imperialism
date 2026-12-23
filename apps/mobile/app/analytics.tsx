@@ -7,6 +7,7 @@ import { Card, ErrorBanner, Loader, Muted, Screen, SectionLabel } from '@/compon
 import { invoke } from '@/lib/api';
 import { theme } from '@/lib/theme';
 import type { DashboardStats } from '@/lib/types';
+import { useBrand } from '@/context/BrandContext';
 
 export default function AnalyticsScreen() {
   return (
@@ -17,6 +18,7 @@ export default function AnalyticsScreen() {
 }
 
 function AnalyticsBody() {
+  const { campaignEpoch, activeBrand } = useBrand();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [metrics, setMetrics] = useState<Record<string, unknown> | null>(null);
   const [leads, setLeads] = useState<unknown[]>([]);
@@ -40,7 +42,7 @@ function AnalyticsBody() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [campaignEpoch, activeBrand?.id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 

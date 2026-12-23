@@ -7,6 +7,9 @@ import { Btn, Card, EmptyState, ErrorBanner, Field, Loader, Muted, Screen, Secti
 import { invoke, invokeText } from '@/lib/api';
 import { theme } from '@/lib/theme';
 import { useBrand } from '@/context/BrandContext';
+import { Feedback, StatusPill } from '@/components/ui';
+import { haptic } from '@/lib/haptics';
+import { copyText } from '@/lib/clipboard';
 
 type Template = { id: string; label?: string; layout?: string };
 
@@ -19,7 +22,8 @@ export default function DesignScreen() {
 }
 
 function DesignBody() {
-  const { activeBrand } = useBrand();
+  const { activeBrand, campaignEpoch } = useBrand();
+  const [message, setMessage] = useState('');
   const [templates, setTemplates] = useState<Template[]>([]);
   const [selected, setSelected] = useState<string>('');
   const [headline, setHeadline] = useState('');
@@ -43,7 +47,7 @@ function DesignBody() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [campaignEpoch, activeBrand?.id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -57,6 +61,8 @@ function DesignBody() {
         fields: { headline, body, cta },
       });
       setResult(typeof res === 'string' ? res : JSON.stringify(res, null, 2));
+      setMessage('Design render complete.');
+      haptic('success');
     } catch (e) {
       setError((e as Error).message || 'Render failed');
     } finally {
@@ -85,7 +91,7 @@ function DesignBody() {
       <CampaignBar />
       {error ? <ErrorBanner message={error} onRetry={load} /> : null}
       {loading ? <Loader label="Loading templates…" /> : null}
-      <SectionLabel>Templates</SectionLabel>
+      <SectionLabel right={<StatusPill label={`${templates.length} templates`} />}>Templates</SectionLabel>
       {!loading && templates.length === 0 ? (
         <EmptyState title="No templates" body="Design templates load from the campaign design studio API." />
       ) : (
@@ -105,8 +111,10 @@ function DesignBody() {
       {result ? (
         <Card style={{ marginTop: 12 }}>
           <Text style={styles.result}>{result}</Text>
+          <Btn title="Copy result" variant="ghost" onPress={() => copyText(result)} style={{ marginTop: 10 }} />
         </Card>
       ) : null}
+      <Feedback message={message} tone="green" />
     </Screen>
   );
 }

@@ -7,6 +7,8 @@ import { Btn, Card, ErrorBanner, Field, Loader, Muted, Screen, SectionLabel } fr
 import { invoke } from '@/lib/api';
 import { theme } from '@/lib/theme';
 import { useBrand } from '@/context/BrandContext';
+import { Feedback, StatusPill } from '@/components/ui';
+import { haptic } from '@/lib/haptics';
 
 export default function VideoScreen() {
   return (
@@ -17,7 +19,8 @@ export default function VideoScreen() {
 }
 
 function VideoBody() {
-  const { activeBrand } = useBrand();
+  const { activeBrand, campaignEpoch } = useBrand();
+  const [message, setMessage] = useState('');
   const [config, setConfig] = useState<Record<string, unknown> | null>(null);
   const [brief, setBrief] = useState('');
   const [result, setResult] = useState('');
@@ -36,7 +39,7 @@ function VideoBody() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [campaignEpoch, activeBrand?.id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -52,6 +55,8 @@ function VideoBody() {
         quick: true,
       });
       setResult(JSON.stringify(res, null, 2));
+      setMessage('Video pipeline triggered.');
+      haptic('success');
     } catch (e) {
       setError((e as Error).message || 'Pipeline failed');
     } finally {
@@ -66,6 +71,7 @@ function VideoBody() {
       {loading ? <Loader label="Loading video studio…" /> : null}
       {config ? (
         <Card>
+          <StatusPill label="Studio online" tone="green" />
           <Text style={styles.title}>Studio config</Text>
           <Muted>{JSON.stringify(config).slice(0, 220)}</Muted>
         </Card>
@@ -78,6 +84,7 @@ function VideoBody() {
           <Text style={styles.result}>{result}</Text>
         </Card>
       ) : null}
+      <Feedback message={message} tone="green" />
     </Screen>
   );
 }

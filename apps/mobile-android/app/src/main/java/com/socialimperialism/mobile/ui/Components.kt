@@ -1,5 +1,13 @@
 package com.socialimperialism.mobile.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,10 +15,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.view.HapticFeedbackConstants
 import com.socialimperialism.mobile.core.AuthStore
 import com.socialimperialism.mobile.core.SITheme
 
@@ -28,8 +40,12 @@ fun SICard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() ->
 
 @Composable
 fun SIPrimaryButton(title: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val view = LocalView.current
     Button(
-        onClick = onClick,
+        onClick = {
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            onClick()
+        },
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(
@@ -107,5 +123,43 @@ fun CampaignBar(auth: AuthStore, onOpen: () -> Unit) {
     SICard(Modifier.clickable(onClick = onOpen).padding(bottom = 8.dp)) {
         Text("ACTIVE CAMPAIGN", color = SITheme.Accent2, fontSize = 11.sp)
         Text(name, color = SITheme.Text)
+        SIStatusPill(if (projectId != null) "Live scope" else "Choose", SITheme.Success)
     }
+}
+
+@Composable
+fun SIStatusPill(label: String, color: androidx.compose.ui.graphics.Color = SITheme.Accent) {
+    Text(
+        label.uppercase(),
+        color = color,
+        fontSize = 11.sp,
+        modifier = Modifier
+            .background(color.copy(alpha = 0.15f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+fun SISkeleton(rows: Int = 3) {
+    val pulse by rememberInfiniteTransition(label = "skeleton").animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.7f,
+        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+        label = "pulse",
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        repeat(rows) { i ->
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(if (i == 0) 72.dp else 92.dp)
+                    .background(SITheme.Muted.copy(alpha = pulse), RoundedCornerShape(14.dp)),
+            )
+        }
+    }
+}
+
+fun copyToClipboard(context: Context, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("si", text))
 }

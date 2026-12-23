@@ -1,15 +1,18 @@
-/** Social Imperialism mobile design tokens — Command Center v2 */
+/** Social Imperialism mobile design tokens — Command Center v3 */
 export const theme = {
   bg: '#020408',
-  bgElevated: '#060b16',
+  bgElevated: '#07101f',
   panel: '#0a1228',
-  panelSoft: '#0d1630',
+  panelSoft: '#101a36',
+  panelRaised: '#132044',
   panelBorder: 'rgba(0, 212, 255, 0.22)',
   panelBorderStrong: 'rgba(180, 74, 255, 0.45)',
   accent: '#00d4ff',
   accent2: '#b44aff',
   accentGlow: 'rgba(0, 212, 255, 0.15)',
   purpleGlow: 'rgba(180, 74, 255, 0.18)',
+  gradientStart: '#00d4ff',
+  gradientEnd: '#7a5cff',
   text: '#eef6ff',
   textSoft: '#c5d6ef',
   muted: '#7b94b8',
@@ -45,6 +48,14 @@ export const theme = {
     md: 14,
     lg: 18,
     xl: 24,
+  },
+  type: {
+    display: 28,
+    title: 24,
+    section: 17,
+    body: 15,
+    caption: 12,
+    micro: 10,
   },
 } as const;
 

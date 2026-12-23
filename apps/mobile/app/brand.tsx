@@ -4,6 +4,7 @@ import { RequireAuth } from '@/components/RequireAuth';
 import { CampaignBar } from '@/components/CampaignBar';
 import { Btn, ErrorBanner, Field, Loader, Muted, Screen, SectionLabel } from '@/components/ui';
 import { invoke } from '@/lib/api';
+import { useBrand } from '@/context/BrandContext';
 
 type BrandGuidelines = {
   brandName?: string;
@@ -25,6 +26,7 @@ export default function BrandScreen() {
 }
 
 function BrandBody() {
+  const { campaignEpoch, activeBrand } = useBrand();
   const [form, setForm] = useState<BrandGuidelines>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -42,7 +44,7 @@ function BrandBody() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [campaignEpoch, activeBrand?.id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 

@@ -3,22 +3,34 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useBrand } from '@/context/BrandContext';
 import { theme } from '@/lib/theme';
+import { haptic } from '@/lib/haptics';
+import { StatusPill } from '@/components/ui';
 
 export function CampaignBar() {
   const router = useRouter();
-  const { activeBrand, brands, loading } = useBrand();
+  const { activeBrand, brands, loading, platformCount } = useBrand();
   const label = activeBrand?.brandName || activeBrand?.name || (loading ? 'Loading campaign…' : 'Select campaign');
 
   return (
-    <Pressable style={styles.bar} onPress={() => router.push('/campaigns')}>
+    <Pressable
+      style={styles.bar}
+      onPress={() => {
+        haptic('light');
+        router.push('/campaigns');
+      }}
+    >
+      <View style={styles.accent} />
       <View style={styles.icon}>
-        <Ionicons name="flag-outline" size={16} color={theme.accent} />
+        <Ionicons name="flag" size={16} color={theme.bg} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={styles.kicker}>ACTIVE CAMPAIGN</Text>
         <Text style={styles.name} numberOfLines={1}>{label}</Text>
+        <View style={styles.meta}>
+          <StatusPill label={activeBrand ? 'Live scope' : 'Choose'} tone={activeBrand ? 'green' : 'warn'} />
+          <Text style={styles.count}>{platformCount} platforms · {brands.length || 0} brands</Text>
+        </View>
       </View>
-      <Text style={styles.count}>{brands.length || 0}</Text>
       <Ionicons name="chevron-forward" size={16} color={theme.muted} />
     </Pressable>
   );
@@ -29,37 +41,52 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: theme.panel,
+    backgroundColor: theme.panelRaised,
     borderWidth: 1,
-    borderColor: theme.panelBorder,
-    borderRadius: theme.radius.md,
+    borderColor: theme.panelBorderStrong,
+    borderRadius: theme.radius.lg,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
     marginBottom: 14,
+    overflow: 'hidden',
+  },
+  accent: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 4,
+    backgroundColor: theme.accent,
   },
   icon: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: theme.accentGlow,
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: theme.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
   kicker: {
     color: theme.accent2,
-    fontSize: 10,
+    fontSize: theme.type.micro,
     fontWeight: '800',
-    letterSpacing: 1,
+    letterSpacing: 1.1,
   },
   name: {
     color: theme.text,
-    fontWeight: '700',
-    fontSize: 14,
+    fontWeight: '800',
+    fontSize: 16,
     marginTop: 1,
+  },
+  meta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
   },
   count: {
     color: theme.muted,
     fontWeight: '700',
-    fontSize: 12,
+    fontSize: 11,
   },
 });

@@ -6,6 +6,7 @@ import { CampaignBar } from '@/components/CampaignBar';
 import { Btn, Card, EmptyState, ErrorBanner, Field, Loader, Muted, Screen, SectionLabel } from '@/components/ui';
 import { invoke } from '@/lib/api';
 import { theme } from '@/lib/theme';
+import { useBrand } from '@/context/BrandContext';
 
 type Keyword = { id?: string; term?: string; platforms?: string[]; intent?: string };
 
@@ -18,6 +19,7 @@ export default function KeywordsScreen() {
 }
 
 function KeywordsBody() {
+  const { campaignEpoch, activeBrand } = useBrand();
   const [keywords, setKeywords] = useState<Keyword[]>([]);
   const [term, setTerm] = useState('');
   const [loading, setLoading] = useState(true);
@@ -36,7 +38,7 @@ function KeywordsBody() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [campaignEpoch, activeBrand?.id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 

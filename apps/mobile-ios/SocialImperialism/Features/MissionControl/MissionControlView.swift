@@ -11,7 +11,7 @@ struct MissionControlView: View {
                 VStack(spacing: 16) {
                     CampaignBar()
                     if loading {
-                        ProgressView().tint(SITheme.accent).padding(.top, 40)
+                        SISkeleton(rows: 4).padding(.top, 12)
                     } else if !error.isEmpty {
                         SIErrorBanner(message: error) { Task { await load() } }
                     } else if let s = stats {
@@ -42,7 +42,7 @@ struct MissionControlView: View {
             .navigationTitle("Mission Control")
             .refreshable { await load() }
         }
-        .task { await load() }
+        .task(id: AuthStore.shared.projectId) { await load() }
     }
 
     private func load() async {

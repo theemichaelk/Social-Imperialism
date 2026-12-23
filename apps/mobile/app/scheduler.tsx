@@ -1,11 +1,13 @@
 import { useCallback, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { RequireAuth } from '@/components/RequireAuth';
 import { CampaignBar } from '@/components/CampaignBar';
-import { Btn, Card, ErrorBanner, Loader, Muted, Screen, SectionLabel } from '@/components/ui';
+import { Btn, Card, ErrorBanner, Feedback, Loader, Muted, Screen, SectionLabel, StatusPill } from '@/components/ui';
 import { invoke } from '@/lib/api';
+import { haptic } from '@/lib/haptics';
 import { theme } from '@/lib/theme';
+import { useBrand } from '@/context/BrandContext';
 
 export default function SchedulerScreen() {
   return (
@@ -16,6 +18,7 @@ export default function SchedulerScreen() {
 }
 
 function SchedulerBody() {
+  const { campaignEpoch, activeBrand } = useBrand();
   const [settings, setSettings] = useState<Record<string, unknown> | null>(null);
   const [status, setStatus] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,15 +41,17 @@ function SchedulerBody() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [campaignEpoch, activeBrand?.id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   async function processDue() {
     setBusy(true);
     try {
-      const res = await invoke('process-due-scheduled-posts');
-      setMessage(JSON.stringify(res).slice(0, 180));
+      const res = await invoke<Record<string, unknown>>('process-due-scheduled-posts');
+      const processed = res?.processed ?? res?.count ?? res?.success;
+      setMessage(`Due posts processed${processed != null ? `: ${String(processed)}` : '.'}`);
+      haptic('success');
       await load();
     } catch (e) {
       setMessage((e as Error).message || 'Process failed');
@@ -55,24 +60,34 @@ function SchedulerBody() {
     }
   }
 
+  const running = Boolean(status?.running || status?.enabled || settings?.enabled);
+
   return (
     <Screen title="Scheduler" subtitle="Background runs and due posts" refreshing={loading} onRefresh={load}>
       <CampaignBar />
       {error ? <ErrorBanner message={error} onRetry={load} /> : null}
       {loading ? <Loader label="Loading scheduler…" /> : null}
-      <SectionLabel>Background run</SectionLabel>
+      <SectionLabel right={<StatusPill label={running ? 'Running' : 'Idle'} tone={running ? 'green' : 'warn'} />}>
+        Background run
+      </SectionLabel>
       <Card>
         <Text style={styles.title}>Settings</Text>
-        <Muted>{settings ? JSON.stringify(settings).slice(0, 240) : 'No settings returned'}</Muted>
+        <Muted>{summarize(settings)}</Muted>
       </Card>
       <Card>
         <Text style={styles.title}>Status</Text>
-        <Muted>{status ? JSON.stringify(status).slice(0, 240) : 'No status returned'}</Muted>
+        <Muted>{summarize(status)}</Muted>
       </Card>
       <Btn title={busy ? 'Working…' : 'Process due posts'} onPress={processDue} disabled={busy} />
-      {message ? <Muted style={{ marginTop: 10 }}>{message}</Muted> : null}
+      <Feedback message={message} />
     </Screen>
   );
+}
+
+function summarize(value: Record<string, unknown> | null) {
+  if (!value) return 'No data returned';
+  const keys = Object.keys(value).slice(0, 6);
+  return keys.map((k) => `${k}: ${String(value[k])}`).join(' · ') || 'Empty';
 }
 
 const styles = StyleSheet.create({

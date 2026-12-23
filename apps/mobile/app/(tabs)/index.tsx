@@ -18,9 +18,11 @@ import { ReplySheet } from '@/components/ReplySheet';
 import { HomeSkeleton } from '@/components/Skeleton';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { Card, EmptyState, ErrorBanner, Screen, SectionLabel } from '@/components/ui';
+import { useBrand } from '@/context/BrandContext';
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { campaignEpoch, activeBrand } = useBrand();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [feed, setFeed] = useState<FeedPost[]>([]);
   const [drafts, setDrafts] = useState<AiReply[]>([]);
@@ -106,7 +108,7 @@ export default function HomeScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [campaignEpoch, activeBrand?.id]);
 
   useFocusEffect(
     useCallback(() => {

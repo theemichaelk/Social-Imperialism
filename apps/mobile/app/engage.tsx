@@ -7,6 +7,7 @@ import { Btn, Card, EmptyState, ErrorBanner, Loader, Muted, Screen, SectionLabel
 import { invoke } from '@/lib/api';
 import { clip } from '@/lib/format';
 import { theme } from '@/lib/theme';
+import { useBrand } from '@/context/BrandContext';
 
 type QueueItem = { id?: string; platform?: string; content?: string; action?: string; status?: string };
 
@@ -19,6 +20,7 @@ export default function EngageScreen() {
 }
 
 function EngageBody() {
+  const { campaignEpoch, activeBrand } = useBrand();
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -36,7 +38,7 @@ function EngageBody() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [campaignEpoch, activeBrand?.id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 

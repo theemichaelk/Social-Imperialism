@@ -10,6 +10,7 @@ import { ReplySheet } from '@/components/ReplySheet';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { EmptyState, ErrorBanner, Loader, Screen, SectionLabel } from '@/components/ui';
 import { CampaignBar } from '@/components/CampaignBar';
+import { useBrand } from '@/context/BrandContext';
 
 const FILTERS = ['All', 'X', 'LinkedIn', 'Reddit', 'Facebook', 'Instagram'] as const;
 
@@ -23,6 +24,7 @@ export default function BrowseScreen() {
   const [replyPost, setReplyPost] = useState<FeedPost | null>(null);
   const [offline, setOffline] = useState(false);
   const [fromCache, setFromCache] = useState(false);
+  const { campaignEpoch, activeBrand } = useBrand();
 
   const load = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -54,7 +56,7 @@ export default function BrowseScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [filter]);
+  }, [filter, campaignEpoch, activeBrand?.id]);
 
   useFocusEffect(
     useCallback(() => {

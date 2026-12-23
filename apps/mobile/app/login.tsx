@@ -59,9 +59,10 @@ export default function LoginScreen() {
         <View style={styles.hero}>
           <View style={styles.glow} />
           <LogoMark size={64} />
+          <Text style={styles.kicker}>COMMAND CENTER</Text>
           <Text style={styles.title}>Social Imperialism</Text>
           <Text style={styles.sub}>
-            Mobile Command Center — sign in with your subscription email.
+            Sign in with your subscription email to run campaign-scoped mobile ops.
           </Text>
         </View>
 
@@ -100,11 +101,18 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(180, 74, 255, 0.12)',
     top: -20,
   },
+  kicker: {
+    color: theme.accent2,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+    marginTop: 16,
+  },
   title: {
-    color: theme.accent,
+    color: theme.text,
     fontSize: 28,
     fontWeight: '900',
-    marginTop: 14,
+    marginTop: 6,
   },
   sub: {
     color: theme.muted,

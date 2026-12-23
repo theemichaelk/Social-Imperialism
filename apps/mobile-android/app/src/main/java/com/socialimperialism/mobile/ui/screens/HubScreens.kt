@@ -10,6 +10,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.socialimperialism.mobile.ui.SISkeleton
+import com.socialimperialism.mobile.ui.SIStatusPill
+import com.socialimperialism.mobile.ui.copyToClipboard
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -150,12 +154,131 @@ fun AccountsScreen(auth: AuthStore, api: ApiClient) {
 
 @Composable
 fun CalendarScreen(auth: AuthStore, api: ApiClient) {
-    JsonChannelScreen(auth, api, "Calendar", "get-scheduled-posts")
+    var posts by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var error by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    val projectId = auth.projectId.collectAsState().value
+    fun load() {
+        scope.launch {
+            loading = true
+            try {
+                val data = api.invokeJSON("get-scheduled-posts")
+                val arr = data as? JSONArray ?: JSONArray()
+                posts = (0 until arr.length()).map { arr.getJSONObject(it) }
+                    .sortedBy { it.optString("timestamp").ifBlank { it.optString("scheduleTime") } }
+                error = ""
+            } catch (e: Exception) { error = e.message ?: "Load failed" }
+            loading = false
+        }
+    }
+    LaunchedEffect(projectId) { load() }
+    SIScreenBg {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Calendar", color = SITheme.Text, fontWeight = FontWeight.Bold)
+            CampaignBar(auth) {}
+            TextButton(onClick = { load() }) { Text("Refresh", color = SITheme.Accent) }
+            SIErrorBanner(error) { load() }
+            if (loading) SISkeleton(3)
+            if (!loading && posts.isEmpty()) SIEmptyState("Nothing scheduled", "Schedule a post from Create.")
+            posts.forEach { post ->
+                SICard {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(post.optString("platform", "Social"), color = SITheme.Accent, fontSize = 12.sp)
+                        SIStatusPill(post.optString("status", "scheduled"))
+                    }
+                    Text(post.optString("content"), color = SITheme.Text, fontSize = 13.sp)
+                    Text(post.optString("timestamp").ifBlank { post.optString("scheduleTime") }, color = SITheme.Muted, fontSize = 12.sp)
+                    val id = post.optString("id")
+                    if (id.isNotBlank()) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                runCatching { api.invokeRaw("publish-scheduled-post-now", listOf(id)) }
+                                message = "Published"
+                                load()
+                            }
+                        }) { Text("Publish now", color = SITheme.Accent) }
+                        TextButton(onClick = {
+                            scope.launch {
+                                runCatching { api.invokeRaw("delete-scheduled-post", listOf(id)) }
+                                message = "Removed"
+                                load()
+                            }
+                        }) { Text("Remove", color = SITheme.Danger) }
+                    }
+                }
+            }
+            if (message.isNotBlank()) Text(message, color = SITheme.Muted, fontSize = 12.sp)
+        }
+    }
 }
 
 @Composable
 fun LibraryScreen(auth: AuthStore, api: ApiClient) {
-    JsonChannelScreen(auth, api, "Library", "get-content-library")
+    var assets by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var query by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val projectId = auth.projectId.collectAsState().value
+    fun load() {
+        scope.launch {
+            loading = true
+            try {
+                val data = api.invokeJSON("get-content-library")
+                val arr = when (data) {
+                    is JSONObject -> data.optJSONArray("assets") ?: JSONArray()
+                    is JSONArray -> data
+                    else -> JSONArray()
+                }
+                assets = (0 until arr.length()).map { arr.getJSONObject(it) }
+                error = ""
+            } catch (e: Exception) { error = e.message ?: "Load failed" }
+            loading = false
+        }
+    }
+    LaunchedEffect(projectId) { load() }
+    val filtered = assets.filter {
+        val hay = "${it.optString("title")} ${it.optString("body")} ${it.optString("content")}".lowercase()
+        query.isBlank() || hay.contains(query.lowercase())
+    }
+    SIScreenBg {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Library", color = SITheme.Text, fontWeight = FontWeight.Bold)
+            CampaignBar(auth) {}
+            SITextField(query, { query = it }, "Search library…")
+            TextButton(onClick = { load() }) { Text("Refresh", color = SITheme.Accent) }
+            SIErrorBanner(error) { load() }
+            if (loading) SISkeleton(3)
+            if (!loading && filtered.isEmpty()) SIEmptyState("No matching assets", "Save a caption or clear search.")
+            filtered.forEach { asset ->
+                SICard {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(asset.optString("title").ifBlank { asset.optString("name", "Asset") }, color = SITheme.Text)
+                        SIStatusPill(asset.optString("type", "item"))
+                    }
+                    Text(asset.optString("body").ifBlank { asset.optString("content") }, color = SITheme.Muted, fontSize = 12.sp)
+                    TextButton(onClick = {
+                        copyToClipboard(context, asset.optString("body").ifBlank { asset.optString("content") })
+                        message = "Copied"
+                    }) { Text("Copy", color = SITheme.Accent) }
+                    val id = asset.optString("id")
+                    if (id.isNotBlank()) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                runCatching { api.invokeRaw("delete-content-asset", listOf(mapOf("id" to id))) }
+                                load()
+                            }
+                        }) { Text("Delete", color = SITheme.Danger) }
+                    }
+                }
+            }
+            if (message.isNotBlank()) Text(message, color = SITheme.Muted, fontSize = 12.sp)
+        }
+    }
 }
 
 @Composable

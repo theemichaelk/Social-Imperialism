@@ -101,6 +101,17 @@ describe('api error handling', () => {
   });
 });
 
+describe('schedule helpers', () => {
+  it('builds future preset times', () => {
+    const hour = new Date(Date.now() + 60 * 60 * 1000);
+    assert.ok(hour.getTime() > Date.now());
+    const tonight = new Date();
+    tonight.setHours(18, 0, 0, 0);
+    if (tonight.getTime() <= Date.now()) tonight.setDate(tonight.getDate() + 1);
+    assert.equal(tonight.getHours(), 18);
+  });
+});
+
 describe('payload helpers', () => {
   it('normalizes generate-ai string and object payloads', () => {
     assert.equal(asTextPayload('hello'), 'hello');

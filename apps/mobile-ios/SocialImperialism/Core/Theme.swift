@@ -1,4 +1,11 @@
 import SwiftUI
+import UIKit
+
+enum SIHaptics {
+    static func tap() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+    static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+}
 
 enum SITheme {
     static let bg = Color(red: 2/255, green: 4/255, blue: 8/255)
@@ -36,7 +43,10 @@ struct SIPrimaryButton: View {
     var disabled = false
 
     var body: some View {
-        Button(action: action) {
+        Button(action: {
+            SIHaptics.tap()
+            action()
+        }) {
             Text(title)
                 .fontWeight(.semibold)
                 .frame(maxWidth: .infinity)
@@ -108,6 +118,37 @@ struct SIEmptyState: View {
     }
 }
 
+struct SIStatusPill: View {
+    let label: String
+    var tone: Color = SITheme.accent
+    var body: some View {
+        Text(label.uppercased())
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(tone)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(tone.opacity(0.15))
+            .clipShape(Capsule())
+    }
+}
+
+struct SISkeleton: View {
+    @State private var pulse = false
+    var rows = 3
+    var body: some View {
+        VStack(spacing: 10) {
+            ForEach(0..<rows, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(SITheme.muted.opacity(pulse ? 0.28 : 0.12))
+                    .frame(height: i == 0 ? 72 : 92)
+            }
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { pulse = true }
+        }
+    }
+}
+
 struct CampaignBar: View {
     @ObservedObject private var auth = AuthStore.shared
 
@@ -124,8 +165,11 @@ struct CampaignBar: View {
                 Image(systemName: "chevron.right").foregroundStyle(SITheme.muted)
             }
             .padding(12)
-            .background(SITheme.panel)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .background(
+                LinearGradient(colors: [SITheme.panel, SITheme.bgElevated], startPoint: .topLeading, endPoint: .bottomTrailing)
+            )
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(SITheme.accent2.opacity(0.45), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
         }
     }
 

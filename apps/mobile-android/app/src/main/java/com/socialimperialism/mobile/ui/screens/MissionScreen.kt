@@ -20,6 +20,7 @@ import com.socialimperialism.mobile.ui.CampaignBar
 import com.socialimperialism.mobile.ui.SICard
 import com.socialimperialism.mobile.ui.SIErrorBanner
 import com.socialimperialism.mobile.ui.SIScreenBg
+import com.socialimperialism.mobile.ui.SISkeleton
 import kotlinx.coroutines.launch
 
 @Composable
@@ -49,9 +50,7 @@ fun MissionScreen(api: ApiClient, auth: AuthStore, onCampaign: () -> Unit = {}) 
             Text("Mission Control", color = SITheme.Text, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
             CampaignBar(auth, onCampaign)
             when {
-                loading -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = SITheme.Accent)
-                }
+                loading -> SISkeleton(4)
                 error.isNotBlank() -> SIErrorBanner(error) { load() }
                 stats != null -> {
                     val s = stats!!
