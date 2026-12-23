@@ -12,9 +12,39 @@ android {
         applicationId = "com.socialimperialism.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 23
+        versionName = "2.3.0"
         buildConfigField("String", "API_BASE", "\"https://api.socialimperialism.com\"")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        create("release") {
+            val store = System.getenv("SI_ANDROID_KEYSTORE")
+            if (!store.isNullOrBlank()) {
+                storeFile = file(store)
+                storePassword = System.getenv("SI_ANDROID_KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("SI_ANDROID_KEY_ALIAS") ?: "socialimperialism"
+                keyPassword = System.getenv("SI_ANDROID_KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            buildConfigField("String", "API_BASE", "\"https://api.socialimperialism.com\"")
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (!System.getenv("SI_ANDROID_KEYSTORE").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     buildFeatures {
@@ -47,4 +77,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.browser:browser:1.8.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }

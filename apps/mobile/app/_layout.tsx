@@ -45,6 +45,20 @@ export default function RootLayout() {
               <Stack.Screen name="index" />
               <Stack.Screen name="login" />
               <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="campaigns" options={{ headerShown: true, title: 'Campaigns' }} />
+              <Stack.Screen name="accounts" options={{ headerShown: true, title: 'Account Hub' }} />
+              <Stack.Screen name="calendar" options={{ headerShown: true, title: 'Calendar' }} />
+              <Stack.Screen name="library" options={{ headerShown: true, title: 'Library' }} />
+              <Stack.Screen name="vault" options={{ headerShown: true, title: 'Prompt Vault' }} />
+              <Stack.Screen name="brand" options={{ headerShown: true, title: 'Brand Brain' }} />
+              <Stack.Screen name="keywords" options={{ headerShown: true, title: 'Keywords' }} />
+              <Stack.Screen name="seo" options={{ headerShown: true, title: 'SEO Tools' }} />
+              <Stack.Screen name="design" options={{ headerShown: true, title: 'Design Studio' }} />
+              <Stack.Screen name="video" options={{ headerShown: true, title: 'Video Studio' }} />
+              <Stack.Screen name="settings" options={{ headerShown: true, title: 'Settings' }} />
+              <Stack.Screen name="scheduler" options={{ headerShown: true, title: 'Scheduler' }} />
+              <Stack.Screen name="analytics" options={{ headerShown: true, title: 'Analytics' }} />
+              <Stack.Screen name="engage" options={{ headerShown: true, title: 'Engagement' }} />
             </Stack>
           </ThemeProvider>
         </PushProvider>

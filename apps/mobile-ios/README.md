@@ -9,13 +9,10 @@ Native iOS client for the Social Imperialism SaaS API.
 
 ## Open in Xcode
 
-1. In Xcode: **File → New → Project → App** (or open if you already created `SocialImperialism.xcodeproj`).
-2. Add all files under `SocialImperialism/` to the app target.
-3. Set **Bundle Identifier** to `com.socialimperialism.mobile`.
-4. Copy `Info.plist` URL scheme (`socialimperialism://`) for Stripe return deep links.
-5. Build and run on simulator or device.
-
-Alternatively, drag the `SocialImperialism` folder into a new SwiftUI App project and replace the generated `App` file with `SocialImperialismApp.swift`.
+1. Open `apps/mobile-ios/SocialImperialism.xcodeproj`.
+2. Select a development team for signing.
+3. Confirm bundle identifier `com.socialimperialism.mobile`.
+4. Build and run on simulator or device. iPad layouts use the same campaign-scoped screens.
 
 ## API
 
@@ -29,18 +26,28 @@ SI_API_URL=http://localhost:4000
 
 Set in Xcode scheme → Run → Arguments → Environment Variables.
 
-## MVP tabs
+Every authenticated request sends `Authorization: Bearer` and `x-project-id` for the active campaign (`si_project_id` / `siActiveCampaignId`). Logical `camp_` ids are ignored.
 
-| Tab | Channels |
-|-----|----------|
-| Mission Control | `get-dashboard-stats` |
-| Create | `get-linked-accounts`, `generate-ai`, `publish-post`, `schedule-post` |
-| Vault | `search-prompt-vault`, `load-prompt-vault-item` |
-| Engage | `get-engagement-queue`, `retry-engagement-queue` |
-| Settings | `get-billing-plan`, `create-subscription-checkout` |
+## Tabs
+
+| Tab | What it does |
+|-----|----------------|
+| Home | Campaign switcher + `get-dashboard-stats` |
+| Create | Linked accounts, `generate-ai`, `publish-post`, `schedule-post` |
+| Calendar | `get-scheduled-posts`, publish now, delete |
+| More | Account Hub, Library, Prompt Vault, Design/Video Studio, Brand Brain, Keywords, Engage, SEO, Analytics, Scheduler, Settings |
+
+Open registration is disabled on the API. New users subscribe and set a password on the web, then sign in here.
 
 ## Billing
 
 Premium features gate when `billing.status !== "active"`. Checkout opens in `SFSafariViewController`.
 
-Deep link returns: `socialimperialism://billing/success` (configure in Stripe success URL).
+Deep link returns: `socialimperialism://billing/success`.
+
+## Store submission (macOS)
+
+1. Set the Apple team and distribution certificate in Xcode.
+2. Archive a Release build.
+3. Upload to App Store Connect and complete privacy nutrition labels using `PrivacyInfo.xcprivacy`.
+4. Provide a 1024×1024 icon (already in the asset catalog) and screenshots for iPhone and iPad.

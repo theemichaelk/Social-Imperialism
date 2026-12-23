@@ -7,19 +7,16 @@ struct MainTabView: View {
     var body: some View {
         TabView {
             MissionControlView()
-                .tabItem { Label("Mission", systemImage: "gauge.with.dots.needle.67percent") }
+                .tabItem { Label("Home", systemImage: "house") }
 
             CreateView(billing: billing)
                 .tabItem { Label("Create", systemImage: "square.and.pencil") }
 
-            VaultView(billing: billing)
-                .tabItem { Label("Vault", systemImage: "lock.doc") }
+            CalendarNativeView()
+                .tabItem { Label("Calendar", systemImage: "calendar") }
 
-            EngageView(billing: billing)
-                .tabItem { Label("Engage", systemImage: "bubble.left.and.bubble.right") }
-
-            SettingsView(billing: billing)
-                .tabItem { Label("Settings", systemImage: "gearshape") }
+            MoreHubView(billing: billing)
+                .tabItem { Label("More", systemImage: "square.grid.2x2") }
         }
         .tint(SITheme.accent)
         .onReceive(NotificationCenter.default.publisher(for: .siOpenCheckout)) { note in

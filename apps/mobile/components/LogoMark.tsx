@@ -27,11 +27,14 @@ export function AppHeader({ live = true }: { live?: boolean }) {
 
 const styles = StyleSheet.create({
   wrap: {
-    backgroundColor: 'rgba(180, 74, 255, 0.2)',
+    backgroundColor: 'rgba(0, 212, 255, 0.16)',
     borderWidth: 1,
-    borderColor: 'rgba(180, 74, 255, 0.55)',
+    borderColor: 'rgba(180, 74, 255, 0.7)',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#00d4ff',
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
   },
   si: {
     color: theme.accent2,

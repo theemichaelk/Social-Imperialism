@@ -11,4 +11,7 @@ object SITheme {
     val Muted = Color(0xFF7B94B8)
     val Success = Color(0xFF00FF9D)
     val Warn = Color(0xFFFFB020)
+    val Danger = Color(0xFFFF5C7A)
+    val PanelRaised = Color(0xFF132044)
+    val BgElevated = Color(0xFF07101F)
 }

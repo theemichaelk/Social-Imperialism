@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.socialimperialism.mobile.ui.copyToClipboard
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,6 +34,7 @@ fun VaultScreen(api: ApiClient, billing: BillingGate) {
     var loaded by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     fun search() {
         scope.launch {
@@ -49,6 +53,7 @@ fun VaultScreen(api: ApiClient, billing: BillingGate) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
             Text("Prompt Vault", color = SITheme.Text, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
             SITextField(query, { query = it; search() }, "Search prompts…")
+            TextButton(onClick = { search() }) { Text("Refresh", color = SITheme.Accent) }
             Spacer(Modifier.height(8.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 items(prompts) { p ->
@@ -70,6 +75,10 @@ fun VaultScreen(api: ApiClient, billing: BillingGate) {
             }
             if (loaded.isNotBlank()) {
                 SICard { Text(loaded, color = SITheme.Text, fontSize = 12.sp) }
+                TextButton(onClick = {
+                    copyToClipboard(context, loaded)
+                    status = "Copied"
+                }) { Text("Copy prompt", color = SITheme.Accent) }
             }
             if (status.isNotBlank()) Text(status, color = SITheme.Muted, fontSize = 12.sp)
         }

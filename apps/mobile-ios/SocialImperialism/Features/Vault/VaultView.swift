@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct VaultView: View {
     @ObservedObject var billing: BillingGate
@@ -41,6 +42,11 @@ struct VaultView: View {
                                 Text(loadedText)
                                     .font(.footnote)
                                     .foregroundStyle(SITheme.text)
+                                Button("Copy prompt") {
+                                    UIPasteboard.general.string = loadedText
+                                    status = "Copied"
+                                    SIHaptics.success()
+                                }
                             }
                             .padding(.horizontal, 16)
                         }
@@ -58,7 +64,8 @@ struct VaultView: View {
                     Button("Refresh") { Task { await search() } }
                 }
             }
-            .task { await search() }
+            .task(id: AuthStore.shared.projectId) { await search() }
+            .refreshable { await search() }
         }
     }
 

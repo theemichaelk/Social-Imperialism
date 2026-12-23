@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.socialimperialism.mobile.core.ApiClient
 import com.socialimperialism.mobile.core.AuthStore
 import com.socialimperialism.mobile.core.BillingGate
 import com.socialimperialism.mobile.core.SITheme
@@ -13,7 +14,7 @@ import com.socialimperialism.mobile.ui.SIScreenBg
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(auth: AuthStore, billing: BillingGate) {
+fun SettingsScreen(auth: AuthStore, api: ApiClient, billing: BillingGate) {
     val plan by billing.plan.collectAsState()
     val projectId by auth.projectId.collectAsState()
     var showPaywall by remember { mutableStateOf(false) }
@@ -42,8 +43,8 @@ fun SettingsScreen(auth: AuthStore, billing: BillingGate) {
             OutlinedButton(onClick = { showPaywall = true }) { Text("Manage subscription") }
             Spacer(Modifier.height(8.dp))
             Text("Account", color = SITheme.Accent, fontWeight = FontWeight.SemiBold)
-            projectId?.let { Text("Project: $it", color = SITheme.Muted) }
-            TextButton(onClick = { auth.clearSession() }) {
+            projectId?.let { Text("Campaign: $it", color = SITheme.Muted) }
+            TextButton(onClick = { scope.launch { auth.signOut(api) } }) {
                 Text("Sign out", color = SITheme.Warn)
             }
         }
