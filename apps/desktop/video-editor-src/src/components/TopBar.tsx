@@ -1,15 +1,15 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Camera,
   Download,
   FileCode2,
   FilePlus2,
   FolderOpen,
+  HelpCircle,
   Layers,
   Redo2,
   Save,
   Undo2,
-  Video,
 } from 'lucide-react';
 import { importTscproj } from '../engine/tscprojImporter';
 import { useEditorStore } from '../store/editorStore';
@@ -36,6 +36,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onExportFramePng }) => {
 
   const tscInputRef = useRef<HTMLInputElement>(null);
   const projInputRef = useRef<HTMLInputElement>(null);
+  const [showShortcuts, setShowShortcuts] = useState(false);
 
   const handleSave = async () => {
     const json = JSON.stringify(project, null, 2);
@@ -186,7 +187,44 @@ export const TopBar: React.FC<TopBarProps> = ({ onExportFramePng }) => {
       </div>
 
       {/* Export Controls */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 relative">
+        <button
+          onClick={() => setShowShortcuts((v) => !v)}
+          className={`p-1.5 rounded border text-xs ${
+            showShortcuts
+              ? 'bg-sky-500/20 border-sky-400/60 text-sky-300'
+              : 'border-transparent hover:bg-[#132648] text-gray-400 hover:text-gray-200'
+          }`}
+          title="Keyboard Shortcuts"
+        >
+          <HelpCircle className="w-4 h-4" />
+        </button>
+        {showShortcuts && (
+          <div className="absolute right-0 top-10 z-50 w-72 rounded-xl border border-[#233a66] bg-[#0a1530] p-3 shadow-2xl text-[11px] space-y-1.5">
+            <div className="font-semibold text-sky-300 flex items-center justify-between pb-1 border-b border-[#1b2d52]">
+              <span>Editing Shortcuts</span>
+              <button onClick={() => setShowShortcuts(false)} className="text-gray-400 hover:text-white">✕</button>
+            </div>
+            {[
+              ['Space', 'Play / Pause'],
+              ['S', 'Split clip at playhead'],
+              ['B', 'Toggle Razor split tool'],
+              ['Del / Shift+Del', 'Delete / Ripple delete'],
+              ['Ctrl + Z / Y', 'Undo / Redo'],
+              ['Ctrl + D', 'Duplicate selected clip'],
+              ['J / K / L', 'Slower / Stop / Faster'],
+              [', / .', 'Step back / forward 1 frame'],
+              ['Home / End', 'Jump to start / end'],
+              ['Double-click text', 'Edit text right on screen'],
+              ['Drag corners / gold dot', 'Resize & rotate on screen'],
+            ].map(([k, desc]) => (
+              <div key={k} className="flex items-center justify-between gap-2 text-gray-300">
+                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#050a14] border border-[#20365f] text-amber-300">{k}</span>
+                <span className="text-right text-gray-400">{desc}</span>
+              </div>
+            ))}
+          </div>
+        )}
         <button
           onClick={onExportFramePng}
           className="px-2.5 py-1.5 rounded bg-[#10203f] hover:bg-[#1d3158] border border-[#27406e] text-xs text-gray-200 flex items-center gap-1.5"

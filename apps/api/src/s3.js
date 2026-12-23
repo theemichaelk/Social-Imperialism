@@ -36,40 +36,43 @@ function getS3Config() {
   const provider = resolveStorageProvider();
   if (provider === 'none' || provider === 'r2') return null;
 
-  const endpoint = (
-    process.env.AWS_S3_ENDPOINT
-    || process.env.FLOCI_ENDPOINT
-    || (provider === 'floci' ? 'http://127.0.0.1:4566' : '')
-  ).replace(/\/$/, '');
+  const rawAwsEndpoint = String(process.env.AWS_S3_ENDPOINT || '').trim().replace(/\/$/, '');
+  const rawFlociEndpoint = String(process.env.FLOCI_ENDPOINT || '').trim().replace(/\/$/, '');
 
-  const isFloci = provider === 'floci' || isLocalEmulatorEndpoint(endpoint);
-  const bucket = process.env.AWS_S3_BUCKET_NAME
-    || (isFloci ? (process.env.FLOCI_S3_BUCKET || 'social-imperialism') : '');
-  const accessKeyId = process.env.AWS_S3_ACCESS_KEY_ID
-    || process.env.AWS_ACCESS_KEY_ID
-    || (isFloci ? 'test' : '');
-  const secretAccessKey = process.env.AWS_S3_SECRET_ACCESS_KEY
-    || process.env.AWS_SECRET_ACCESS_KEY
-    || (isFloci ? 'test' : '');
+  // Explicit STORAGE_PROVIDER=s3 must NEVER be hijacked by local Floci emulator variables
+  const isFloci = provider === 'floci'
+    || (provider !== 's3' && (isLocalEmulatorEndpoint(rawAwsEndpoint) || isLocalEmulatorEndpoint(rawFlociEndpoint)));
+
+  const endpoint = isFloci
+    ? (rawFlociEndpoint || (isLocalEmulatorEndpoint(rawAwsEndpoint) ? rawAwsEndpoint : '') || 'http://127.0.0.1:4566')
+    : (rawAwsEndpoint && !isLocalEmulatorEndpoint(rawAwsEndpoint) ? rawAwsEndpoint : '');
+
+  const bucket = isFloci
+    ? (process.env.FLOCI_S3_BUCKET || process.env.AWS_S3_BUCKET_NAME || 'social-imperialism-data-072320589330')
+    : (process.env.AWS_S3_BUCKET_NAME || '');
+
+  // Never send real AWS IAM keys to local Floci emulator
+  const accessKeyId = isFloci
+    ? (process.env.FLOCI_ACCESS_KEY_ID || 'test')
+    : (process.env.AWS_S3_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID || '');
+  const secretAccessKey = isFloci
+    ? (process.env.FLOCI_SECRET_ACCESS_KEY || 'test')
+    : (process.env.AWS_S3_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY || '');
+
   const region = process.env.AWS_S3_REGION || process.env.AWS_DEFAULT_REGION || process.env.FLOCI_DEFAULT_REGION || 'us-east-1';
-  const prefix = (process.env.AWS_S3_UPLOAD_PREFIX || process.env.FLOCI_S3_PREFIX || 'social-imperialism/uploads')
+  const prefix = (process.env.AWS_S3_UPLOAD_PREFIX || process.env.FLOCI_S3_PREFIX || 'uploads')
     .replace(/^\/|\/$/g, '');
 
   if (!bucket) return null;
 
-  let publicBaseUrl = process.env.AWS_S3_PUBLIC_BASE_URL || process.env.FLOCI_PUBLIC_BASE_URL || '';
-  if (!publicBaseUrl) {
-    if (isFloci && endpoint) {
-      // Path-style public URLs against the emulator
-      publicBaseUrl = `${endpoint}/${bucket}`;
-    } else {
-      publicBaseUrl = `https://${bucket}.s3.${region}.amazonaws.com`;
-    }
-  }
+  const rawPublicAws = String(process.env.AWS_S3_PUBLIC_BASE_URL || '').trim();
+  const rawPublicFloci = String(process.env.FLOCI_PUBLIC_BASE_URL || '').trim();
+  let publicBaseUrl = isFloci
+    ? (rawPublicFloci || (isLocalEmulatorEndpoint(rawPublicAws) ? rawPublicAws : '') || `${endpoint}/${bucket}`)
+    : (rawPublicAws && !isLocalEmulatorEndpoint(rawPublicAws) ? rawPublicAws : `https://${bucket}.s3.${region}.amazonaws.com`);
 
-  const forcePathStyle = process.env.AWS_S3_FORCE_PATH_STYLE === '1'
-    || process.env.AWS_S3_FORCE_PATH_STYLE === 'true'
-    || isFloci;
+  const forcePathStyle = isFloci
+    || (!isFloci && !!endpoint && (process.env.AWS_S3_FORCE_PATH_STYLE === '1' || process.env.AWS_S3_FORCE_PATH_STYLE === 'true'));
 
   if (accessKeyId && secretAccessKey) {
     return {

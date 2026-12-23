@@ -40,6 +40,10 @@ const CampaignMasteryBanner = dynamic(
   () => import('./CampaignMasteryBanner').then((m) => m.CampaignMasteryBanner),
   { ssr: false },
 );
+const BrandFlowStrip = dynamic(
+  () => import('./BrandFlowStrip').then((m) => m.BrandFlowStrip),
+  { ssr: false },
+);
 const LiveSupportPanel = dynamic(
   () => import('./LiveSupportPanel').then((m) => m.LiveSupportPanel),
   { ssr: false },
@@ -169,6 +173,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="app-campaign-bar">
           <CampaignSwitcher onSwitch={() => router.refresh()} />
         </div>
+        {!isSupportWorkspace && pathname !== '/onboarding' && <BrandFlowStrip />}
         {!isSupportWorkspace && <ImperialismBrainPromptBar />}
         <CampaignMasteryBanner />
         <SovereignThreatBanner />

@@ -74,12 +74,9 @@ Write-Host ""
 $env:STORAGE_PROVIDER = "floci"
 $env:SI_STORAGE_PROVIDER = "floci"
 $env:FLOCI_ENDPOINT = "http://127.0.0.1:4566"
-$env:AWS_S3_ENDPOINT = "http://127.0.0.1:4566"
-$env:AWS_S3_FORCE_PATH_STYLE = "true"
-if (-not $env:AWS_S3_BUCKET_NAME) { $env:AWS_S3_BUCKET_NAME = "social-imperialism" }
-if (-not $env:AWS_ACCESS_KEY_ID) { $env:AWS_ACCESS_KEY_ID = "test" }
-if (-not $env:AWS_SECRET_ACCESS_KEY) { $env:AWS_SECRET_ACCESS_KEY = "test" }
-if (-not $env:AWS_S3_PUBLIC_BASE_URL) { $env:AWS_S3_PUBLIC_BASE_URL = "http://127.0.0.1:4566/social-imperialism" }
+$env:FLOCI_S3_BUCKET = "social-imperialism-data-072320589330"
+$env:FLOCI_PUBLIC_BASE_URL = "http://127.0.0.1:4566/social-imperialism-data-072320589330"
+if (-not $env:AWS_S3_BUCKET_NAME) { $env:AWS_S3_BUCKET_NAME = "social-imperialism-data-072320589330" }
 
 if ($NoWeb) {
   npm run dev:api

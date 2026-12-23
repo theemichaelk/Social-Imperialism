@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { studioFetch } from '@/lib/studioApi';
 
 interface BatchPost {
@@ -16,11 +17,26 @@ interface BatchPost {
   isAiGenerated: boolean;
   scheduledFor: string | null;
   status: string;
+  pillar?: string;
+  keyword?: string;
+}
+
+function inferPillarLabel(post: BatchPost): { label: string; color: string; bg: string } {
+  const f = String(post.pillar || post.funnelStage || '').toUpperCase();
+  if (f === 'CLIENT_GETTING' || f === 'BOFU') {
+    return { label: 'Client-Getting', color: '#6ee7b7', bg: 'rgba(16, 185, 129, 0.16)' };
+  }
+  if (f === 'SEO_RANKING' || f === 'MOFU') {
+    return { label: 'SEO-Ranking', color: '#7dd3fc', bg: 'rgba(56, 189, 248, 0.16)' };
+  }
+  return { label: 'Traffic-Getting', color: '#fcd34d', bg: 'rgba(245, 158, 11, 0.16)' };
 }
 
 export default function WebsiteCampaignWizardPanel() {
   const [websiteUrl, setWebsiteUrl] = useState('https://socialimperialism.com');
   const [days, setDays] = useState(30);
+  const [autoSchedule, setAutoSchedule] = useState(true);
+  const [createVideoProjects, setCreateVideoProjects] = useState(true);
   const [dnaSummary, setDnaSummary] = useState<any>(null);
   const [posts, setPosts] = useState<BatchPost[]>([]);
   const [busy, setBusy] = useState(false);
@@ -65,11 +81,35 @@ export default function WebsiteCampaignWizardPanel() {
     setBusy(true);
     setMsg(null);
     try {
-      const res = await studioFetch<{ count: number; posts: BatchPost[] }>('/campaigns/generate-30-day', {
+      const res = await studioFetch<{
+        count: number;
+        scheduledCount?: number;
+        videoProjectsCount?: number;
+        posts: BatchPost[];
+      }>('/campaigns/generate-30-day', {
         method: 'POST',
-        body: JSON.stringify({ websiteUrl, days }),
+        body: JSON.stringify({ websiteUrl, days, autoSchedule, createVideoProjects }),
       });
-      setMsg(`Generated ${res.count}-day branded social campaign across your active Layout Pool!`);
+      setMsg(
+        `Generated ${res.count}-day branded campaign (${res.scheduledCount || 0} auto-scheduled to Calendar & Scheduler, ${res.videoProjectsCount || 0} Video Studio drafts created)!`,
+      );
+      await load();
+    } catch (e: any) {
+      setMsg(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const approveAllPending = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await studioFetch<{ approved: number }>('/campaigns/approve-all-pending', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      setMsg(`Approved and scheduled ${res.approved || 0} post(s) onto your Calendar and Scheduler.`);
       await load();
     } catch (e: any) {
       setMsg(e.message);
@@ -84,25 +124,61 @@ export default function WebsiteCampaignWizardPanel() {
   };
 
   const pendingPosts = posts.filter((p) => p.status === 'pending');
+  const scheduledPosts = posts.filter((p) => p.status === 'scheduled');
 
   return (
-    <section className="rounded-2xl border border-amber-400/30 bg-[#071124]/95 p-5 shadow-xl space-y-4">
-      <div className="border-b border-amber-400/15 pb-3">
-        <span className="text-[11px] uppercase tracking-widest text-amber-400 font-semibold">Website-to-Social Auto Engine</span>
-        <h2 className="text-lg font-bold text-white">Extract Brand DNA → Generate 30-Day Branded Campaign → Swipe & Schedule</h2>
+    <section
+      style={{
+        borderRadius: 16,
+        border: '1px solid rgba(251, 191, 36, 0.3)',
+        background: 'rgba(7, 17, 36, 0.95)',
+        padding: 20,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 14,
+      }}
+    >
+      <div style={{ borderBottom: '1px solid rgba(251, 191, 36, 0.16)', paddingBottom: 12, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+        <div>
+          <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#fbbf24', fontWeight: 700 }}>
+            Website-to-Social Auto Engine
+          </span>
+          <h2 style={{ margin: '4px 0 0', fontSize: 17, fontWeight: 700, color: '#ffffff' }}>
+            30-Day Client-Getting, SEO-Ranking &amp; Traffic-Getting Campaign Deck
+          </h2>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Link href="/calendar" className="btn">Open Calendar</Link>
+          <Link href="/video-studio" className="btn">Open Video Studio</Link>
+        </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         <input
           value={websiteUrl}
           onChange={(e) => setWebsiteUrl(e.target.value)}
           placeholder="https://yourwebsite.com"
-          className="flex-1 min-w-[240px] rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"
+          style={{
+            flex: '1 1 240px',
+            borderRadius: 10,
+            background: '#020617',
+            border: '1px solid #334155',
+            padding: '9px 12px',
+            fontSize: 12,
+            color: '#ffffff',
+          }}
         />
         <select
           value={days}
           onChange={(e) => setDays(Number(e.target.value))}
-          className="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"
+          style={{
+            borderRadius: 10,
+            background: '#020617',
+            border: '1px solid #334155',
+            padding: '9px 12px',
+            fontSize: 12,
+            color: '#ffffff',
+          }}
         >
           <option value={7}>7-Day Sprint</option>
           <option value={14}>14-Day Batch</option>
@@ -112,7 +188,16 @@ export default function WebsiteCampaignWizardPanel() {
           type="button"
           disabled={busy}
           onClick={extractDna}
-          className="px-4 py-2 rounded-xl bg-sky-500/20 border border-sky-400 text-sky-200 font-bold text-xs"
+          style={{
+            padding: '9px 14px',
+            borderRadius: 10,
+            background: 'rgba(56, 189, 248, 0.16)',
+            border: '1px solid #38bdf8',
+            color: '#bae6fd',
+            fontWeight: 700,
+            fontSize: 12,
+            cursor: 'pointer',
+          }}
         >
           {busy ? 'Scanning…' : '1. Extract Brand DNA'}
         </button>
@@ -120,69 +205,217 @@ export default function WebsiteCampaignWizardPanel() {
           type="button"
           disabled={busy}
           onClick={generate30Day}
-          className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs"
+          style={{
+            padding: '9px 14px',
+            borderRadius: 10,
+            border: 'none',
+            background: '#fbbf24',
+            color: '#020617',
+            fontWeight: 800,
+            fontSize: 12,
+            cursor: 'pointer',
+          }}
         >
-          {busy ? 'Generating…' : `2. Generate ${days}-Day Campaign`}
+          {busy ? 'Generating…' : `2. Generate ${days}-Day Plan`}
         </button>
+        {pendingPosts.length > 0 && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={approveAllPending}
+            style={{
+              padding: '9px 14px',
+              borderRadius: 10,
+              border: 'none',
+              background: '#10b981',
+              color: '#020617',
+              fontWeight: 800,
+              fontSize: 12,
+              cursor: 'pointer',
+            }}
+          >
+            Approve &amp; Schedule All ({pendingPosts.length})
+          </button>
+        )}
       </div>
 
-      {msg && <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-200">{msg}</div>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 12, color: '#cbd5e1' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+          <input type="checkbox" checked={autoSchedule} onChange={(e) => setAutoSchedule(e.target.checked)} />
+          Auto-schedule onto Calendar &amp; Scheduler
+        </label>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+          <input type="checkbox" checked={createVideoProjects} onChange={(e) => setCreateVideoProjects(e.target.checked)} />
+          Auto-create Video Studio projects for video days
+        </label>
+      </div>
 
-      {dnaSummary && (
-        <div className="rounded-xl border border-slate-800 bg-[#050a14] p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2.5">
-            <div className="flex gap-1">
-              {(dnaSummary.palette || []).map((c: string, i: number) => (
-                <span key={i} className="w-4 h-4 rounded-full border border-white/20" style={{ backgroundColor: c }} />
-              ))}
-            </div>
-            <span className="font-bold text-white">{dnaSummary.brandName}</span>
-            <span className="text-slate-400">· {dnaSummary.topics?.length || 0} Topics · {dnaSummary.aspectRatio}</span>
-          </div>
-          <span className="text-amber-300 font-semibold">{pendingPosts.length} post(s) ready to swipe & approve</span>
+      {msg && (
+        <div
+          style={{
+            borderRadius: 10,
+            background: 'rgba(16, 185, 129, 0.12)',
+            border: '1px solid rgba(16, 185, 129, 0.35)',
+            padding: '9px 12px',
+            fontSize: 12,
+            color: '#a7f3d0',
+          }}
+        >
+          {msg}
         </div>
       )}
 
-      {/* Swipe / Approve Campaign Deck */}
-      {posts.length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[520px] overflow-y-auto pr-1">
-          {posts.slice(0, 12).map((p) => (
-            <div key={p.id} className="rounded-xl border border-slate-800 bg-[#050a14] p-3.5 flex flex-col justify-between gap-2.5">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="uppercase font-bold text-sky-300">{p.platform} · {p.format} · {p.funnelStage}</span>
-                  <span
-                    className={`px-2 py-0.5 rounded uppercase font-bold ${
-                      p.status === 'scheduled' ? 'bg-emerald-500/20 text-emerald-300' : p.status === 'skipped' ? 'bg-slate-800 text-slate-500' : 'bg-amber-400/20 text-amber-300'
-                    }`}
-                  >
-                    {p.status}
-                  </span>
-                </div>
-                <div className="text-xs font-bold text-white">{p.title}</div>
-                {p.mediaUrl && <img src={p.mediaUrl} alt="" className="w-full h-28 object-cover rounded-lg border border-slate-800" />}
-                <p className="text-[11px] text-slate-300 whitespace-pre-wrap line-clamp-4">{p.caption}</p>
-              </div>
-              {p.status === 'pending' && (
-                <div className="flex gap-1.5 pt-2 border-t border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => updatePost(p.id, { status: 'scheduled' })}
-                    className="flex-1 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px]"
-                  >
-                    Approve & Schedule
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updatePost(p.id, { status: 'skipped' })}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-400 text-[11px]"
-                  >
-                    Skip
-                  </button>
-                </div>
-              )}
+      {dnaSummary && (
+        <div
+          style={{
+            borderRadius: 12,
+            border: '1px solid #1e293b',
+            background: '#050a14',
+            padding: '10px 14px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            fontSize: 12,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 5 }}>
+              {(dnaSummary.palette || []).map((c: string, i: number) => (
+                <span
+                  key={`${c}-${i}`}
+                  style={{
+                    width: 16,
+                    height: 16,
+                    borderRadius: '50%',
+                    backgroundColor: c,
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    display: 'inline-block',
+                  }}
+                />
+              ))}
             </div>
-          ))}
+            <span style={{ fontWeight: 700, color: '#ffffff' }}>{dnaSummary.brandName}</span>
+            <span style={{ color: '#94a3b8' }}>· {dnaSummary.topics?.length || 0} Topics · {dnaSummary.aspectRatio}</span>
+          </div>
+          <span style={{ color: '#fcd34d', fontWeight: 700 }}>
+            {scheduledPosts.length} scheduled · {pendingPosts.length} pending review
+          </span>
+        </div>
+      )}
+
+      {/* Campaign Deck */}
+      {posts.length > 0 && (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))',
+            gap: 12,
+            maxHeight: 560,
+            overflowY: 'auto',
+            paddingRight: 4,
+          }}
+        >
+          {posts.slice(0, 30).map((p) => {
+            const pillar = inferPillarLabel(p);
+            return (
+              <div
+                key={p.id}
+                style={{
+                  borderRadius: 12,
+                  border: '1px solid #1e293b',
+                  background: '#050a14',
+                  padding: 13,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 10 }}>
+                    <span style={{ textTransform: 'uppercase', fontWeight: 700, color: '#7dd3fc' }}>
+                      {p.platform} · {p.format}
+                    </span>
+                    <span
+                      style={{
+                        padding: '2px 7px',
+                        borderRadius: 999,
+                        fontWeight: 700,
+                        background: pillar.bg,
+                        color: pillar.color,
+                      }}
+                    >
+                      {pillar.label}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#ffffff' }}>{p.title}</div>
+                    <span
+                      style={{
+                        padding: '2px 6px',
+                        borderRadius: 6,
+                        fontSize: 9,
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        background: p.status === 'scheduled' ? 'rgba(16,185,129,0.2)' : p.status === 'skipped' ? '#1e293b' : 'rgba(251,191,36,0.2)',
+                        color: p.status === 'scheduled' ? '#6ee7b7' : p.status === 'skipped' ? '#64748b' : '#fcd34d',
+                      }}
+                    >
+                      {p.status}
+                    </span>
+                  </div>
+                  {p.mediaUrl && (
+                    <img
+                      src={p.mediaUrl}
+                      alt=""
+                      style={{ width: '100%', height: 112, objectFit: 'cover', borderRadius: 8, border: '1px solid #1e293b' }}
+                    />
+                  )}
+                  <p style={{ margin: 0, fontSize: 11, color: '#cbd5e1', whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
+                    {String(p.caption || '').slice(0, 220)}
+                  </p>
+                </div>
+                {p.status === 'pending' && (
+                  <div style={{ display: 'flex', gap: 6, paddingTop: 8, borderTop: '1px solid #1e293b' }}>
+                    <button
+                      type="button"
+                      onClick={() => updatePost(p.id, { status: 'scheduled' })}
+                      style={{
+                        flex: 1,
+                        padding: '6px 10px',
+                        borderRadius: 8,
+                        border: 'none',
+                        background: '#10b981',
+                        color: '#020617',
+                        fontWeight: 700,
+                        fontSize: 11,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Approve &amp; Schedule
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updatePost(p.id, { status: 'skipped' })}
+                      style={{
+                        padding: '6px 10px',
+                        borderRadius: 8,
+                        border: 'none',
+                        background: '#1e293b',
+                        color: '#94a3b8',
+                        fontSize: 11,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Skip
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </section>

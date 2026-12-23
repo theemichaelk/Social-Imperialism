@@ -11,6 +11,7 @@ export interface DesktopSourceInfo {
 export interface MediaProbeResult {
   path: string;
   name: string;
+  kind?: 'video' | 'audio' | 'image';
   width: number;
   height: number;
   duration: number;
@@ -19,6 +20,7 @@ export interface MediaProbeResult {
   hasVideo: boolean;
   sampleRate?: number;
   channels?: number;
+  thumbnailUrl?: string;
 }
 
 export interface ExportSessionStartResult {

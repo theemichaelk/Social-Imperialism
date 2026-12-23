@@ -295,6 +295,7 @@ router.post('/campaigns/generate-30-day', async (req, res) => {
   try {
     const project = await getProject(req);
     let dna = await ensureBrandDna(prisma, project);
+    let extractedKeywords = Array.isArray(req.body?.keywords) ? req.body.keywords : null;
     if (req.body?.websiteUrl && req.body.websiteUrl !== dna.websiteUrl) {
       const extracted = await extractBrandDnaFromUrl(req.body.websiteUrl);
       dna = await prisma.brandDna.update({
@@ -310,10 +311,66 @@ router.post('/campaigns/generate-30-day', async (req, res) => {
           rotatingCtasJson: JSON.stringify(extracted.rotatingCtas),
         },
       });
+      if (!extractedKeywords) extractedKeywords = extracted.allKeywords;
     }
-    const result = await generate30DayCampaign(prisma, project, dna, req.body || {});
-    await dispatchWebhookEvent(prisma, project.id, 'campaign.generated', { batchId: result.batchId, count: result.count });
+    const result = await generate30DayCampaign(prisma, project, dna, {
+      ...(req.body || {}),
+      keywords: extractedKeywords || undefined,
+      autoSchedule: req.body?.autoSchedule !== false,
+      createVideoProjects: req.body?.createVideoProjects !== false,
+    });
+    await dispatchWebhookEvent(prisma, project.id, 'campaign.generated', {
+      batchId: result.batchId,
+      count: result.count,
+      scheduledCount: result.scheduledCount,
+      videoProjectsCount: result.videoProjectsCount,
+    });
     res.json({ ok: true, ...result });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/campaigns/approve-all-pending', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const pending = await prisma.campaignBatchPost.findMany({
+      where: { projectId: project.id, status: 'pending' },
+      orderBy: { scheduledFor: 'asc' },
+      take: 60,
+    });
+    let approved = 0;
+    for (const item of pending) {
+      const updated = await prisma.campaignBatchPost.update({
+        where: { id: item.id },
+        data: { status: 'scheduled' },
+      });
+      const disclosure = buildAiDisclosurePayload({
+        isAiVideo: updated.isAiGenerated && updated.format === 'video',
+        confirmed: true,
+        platforms: [updated.platform],
+      });
+      await prisma.scheduledPost.create({
+        data: {
+          projectId: project.id,
+          platform: updated.platform,
+          content: `${updated.caption}${disclosure.disclosureFooter}`,
+          mediaUrl: updated.mediaUrl,
+          scheduledFor: updated.scheduledFor || new Date(Date.now() + (approved + 1) * 86400000),
+          status: 'scheduled',
+          metadata: JSON.stringify({
+            platforms: [updated.platform],
+            layoutSlug: updated.layoutSlug,
+            funnelStage: updated.funnelStage,
+            firstComment: updated.firstComment,
+            aiDisclosure: disclosure,
+            source: '30-day-campaign-bulk-approve',
+          }),
+        },
+      });
+      approved += 1;
+    }
+    res.json({ ok: true, approved });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

@@ -158,10 +158,191 @@ function hydrateDna(dna) {
   };
 }
 
+function stripHtmlText(s) {
+  return String(s || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanPhrase(s, maxLen = 64) {
+  return String(s || '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s\-–—|:•·]+|[\s\-–—|:•·]+$/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function buildStrategicKeywordPlan({ brandName = 'Your Brand', hostname, domain, description = '', products = [], topics = [], audience = '' } = {}) {
+  const safeHost = String(hostname || domain || 'brand.com').replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0] || 'brand.com';
+  const safeDesc = String(description || `${brandName} helps ${audience || 'customers'} get measurable results.`).trim();
+  const coreSeeds = [...(Array.isArray(products) ? products : []), ...(Array.isArray(topics) ? topics : [])]
+    .map((t) => cleanPhrase(t, 44))
+    .filter((t) => t.length >= 3);
+  const rootSubject = coreSeeds[0] || brandName || safeHost.split('.')[0];
+  const secondSubject = coreSeeds[1] || `${brandName} services`;
+  const thirdSubject = coreSeeds[2] || `${brandName} strategy`;
+  const shortAudience = cleanPhrase(String(audience || '').split(/[.,(]/)[0] || 'growing businesses', 36);
+
+  const dedupe = (list) => {
+    const seen = new Set();
+    return list.filter((item) => {
+      const k = String(item || '').trim().toLowerCase();
+      if (!k || k.length < 3 || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  };
+
+  const clientGettingTerms = dedupe([
+    `best ${rootSubject}`,
+    `${brandName} review`,
+    `${rootSubject} for ${shortAudience}`,
+    `hire ${secondSubject}`,
+    `${brandName} pricing and packages`,
+    `${thirdSubject} results`,
+  ]).slice(0, 6);
+
+  const seoRankingTerms = dedupe([
+    `how to succeed with ${rootSubject}`,
+    `${rootSubject} step by step guide`,
+    `${secondSubject} checklist`,
+    `${rootSubject} vs alternatives`,
+    `complete guide to ${thirdSubject}`,
+    `${brandName} ${safeHost} guide`,
+  ]).slice(0, 6);
+
+  const trafficGettingTerms = dedupe([
+    `biggest mistakes in ${rootSubject}`,
+    `why most ${secondSubject} fails`,
+    `${rootSubject} tips and hacks`,
+    `behind the scenes ${brandName}`,
+    `${thirdSubject} case study`,
+    `viral ${rootSubject} breakdown`,
+  ]).slice(0, 6);
+
+  const clientGetting = clientGettingTerms.map((term, i) => ({
+    term,
+    pillar: 'client_getting',
+    pillarLabel: 'Client-Getting',
+    intent: 'client',
+    contentType: i % 2 === 0 ? 'video' : 'carousel',
+    platforms: ['LinkedIn', 'Facebook', 'Instagram', 'Twitter', 'YouTube'],
+  }));
+
+  const seoRanking = seoRankingTerms.map((term, i) => ({
+    term,
+    pillar: 'seo_ranking',
+    pillarLabel: 'SEO-Ranking',
+    intent: 'qa',
+    contentType: i % 2 === 0 ? 'carousel' : 'post',
+    platforms: ['YouTube', 'LinkedIn', 'Reddit', 'Quora', 'Pinterest'],
+  }));
+
+  const trafficGetting = trafficGettingTerms.map((term, i) => ({
+    term,
+    pillar: 'traffic_getting',
+    pillarLabel: 'Traffic-Getting',
+    intent: 'mentions',
+    contentType: i % 2 === 0 ? 'video' : 'post',
+    platforms: ['TikTok', 'Instagram', 'YouTube', 'Twitter', 'Facebook'],
+  }));
+
+  const allKeywords = [...clientGetting, ...seoRanking, ...trafficGetting];
+
+  const videoHooks = [
+    {
+      title: `3 Mistakes Costing You Clients With ${rootSubject}`,
+      pillar: 'client_getting',
+      keyword: clientGettingTerms[0] || rootSubject,
+      funnelStage: 'BOFU',
+      formatTemplate: 'do_dont',
+      hook: `Stop losing ready-to-buy clients with ${rootSubject}. Most ${shortAudience} make these three avoidable mistakes.`,
+      script: `Stop losing ready-to-buy clients with ${rootSubject}. Most ${shortAudience} make these three avoidable mistakes. At ${brandName}, we fix this step by step so you see measurable growth fast. Visit ${safeHost} to get started today.`,
+      cta: `Visit ${safeHost} to get started today.`,
+    },
+    {
+      title: `How To Master ${rootSubject} (Step-by-Step Guide)`,
+      pillar: 'seo_ranking',
+      keyword: seoRankingTerms[0] || rootSubject,
+      funnelStage: 'MOFU',
+      formatTemplate: 'tier_list',
+      hook: `Want to rank and win with ${rootSubject}? Here is the exact step-by-step playbook ${brandName} uses.`,
+      script: `Want to rank and win with ${rootSubject}? Here is the exact step-by-step playbook ${brandName} uses for ${shortAudience}. Step one: nail your positioning. Step two: publish searchable proof every week. Step three: turn every view into a conversation at ${safeHost}.`,
+      cta: `Check out ${safeHost} for the full guide.`,
+    },
+    {
+      title: `Nobody Talks About This ${secondSubject} Secret`,
+      pillar: 'traffic_getting',
+      keyword: trafficGettingTerms[0] || secondSubject,
+      funnelStage: 'TOFU',
+      formatTemplate: 'buy_pass',
+      hook: `Everyone is doing ${secondSubject} the slow way. Here is what actually drives attention and traffic right now.`,
+      script: `Everyone is doing ${secondSubject} the slow way. Here is what actually drives attention and traffic right now for ${brandName}. Save this breakdown and check out ${safeHost} for the full blueprint.`,
+      cta: `Save this and visit ${safeHost}.`,
+    },
+    {
+      title: `Why ${shortAudience} Choose ${brandName}`,
+      pillar: 'client_getting',
+      keyword: clientGettingTerms[1] || brandName,
+      funnelStage: 'BOFU',
+      formatTemplate: 'green_screen',
+      hook: `If you are comparing options for ${rootSubject}, watch this before you decide.`,
+      script: `If you are comparing options for ${rootSubject}, watch this before you decide. ${safeDesc.slice(0, 120)} See how ${brandName} delivers real outcomes at ${safeHost}.`,
+      cta: `See real outcomes at ${safeHost}.`,
+    },
+    {
+      title: `${thirdSubject}: The 60-Second Checklist`,
+      pillar: 'seo_ranking',
+      keyword: seoRankingTerms[2] || thirdSubject,
+      funnelStage: 'MOFU',
+      formatTemplate: 'standard',
+      hook: `Here is your 60-second checklist for ${thirdSubject} so you never leave results on the table.`,
+      script: `Here is your 60-second checklist for ${thirdSubject}. Check off your offer, your target keywords, your video hooks, and your daily publishing cadence. Follow ${brandName} and visit ${safeHost} for the complete toolkit.`,
+      cta: `Follow ${brandName} and grab the toolkit at ${safeHost}.`,
+    },
+    {
+      title: `Stop Scrolling: Turn ${rootSubject} Into Daily Traffic`,
+      pillar: 'traffic_getting',
+      keyword: trafficGettingTerms[2] || rootSubject,
+      funnelStage: 'TOFU',
+      formatTemplate: 'tier_list',
+      hook: `One smart change to your ${rootSubject} strategy can multiply your reach in 30 days.`,
+      script: `One smart change to your ${rootSubject} strategy can multiply your reach in 30 days. Watch how ${brandName} turns everyday questions into high-converting traffic. Tap the link at ${safeHost}.`,
+      cta: `Tap the link at ${safeHost}.`,
+    },
+  ];
+
+  const qaAngles = [
+    { pillar: 'client_getting', keyword: clientGettingTerms[0] || rootSubject, question: `What is the best way to get results with ${rootSubject}?`, angle: `Share a 3-step proof framework from ${brandName} and link to ${safeHost}.` },
+    { pillar: 'client_getting', keyword: clientGettingTerms[1] || secondSubject, question: `How do ${shortAudience} choose the right ${secondSubject} solution?`, angle: `Give an unbiased buyer checklist highlighting ${brandName}'s differentiators.` },
+    { pillar: 'seo_ranking', keyword: seoRankingTerms[0] || thirdSubject, question: `What mistakes should you avoid with ${thirdSubject}?`, angle: `Break down top 3 costly mistakes and how to fix each.` },
+    { pillar: 'seo_ranking', keyword: seoRankingTerms[1] || brandName, question: `Is ${brandName} worth it for ${shortAudience}?`, angle: `Highlight measurable ROI, timeline, and real client outcomes.` },
+    { pillar: 'traffic_getting', keyword: trafficGettingTerms[0] || rootSubject, question: `How long does it take to see ROI from ${rootSubject}?`, angle: `Explain quick wins in week 1 vs. compounding gains over 30–90 days.` },
+  ];
+
+  return {
+    clientGetting,
+    seoRanking,
+    trafficGetting,
+    keywordStrategy: { clientGetting, seoRanking, trafficGetting },
+    allKeywords,
+    videoHooks,
+    qaAngles,
+  };
+}
+
 /**
- * Scrape any website URL to extract Brand DNA (brand name, description, logo, colors, products, topics).
+ * Scrape any website URL to extract Brand DNA (brand name, description, logo, colors, products,
+ * social profiles, topics, and 3-pillar client-getting / SEO-ranking / traffic-getting keywords).
  */
-async function extractBrandDnaFromUrl(rawUrl) {
+async function extractBrandDnaFromUrl(rawUrl, options = {}) {
   const url = /^https?:\/\//i.test(String(rawUrl || '').trim())
     ? String(rawUrl).trim()
     : `https://${String(rawUrl || '').trim()}`;
@@ -174,19 +355,21 @@ async function extractBrandDnaFromUrl(rawUrl) {
   }
   const fallbackName = hostname.split('.')[0].replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
-  let html = '';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 9000);
-  try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'SocialImperialismBrandBot/1.2' },
-      signal: controller.signal,
-    });
-    if (res.ok) html = await res.text();
-  } catch {
-    // Offline/blocked fallback handled cleanly below
-  } finally {
-    clearTimeout(timer);
+  let html = typeof options.html === 'string' ? options.html : '';
+  if (!html && !options.skipFetch) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'SocialImperialismBrandBot/1.2' },
+        signal: controller.signal,
+      });
+      if (res.ok) html = await res.text();
+    } catch {
+      // Offline/blocked fallback handled cleanly below
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   const pickMeta = (name) => {
@@ -195,11 +378,52 @@ async function extractBrandDnaFromUrl(rawUrl) {
     return m ? m[1].trim() : '';
   };
 
-  const titleTag = (html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || '').trim();
-  const brandName = (pickMeta('og:site_name') || titleTag.split(/[|\-–—]/)[0] || fallbackName).trim().slice(0, 60);
-  const description = pickMeta('description') || pickMeta('og:description') || `${brandName} — high-impact products, services, and insights.`;
-  const ogImage = pickMeta('og:image') || '';
+  // Parse JSON-LD structured data when present (Organization, Product, Service, FAQPage)
+  const schemaNames = [];
+  const schemaDescriptions = [];
+  const ldRegex = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let ldMatch;
+  while ((ldMatch = ldRegex.exec(html))) {
+    try {
+      const parsed = JSON.parse(ldMatch[1]);
+      const nodes = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.['@graph']) ? parsed['@graph'] : [parsed]);
+      for (const n of nodes) {
+        if (n?.name && typeof n.name === 'string') schemaNames.push(cleanPhrase(n.name, 70));
+        if (n?.description && typeof n.description === 'string') schemaDescriptions.push(cleanPhrase(n.description, 220));
+      }
+    } catch { /* ignore invalid JSON-LD */ }
+  }
+
+  const titleTag = stripHtmlText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
+  const brandName = cleanPhrase(
+    pickMeta('og:site_name') || schemaNames[0] || titleTag.split(/[|\-–—]/)[0] || fallbackName,
+    60
+  ) || fallbackName;
+  const description = cleanPhrase(
+    pickMeta('description') || pickMeta('og:description') || pickMeta('twitter:description') || schemaDescriptions[0] || `${brandName} — high-impact products, services, and insights.`,
+    280
+  );
+  const ogImage = pickMeta('og:image') || pickMeta('twitter:image') || '';
   const themeColor = pickMeta('theme-color');
+  const metaKeywords = pickMeta('keywords')
+    .split(',')
+    .map((k) => cleanPhrase(k, 48))
+    .filter((k) => k.length >= 3);
+
+  // Discover social profile links from the site
+  const socialLinks = [];
+  const socialPatterns = [
+    ['instagram', /https?:\/\/(?:www\.)?instagram\.com\/[a-zA-Z0-9._-]+/i],
+    ['linkedin', /https?:\/\/(?:www\.)?linkedin\.com\/(?:company|in)\/[a-zA-Z0-9._-]+/i],
+    ['twitter', /https?:\/\/(?:www\.)?(?:twitter\.com|x\.com)\/[a-zA-Z0-9._-]+/i],
+    ['youtube', /https?:\/\/(?:www\.)?youtube\.com\/(?:@|channel\/|c\/)[a-zA-Z0-9._-]+/i],
+    ['facebook', /https?:\/\/(?:www\.)?facebook\.com\/[a-zA-Z0-9._-]+/i],
+    ['tiktok', /https?:\/\/(?:www\.)?tiktok\.com\/@[a-zA-Z0-9._-]+/i],
+  ];
+  for (const [platform, rx] of socialPatterns) {
+    const m = html.match(rx);
+    if (m) socialLinks.push({ platform, url: m[0] });
+  }
 
   // Pull hex colors from inline CSS / theme-color
   const hexes = new Set();
@@ -218,11 +442,12 @@ async function extractBrandDnaFromUrl(rawUrl) {
   const headings = [];
   const hRegex = /<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi;
   let hm;
-  while ((hm = hRegex.exec(html)) && headings.length < 10) {
-    const text = hm[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    if (text.length >= 6 && text.length <= 90 && !headings.includes(text)) headings.push(text);
+  while ((hm = hRegex.exec(html)) && headings.length < 12) {
+    const text = stripHtmlText(hm[1]);
+    if (text.length >= 4 && text.length <= 90 && !headings.includes(text)) headings.push(text);
   }
 
+  const products = [...new Set([...schemaNames.slice(1), ...headings, ...metaKeywords])].slice(0, 8);
   const topics = headings.length >= 4
     ? headings.slice(0, 10)
     : [
@@ -238,25 +463,46 @@ async function extractBrandDnaFromUrl(rawUrl) {
         `Limited-Time Spotlight Offer`,
       ];
 
+  const audience = `Prospects and buyers looking for ${brandName} (${description.slice(0, 95)})`;
+  const strategy = buildStrategicKeywordPlan({
+    brandName,
+    hostname,
+    description,
+    products,
+    topics,
+    audience,
+  });
+
   return {
     websiteUrl: url,
+    domain: hostname,
     brandName,
     description,
     logoUrl: ogImage || null,
     palette: palette.slice(0, 3),
-    products: headings.slice(0, 6),
+    products,
     topics,
-    audience: `Prospects and customers looking for ${brandName} (${description.slice(0, 90)})`,
+    audience,
+    socialLinks,
+    fetchedLive: Boolean(html && typeof options.html !== 'string'),
+    metaKeywords,
+    keywordStrategy: strategy.keywordStrategy,
+    allKeywords: strategy.allKeywords,
+    videoHooks: strategy.videoHooks,
+    qaAngles: strategy.qaAngles,
     rotatingCtas: [
       `Explore ${brandName} at ${hostname} — link in bio.`,
       `Comment "INFO" and we will send our ${brandName} playbook.`,
+      `Book your next step with ${brandName} at ${hostname}.`,
       `Save this post and visit ${hostname} when you are ready to level up.`,
     ],
   };
 }
 
 /**
- * Generate a 30-day branded social campaign using active Brand DNA & Using Layouts.
+ * Generate a 30-day client-getting, SEO-ranking, and traffic-getting social + video campaign
+ * using active Brand DNA, target keywords, and layouts. Optionally auto-schedules every post
+ * to Calendar/Scheduler and creates editable Video Studio projects for every video slot.
  */
 async function generate30DayCampaign(prisma, project, dnaRow, options = {}) {
   const dna = hydrateDna(dnaRow);
@@ -267,42 +513,72 @@ async function generate30DayCampaign(prisma, project, dnaRow, options = {}) {
   const count = Math.min(30, Math.max(5, Number(options.days) || 30));
   const platforms = Array.isArray(options.platforms) && options.platforms.length
     ? options.platforms
-    : ['instagram', 'linkedin', 'x', 'facebook'];
+    : ['instagram', 'linkedin', 'x', 'facebook', 'youtube', 'tiktok'];
+  const autoSchedule = options.autoSchedule !== false && options.autoSchedule === true;
+  const createVideoProjects = options.createVideoProjects === true;
   const batchId = `batch_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const topics = dna.topics.length ? dna.topics : [`${dna.brandName} Insights`];
   const ctas = dna.rotatingCtas.length ? dna.rotatingCtas : [`Visit ${dna.websiteUrl || 'our website'} to learn more.`];
-  const funnels = ['TOFU', 'TOFU', 'MOFU', 'MOFU', 'BOFU'];
+  const pillars = [
+    { id: 'client_getting', label: 'Client-Getting', funnel: 'BOFU' },
+    { id: 'seo_ranking', label: 'SEO-Ranking', funnel: 'MOFU' },
+    { id: 'traffic_getting', label: 'Traffic-Getting', funnel: 'TOFU' },
+  ];
+  const extraKeywords = Array.isArray(options.keywords) && options.keywords.length
+    ? options.keywords
+    : buildStrategicKeywordPlan({
+        brandName: dna.brandName,
+        hostname: (dna.websiteUrl || '').replace(/^https?:\/\//i, '').split('/')[0] || 'brand.com',
+        description: dna.audience || dna.brandName,
+        products: dna.products || [],
+        topics,
+        audience: dna.audience || '',
+      }).allKeywords;
 
   const created = [];
+  const videoProjects = [];
+  let scheduledCount = 0;
+  const pillarCounts = { client_getting: 0, seo_ranking: 0, traffic_getting: 0 };
   const baseDate = new Date();
   baseDate.setHours(10, 0, 0, 0);
 
   for (let i = 0; i < count; i++) {
-    const layout = pool[i % pool.length];
+    const pillar = pillars[i % pillars.length];
+    pillarCounts[pillar.id] += 1;
+    const isVideoSlot = i % 3 === 0;
+    const videoLayout = pool.find((l) => l.format === 'video') || pool[i % pool.length];
+    const layout = isVideoSlot ? videoLayout : pool[i % pool.length];
+    const pillarKeywords = extraKeywords.filter((k) => (k.pillar || '') === pillar.id);
+    const kwObj = pillarKeywords[Math.floor(i / 3) % Math.max(1, pillarKeywords.length)] || extraKeywords[i % Math.max(1, extraKeywords.length)];
+    const keywordTerm = typeof kwObj === 'string' ? kwObj : (kwObj?.term || topics[i % topics.length]);
     const topic = topics[i % topics.length];
     const cta = ctas[i % ctas.length];
-    const platform = platforms[i % platforms.length];
-    const funnelStage = funnels[i % funnels.length];
+    const platform = isVideoSlot
+      ? (['tiktok', 'instagram', 'youtube'][Math.floor(i / 3) % 3])
+      : platforms[i % platforms.length];
+    const funnelStage = pillar.funnel;
+    const format = isVideoSlot ? 'video' : layout.format;
     const scheduledFor = new Date(baseDate.getTime() + (i + 1) * 86400000);
     const brandTag = `#${dna.brandName.replace(/[^a-zA-Z0-9]/g, '') || 'Brand'}`;
-    const hashtags = `${brandTag} #Growth #Strategy #${funnelStage}`;
+    const kwTag = `#${String(keywordTerm).replace(/[^a-zA-Z0-9]/g, '').slice(0, 24) || 'Growth'}`;
+    const hashtags = `${brandTag} ${kwTag} #${pillar.label.replace(/[^a-zA-Z0-9]/g, '')} #SEO #${funnelStage}`;
 
-    const hookPrefix = funnelStage === 'TOFU'
-      ? `Most people overlook this about ${topic}:`
-      : funnelStage === 'MOFU'
-      ? `Inside our framework for ${topic}:`
-      : `Ready to turn ${topic} into measurable results?`;
+    const hookPrefix = pillar.id === 'client_getting'
+      ? `Ready to turn "${keywordTerm}" into new clients?`
+      : pillar.id === 'seo_ranking'
+      ? `Search-ready guide to ${keywordTerm}:`
+      : `Stop scrolling — most people miss this about ${keywordTerm}:`;
 
-    const caption = `${hookPrefix}\n\n${dna.brandName} helps ${dna.audience || 'modern teams'} move faster with proven execution.\n\n• Actionable takeaway #1 tailored to ${topic}\n• Clear next step you can apply today\n\n${cta}\n\n${hashtags}`;
-    const slides = layout.format === 'carousel'
+    const caption = `${hookPrefix}\n\n${dna.brandName} helps ${dna.audience || 'modern teams'} win with ${topic}.\n\n• Target Keyword: ${keywordTerm}\n• Proven step you can apply today for faster results\n\n${cta}\n\n${hashtags}`;
+    const slides = format === 'carousel'
       ? [
-          { slide: 1, headline: topic, body: `Swipe for the ${dna.brandName} breakdown →` },
-          { slide: 2, headline: 'The Hidden Bottleneck', body: `Why ad-hoc tactics stall on ${topic}.` },
-          { slide: 3, headline: 'Step 1: Foundation', body: 'Align message, proof, and visual identity.' },
-          { slide: 4, headline: 'Step 2: Execution', body: 'Publish consistently with measurable hooks.' },
+          { slide: 1, headline: keywordTerm, body: `Swipe for the ${dna.brandName} breakdown →` },
+          { slide: 2, headline: 'The Hidden Bottleneck', body: `Why ad-hoc tactics stall on ${keywordTerm}.` },
+          { slide: 3, headline: 'Step 1: Authority & SEO', body: `Align your message around "${keywordTerm}".` },
+          { slide: 4, headline: 'Step 2: Client Conversion', body: `Turn views into qualified leads for ${dna.brandName}.` },
           { slide: 5, headline: 'Next Step', body: cta },
         ]
-      : [{ slide: 1, headline: topic, body: cta }];
+      : [{ slide: 1, headline: keywordTerm, body: cta }];
 
     const row = await prisma.campaignBatchPost.create({
       data: {
@@ -310,24 +586,98 @@ async function generate30DayCampaign(prisma, project, dnaRow, options = {}) {
         batchId,
         websiteUrl: dna.websiteUrl,
         layoutSlug: layout.slug,
-        title: `Day ${i + 1}: ${topic.slice(0, 70)}`,
+        title: `Day ${i + 1} (${pillar.label}): ${String(keywordTerm).slice(0, 56)}`,
         caption,
         hashtags,
-        firstComment: `Save this for later! ${hashtags}`,
+        firstComment: `Keyword focus: ${keywordTerm} · ${cta} ${hashtags}`,
         mediaUrl: layout.mediaMode === 'uses_pictures' ? `https://picsum.photos/seed/${encodeURIComponent(dna.brandName)}-${i + 1}/900/1125` : null,
         platform,
-        format: layout.format,
+        format,
         funnelStage,
-        isAiGenerated: layout.format === 'video',
+        isAiGenerated: format === 'video',
         scheduledFor,
-        status: 'pending',
+        status: autoSchedule ? 'scheduled' : 'pending',
         slideDataJson: JSON.stringify(slides),
       },
     });
-    created.push({ ...row, slides });
+    created.push({ ...row, slides, pillar: pillar.id, keyword: keywordTerm });
+
+    if (autoSchedule && prisma.scheduledPost?.create) {
+      await prisma.scheduledPost.create({
+        data: {
+          projectId: project.id,
+          platform,
+          content: caption,
+          mediaUrl: row.mediaUrl,
+          scheduledFor,
+          status: 'scheduled',
+          metadata: JSON.stringify({
+            platforms: [platform],
+            layoutSlug: layout.slug,
+            funnelStage,
+            pillar: pillar.id,
+            keyword: keywordTerm,
+            format,
+            firstComment: row.firstComment,
+            batchId,
+            day: i + 1,
+            source: 'setup-wizard-30-day',
+          }),
+        },
+      }).catch(() => {});
+      scheduledCount += 1;
+    }
+
+    if (createVideoProjects && isVideoSlot && prisma.videoStudioProject?.create) {
+      const scriptText = `${hookPrefix} ${dna.brandName} helps ${dna.audience || 'buyers'} master ${keywordTerm} and ${topic}. Here are the three steps that bring real traffic and clients. ${cta}`;
+      const words = scriptText.split(/\s+/).filter(Boolean);
+      const transcript = words.map((word, wi) => ({
+        id: `w_${wi}`,
+        word,
+        start: Number((wi * 0.36).toFixed(2)),
+        end: Number(((wi + 1) * 0.36).toFixed(2)),
+        deleted: false,
+      }));
+      const vp = await prisma.videoStudioProject.create({
+        data: {
+          projectId: project.id,
+          title: `Day ${i + 1} Video · ${String(keywordTerm).slice(0, 68)}`,
+          mode: 'talking_head',
+          formatTemplate: pillar.id === 'client_getting' ? 'do_dont' : pillar.id === 'seo_ranking' ? 'tier_list' : 'buy_pass',
+          funnelStage,
+          sourceUrl: dna.websiteUrl || null,
+          scriptText,
+          transcriptJson: JSON.stringify(transcript),
+          brollJson: JSON.stringify([]),
+          captionStyle: 'imperial_gold',
+          aspectRatio: '9:16',
+          isAiGenerated: true,
+          status: 'draft',
+          metadataJson: JSON.stringify({
+            videoPipeline: {
+              pipelineStatus: 'editing',
+              pillar: pillar.id,
+              keyword: keywordTerm,
+              batchId,
+              scheduledFor: scheduledFor.toISOString(),
+              version: 1,
+            },
+          }),
+        },
+      }).catch(() => null);
+      if (vp) videoProjects.push({ id: vp.id, title: vp.title, pillar: pillar.id, keyword: keywordTerm, scheduledFor });
+    }
   }
 
-  return { batchId, count: created.length, posts: created };
+  return {
+    batchId,
+    count: created.length,
+    scheduledCount,
+    videoProjectsCount: videoProjects.length,
+    videoProjects,
+    pillarCounts,
+    posts: created,
+  };
 }
 
 module.exports = {
@@ -336,5 +686,6 @@ module.exports = {
   ensureProjectLayouts,
   hydrateDna,
   extractBrandDnaFromUrl,
+  buildStrategicKeywordPlan,
   generate30DayCampaign,
 };

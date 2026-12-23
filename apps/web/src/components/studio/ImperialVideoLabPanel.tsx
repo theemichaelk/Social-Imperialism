@@ -111,6 +111,13 @@ export default function ImperialVideoLabPanel({
     setPickerProjects(projects);
   }, [projects]);
 
+  // Keep the top timeline editor automatically synced to the active lab project so it is never blank.
+  useEffect(() => {
+    if (active?.id && toolsProjectId !== active.id) {
+      setToolsProjectId(active.id);
+    }
+  }, [active?.id, toolsProjectId]);
+
   // When opened for a specific project, make it the active lab project.
   useEffect(() => {
     if (!toolsProjectId || !projects.length) return;

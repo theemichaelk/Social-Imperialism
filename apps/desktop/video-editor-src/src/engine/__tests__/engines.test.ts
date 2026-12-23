@@ -1,8 +1,9 @@
 ﻿import { describe, expect, it } from 'vitest';
-import { evaluateClipGain } from '../audioEngine';
+import { evaluateClipGain, synthesizeSfxWav } from '../audioEngine';
 import { evaluateBehaviors } from '../behaviorsEngine';
 import { parseCaptions, serializeToSRT, serializeToVTT, splitTextIntoTimedWords } from '../captionParser';
 import { CommandStack } from '../commandStack';
+import { hitTestCanvasClips } from '../compositor';
 import { evaluateCursorAtTime } from '../cursorEngine';
 import { ALL_EASINGS, evaluateEasing, evaluateParam, removeKeyframeAt, upsertKeyframe } from '../easing';
 import { applyCubeLUTToImageData, createBuiltinLUT, parseCubeLUT } from '../lutParser';
@@ -257,5 +258,66 @@ describe('Editor Store Workflow (Split, Ripple Delete, Undo/Redo)', () => {
     expect(useEditorStore.getState().project.clips.length).toBe(2);
     st.redo();
     expect(useEditorStore.getState().project.clips.length).toBe(1);
+  });
+
+  it('supports razor split, style copy/paste, transform reset, caption selection, and canvas hit-testing', () => {
+    const st = useEditorStore.getState();
+    st.newProject();
+    const bg = st.addShaderClip(
+      { kind: 'auroraGradient', color1: '#0f172a', color2: '#38bdf8', color3: '#6366f1', speed: 1 },
+      'BG'
+    );
+    const title = st.addCalloutClip(
+      {
+        shape: 'lowerThird',
+        text: 'Host Name',
+        subtitle: 'Strategy Lead',
+        fontFamily: 'Inter, sans-serif',
+        fontSize: 38,
+        fontWeight: 'bold',
+        textColor: '#ffffff',
+        fillColor: '#0a1530',
+        strokeColor: '#f5c04a',
+        strokeWidth: 0,
+        cornerRadius: 12,
+        width: 600,
+        height: 120,
+      },
+      'Lower Third'
+    );
+
+    // Hit-testing center of stage returns top-most clip (Lower Third above BG)
+    const proj = useEditorStore.getState().project;
+    const hit = hitTestCanvasClips(proj, 1.0, proj.width / 2, proj.height / 2);
+    expect(hit?.id).toBe(title.id);
+
+    // Razor split at exact time
+    st.splitClipAtTime(bg.id, 3.0);
+    expect(useEditorStore.getState().project.clips.filter((c) => c.kind === 'shader').length).toBe(2);
+
+    // Copy & paste FX
+    st.addEffect(title.id, 'dropShadow', 'Drop Shadow', { offset: 10, angle: 135, blur: 12, color: 'rgba(0,0,0,0.6)' });
+    st.copyClipStyle(title.id);
+    st.pasteClipStyle(bg.id);
+    const updatedBg = useEditorStore.getState().project.clips.find((c) => c.id === bg.id);
+    expect(updatedBg?.effects.length).toBe(1);
+
+    // Transform reset
+    st.setTransformParam(title.id, 'x', 240);
+    st.resetClipTransform(title.id);
+    const resetTitle = useEditorStore.getState().project.clips.find((c) => c.id === title.id);
+    expect(resetTitle?.transform.x.value).toBe(0);
+
+    // Caption selection clears clip selection
+    st.addCaptionAtPlayhead('Hello world');
+    const capId = useEditorStore.getState().project.captions[0].id;
+    st.selectCaption(capId);
+    expect(useEditorStore.getState().selectedCaptionId).toBe(capId);
+    expect(useEditorStore.getState().selectedClipId).toBeNull();
+
+    // Built-in SFX generator returns non-empty WAV blob
+    const sfx = synthesizeSfxWav('whoosh');
+    expect(sfx.blob.size).toBeGreaterThan(1000);
+    expect(sfx.duration).toBeGreaterThan(0.2);
   });
 });

@@ -3,11 +3,14 @@ import {
   FileUp,
   FolderOpen,
   Mic,
+  Music,
   Plus,
   Square,
   Trash2,
   Upload,
 } from 'lucide-react';
+import { registerLocalFiles } from '../bridge/imperialBridge';
+import { synthesizeSfxWav, type BuiltinSfxKind } from '../engine/audioEngine';
 import { parseCaptions, serializeToSRT, serializeToVTT } from '../engine/captionParser';
 import { extractWaveformPeaks } from '../engine/waveform';
 import { useEditorStore } from '../store/editorStore';
@@ -46,12 +49,16 @@ export const ToolDrawer: React.FC = () => {
   const updateCaption = useEditorStore((s) => s.updateCaption);
   const deleteCaption = useEditorStore((s) => s.deleteCaption);
   const updateCaptionSettings = useEditorStore((s) => s.updateCaptionSettings);
+  const selectCaption = useEditorStore((s) => s.selectCaption);
+  const selectedCaptionId = useEditorStore((s) => s.selectedCaptionId);
+  const updateProjectMeta = useEditorStore((s) => s.updateProjectMeta);
   const addMarkerAtPlayhead = useEditorStore((s) => s.addMarkerAtPlayhead);
   const deleteMarker = useEditorStore((s) => s.deleteMarker);
   const setCurrentTime = useEditorStore((s) => s.setCurrentTime);
   const setStatusMessage = useEditorStore((s) => s.setStatusMessage);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [autoPlace, setAutoPlace] = useState(true);
   const [narrating, setNarrating] = useState(false);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
   const narrationChunksRef = useRef<Blob[]>([]);
@@ -69,15 +76,18 @@ export const ToolDrawer: React.FC = () => {
   };
 
   /** Probe a local path / URL and register it in the media bin. */
-  const registerMediaPath = async (filePath: string, hint?: SourceAsset['kind']) => {
+  const registerMediaPath = async (filePath: string, hint?: SourceAsset['kind'], placeNow = autoPlace) => {
     const api = window.imperialEditor;
     if (!api) return;
     try {
       const info = await api.probeMedia(filePath);
-      let kind: SourceAsset['kind'] = 'video';
-      if (hint === 'image' || /\.(png|jpe?g|webp|gif|bmp)(\?.*)?$/i.test(filePath)) kind = 'image';
-      else if (!info.hasVideo && info.hasAudio) kind = 'audio';
+      let kind: SourceAsset['kind'] = hint || info.kind || 'video';
+      if (!hint && !info.kind) {
+        if (/\.(png|jpe?g|webp|gif|bmp|avif|svg)(\?.*)?$/i.test(filePath)) kind = 'image';
+        else if (!info.hasVideo && info.hasAudio) kind = 'audio';
+      }
       const id = `asset_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const duration = kind === 'image' ? 5 : info.duration && Number.isFinite(info.duration) && info.duration > 0 ? info.duration : 8;
       addAsset({
         id,
         name: info.name,
@@ -85,15 +95,19 @@ export const ToolDrawer: React.FC = () => {
         path: filePath,
         width: info.width,
         height: info.height,
-        duration: kind === 'image' ? 5 : info.duration,
+        duration,
         fps: info.fps,
         sampleRate: info.sampleRate,
         channels: info.channels,
+        thumbnailUrl: info.thumbnailUrl,
       });
       if (info.hasAudio && kind !== 'image') {
         extractWaveformPeaks(resolveMediaUrl(filePath), 120).then((peaks) => {
           if (peaks.length > 0) updateAsset(id, { waveformPeaks: peaks });
         });
+      }
+      if (placeNow) {
+        addClipFromAsset(id);
       }
     } catch (err) {
       setStatusMessage(`Could not import ${filePath}: ${(err as Error).message}`);
@@ -103,10 +117,39 @@ export const ToolDrawer: React.FC = () => {
   const handleImportMedia = async () => {
     if (window.imperialEditor?.openMediaFiles) {
       const paths = await window.imperialEditor.openMediaFiles();
-      for (const filePath of paths) await registerMediaPath(filePath);
+      for (const filePath of paths) await registerMediaPath(filePath, undefined, autoPlace);
     } else {
       fileInputRef.current?.click();
     }
+  };
+
+  const handleAddBuiltinSfx = async (kind: BuiltinSfxKind) => {
+    const { blob, duration, label } = synthesizeSfxWav(kind);
+    let path = URL.createObjectURL(blob);
+    if (window.imperialEditor?.saveRecordingBlob) {
+      try {
+        path = await window.imperialEditor.saveRecordingBlob(await blob.arrayBuffer(), 'wav');
+      } catch {
+        /* keep object URL */
+      }
+    }
+    const id = `asset_sfx_${Date.now()}_${kind}`;
+    addAsset({
+      id,
+      name: label,
+      kind: 'audio',
+      path,
+      width: 0,
+      height: 0,
+      duration,
+      fps: 30,
+    });
+    extractWaveformPeaks(resolveMediaUrl(path), 80).then((peaks) => {
+      if (peaks.length > 0) updateAsset(id, { waveformPeaks: peaks });
+    });
+    const audioTrack = useEditorStore.getState().project.tracks[0]?.id;
+    addClipFromAsset(id, audioTrack);
+    setStatusMessage(`Added ${label} to timeline`);
   };
 
   const loadLibrary = async () => {
@@ -123,26 +166,11 @@ export const ToolDrawer: React.FC = () => {
     }
   };
 
-  const handleBrowserFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleBrowserFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
-    for (const file of files) {
-      const url = URL.createObjectURL(file);
-      const kind: SourceAsset['kind'] = file.type.startsWith('audio/')
-        ? 'audio'
-        : file.type.startsWith('image/')
-          ? 'image'
-          : 'video';
-      const id = `asset_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      addAsset({
-        id,
-        name: file.name,
-        kind,
-        path: url,
-        width: 1920,
-        height: 1080,
-        duration: 8,
-        fps: 30,
-      });
+    const registered = registerLocalFiles(files);
+    for (const item of registered) {
+      await registerMediaPath(item.path, item.kind, autoPlace);
     }
     e.target.value = '';
   };
@@ -432,6 +460,76 @@ export const ToolDrawer: React.FC = () => {
         height: 80,
       },
     },
+    {
+      name: 'Lower Third',
+      def: {
+        shape: 'lowerThird',
+        text: 'Alex Rivera',
+        subtitle: 'Founder · Brand Strategy',
+        fontFamily: 'Inter, Segoe UI, sans-serif',
+        fontSize: 38,
+        fontWeight: 'bold',
+        textColor: '#ffffff',
+        fillColor: '#0a1530',
+        strokeColor: '#f5c04a',
+        strokeWidth: 0,
+        cornerRadius: 14,
+        width: 620,
+        height: 120,
+      },
+    },
+    {
+      name: 'Subscribe CTA',
+      def: {
+        shape: 'badge',
+        text: 'FOLLOW FOR MORE →',
+        fontFamily: 'Inter, Segoe UI, sans-serif',
+        fontSize: 30,
+        fontWeight: 'bold',
+        textColor: '#ffffff',
+        fillColor: '#ef4444',
+        strokeColor: '#fca5a5',
+        strokeWidth: 3,
+        cornerRadius: 99,
+        width: 440,
+        height: 82,
+      },
+    },
+    {
+      name: 'Hook Banner',
+      def: {
+        shape: 'roundedRect',
+        text: 'STOP SCROLLING — WATCH THIS',
+        fontFamily: 'Impact, Haettenschweiler, sans-serif',
+        fontSize: 44,
+        fontWeight: 'bold',
+        textColor: '#050a14',
+        fillColor: '#f5c04a',
+        strokeColor: '#ffffff',
+        strokeWidth: 4,
+        cornerRadius: 16,
+        width: 780,
+        height: 112,
+      },
+    },
+    {
+      name: 'Progress Bar',
+      def: {
+        shape: 'progressBar',
+        text: '',
+        fontFamily: 'Inter, sans-serif',
+        fontSize: 20,
+        fontWeight: 'bold',
+        textColor: '#ffffff',
+        fillColor: '#0f172a',
+        strokeColor: '#38bdf8',
+        strokeWidth: 0,
+        cornerRadius: 12,
+        width: 900,
+        height: 22,
+        drawTime: 4,
+      },
+    },
   ];
 
   const shaderPresets: Array<{ name: string; def: ShaderDef }> = [
@@ -488,6 +586,10 @@ export const ToolDrawer: React.FC = () => {
               <Upload className="w-3.5 h-3.5" />
               Import Media Files
             </button>
+            <label className="flex items-center gap-1.5 text-[11px] text-gray-400 px-0.5 cursor-pointer">
+              <input type="checkbox" checked={autoPlace} onChange={(e) => setAutoPlace(e.target.checked)} />
+              Auto-add imported files to timeline
+            </label>
             <input ref={fileInputRef} type="file" multiple accept="video/*,audio/*,image/*" className="hidden" onChange={handleBrowserFileSelect} />
 
             {window.imperialEditor?.listLibraryAssets && (
@@ -526,8 +628,21 @@ export const ToolDrawer: React.FC = () => {
                 {project.assets.map((asset) => (
                   <div
                     key={asset.id}
-                    className="p-2 rounded-md bg-[#0e1a38] border border-[#20365f] hover:border-sky-500/50 transition-colors"
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('application/x-si-asset-id', asset.id);
+                      e.dataTransfer.effectAllowed = 'copy';
+                    }}
+                    className="p-2 rounded-md bg-[#0e1a38] border border-[#20365f] hover:border-sky-500/50 transition-colors cursor-grab active:cursor-grabbing"
+                    title="Drag onto any timeline track or click Add to Timeline"
                   >
+                    {asset.thumbnailUrl && (
+                      <img
+                        src={asset.thumbnailUrl}
+                        alt={asset.name}
+                        className="w-full h-20 object-cover rounded mb-1.5 border border-[#1b2d52]"
+                      />
+                    )}
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-medium text-gray-200 truncate" title={asset.name}>
                         {asset.name}
@@ -573,23 +688,46 @@ export const ToolDrawer: React.FC = () => {
 
         {activeTool === 'library' && (
           <div className="space-y-2">
-            <p className="text-gray-400 text-[11px]">Reusable templates & placeholders:</p>
+            <p className="text-gray-400 text-[11px]">1-click starter scenes &amp; packs:</p>
+            <button
+              onClick={() => {
+                updateProjectMeta({ width: 1080, height: 1920 });
+                addShaderClip(shaderPresets[1].def, 'Vertical Hook Backdrop');
+                addCalloutClip(calloutPresets.find((c) => c.name === 'Hook Banner')!.def, 'Hook Banner');
+                addCalloutClip(calloutPresets.find((c) => c.name === 'Progress Bar')!.def, 'Progress Bar');
+              }}
+              className="w-full p-2.5 rounded-md bg-[#0e1a38] hover:bg-[#16294f] border border-amber-500/35 text-left"
+            >
+              <div className="font-medium text-amber-300">TikTok / Reels 9:16 Hook Pack</div>
+              <div className="text-[10px] text-gray-400">Switches to 9:16 + backdrop + hook banner + progress bar</div>
+            </button>
+            <button
+              onClick={() => {
+                updateProjectMeta({ width: 1920, height: 1080 });
+                addShaderClip(shaderPresets[0].def, 'Intro Backdrop');
+                addCalloutClip(calloutPresets[0].def, 'Intro Title');
+                addCalloutClip(calloutPresets.find((c) => c.name === 'Lower Third')!.def, 'Speaker Lower Third');
+              }}
+              className="w-full p-2.5 rounded-md bg-[#0e1a38] hover:bg-[#16294f] border border-[#20365f] text-left"
+            >
+              <div className="font-medium text-sky-300">YouTube 16:9 Intro Pack</div>
+              <div className="text-[10px] text-gray-400">Aurora shader + Headline Title + Lower Third</div>
+            </button>
+            <button
+              onClick={() => {
+                addCalloutClip(calloutPresets.find((c) => c.name === 'Subscribe CTA')!.def, 'Follow CTA');
+              }}
+              className="w-full p-2.5 rounded-md bg-[#0e1a38] hover:bg-[#16294f] border border-[#20365f] text-left"
+            >
+              <div className="font-medium text-rose-300">End-Screen Call To Action</div>
+              <div className="text-[10px] text-gray-400">Drops a high-contrast CTA pill at the playhead</div>
+            </button>
             <button
               onClick={addPlaceholderClip}
               className="w-full p-2.5 rounded-md bg-[#0e1a38] hover:bg-[#16294f] border border-[#20365f] text-left"
             >
               <div className="font-medium text-gray-200">Placeholder Clip</div>
               <div className="text-[10px] text-gray-400">Drop a 5s template slot onto Track 1</div>
-            </button>
-            <button
-              onClick={() => {
-                addShaderClip(shaderPresets[0].def, 'Intro Backdrop');
-                addCalloutClip(calloutPresets[0].def, 'Intro Title');
-              }}
-              className="w-full p-2.5 rounded-md bg-[#0e1a38] hover:bg-[#16294f] border border-[#20365f] text-left"
-            >
-              <div className="font-medium text-sky-300">Quick Intro Pack</div>
-              <div className="text-[10px] text-gray-400">Adds Aurora shader + Headline Title</div>
             </button>
           </div>
         )}
@@ -744,28 +882,56 @@ export const ToolDrawer: React.FC = () => {
         )}
 
         {activeTool === 'audioEffects' && (
-          <div className="space-y-1.5">
-            {(
-              [
-                ['audioFade', 'Fade In / Out', { fadeIn: 0.6, fadeOut: 0.6 }],
-                ['audioNoiseReduction', 'Noise Reduction', { amount: 0.6 }],
-                ['audioCompression', 'Audio Compression', { threshold: -24, ratio: 4 }],
-                ['audioEqualizer', '3-Band Equalizer', { low: 2, mid: 0, high: 3 }],
-                ['audioEmphasize', 'Audio Emphasize', { amount: 0.7 }],
-                ['audioLoudness', 'Loudness Normalize', { targetLufs: -18 }],
-              ] as const
-            ).map(([type, label, params]) => (
-              <button
-                key={type}
-                onClick={() => {
-                  const cid = requireSelectedClip();
-                  if (cid) addEffect(cid, type, label, { ...params });
-                }}
-                className="w-full p-2.5 rounded bg-[#0e1a38] hover:bg-[#1a2c52] border border-[#20365f] text-left text-gray-200 font-medium"
-              >
-                {label}
-              </button>
-            ))}
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <div className="text-[10px] uppercase font-semibold text-gray-400">Clip Audio Effects</div>
+              {(
+                [
+                  ['audioFade', 'Fade In / Out', { fadeIn: 0.6, fadeOut: 0.6 }],
+                  ['audioNoiseReduction', 'Noise Reduction', { amount: 0.6 }],
+                  ['audioCompression', 'Audio Compression', { threshold: -24, ratio: 4 }],
+                  ['audioEqualizer', '3-Band Equalizer', { low: 2, mid: 0, high: 3 }],
+                  ['audioEmphasize', 'Audio Emphasize', { amount: 0.7 }],
+                  ['audioLoudness', 'Loudness Normalize', { targetLufs: -18 }],
+                ] as const
+              ).map(([type, label, params]) => (
+                <button
+                  key={type}
+                  onClick={() => {
+                    const cid = requireSelectedClip();
+                    if (cid) addEffect(cid, type, label, { ...params });
+                  }}
+                  className="w-full p-2 rounded bg-[#0e1a38] hover:bg-[#1a2c52] border border-[#20365f] text-left text-gray-200 font-medium"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1.5 border-t border-[#1b2d52] pt-2.5">
+              <div className="text-[10px] uppercase font-semibold text-emerald-300 flex items-center gap-1">
+                <Music className="w-3 h-3" /> Instant Sound Effects (Drop at Playhead)
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    ['whoosh', 'Whoosh'],
+                    ['pop', 'UI Pop'],
+                    ['ding', 'Bright Ding'],
+                    ['boom', 'Cinematic Boom'],
+                    ['riser', 'Tension Riser'],
+                  ] as const
+                ).map(([kind, label]) => (
+                  <button
+                    key={kind}
+                    onClick={() => void handleAddBuiltinSfx(kind)}
+                    className="p-2 rounded bg-emerald-600/15 hover:bg-emerald-600/30 border border-emerald-500/35 text-emerald-200 font-medium text-[11px] text-left"
+                  >
+                    + {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
@@ -780,6 +946,9 @@ export const ToolDrawer: React.FC = () => {
                 ['colorAdjustment', 'Color Adjustment', { brightness: 0.08, contrast: 0.12, saturation: 0.15 }],
                 ['colorLut', 'LUT: Teal & Orange', { lutName: 'tealOrange', intensity: 0.85 }],
                 ['colorLut', 'LUT: Cinematic B&W', { lutName: 'cinematicBW', intensity: 1 }],
+                ['colorLut', 'LUT: Warm Sunset', { lutName: 'warmSunset', intensity: 0.85 }],
+                ['colorLut', 'LUT: Cool Matte', { lutName: 'coolMatte', intensity: 0.85 }],
+                ['colorLut', 'LUT: High Contrast', { lutName: 'highContrast', intensity: 0.85 }],
                 ['colorize', 'Colorize', { color: '#38bdf8', amount: 0.45 }],
                 ['chromaKey', 'Chroma Key (Green)', { color: '#00ff00', tolerance: 0.28, softness: 0.12 }],
                 ['backgroundRemoval', 'Background Removal', { quality: 'balanced' }],
@@ -855,14 +1024,66 @@ export const ToolDrawer: React.FC = () => {
                 </button>
               </div>
             )}
+            <div className="rounded-md border border-[#20365f] bg-[#0e1a38] p-2 space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] text-gray-400">
+                <span>Font Size ({project.captionSettings.fontSize}px)</span>
+                <input
+                  type="range"
+                  min={20}
+                  max={90}
+                  step={2}
+                  value={project.captionSettings.fontSize}
+                  onChange={(e) => updateCaptionSettings({ fontSize: Number(e.target.value) })}
+                  className="w-28 accent-amber-400"
+                />
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-gray-400">
+                <span>Position ({Math.round(project.captionSettings.positionY * 100)}%)</span>
+                <input
+                  type="range"
+                  min={0.12}
+                  max={0.94}
+                  step={0.01}
+                  value={project.captionSettings.positionY}
+                  onChange={(e) => updateCaptionSettings({ positionY: Number(e.target.value) })}
+                  className="w-28 accent-amber-400"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <label className="text-[10px] text-gray-400 flex items-center justify-between">
+                  Text
+                  <input
+                    type="color"
+                    value={project.captionSettings.textColor.startsWith('#') ? project.captionSettings.textColor : '#ffffff'}
+                    onChange={(e) => updateCaptionSettings({ textColor: e.target.value })}
+                    className="w-8 h-5 rounded bg-transparent cursor-pointer"
+                  />
+                </label>
+                <label className="text-[10px] text-gray-400 flex items-center justify-between">
+                  Highlight
+                  <input
+                    type="color"
+                    value={project.captionSettings.highlightColor.startsWith('#') ? project.captionSettings.highlightColor : '#f5c04a'}
+                    onChange={(e) => updateCaptionSettings({ highlightColor: e.target.value })}
+                    className="w-8 h-5 rounded bg-transparent cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
             <div className="space-y-2 pt-1">
               {project.captions.map((cap) => (
-                <div key={cap.id} className="p-2 rounded bg-[#0e1a38] border border-[#20365f] space-y-1">
+                <div
+                  key={cap.id}
+                  onClick={() => selectCaption(cap.id)}
+                  className={`p-2 rounded bg-[#0e1a38] border space-y-1 cursor-pointer ${
+                    selectedCaptionId === cap.id ? 'border-amber-400' : 'border-[#20365f]'
+                  }`}
+                >
                   <div className="flex items-center justify-between text-[10px] text-sky-400">
                     <button onClick={() => setCurrentTime(cap.start)}>
                       {cap.start.toFixed(2)}s → {cap.end.toFixed(2)}s
                     </button>
-                    <button onClick={() => deleteCaption(cap.id)} className="text-gray-500 hover:text-red-400">
+                    <button onClick={(e) => { e.stopPropagation(); deleteCaption(cap.id); }} className="text-gray-500 hover:text-red-400">
                       <Trash2 className="w-3 h-3" />
                     </button>
                   </div>

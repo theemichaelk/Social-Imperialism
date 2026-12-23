@@ -106,7 +106,10 @@ export type CalloutShape =
   | 'sketchCircle'
   | 'sketchArrow'
   | 'keystroke'
-  | 'dynamicCaption';
+  | 'dynamicCaption'
+  | 'lowerThird'
+  | 'progressBar'
+  | 'badge';
 
 export type ShaderKind =
   | 'auroraGradient'
@@ -146,6 +149,8 @@ export interface ClipTransform {
   cropRight: number;
   cropTop: number;
   cropBottom: number;
+  flipX?: boolean;
+  flipY?: boolean;
 }
 
 export type EffectType =
@@ -269,6 +274,8 @@ export interface CalloutDef {
   highlightScale?: number;
   pillColor?: string;
   drawTime?: number; // for sketch motion
+  subtitle?: string;
+  textAlign?: 'left' | 'center' | 'right';
 }
 
 export interface ShaderDef {
@@ -469,6 +476,8 @@ export function createDefaultTransform(): ClipTransform {
     cropRight: 0,
     cropTop: 0,
     cropBottom: 0,
+    flipX: false,
+    flipY: false,
   };
 }
 

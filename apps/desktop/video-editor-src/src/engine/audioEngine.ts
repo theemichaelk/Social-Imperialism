@@ -46,6 +46,62 @@ export function synthesizeClickSound(
   return buf;
 }
 
+export type BuiltinSfxKind = 'whoosh' | 'pop' | 'ding' | 'boom' | 'riser';
+
+/**
+ * Synthesize a ready-to-use sound effect WAV Blob for instant timeline audio clips.
+ */
+export function synthesizeSfxWav(kind: BuiltinSfxKind, sampleRate = 44100): { blob: Blob; duration: number; label: string } {
+  const specs: Record<BuiltinSfxKind, { duration: number; label: string }> = {
+    whoosh: { duration: 0.65, label: 'SFX: Whoosh Transition' },
+    pop: { duration: 0.22, label: 'SFX: UI Pop' },
+    ding: { duration: 0.85, label: 'SFX: Bright Ding' },
+    boom: { duration: 1.15, label: 'SFX: Cinematic Boom' },
+    riser: { duration: 1.5, label: 'SFX: Tension Riser' },
+  };
+  const { duration, label } = specs[kind];
+  const frames = Math.floor(duration * sampleRate);
+  const data = new Float32Array(frames);
+
+  for (let i = 0; i < frames; i++) {
+    const t = i / sampleRate;
+    const p = t / duration;
+    let s = 0;
+    if (kind === 'whoosh') {
+      const env = Math.sin(Math.PI * p) * Math.pow(1 - Math.abs(p - 0.5) * 2, 0.5);
+      const sweep = Math.sin(2 * Math.PI * (140 + 520 * Math.sin(Math.PI * p)) * t) * 0.25;
+      const noise = (Math.random() * 2 - 1) * 0.65;
+      s = (noise + sweep) * env * 0.7;
+    } else if (kind === 'pop') {
+      const env = Math.exp(-t * 28);
+      const freq = 520 * Math.exp(-t * 14) + 140;
+      s = Math.sin(2 * Math.PI * freq * t) * env * 0.85;
+    } else if (kind === 'ding') {
+      const env = Math.exp(-t * 4.5);
+      s = (Math.sin(2 * Math.PI * 1046.5 * t) * 0.6 + Math.sin(2 * Math.PI * 1568 * t) * 0.35 + Math.sin(2 * Math.PI * 2093 * t) * 0.15) * env * 0.75;
+    } else if (kind === 'boom') {
+      const env = Math.exp(-t * 3.1);
+      const freq = 95 * Math.exp(-t * 2.2) + 32;
+      const punch = Math.exp(-t * 24) * (Math.random() * 2 - 1) * 0.35;
+      s = (Math.sin(2 * Math.PI * freq * t) * 0.85 + punch) * env * 0.9;
+    } else if (kind === 'riser') {
+      const env = Math.pow(p, 1.8) * (p > 0.92 ? (1 - p) / 0.08 : 1);
+      const freq = 110 + 980 * Math.pow(p, 2.2);
+      s = (Math.sin(2 * Math.PI * freq * t) * 0.55 + Math.sin(2 * Math.PI * freq * 1.5 * t) * 0.2 + (Math.random() * 2 - 1) * 0.2) * env * 0.75;
+    }
+    data[i] = Math.max(-1, Math.min(1, s));
+  }
+
+  const fakeBuffer = {
+    numberOfChannels: 1,
+    sampleRate,
+    length: frames,
+    getChannelData: () => data,
+  } as unknown as AudioBuffer;
+  const wav = encodeAudioBufferToWav(fakeBuffer);
+  return { blob: new Blob([wav], { type: 'audio/wav' }), duration, label };
+}
+
 /**
  * Encode an AudioBuffer as a 16-bit PCM WAV ArrayBuffer for muxing.
  */

@@ -500,6 +500,53 @@ function renderCallout(
       ctx.restore();
       return;
     }
+    case 'lowerThird': {
+      const accentW = 10;
+      const barColor = callout.strokeColor && callout.strokeColor !== 'transparent' ? callout.strokeColor : '#f5c04a';
+      drawRoundedRectPath(ctx, x, y, w, h, callout.cornerRadius || 12);
+      ctx.fillStyle = callout.fillColor || 'rgba(10, 19, 44, 0.9)';
+      ctx.fill();
+      ctx.fillStyle = barColor;
+      drawRoundedRectPath(ctx, x, y, accentW, h, 4);
+      ctx.fill();
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = callout.textColor || '#ffffff';
+      ctx.font = `${callout.fontWeight} ${callout.fontSize}px ${callout.fontFamily}`;
+      const hasSub = Boolean(callout.subtitle && callout.subtitle.trim());
+      ctx.fillText(callout.text || 'Speaker Name', x + accentW + 20, hasSub ? -h * 0.16 : 0, Math.max(80, w - accentW - 36));
+      if (hasSub) {
+        ctx.fillStyle = barColor;
+        ctx.font = `600 ${Math.max(16, Math.round(callout.fontSize * 0.56))}px ${callout.fontFamily}`;
+        ctx.fillText(callout.subtitle!, x + accentW + 20, h * 0.22, Math.max(80, w - accentW - 36));
+      }
+      ctx.restore();
+      return;
+    }
+    case 'progressBar': {
+      const r = Math.min(h / 2, callout.cornerRadius || h / 2);
+      const progress = Math.max(0.04, Math.min(1, localTime / Math.max(0.1, callout.drawTime ?? 4)));
+      drawRoundedRectPath(ctx, x, y, w, h, r);
+      ctx.fillStyle = callout.fillColor || 'rgba(15, 23, 42, 0.72)';
+      ctx.fill();
+      drawRoundedRectPath(ctx, x, y, Math.max(r * 2, w * progress), h, r);
+      ctx.fillStyle = callout.strokeColor || '#38bdf8';
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+    case 'badge': {
+      const r = Math.min(h / 2, callout.cornerRadius || h / 2);
+      drawRoundedRectPath(ctx, x, y, w, h, r);
+      ctx.fillStyle = callout.fillColor || '#ef4444';
+      ctx.fill();
+      if (callout.strokeWidth > 0 && callout.strokeColor !== 'transparent') {
+        ctx.strokeStyle = callout.strokeColor;
+        ctx.lineWidth = callout.strokeWidth;
+        ctx.stroke();
+      }
+      break;
+    }
     case 'text':
     case 'dynamicCaption':
     default:
@@ -509,19 +556,21 @@ function renderCallout(
   // Draw text inside shapes/text callouts
   if (
     callout.text &&
-    !['blurRegion', 'pixelateRegion', 'highlighter', 'spotlight', 'arrow', 'sketchArrow', 'line', 'sketchRect', 'sketchCircle'].includes(
+    !['blurRegion', 'pixelateRegion', 'highlighter', 'spotlight', 'arrow', 'sketchArrow', 'line', 'sketchRect', 'sketchCircle', 'lowerThird', 'progressBar'].includes(
       callout.shape
     )
   ) {
     ctx.fillStyle = callout.textColor || '#ffffff';
     ctx.font = `${callout.fontWeight} ${callout.fontSize}px ${callout.fontFamily}`;
-    ctx.textAlign = 'center';
+    const align = callout.textAlign || 'center';
+    ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     const lines = callout.text.split('\n');
     const lineH = callout.fontSize * 1.25;
     const startY = -((lines.length - 1) * lineH) / 2;
+    const textX = align === 'left' ? x + 20 : align === 'right' ? x + w - 20 : 0;
     lines.forEach((line, idx) => {
-      ctx.fillText(line, 0, startY + idx * lineH, Math.max(60, w - 24));
+      ctx.fillText(line, textX, startY + idx * lineH, Math.max(60, w - 24));
     });
   }
   ctx.restore();
@@ -697,12 +746,129 @@ function getScratchCanvas(w: number, h: number): HTMLCanvasElement {
   return sharedScratchCanvas;
 }
 
+export interface ClipGeometry {
+  clip: Clip;
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+  scaleX: number;
+  scaleY: number;
+  rotationDeg: number;
+}
+
+/**
+ * Compute the stage-space center, unscaled box dimensions, scale, and rotation of a clip at `time`.
+ * Used both for hit-testing clicks on the canvas and for drawing interactive resize/rotate handles.
+ */
+export function getClipGeometry(
+  project: StudioProject,
+  clip: Clip,
+  time: number,
+  assetById: Map<string, SourceAsset>,
+  mediaMap?: MediaSourceElementMap
+): ClipGeometry | null {
+  if (clip.kind === 'audio' || clip.kind === 'group') return null;
+  if (time < clip.start || time > clip.start + clip.duration) return null;
+  const localTime = Math.max(0, time - clip.start);
+  const tx = evaluateParam(clip.transform.x, localTime);
+  const ty = evaluateParam(clip.transform.y, localTime);
+  const sx = evaluateParam(clip.transform.scaleX, localTime);
+  const sy = evaluateParam(clip.transform.scaleY, localTime);
+  const rot = evaluateParam(clip.transform.rotation, localTime);
+  const bDelta = evaluateBehaviors(clip.behaviors, localTime, clip.duration);
+
+  let width = project.width;
+  let height = project.height;
+
+  if (clip.kind === 'callout' && clip.callout) {
+    width = Math.max(40, clip.callout.width);
+    height = Math.max(30, clip.callout.height);
+  } else if (clip.kind === 'placeholder') {
+    width = 640;
+    height = 360;
+  } else if (clip.kind !== 'shader') {
+    const asset = clip.sourceId ? assetById.get(clip.sourceId) : undefined;
+    let natW = asset?.width || project.width;
+    let natH = asset?.height || project.height;
+    if (asset && mediaMap) {
+      if (asset.kind === 'image') {
+        const img = mediaMap.images.get(asset.id);
+        if (img && img.naturalWidth > 0) {
+          natW = img.naturalWidth;
+          natH = img.naturalHeight;
+        }
+      } else {
+        const vid = mediaMap.videos.get(asset.id);
+        if (vid && vid.videoWidth > 0) {
+          natW = vid.videoWidth;
+          natH = vid.videoHeight;
+        }
+      }
+    }
+    const fitScale = Math.min(project.width / Math.max(1, natW), project.height / Math.max(1, natH));
+    width = natW * fitScale;
+    height = natH * fitScale;
+  }
+
+  return {
+    clip,
+    cx: project.width / 2 + tx + bDelta.dx,
+    cy: project.height / 2 + ty + bDelta.dy,
+    width,
+    height,
+    scaleX: sx * bDelta.scaleX,
+    scaleY: sy * bDelta.scaleY,
+    rotationDeg: rot + bDelta.rotationDeg,
+  };
+}
+
+/** Hit-test stage coordinates (px in project width/height space) against top-most visible unlocked clip. */
+export function hitTestCanvasClips(
+  project: StudioProject,
+  time: number,
+  stageX: number,
+  stageY: number,
+  mediaMap?: MediaSourceElementMap
+): Clip | null {
+  const assetById = new Map<string, SourceAsset>();
+  for (const a of project.assets) assetById.set(a.id, a);
+  const topDownTracks = [...project.tracks].sort((a, b) => b.index - a.index);
+
+  for (const track of topDownTracks) {
+    if (track.hidden || track.locked) continue;
+    const laneClips = project.clips
+      .filter((c) => c.trackId === track.id && !c.locked && c.kind !== 'audio' && time >= c.start && time <= c.start + c.duration)
+      .reverse();
+
+    for (const clip of laneClips) {
+      const geo = getClipGeometry(project, clip, time, assetById, mediaMap);
+      if (!geo) continue;
+      const rad = (-geo.rotationDeg * Math.PI) / 180;
+      const dx = stageX - geo.cx;
+      const dy = stageY - geo.cy;
+      const lx = (dx * Math.cos(rad) - dy * Math.sin(rad)) / Math.max(0.05, Math.abs(geo.scaleX));
+      const ly = (dx * Math.sin(rad) + dy * Math.cos(rad)) / Math.max(0.05, Math.abs(geo.scaleY));
+      if (Math.abs(lx) <= geo.width / 2 + 12 && Math.abs(ly) <= geo.height / 2 + 12) {
+        return clip;
+      }
+    }
+  }
+  return null;
+}
+
 export function renderFrame(
   ctx: CanvasRenderingContext2D,
   project: StudioProject,
   time: number,
   mediaMap: MediaSourceElementMap,
-  options?: { burnCaptions?: boolean; selectedClipId?: string | null; showGuides?: boolean }
+  options?: {
+    burnCaptions?: boolean;
+    selectedClipId?: string | null;
+    showGuides?: boolean;
+    showSafeZones?: boolean;
+    snapGuides?: { x?: boolean; y?: boolean };
+  }
 ): void {
   const { width, height } = project;
   ctx.save();
@@ -731,19 +897,111 @@ export function renderFrame(
     renderCaptionsOverlay(ctx, project.captions, project.captionSettings, time, width, height);
   }
 
-  // Optional center alignment guides
+  // Optional center alignment guides & social safe zones
   if (options?.showGuides) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(16, 185, 129, 0.35)';
-    ctx.setLineDash([6, 6]);
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.setLineDash([8, 8]);
+    ctx.lineWidth = Math.max(1.5, width / 960);
     ctx.beginPath();
     ctx.moveTo(width / 2, 0);
     ctx.lineTo(width / 2, height);
     ctx.moveTo(0, height / 2);
     ctx.lineTo(width, height / 2);
+    // Rule-of-thirds lines
+    ctx.moveTo(width / 3, 0);
+    ctx.lineTo(width / 3, height);
+    ctx.moveTo((width * 2) / 3, 0);
+    ctx.lineTo((width * 2) / 3, height);
+    ctx.moveTo(0, height / 3);
+    ctx.lineTo(width, height / 3);
+    ctx.moveTo(0, (height * 2) / 3);
+    ctx.lineTo(width, (height * 2) / 3);
     ctx.stroke();
     ctx.restore();
+  }
+
+  if (options?.showSafeZones) {
+    ctx.save();
+    const padX = width * 0.08;
+    const padTop = height * 0.1;
+    const padBottom = height > width ? height * 0.2 : height * 0.12;
+    ctx.strokeStyle = 'rgba(245, 192, 74, 0.55)';
+    ctx.setLineDash([10, 6]);
+    ctx.lineWidth = Math.max(2, width / 640);
+    ctx.strokeRect(padX, padTop, width - padX * 2, height - padTop - padBottom);
+    ctx.fillStyle = 'rgba(245, 192, 74, 0.75)';
+    ctx.font = `600 ${Math.max(16, Math.round(width * 0.014))}px Inter, sans-serif`;
+    ctx.fillText('SAFE ZONE', padX + 12, padTop + 26);
+    ctx.restore();
+  }
+
+  // Live snap-to-center indicator while dragging
+  if (options?.snapGuides?.x || options?.snapGuides?.y) {
+    ctx.save();
+    ctx.strokeStyle = '#f5c04a';
+    ctx.lineWidth = Math.max(2, width / 640);
+    ctx.beginPath();
+    if (options.snapGuides.x) {
+      ctx.moveTo(width / 2, 0);
+      ctx.lineTo(width / 2, height);
+    }
+    if (options.snapGuides.y) {
+      ctx.moveTo(0, height / 2);
+      ctx.lineTo(width, height / 2);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Selection bounding box + corner resize handles + top rotation handle (preview only)
+  if (options?.selectedClipId) {
+    const sel = project.clips.find((c) => c.id === options.selectedClipId);
+    const selTrack = sel ? project.tracks.find((t) => t.id === sel.trackId) : null;
+    if (sel && selTrack && !selTrack.hidden) {
+      const geo = getClipGeometry(project, sel, time, assetById, mediaMap);
+      if (geo) {
+        const bw = geo.width * Math.abs(geo.scaleX);
+        const bh = geo.height * Math.abs(geo.scaleY);
+        const handleSize = Math.max(12, Math.min(22, Math.round(Math.max(width, height) * 0.011)));
+        const rotDist = Math.max(28, Math.round(Math.max(width, height) * 0.028));
+        ctx.save();
+        ctx.translate(geo.cx, geo.cy);
+        ctx.rotate((geo.rotationDeg * Math.PI) / 180);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = Math.max(2, Math.round(Math.max(width, height) / 540));
+        ctx.strokeRect(-bw / 2, -bh / 2, bw, bh);
+
+        // Rotation stem & knob
+        ctx.beginPath();
+        ctx.moveTo(0, -bh / 2);
+        ctx.lineTo(0, -bh / 2 - rotDist);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, -bh / 2 - rotDist, handleSize * 0.55, 0, Math.PI * 2);
+        ctx.fillStyle = '#f5c04a';
+        ctx.fill();
+        ctx.strokeStyle = '#050a14';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // 4 corner resize handles
+        const corners = [
+          [-bw / 2, -bh / 2],
+          [bw / 2, -bh / 2],
+          [bw / 2, bh / 2],
+          [-bw / 2, bh / 2],
+        ];
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 2.5;
+        for (const [cx, cy] of corners) {
+          ctx.fillRect(cx - handleSize / 2, cy - handleSize / 2, handleSize, handleSize);
+          ctx.strokeRect(cx - handleSize / 2, cy - handleSize / 2, handleSize, handleSize);
+        }
+        ctx.restore();
+      }
+    }
   }
 
   ctx.restore();
@@ -863,7 +1121,7 @@ function renderSingleClip(
 
   ctx.translate(finalX, finalY);
   ctx.rotate((finalRot * Math.PI) / 180);
-  ctx.scale(finalSx, finalSy);
+  ctx.scale(finalSx * (clip.transform.flipX ? -1 : 1), finalSy * (clip.transform.flipY ? -1 : 1));
 
   // Build CSS filter chain from visual effects
   const filters: string[] = [];
@@ -899,6 +1157,8 @@ function renderSingleClip(
 
   // Render by clip kind
   if (clip.kind === 'shader' && clip.shader) {
+    // Origin is translated to canvas center; shift back to top-left so shader fills the entire frame.
+    ctx.translate(-project.width / 2, -project.height / 2);
     renderProceduralShader(ctx, clip.shader, project.width, project.height, time);
     ctx.restore();
     return;

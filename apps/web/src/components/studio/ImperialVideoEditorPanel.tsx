@@ -54,6 +54,7 @@ interface SavedNleTimeline {
 interface ProbeResult {
   path: string;
   name: string;
+  kind?: MediaKind;
   width: number;
   height: number;
   duration: number;
@@ -140,6 +141,7 @@ export function ImperialVideoEditorPanel({ projectId, onProjectChange }: Imperia
   const [status, setStatus] = useState<{ text: string; kind: StatusKind }>({ text: 'Editor ready. Pick a cloud video and choose Load Project, or import media inside the editor.', kind: 'info' });
   const [busy, setBusy] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [lastExportName, setLastExportName] = useState<string | null>(null);
 
   const note = useCallback((text: string, kind: StatusKind = 'info') => setStatus({ text, kind }), []);
@@ -190,7 +192,7 @@ export function ImperialVideoEditorPanel({ projectId, onProjectChange }: Imperia
         PROBE_TIMEOUT_MS,
         'Timed out reading image',
       );
-      return { path: src, name, width: img.naturalWidth || 1920, height: img.naturalHeight || 1080, duration: 5, fps: 30, hasAudio: false, hasVideo: true };
+      return { path: src, name, kind: 'image', width: img.naturalWidth || 1920, height: img.naturalHeight || 1080, duration: 5, fps: 30, hasAudio: false, hasVideo: true };
     }
     const tryEl = (tag: 'video' | 'audio') =>
       withTimeout(
@@ -210,7 +212,7 @@ export function ImperialVideoEditorPanel({ projectId, onProjectChange }: Imperia
             const height = tag === 'video' ? v.videoHeight : 0;
             const hasVideo = tag === 'video' && width > 0 && height > 0;
             cleanup();
-            resolve({ path: src, name, width: width || 1920, height: height || 1080, duration, fps: 30, hasAudio: true, hasVideo });
+            resolve({ path: src, name, kind: hasVideo ? 'video' : 'audio', width: width || 1920, height: height || 1080, duration, fps: 30, hasAudio: true, hasVideo });
           };
           el.onerror = () => {
             cleanup();
@@ -246,7 +248,7 @@ export function ImperialVideoEditorPanel({ projectId, onProjectChange }: Imperia
           PROBE_TIMEOUT_MS,
           'Timed out reading media',
         );
-        return { path: src, name, width: img.naturalWidth || 1920, height: img.naturalHeight || 1080, duration: 5, fps: 30, hasAudio: false, hasVideo: true };
+        return { path: src, name, kind: 'image', width: img.naturalWidth || 1920, height: img.naturalHeight || 1080, duration: 5, fps: 30, hasAudio: false, hasVideo: true };
       } catch {
         const r = await tryEl('audio');
         return { ...r, hasVideo: false };
@@ -547,6 +549,39 @@ export function ImperialVideoEditorPanel({ projectId, onProjectChange }: Imperia
     [note, refreshProjects],
   );
 
+  const createNewCloudVideo = useCallback(async () => {
+    if (!getToken()) {
+      note('Sign in to create a cloud video project. You can still edit and export local videos here.', 'warn');
+      return;
+    }
+    setBusy('create');
+    note('Creating new cloud video project…');
+    try {
+      const res = await studioRequest<{ project: PipelineVideoProject }>('/video/projects', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: 'Video Edit #' + (projects.length + 1),
+          mode: 'talking_head',
+          aspectRatio: '16:9',
+          campaignId: campaignId || undefined,
+        }),
+      });
+      if (res.project) {
+        setProjects((prev) => [res.project, ...prev]);
+        setSelectedId(res.project.id);
+        activeRef.current = res.project;
+        setActive(res.project);
+        onProjectChange?.(res.project.id);
+        note('Created "' + res.project.title + '". Your edits can now be saved to the cloud and attached.', 'ok');
+      }
+    } catch (e) {
+      const err = e as StudioRequestError;
+      note(err?.message || 'Could not create a cloud video project.', 'bad');
+    } finally {
+      setBusy(null);
+    }
+  }, [campaignId, note, onProjectChange, projects.length]);
+
   const openDesktop = useCallback(() => {
     const target = activeRef.current || projects.find((p) => p.id === selectedId) || null;
     if (!target) {
@@ -577,6 +612,15 @@ export function ImperialVideoEditorPanel({ projectId, onProjectChange }: Imperia
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [expanded]);
 
   // Check the bundle exists (avoid showing a Next.js 404 page inside the frame).
   useEffect(() => {
@@ -786,8 +830,28 @@ export function ImperialVideoEditorPanel({ projectId, onProjectChange }: Imperia
   const btn = 'rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition disabled:opacity-50';
 
   return (
-    <section className="space-y-2" aria-label="Imperial Video Editor">
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-[#071124]/95 p-2.5">
+    <section
+      aria-label="Imperial Video Editor"
+      className={expanded ? '' : 'space-y-2'}
+      style={
+        expanded
+          ? {
+              position: 'fixed',
+              inset: 0,
+              zIndex: 9999,
+              width: '100vw',
+              height: '100vh',
+              display: 'flex',
+              flexDirection: 'column',
+              background: '#050a14',
+              padding: '8px',
+              gap: '8px',
+              boxSizing: 'border-box',
+            }
+          : { width: '100%' }
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-[#071124]/95 p-2.5" style={{ flexShrink: 0 }}>
         <span className="text-xs font-extrabold text-slate-100">Imperial Video Editor</span>
         <label className="sr-only" htmlFor="ve-cloud-project">Cloud video project</label>
         <select
@@ -797,6 +861,7 @@ export function ImperialVideoEditorPanel({ projectId, onProjectChange }: Imperia
             setSelectedId(e.target.value);
             onProjectChange?.(e.target.value || null);
           }}
+          style={{ minWidth: 200 }}
           className="min-w-[200px] rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-slate-100"
         >
           <option value="">
@@ -817,6 +882,9 @@ export function ImperialVideoEditorPanel({ projectId, onProjectChange }: Imperia
         )}
         <button type="button" disabled={!selectedId || busy === 'load'} onClick={() => void loadProject(selectedId)} className={btn + ' border-sky-500 bg-sky-500 text-slate-950'}>
           Load Project
+        </button>
+        <button type="button" disabled={busy === 'create' || listState === 'signed-out'} onClick={() => void createNewCloudVideo()} className={btn + ' border-amber-400/50 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'}>
+          + New Cloud Video
         </button>
         <button type="button" disabled={!active || busy === 'save'} onClick={() => void saveToCloud()} className={btn + ' border-slate-700 text-slate-200 hover:border-sky-400'}>
           Save to Cloud
@@ -844,37 +912,53 @@ export function ImperialVideoEditorPanel({ projectId, onProjectChange }: Imperia
         <button type="button" onClick={openDesktop} className={btn + ' border-slate-700 text-slate-200 hover:border-sky-400'}>
           Open in Desktop NLE
         </button>
-        <button type="button" onClick={() => void toggleFullscreen()} className={btn + ' ml-auto border-slate-700 text-slate-200 hover:border-sky-400'}>
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className={btn + ' ml-auto border-sky-400/60 bg-sky-500/15 text-sky-200 hover:border-sky-400'}
+        >
+          {expanded ? 'Exit Full Window (Esc)' : 'Expand Full Window'}
+        </button>
+        <button type="button" onClick={() => void toggleFullscreen()} className={btn + ' border-slate-700 text-slate-200 hover:border-sky-400'}>
           {fullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
         </button>
       </div>
 
-      <div
-        role="status"
-        aria-live="polite"
-        className={
-          'rounded-lg border px-3 py-1.5 text-[11px] ' +
-          (status.kind === 'ok'
-            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-            : status.kind === 'warn'
-              ? 'border-amber-400/40 bg-amber-400/10 text-amber-200'
-              : status.kind === 'bad'
-                ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
-                : 'border-slate-800 bg-slate-900/60 text-slate-300')
-        }
-      >
-        {status.text}
-        {listState === 'signed-out' && ' Cloud sync needs you to be signed in; local editing and browser export still work.'}
-        {listState === 'error' && listError ? ' ' + listError : ''}
-        {active && <span className="ml-2 text-sky-300">Active: {active.title || active.id} (v{active.version || 1})</span>}
-      </div>
+      {!expanded && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={
+            'rounded-lg border px-3 py-1.5 text-[11px] ' +
+            (status.kind === 'ok'
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+              : status.kind === 'warn'
+                ? 'border-amber-400/40 bg-amber-400/10 text-amber-200'
+                : status.kind === 'bad'
+                  ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
+                  : 'border-slate-800 bg-slate-900/60 text-slate-300')
+          }
+        >
+          {status.text}
+          {listState === 'signed-out' && ' Cloud sync needs you to be signed in; local editing and browser export still work.'}
+          {listState === 'error' && listError ? ' ' + listError : ''}
+          {active && <span className="ml-2 text-sky-300">Active: {active.title || active.id} (v{active.version || 1})</span>}
+        </div>
+      )}
 
       <div
         ref={wrapRef}
         className={'relative w-full overflow-hidden rounded-xl border border-slate-800 bg-[#050a14] ' + (fullscreen ? 'h-screen' : 'h-[calc(100vh-190px)] min-h-[760px]')}
+        style={
+          fullscreen
+            ? { position: 'relative', width: '100vw', height: '100vh', background: '#050a14', overflow: 'hidden' }
+            : expanded
+              ? { position: 'relative', width: '100%', flex: '1 1 0%', minHeight: 0, borderRadius: 10, border: '1px solid rgba(56, 189, 248, 0.35)', background: '#050a14', overflow: 'hidden' }
+              : { position: 'relative', width: '100%', height: 'calc(100vh - 120px)', minHeight: '820px', borderRadius: 12, border: '1px solid rgba(56, 189, 248, 0.3)', background: '#050a14', overflow: 'hidden' }
+        }
       >
         {bundleMissing ? (
-          <div className="grid h-full place-items-center p-6 text-center text-xs text-slate-300">
+          <div style={{ display: 'grid', height: '100%', placeItems: 'center', padding: 24, textAlign: 'center' }} className="text-xs text-slate-300">
             <div>
               <b>The Imperial Video Editor bundle has not been built yet.</b>
               <br />
@@ -888,6 +972,7 @@ export function ImperialVideoEditorPanel({ projectId, onProjectChange }: Imperia
             title="Imperial Video Editor"
             allow="display-capture; microphone; camera; autoplay; fullscreen; clipboard-write"
             allowFullScreen
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0, display: 'block', background: '#050a14' }}
             className="absolute inset-0 h-full w-full border-0"
           />
         )}

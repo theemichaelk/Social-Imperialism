@@ -3,7 +3,7 @@ param(
   [string]$AppName = "social-imperialism-api",
   [string]$EnvName = "si-api-prod",
   [string]$Region = "us-east-1",
-  [string]$Bucket = "social-imperialism",
+  [string]$Bucket = "social-imperialism-data-072320589330",
   [string]$AmplifyUrl = "https://www.socialimperialism.com"
 )
 
@@ -70,7 +70,9 @@ $envVars = [ordered]@{
   DATABASE_URL = $rdsDbUrl
   WEB_URL = $AmplifyUrl
   ALLOWED_ORIGINS = "$AmplifyUrl,https://d204r2r6gar3c8.amplifyapp.com,https://d2cu5rkstjz0rg.cloudfront.net,https://api.socialimperialism.com,https://socialimperialism.com,https://www.socialimperialism.com"
-  AWS_S3_BUCKET_NAME = "social-imperialism"
+  STORAGE_PROVIDER = "s3"
+  SI_STORAGE_PROVIDER = "s3"
+  AWS_S3_BUCKET_NAME = "social-imperialism-data-072320589330"
   AWS_S3_UPLOAD_PREFIX = "uploads"
   AWS_S3_REGION = "us-east-1"
   DISABLE_SCHEDULER = "0"
@@ -83,7 +85,7 @@ function Merge-Env($path) {
   Get-Content $path | ForEach-Object {
     if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$' -and $_ -notmatch '^\s*#') {
       $k = $Matches[1]; $v = $Matches[2].Trim('"')
-      if ($k -notin @('API_PORT','WEB_URL','DATABASE_URL')) { $envVars[$k] = $v }
+      if ($k -notin @('API_PORT','WEB_URL','DATABASE_URL','STORAGE_PROVIDER','SI_STORAGE_PROVIDER','FLOCI_ENDPOINT','FLOCI_S3_BUCKET','FLOCI_PUBLIC_BASE_URL','FLOCI_DEFAULT_REGION','AWS_S3_ENDPOINT','AWS_S3_FORCE_PATH_STYLE')) { $envVars[$k] = $v }
     }
   }
 }

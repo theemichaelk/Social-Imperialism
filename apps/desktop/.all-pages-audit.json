@@ -6,7 +6,7 @@
     "broken": 0,
     "navSections": 23,
     "registeredIpcCount": 394,
-    "timestamp": "2026-12-22T00:04:40.566Z"
+    "timestamp": "2026-12-22T07:36:11.631Z"
   },
   "pages": [
     {
@@ -163,7 +163,7 @@
       "file": "onboarding.html",
       "status": "ok",
       "hasSidebar": true,
-      "ipcCallCount": 21,
+      "ipcCallCount": 22,
       "missingIpc": [],
       "syntax": "OK",
       "issues": [],

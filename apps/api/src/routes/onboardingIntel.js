@@ -2,6 +2,7 @@ const express = require('express');
 const { resolveActiveProject } = require('../projectEnsure');
 const {
   researchBrandFromDomain,
+  launchBrandFromDomain,
   propagateBrandToModules,
   getOnboardingModuleContext,
 } = require('../onboarding/brandResearchOrchestrator');
@@ -15,6 +16,27 @@ router.get('/context', async (req, res) => {
     res.json(result);
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+router.post('/launch-domain', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const domain = String(body.domain || body.url || body.websiteUrl || '').trim();
+    if (!domain) {
+      return res.status(400).json({ success: false, error: 'Domain or website URL is required' });
+    }
+    const project = await resolveActiveProject(req.user.orgId, body.projectId || req.headers['x-project-id']);
+    const result = await launchBrandFromDomain(project.id, req.user.orgId, {
+      ...body,
+      domain,
+    });
+    res.json(result);
+  } catch (e) {
+    console.error('onboarding/launch-domain:', e.message);
+    const msg = e.message || 'Domain brand launch failed';
+    const status = /domain is required|invalid domain/i.test(msg) ? 400 : 500;
+    res.status(status).json({ success: false, error: msg });
   }
 });
 

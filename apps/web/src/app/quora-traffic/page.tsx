@@ -6,6 +6,7 @@ import { PageShell } from '@/components/PageShell';
 import { RichTextEditor } from '@/components/RichTextEditor';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { SocialEvidencePanel } from '@/components/SocialEvidencePanel';
+import { readBrandFlowSnapshot, SI_BRAND_FLOW_UPDATED } from '@/lib/brandFlowContext';
 
 type Framework = { id: string; name: string; description: string };
 type Angle = {
@@ -121,6 +122,21 @@ export default function QuoraTrafficPage() {
   }, []);
 
   useEffect(() => { refresh().catch(console.error); }, [refresh]);
+
+  useEffect(() => {
+    const syncBrandKeyword = () => {
+      const snap = readBrandFlowSnapshot();
+      const topTerm = snap?.qaAngles?.[0]?.keyword
+        || snap?.keywordStrategy?.seoRanking?.[0]?.term
+        || snap?.keywordStrategy?.clientGetting?.[0]?.term
+        || snap?.keywords?.[0]?.term;
+      if (!topTerm) return;
+      setKeyword((prev) => (prev === 'marketing automation' || !prev.trim() ? topTerm : prev));
+    };
+    syncBrandKeyword();
+    window.addEventListener(SI_BRAND_FLOW_UPDATED, syncBrandKeyword);
+    return () => window.removeEventListener(SI_BRAND_FLOW_UPDATED, syncBrandKeyword);
+  }, []);
 
   async function saveSettings(partial: Partial<QuoraSettings>) {
     const res = await invoke<{ settings?: QuoraSettings }>('save-quora-traffic-settings', partial);

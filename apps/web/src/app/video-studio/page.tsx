@@ -94,6 +94,7 @@ function VideoStudioInner() {
 
   const [tab, setTab] = useState<VideoStudioTab>(() => resolveInitialTab(searchParams));
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [showEditorHeader, setShowEditorHeader] = useState(false);
 
   // Active template + non-destructive 3-5 template formula
   const [activeTemplateId, setActiveTemplateId] = useState<string>(
@@ -384,26 +385,30 @@ function VideoStudioInner() {
     );
   };
 
+  const compactEditorMode = tab === 'editor' && !showEditorHeader;
+
   return (
     <div className="space-y-4">
-      <PageShell
-        title="Imperial Video Studio"
-        subtitle="Templates Studio (369+ Animated Templates), Talking-Head Auto B-Roll, Transcript Editing, AI Avatars, URL-to-Video Ads, Viral Outlier Formats, and Video Performance Analytics."
-        eyebrow="Create & Publish"
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              className="btn"
-            >
-              ✦ Templates ({STUDIO_TEMPLATE_CATALOG.length}+)
-            </button>
-            <Link href="/content-library" className="btn">Library</Link>
-            <Link href="/scheduler" className="btn primary">Schedule AI Video →</Link>
-          </div>
-        }
-      />
+      {!compactEditorMode && (
+        <PageShell
+          title="Imperial Video Studio"
+          subtitle="Templates Studio (369+ Animated Templates), Talking-Head Auto B-Roll, Transcript Editing, AI Avatars, URL-to-Video Ads, Viral Outlier Formats, and Video Performance Analytics."
+          eyebrow="Create & Publish"
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="btn"
+              >
+                ✦ Templates ({STUDIO_TEMPLATE_CATALOG.length}+)
+              </button>
+              <Link href="/content-library" className="btn">Library</Link>
+              <Link href="/scheduler" className="btn primary">Schedule AI Video →</Link>
+            </div>
+          }
+        />
+      )}
 
       {/* Non-destructive campaign switch banner */}
       {campaignChangedBanner && (
@@ -454,7 +459,8 @@ function VideoStudioInner() {
         </div>
       )}
 
-      {/* Shared Active Template & Formula Strip (non-destructive across Director, Explainer, Lab, Templates) */}
+      {/* Shared Active Template & Formula Strip (hidden by default in compact Video Editor mode so the editor fills the screen) */}
+      {!compactEditorMode && (
       <div className="rounded-2xl border border-sky-500/25 bg-[#071124]/95 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <span
@@ -509,6 +515,7 @@ function VideoStudioInner() {
           </button>
         </div>
       </div>
+      )}
 
       {statusMsg && (
         <div role="status" aria-live="polite" className="rounded-xl bg-sky-500/10 border border-sky-500/30 px-4 py-2 text-xs text-sky-200">
@@ -538,11 +545,20 @@ function VideoStudioInner() {
                 ? 'bg-sky-500 text-slate-950 border-sky-400'
                 : 'bg-[#071124]/95 text-slate-300 border-slate-800 hover:border-sky-400'
             }`}
-            style={{ minHeight: 44 }}
+            style={{ minHeight: 38 }}
           >
             {t.label}
           </button>
         ))}
+        {tab === 'editor' && (
+          <button
+            type="button"
+            onClick={() => setShowEditorHeader((v) => !v)}
+            className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-700 bg-slate-900 text-sky-300 hover:border-sky-400 ml-auto"
+          >
+            {showEditorHeader ? 'Hide Studio Header' : 'Show Studio Header'}
+          </button>
+        )}
       </div>
 
       {tab === 'templates' && (

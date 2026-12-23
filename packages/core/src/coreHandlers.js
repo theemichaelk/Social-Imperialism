@@ -90,10 +90,13 @@ function registerCoreHandlers(deps) {
     try {
       r2 = require(path.join(__dirname, '../../../apps/api/src/r2')).getR2Status();
     } catch (e) { /* R2 module optional in desktop-only contexts */ }
+    const storageProvider = s3.provider === 'floci'
+      ? 'floci'
+      : (r2.configured ? 'r2' : (s3.configured ? 's3' : 'none'));
     return {
       ...s3,
       r2,
-      storageProvider: r2.configured ? 'r2' : (s3.configured ? 's3' : 'none'),
+      storageProvider,
     };
   });
   ipcMain.handle('list-s3-uploads', async (event, payload = {}) => s3Upload.listUploads(payload));

@@ -37,15 +37,19 @@ export interface EditorState {
   isPlaying: boolean;
   playbackRate: number;
   selectedClipId: string | null;
+  selectedCaptionId: string | null;
   selectedTrackId: string | null;
   activeTool: ToolMode;
   timelineZoom: number; // pixels per second
   snapEnabled: boolean;
+  razorMode: boolean;
   canvasZoom: number; // 0 = fit, or 0.25..4
   showGuides: boolean;
+  showSafeZones: boolean;
   showRecorderModal: boolean;
   showExportModal: boolean;
   useProxies: boolean;
+  copiedStyle: { effects: ClipEffect[]; blendMode: Clip['blendMode']; transform?: Partial<Clip['transform']> } | null;
   statusMessage: string;
   batchJobs: BatchExportJob[];
   canUndo: boolean;
@@ -60,8 +64,10 @@ export interface EditorState {
   setActiveTool: (tool: ToolMode) => void;
   setTimelineZoom: (pxPerSec: number) => void;
   toggleSnap: () => void;
+  toggleRazorMode: () => void;
   setCanvasZoom: (z: number) => void;
   toggleGuides: () => void;
+  toggleSafeZones: () => void;
   setShowRecorderModal: (open: boolean) => void;
   setShowExportModal: (open: boolean) => void;
   toggleProxies: () => void;
@@ -91,6 +97,7 @@ export interface EditorState {
 
   // Clips
   selectClip: (clipId: string | null) => void;
+  selectCaption: (captionId: string | null) => void;
   addClipFromAsset: (assetId: string, trackId?: string, start?: number) => Clip | null;
   addCalloutClip: (callout: CalloutDef, name?: string) => Clip;
   addShaderClip: (shader: ShaderDef, name?: string) => Clip;
@@ -99,8 +106,13 @@ export interface EditorState {
   deleteClip: (clipId: string, ripple?: boolean) => void;
   duplicateClip: (clipId: string) => void;
   splitClipAtPlayhead: (clipId?: string | null) => void;
+  splitClipAtTime: (clipId: string, time: number) => void;
   extendFrameAtPlayhead: (clipId: string, extendSec?: number) => void;
   groupSelectedClipWithTrack: (clipId: string) => void;
+  resetClipTransform: (clipId: string) => void;
+  clearClipKeyframes: (clipId: string) => void;
+  copyClipStyle: (clipId: string) => void;
+  pasteClipStyle: (clipId: string) => void;
 
   // Keyframes & Animations
   setTransformParam: (
@@ -124,6 +136,7 @@ export interface EditorState {
   updateEffect: (clipId: string, effectId: string, patch: Partial<ClipEffect>) => void;
   removeEffect: (clipId: string, effectId: string) => void;
   addBehavior: (clipId: string, name: string, inStyle: BehaviorPreset, duringStyle: BehaviorPreset, outStyle: BehaviorPreset) => void;
+  updateBehavior: (clipId: string, behaviorId: string, patch: Partial<ClipBehavior>) => void;
   removeBehavior: (clipId: string, behaviorId: string) => void;
   setTransition: (clipId: string, edge: 'in' | 'out', transition?: ClipTransition) => void;
 
@@ -167,16 +180,20 @@ export const useEditorStore = create<EditorState>((set, get) => {
     isPlaying: false,
     playbackRate: 1,
     selectedClipId: null,
+    selectedCaptionId: null,
     selectedTrackId: 'track-1',
     activeTool: 'mediaBin',
     timelineZoom: 60,
     snapEnabled: true,
+    razorMode: false,
     canvasZoom: 0,
     showGuides: false,
+    showSafeZones: false,
     showRecorderModal: false,
     showExportModal: false,
     useProxies: false,
-    statusMessage: 'Ready — Record screen or import media to begin',
+    copiedStyle: null,
+    statusMessage: 'Ready — Drop files, record screen, or pick a tool on the left',
     batchJobs: [],
     canUndo: false,
     canRedo: false,
@@ -192,8 +209,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
     setActiveTool: (tool) => set({ activeTool: tool }),
     setTimelineZoom: (pxPerSec) => set({ timelineZoom: Math.max(10, Math.min(300, pxPerSec)) }),
     toggleSnap: () => set((s) => ({ snapEnabled: !s.snapEnabled })),
+    toggleRazorMode: () => set((s) => ({ razorMode: !s.razorMode, statusMessage: !s.razorMode ? 'Razor Split Tool active — click any clip to split' : 'Select Tool active' })),
     setCanvasZoom: (z) => set({ canvasZoom: z }),
     toggleGuides: () => set((s) => ({ showGuides: !s.showGuides })),
+    toggleSafeZones: () => set((s) => ({ showSafeZones: !s.showSafeZones })),
     setShowRecorderModal: (open) => set({ showRecorderModal: open }),
     setShowExportModal: (open) => set({ showExportModal: open }),
     toggleProxies: () => set((s) => ({ useProxies: !s.useProxies })),
@@ -318,7 +337,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
     },
 
-    selectClip: (clipId) => set({ selectedClipId: clipId }),
+    selectClip: (clipId) => set({ selectedClipId: clipId, ...(clipId ? { selectedCaptionId: null } : {}) }),
+    selectCaption: (captionId) => set({ selectedCaptionId: captionId, ...(captionId ? { selectedClipId: null } : {}) }),
 
     addClipFromAsset: (assetId, trackId, start) => {
       const asset = get().project.assets.find((a) => a.id === assetId);
@@ -498,6 +518,71 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
     },
 
+    splitClipAtTime: (clipId, t) => {
+      mutateProject('Split clip', (d) => {
+        const clip = d.clips.find((c) => c.id === clipId);
+        if (!clip) return;
+        if (t <= clip.start + 0.05 || t >= clip.start + clip.duration - 0.05) return;
+        const leftDur = t - clip.start;
+        const rightDur = clip.duration - leftDur;
+        const rightClip: Clip = {
+          ...structuredClone(clip),
+          id: uid('clip'),
+          start: t,
+          duration: rightDur,
+          mediaStart: clip.mediaStart + leftDur * clip.speed,
+        };
+        clip.duration = leftDur;
+        d.clips.push(rightClip);
+      });
+    },
+
+    resetClipTransform: (clipId) => {
+      mutateProject('Reset transform', (d) => {
+        const c = d.clips.find((x) => x.id === clipId);
+        if (c) c.transform = createDefaultTransform();
+      });
+    },
+
+    clearClipKeyframes: (clipId) => {
+      mutateProject('Clear keyframes', (d) => {
+        const c = d.clips.find((x) => x.id === clipId);
+        if (!c) return;
+        c.transform.x.keyframes = [];
+        c.transform.y.keyframes = [];
+        c.transform.scaleX.keyframes = [];
+        c.transform.scaleY.keyframes = [];
+        c.transform.rotation.keyframes = [];
+        c.transform.opacity.keyframes = [];
+      });
+    },
+
+    copyClipStyle: (clipId) => {
+      const c = get().project.clips.find((x) => x.id === clipId);
+      if (!c) return;
+      set({
+        copiedStyle: {
+          effects: structuredClone(c.effects),
+          blendMode: c.blendMode,
+        },
+        statusMessage: `Copied style & ${c.effects.length} effect(s) from ${c.name}`,
+      });
+    },
+
+    pasteClipStyle: (clipId) => {
+      const copied = get().copiedStyle;
+      if (!copied) {
+        set({ statusMessage: 'Copy a clip style first' });
+        return;
+      }
+      mutateProject('Paste clip style', (d) => {
+        const c = d.clips.find((x) => x.id === clipId);
+        if (!c) return;
+        c.blendMode = copied.blendMode;
+        c.effects = copied.effects.map((e) => ({ ...structuredClone(e), id: uid('fx') }));
+      });
+    },
+
     extendFrameAtPlayhead: (clipId, extendSec = 2) => {
       mutateProject('Extend frame', (d) => {
         const c = d.clips.find((x) => x.id === clipId);
@@ -646,6 +731,14 @@ export const useEditorStore = create<EditorState>((set, get) => {
           scope: 'object',
         };
         c.behaviors.push(beh);
+      });
+    },
+
+    updateBehavior: (clipId, behaviorId, patch) => {
+      mutateProject('Update behavior', (d) => {
+        const c = d.clips.find((x) => x.id === clipId);
+        const b = c?.behaviors.find((x) => x.id === behaviorId);
+        if (b) Object.assign(b, patch);
       });
     },
 

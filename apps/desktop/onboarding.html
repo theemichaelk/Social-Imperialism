@@ -104,7 +104,15 @@ button { font-family: inherit; cursor: pointer; border-radius: 6px; padding: 0.7
   <!-- STEP 1 -->
   <div class="panel active" id="step1">
     <h2>First: Create Your Project To Integrate with our AI</h2>
-    <p class="lead">Enter your brand details. Every AI reply, keyword suggestion, and research call uses this profile.</p>
+    <p class="lead">Enter your domain below to automatically pull your brand profile, target keywords (Client-Getting, SEO-Ranking, Traffic-Getting), and sync across all workspace tools — or fill in details manually.</p>
+    <div style="background:rgba(14,165,233,0.08);border:1px solid rgba(56,189,248,0.35);border-radius:10px;padding:1rem;margin-bottom:1.25rem;">
+      <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.06em;color:#38bdf8;font-weight:700;margin-bottom:0.4rem;">One-Click Domain Intelligence &amp; All-Module Sync</div>
+      <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+        <input type="text" id="quickDomainInput" placeholder="e.g. yourbrand.com" style="flex:1;min-width:220px;margin-bottom:0;">
+        <button type="button" class="btn-primary" id="scanDomainAutoBtn" style="white-space:nowrap;"><i class="fas fa-bolt"></i> Scan Domain &amp; Sync All Tools</button>
+      </div>
+      <div id="domainIntelSummary" style="display:none;margin-top:0.85rem;padding-top:0.75rem;border-top:1px solid rgba(56,189,248,0.2);font-size:0.82rem;color:#cbd5e1;"></div>
+    </div>
     <label>Brand name *</label>
     <input type="text" id="brandName" placeholder="e.g. Acme Corp">
     <label>Domain name for integration *</label>
@@ -508,6 +516,117 @@ function renderPlatformGrid() {
     });
   });
 }
+
+document.getElementById('scanDomainAutoBtn')?.addEventListener('click', async () => {
+  const btn = document.getElementById('scanDomainAutoBtn');
+  const summaryEl = document.getElementById('domainIntelSummary');
+  const rawDomain = (document.getElementById('quickDomainInput')?.value || document.getElementById('brandDomain')?.value || '').trim();
+  if (!rawDomain) {
+    alert('Enter your website or domain name first.');
+    return;
+  }
+  const cleanDomain = rawDomain.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
+  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Scanning Domain &amp; Building Strategy…'; }
+  if (summaryEl) { summaryEl.style.display = 'block'; summaryEl.innerHTML = '<span style="color:#38bdf8;">Scanning website, pulling Brand DNA, and generating Client-Getting, SEO-Ranking &amp; Traffic-Getting keywords…</span>'; }
+  try {
+    const seeded = await ipcRenderer.invoke('seed-brand-from-website', { url: cleanDomain }).catch(() => null);
+    const active = seeded?.campaign || await ipcRenderer.invoke('get-active-campaign').catch(() => null);
+    const brandNameVal = active?.brandName || seeded?.title || cleanDomain.split('.')[0].replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    const descVal = active?.description || `${brandNameVal} helps buyers discover trusted solutions at ${cleanDomain}.`;
+    document.getElementById('brandName').value = brandNameVal;
+    document.getElementById('brandDomain').value = cleanDomain;
+    document.getElementById('brandDesc').value = descVal;
+    if (active?.audience && document.getElementById('brandAudience')) document.getElementById('brandAudience').value = active.audience;
+    if (active?.id) campaignId = active.id;
+
+    // Save project immediately
+    let camps = await ipcRenderer.invoke('get-settings') || [];
+    if (!campaignId) campaignId = 'camp_' + Date.now();
+    const campObj = {
+      id: campaignId,
+      brandName: brandNameVal,
+      domain: cleanDomain,
+      description: descVal,
+      tone: document.getElementById('brandTone')?.value || 'professional',
+      audience: document.getElementById('brandAudience')?.value.trim() || 'Growth-focused buyers',
+      status: 'Running',
+    };
+    const cIdx = camps.findIndex((c) => c.id === campaignId);
+    if (cIdx >= 0) camps[cIdx] = { ...camps[cIdx], ...campObj };
+    else camps.push(campObj);
+    await ipcRenderer.invoke('save-settings', camps);
+    await ipcRenderer.invoke('set-active-campaign', campaignId);
+
+    // Build 3-pillar keywords (Client-Getting, SEO-Ranking, Traffic-Getting) + merge AI suggestions
+    const aiKwRes = await ipcRenderer.invoke('generate-keywords', campObj).catch(() => []);
+    const aiRaw = Array.isArray(aiKwRes) ? aiKwRes : (aiKwRes?.keywords || []);
+    const aiTerms = aiRaw.map((k) => (typeof k === 'string' ? k : k?.term)).filter(Boolean);
+    const plats = getSelectedPlatforms();
+    const pillarSeed = [
+      { term: `best ${brandNameVal} alternative`, intent: 'client', pillar: 'Client-Getting' },
+      { term: `hire ${brandNameVal}`, intent: 'client', pillar: 'Client-Getting' },
+      { term: `${brandNameVal} reviews`, intent: 'client', pillar: 'Client-Getting' },
+      { term: `how to use ${brandNameVal}`, intent: 'qa', pillar: 'SEO-Ranking' },
+      { term: `${brandNameVal} guide`, intent: 'mentions', pillar: 'SEO-Ranking' },
+      { term: `${cleanDomain} tips`, intent: 'mentions', pillar: 'Traffic-Getting' },
+      ...aiTerms.slice(0, 8).map((term, idx) => ({
+        term,
+        intent: idx % 3 === 0 ? 'client' : idx % 3 === 1 ? 'qa' : 'mentions',
+        pillar: idx % 3 === 0 ? 'Client-Getting' : idx % 3 === 1 ? 'SEO-Ranking' : 'Traffic-Getting',
+      })),
+    ];
+    const seen = new Set(draftKeywords.map((k) => k.term.toLowerCase()));
+    pillarSeed.forEach((item) => {
+      const key = String(item.term || '').trim().toLowerCase();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      draftKeywords.push({
+        term: item.term.trim(),
+        platforms: plats,
+        intent: item.intent,
+        customPrompt: '',
+      });
+    });
+    renderKeywordList();
+    await ipcRenderer.invoke('save-keywords', { campaignId, keywords: draftKeywords }).catch(() => {});
+
+    // Seed Be-First monitors from top keywords
+    const mons = await ipcRenderer.invoke('get-watched-monitors').catch(() => []);
+    const monSet = new Set((mons || []).map((m) => String(m.term || '').toLowerCase()));
+    draftKeywords.slice(0, 4).forEach((k) => {
+      if (!monSet.has(k.term.toLowerCase())) {
+        mons.push({ term: k.term, platform: 'All', type: 'keyword', target: 'keyword', added: new Date().toISOString() });
+      }
+    });
+    await ipcRenderer.invoke('save-watched-monitors', mons).catch(() => {});
+
+    setupStatus.hasProject = true;
+    setupStatus.hasKeywords = draftKeywords.length > 0;
+    setupStatus.monitorCount = mons.length;
+    document.getElementById('step1Next').disabled = false;
+    document.getElementById('step2Next').disabled = false;
+    maxStepReached = Math.max(maxStepReached, 3);
+    updateStepNav();
+    renderSetupReadiness(setupStatus);
+
+    if (summaryEl) {
+      summaryEl.innerHTML = `<div style="color:#6ee7b7;font-weight:700;margin-bottom:0.45rem;">✓ Synced ${escapeHtml(brandNameVal)} (${escapeHtml(cleanDomain)}) — ${draftKeywords.length} keywords &amp; ${mons.length} monitors ready across workspace tools!</div>`
+        + `<div style="display:flex;flex-wrap:wrap;gap:0.4rem;">`
+        + `<a href="dashboard.html" class="btn-secondary" style="font-size:0.74rem;padding:0.3rem 0.65rem;text-decoration:none;">Dashboard</a>`
+        + `<a href="video-studio.html" class="btn-secondary" style="font-size:0.74rem;padding:0.3rem 0.65rem;text-decoration:none;">Video Studio</a>`
+        + `<a href="keywords.html" class="btn-secondary" style="font-size:0.74rem;padding:0.3rem 0.65rem;text-decoration:none;">Keywords</a>`
+        + `<a href="seo-tools.html" class="btn-secondary" style="font-size:0.74rem;padding:0.3rem 0.65rem;text-decoration:none;">SEO Tools</a>`
+        + `<a href="prompt-vault.html" class="btn-secondary" style="font-size:0.74rem;padding:0.3rem 0.65rem;text-decoration:none;">Prompt Vault</a>`
+        + `<a href="rules.html" class="btn-secondary" style="font-size:0.74rem;padding:0.3rem 0.65rem;text-decoration:none;">Auto-Rules</a>`
+        + `</div>`;
+    }
+    document.getElementById('step1Msg').textContent = 'Domain scanned & synced across Brand, Keywords, Monitors, and workspace tools.';
+  } catch (e) {
+    if (summaryEl) summaryEl.innerHTML = `<span style="color:#fca5a5;">Scan issue: ${escapeHtml(e.message)}</span>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-bolt"></i> Scan Domain &amp; Sync All Tools'; }
+  }
+});
 
 document.getElementById('saveProjectBtn').addEventListener('click', async () => {
   const brand = document.getElementById('brandName').value.trim();
