@@ -32,6 +32,7 @@ Never claim success from reading code alone. Run real verification commands for 
 - Run production builds when frontend, desktop bundles, or shared core packages changed.
 - Run project-specific audits (e.g., `npm run audit:accuracy`, `npm run audit:desktop`, white-label checks).
 - Verify actual runtime styling/layout (e.g., confirm CSS utility classes actually exist in the app's stylesheet rather than assuming a CSS framework is installed).
+- For any video or visual generator output, run `ffprobe` (codec, audio stream, resolution, duration) AND extract actual PNG frames to inspect visually for text clipping, dropped special characters (`%`, apostrophes), overlap, or blank frames.
 
 ## Phase 2: Audit & Fix All Errors
 

@@ -321,6 +321,27 @@ export function getModuleFlowGuidance(pathname: string, snapshot: BrandFlowSnaps
       nextLabel: 'Scheduler',
       nextHref: '/scheduler',
     },
+    '/sheet-automation': {
+      summary: `Feed ${brand}'s ${snapshot.keywords?.length || 0} strategic keywords into Sheet Automation & auto-rendering.`,
+      primaryLabel: 'Open Video Studio',
+      primaryHref: '/video-studio',
+      nextLabel: 'Calendar',
+      nextHref: '/calendar',
+    },
+    '/podcast-studio': {
+      summary: `Turn ${brand} insights and "${seo}" into audio overviews and multi-platform podcasts.`,
+      primaryLabel: 'Audio to Video',
+      primaryHref: '/dashboard',
+      nextLabel: 'Scheduler',
+      nextHref: '/scheduler',
+    },
+    '/brand-brain': {
+      summary: `Always-on Brand Brain listeners and recipes synced to ${brand} (${domain || 'active workspace'}).`,
+      primaryLabel: 'Open Automations',
+      primaryHref: '/automations',
+      nextLabel: 'Dashboard',
+      nextHref: '/dashboard',
+    },
     '/rules': {
       summary: `Be-First monitors active for ${brand}'s highest-intent buyer keywords.`,
       primaryLabel: 'Check AI Replies',

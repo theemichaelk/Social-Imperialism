@@ -79,11 +79,20 @@ function resolveInitialTab(params: URLSearchParams): VideoStudioTab {
   if (tabParam && VIDEO_STUDIO_TABS.includes(tabParam)) {
     return tabParam;
   }
-  // Deep link straight to a video project opens it in the editor.
+  // Deep link straight to a video project opens it in the lab editor.
   if (params.get('projectId')) return 'lab';
   const mode = (params.get('mode') || '').toLowerCase();
   if (mode.includes('explainer')) return 'explainer';
-  if (mode.includes('url') || mode.includes('avatar') || mode.includes('talking')) return 'lab';
+  if (
+    mode.includes('url')
+    || mode.includes('avatar')
+    || mode.includes('talking')
+    || mode.includes('script')
+    || mode.includes('animated-doc')
+    || mode.includes('auto-edit')
+    || mode.includes('clip')
+    || mode.includes('audio')
+  ) return 'lab';
   if (params.get('templateId') || params.get('presetId')) return 'templates';
   return 'director';
 }
@@ -104,7 +113,7 @@ function VideoStudioInner() {
     const initialId = searchParams.get('templateId') || STUDIO_TEMPLATE_CATALOG[0].id;
     return [initialId];
   });
-  const [draftTopic, setDraftTopic] = useState<string>(() => searchParams.get('format') || '');
+  const [draftTopic, setDraftTopic] = useState<string>(() => searchParams.get('topic') || searchParams.get('format') || '');
   const [activeProjectId, setActiveProjectId] = useState<string | null>(() => searchParams.get('projectId'));
   const [pipelineRefreshKey, setPipelineRefreshKey] = useState(0);
   const [attachedAsset, setAttachedAsset] = useState<StudioHandoffAsset | null>(null);

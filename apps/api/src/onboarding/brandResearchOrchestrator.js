@@ -36,6 +36,9 @@ const CANONICAL_MODULES = [
   { section: 'Growth Labs', module: 'Growth Lab', href: '/reddit-ai', hint: 'Reddit & community viral growth plays' },
   { section: 'Growth Labs', module: 'Quora Ops', href: '/quora-traffic', hint: 'High-intent Q&A authority traffic' },
   { section: 'Automation', module: 'Automations', href: '/automations', hint: 'Evergreen recycling & automated pipelines' },
+  { section: 'Automation', module: 'Sheet Automation', href: '/sheet-automation', hint: 'Sheets & Excel research, video rendering & scheduling' },
+  { section: 'Automation', module: 'AI Podcast Studio', href: '/podcast-studio', hint: 'RSS-to-content, audio overviews & podcast distribution' },
+  { section: 'Automation', module: 'Brand Brain', href: '/brand-brain', hint: 'Always-on brand listeners, recipes & publish bridge' },
   { section: 'Automation', module: 'Auto-Rules', href: '/rules', hint: 'Keyword triggers & Be-First reply rules' },
   { section: 'Accounts', module: 'Accounts', href: '/account-hub', hint: 'Connect social channels & check health' },
   { section: 'Accounts', module: 'Acct Creator', href: '/account-creator', hint: 'Provision brand-matched social profiles' },
@@ -210,6 +213,18 @@ function resolveModuleData(module, ctx) {
     Automations: {
       data: scheduledCount > 0 ? '30-day recycle & triggers ready' : 'Visual flows',
       status: scheduledCount > 0 || keywords.length ? 'wired' : 'pending',
+    },
+    'Sheet Automation': {
+      data: keywords.length ? `${keywords.length} keywords ready for sheet feeds` : 'Sheets & Excel pipelines',
+      status: keywords.length ? 'wired' : 'pending',
+    },
+    'AI Podcast Studio': {
+      data: brandName ? `Audio & podcast briefs for ${brandName}` : 'RSS & podcast studio',
+      status: brandName ? 'wired' : 'pending',
+    },
+    'Brand Brain': {
+      data: brandName ? `${brandName} listeners & recipes ready` : 'Brand Brain listeners',
+      status: brandName ? 'ready' : 'pending',
     },
     'Auto-Rules': {
       data: monitors.length ? `${monitors.length} Be-First monitors live` : 'Keyword triggers',

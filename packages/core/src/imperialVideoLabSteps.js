@@ -311,19 +311,25 @@ function probeVideoSize(ffmpeg, file) {
   return { width: 720, height: 1280 };
 }
 
-async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = null, lines = [], imagePath = null }) {
+async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = null, lines = [], imagePath = null, width = 720, height = 1280 }) {
   const d = Math.max(1.2, Number(duration) || 2.4);
-  const draws = [`drawbox=x=64:y=230:w='min(560\\,t/0.5*560)':h=6:color=0xF5C04A@1:t=fill`];
+  const bgW = width + 380;
+  const bgH = height + 320;
+  const travel = 300;
+  const cropY = Math.round((bgH - height) / 2);
+  const barW = Math.max(240, width - 160);
+  const barY = height > width ? 230 : 165;
+  const draws = [`drawbox=x=64:y=${barY}:w='min(${barW}\\,t/0.5*${barW})':h=6:color=0xF5C04A@1:t=fill`];
   lines.forEach((line) => {
     const filter = drawLine(font, line);
     if (filter) draws.push(filter);
   });
   const chain = imagePath
-    ? `[0:v]scale=1100:1600:force_original_aspect_ratio=increase,crop=1100:1600,${panCrop(d)},${draws.join(',')}[v]`
-    : `[0:v]${panCrop(d)},${draws.join(',')}[v]`;
+    ? `[0:v]scale=${bgW}:${bgH}:force_original_aspect_ratio=increase,crop=${bgW}:${bgH},${panCrop(d, width, height, travel, cropY)},${draws.join(',')}[v]`
+    : `[0:v]${panCrop(d, width, height, travel, cropY)},${draws.join(',')}[v]`;
   const args = ['-y'];
   if (imagePath) args.push('-loop', '1', '-framerate', '30', '-i', imagePath);
-  else args.push('-f', 'lavfi', '-i', movingBackdrop(d));
+  else args.push('-f', 'lavfi', '-i', movingBackdrop(d, bgW, bgH));
   if (audioPath && fs.existsSync(audioPath)) args.push('-i', audioPath);
   else args.push('-f', 'lavfi', '-i', `anullsrc=r=48000:cl=stereo:d=${d.toFixed(3)}`);
   args.push(
@@ -339,7 +345,7 @@ async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = n
   };
 }
 
-async function joinSlides(bin, parts, outputPath) {
+async function joinSlides(bin, parts, outputPath, { width = 720, height = 1280 } = {}) {
   if (parts.length === 1) {
     fs.copyFileSync(parts[0].path, outputPath);
     return { ok: true, motion: 'pan' };
@@ -347,7 +353,7 @@ async function joinSlides(bin, parts, outputPath) {
   const fade = 0.4;
   const filters = [];
   parts.forEach((_, i) => {
-    filters.push(`[${i}:v]scale=720:1280,setsar=1,fps=30,format=yuv420p[v${i}]`);
+    filters.push(`[${i}:v]scale=${width}:${height},setsar=1,fps=30,format=yuv420p[v${i}]`);
     filters.push(`[${i}:a]aformat=sample_rates=48000:channel_layouts=stereo[a${i}]`);
   });
   let vPrev = 'v0';
@@ -371,7 +377,7 @@ async function joinSlides(bin, parts, outputPath) {
   if (faded.code === 0 && fs.existsSync(outputPath)) return { ok: true, motion: 'crossfade' };
   const graphParts = [];
   parts.forEach((_, i) => {
-    graphParts.push(`[${i}:v]scale=720:1280,setsar=1,fps=30[v${i}]`);
+    graphParts.push(`[${i}:v]scale=${width}:${height},setsar=1,fps=30[v${i}]`);
     graphParts.push(`[${i}:a]aformat=sample_rates=48000:channel_layouts=stereo[a${i}]`);
   });
   const join = `${graphParts.join(';')};${parts.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${parts.length}:v=1:a=1[v][a]`;
@@ -397,31 +403,32 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
   const font = engine.resolveFontFile();
   const spoken = String(scriptText || '').replace(/\s+/g, ' ').trim();
   const caption = spoken || 'The bars follow this upload. Words appear when a script is open.';
+  const wrappedCaption = engine.wrapTextLines(caption, 34, 3);
   const draws = [
     drawLine(font, {
       text: title || 'Weekly growth story',
-      size: 34,
+      size: 32,
       y: 'if(lt(t,0.45),20,84)',
       alpha: 'min(1,t/0.35)',
-      max: 60,
+      max: 42,
     }),
     drawLine(font, {
-      text: 'Growth story',
+      text: 'Audio to Video · Studio Edition',
       size: 18,
       color: '0xF5C04A',
       y: '140',
       alpha: 'if(lt(t,0.2),0,min(1,(t-0.2)/0.35))',
       max: 40,
     }),
-    drawLine(font, {
-      text: caption,
-      size: 22,
+    ...wrappedCaption.map((seg, idx) => drawLine(font, {
+      text: seg,
+      size: 23,
       color: '0xF5C04A',
-      y: 'h-220',
+      y: String(1010 + idx * 42),
       box: true,
       alpha: 'min(1,t/0.4)',
-      max: 110,
-    }),
+      max: 40,
+    })),
   ].filter(Boolean);
   const tail = draws.length ? `,${draws.join(',')}` : '';
   const graphs = [
@@ -464,6 +471,29 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
     motion: 'waveform',
     caption: spoken ? 'script' : 'topic',
   };
+}
+
+function autoDetectViralClips(inputPath, maxClips = 3) {
+  const { bin } = binOrFail();
+  const total = bin ? probeDuration(bin.path, inputPath) : 0;
+  if (!(total > 1)) {
+    return [{ start: 0, end: 5, title: 'Viral Hook Short #1' }];
+  }
+  const desired = Math.max(1, Math.min(3, Number(maxClips) || 3));
+  if (total <= 12) {
+    return [{ start: 0, end: round2(total), title: 'Viral Hook Short #1' }];
+  }
+  const labels = ['Viral Hook Short #1', 'Core Insight Short #2', 'Closing Takeaway Short #3'];
+  const clipLen = Math.min(30, Math.max(5, Math.floor(total / desired)));
+  const out = [];
+  for (let i = 0; i < desired; i += 1) {
+    const start = round2(i * (total / desired));
+    const end = round2(Math.min(total, start + clipLen));
+    if (end - start >= 1.5) {
+      out.push({ start, end, title: labels[i] || `Viral Short #${i + 1}` });
+    }
+  }
+  return out.length ? out : [{ start: 0, end: round2(Math.min(total, 30)), title: 'Viral Hook Short #1' }];
 }
 
 async function clipRange({ inputPath, outputPath, startSec, endSec }) {
@@ -762,11 +792,14 @@ async function downloadFile(url, dest) {
   }
 }
 
-async function renderSlides({ outputPath, slides }) {
+async function renderSlides({ outputPath, slides, aspectRatio = '9:16' }) {
   const { bin, error } = binOrFail();
   if (error) return error;
   const items = (Array.isArray(slides) ? slides : []).slice(0, 8);
   if (items.length < 1) return { ok: false, note: 'Add at least one slide.' };
+  const isWide = aspectRatio === '16:9';
+  const width = isWide ? 1280 : (aspectRatio === '1:1' ? 720 : 720);
+  const height = isWide ? 720 : (aspectRatio === '1:1' ? 720 : 1280);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'si-slides-'));
   const parts = [];
   const notes = [];
@@ -793,6 +826,8 @@ async function renderSlides({ outputPath, slides }) {
     }
     const piece = path.join(work, `slide${i}.mp4`);
     const same = line.toLowerCase() === title.toLowerCase();
+    const wrappedSlide = same ? [] : engine.wrapTextLines(line, isWide ? 56 : 32, 3);
+    const baseY = isWide ? height - 190 : height - 300;
     const made = await encodeMotionCard({
       bin,
       font,
@@ -800,10 +835,20 @@ async function renderSlides({ outputPath, slides }) {
       duration,
       audioPath: audio,
       imagePath: image,
+      width,
+      height,
       lines: [
-        { text: slide.kicker || 'Campaign cut', size: 18, color: '0xF5C04A', y: '150', alpha: 'min(1,t/0.35)', max: 40 },
-        { text: title, size: 36, y: 'if(lt(t,0.45),340,250)', alpha: 'min(1,t/0.4)', max: 60 },
-        same ? null : { text: line, size: 24, color: 'white', y: 'h-260', box: true, alpha: 'if(lt(t,0.35),0,min(1,(t-0.35)/0.4))', max: 110 },
+        { text: slide.kicker || 'Campaign cut', size: 18, color: '0xF5C04A', y: isWide ? '100' : '150', alpha: 'min(1,t/0.35)', max: 44 },
+        { text: title, size: isWide ? 42 : 34, y: isWide ? 'if(lt(t,0.45),240,190)' : 'if(lt(t,0.45),340,250)', alpha: 'min(1,t/0.4)', max: isWide ? 50 : 32 },
+        ...wrappedSlide.map((seg, li) => ({
+          text: seg,
+          size: 24,
+          color: 'white',
+          y: String(baseY + li * 42),
+          box: true,
+          alpha: 'if(lt(t,0.35),0,min(1,(t-0.35)/0.4))',
+          max: 64,
+        })),
       ].filter(Boolean),
     });
     if (!made.ok) {
@@ -813,7 +858,7 @@ async function renderSlides({ outputPath, slides }) {
     parts.push({ path: piece, duration: probeDuration(bin.path, piece) || duration });
   }
   if (!parts.length) return { ok: false, note: 'No slide could be drawn.' };
-  const joined = await joinSlides(bin, parts, outputPath);
+  const joined = await joinSlides(bin, parts, outputPath, { width, height });
   try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* ignore */ }
   if (!joined.ok || !fs.existsSync(outputPath)) {
     return { ok: false, note: joined.note || 'Slides export failed.' };
@@ -1085,6 +1130,7 @@ module.exports = {
   applyRetakeChoice,
   cutDropRanges,
   renderAudiogram,
+  autoDetectViralClips,
   clipRange,
   ensureSoftPad,
   mixBed,

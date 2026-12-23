@@ -148,6 +148,11 @@ function findFfmpeg() {
     const probe = spawnSync(bin, ['-version'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
     if (probe.status === 0) return bin;
   }
+  try {
+    const { resolveLabFfmpeg } = require('./imperialVideoLabEngine');
+    const lab = resolveLabFfmpeg();
+    if (lab?.ok && lab.path) return lab.path;
+  } catch { /* ignore */ }
   return null;
 }
 
@@ -226,11 +231,13 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
   if (pw && ffmpeg) {
     let browser;
     try {
-      browser = await pw.chromium.launch({ headless: true });
+      const captureDeadline = Date.now() + Math.max(20000, Number(payload.browserTimeoutMs) || 45000);
+      browser = await pw.chromium.launch({ headless: true, timeout: 15000 });
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-      await page.goto(`file://${htmlPath.replace(/\\/g, '/')}`, { waitUntil: 'load', timeout: 20000 });
+      await page.goto(`file://${htmlPath.replace(/\\/g, '/')}`, { waitUntil: 'load', timeout: 15000 });
       const posterFrame = Math.min(totalFrames - 1, Math.floor(fps * 1.2));
       for (let i = 0; i < totalFrames; i++) {
+        if (Date.now() > captureDeadline) throw new Error('Browser frame capture exceeded deadline; using fast FFmpeg kinetic render.');
         const t = i / fps;
         await page.evaluate((sec) => window.seekTo(sec), t);
         const frameFile = path.join(framesDir, `frame_${String(i).padStart(5, '0')}.png`);
@@ -265,15 +272,73 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     } catch {
       if (browser) await browser.close().catch(() => {});
     }
-  } else if (ffmpeg) {
-    // Clean FFmpeg fallback encoding procedural color canvas + -14 LUFS synthesized audio
+  }
+
+  // Fallback whenever Chromium is absent or failed: encode rich kinetic scene-card FFmpeg MP4 + -14 LUFS Foley audio
+  if (!fs.existsSync(mp4Path) && ffmpeg) {
     const bgHex = String(storyboard.palette?.bg || '#050b18').replace('#', '0x');
+    const surfaceHex = String(storyboard.palette?.surface || '#111827').replace('#', '0x');
+    const primaryHex = String(storyboard.palette?.primary || '#38bdf8').replace('#', '0x');
+    const accentHex = String(storyboard.palette?.accent || '#f59e0b').replace('#', '0x');
+    const { escapeDrawtext, escapeFontPath, resolveFontFile, wrapTextLines } = require('./imperialVideoLabEngine');
+    const fontFile = resolveFontFile();
+    const scenes = Array.isArray(storyboard.scenes) && storyboard.scenes.length
+      ? storyboard.scenes
+      : [{ kicker: '01 · MOTION', headline: storyboard.title || 'Motion Explainer', narration: storyboard.style?.name || 'Code-Motion', startSec: 0, endSec: storyboard.durationSec }];
+    const dur = Math.max(4, Number(storyboard.durationSec) || 12);
+    const padX = isPortrait ? 72 : 110;
+    const cardY = Math.round(height * 0.24);
+    const cardH = Math.round(height * 0.44);
+    const filters = [
+      `drawbox=x=0:y=0:w=22:h=${height}:color=${primaryHex}@0.95:t=fill`,
+      `drawbox=x=${padX}:y=${cardY}:w=${width - padX * 2}:h=${cardH}:color=${surfaceHex}@0.88:t=fill`,
+      `drawbox=x=${padX}:y=${cardY}:w=${width - padX * 2}:h=6:color=${primaryHex}@1:t=fill`,
+      `drawbox=x=${padX}:y=${height - 130}:w=${width - padX * 2}:h=10:color=0x1e293b@0.85:t=fill`,
+      `drawbox=x=${padX}:y=${height - 130}:w='min(${width - padX * 2}\\,max(12\\,(t/${dur.toFixed(2)})*${width - padX * 2}))':h=10:color=${accentHex}@1:t=fill`,
+    ];
+    if (fontFile) {
+      const fp = escapeFontPath(fontFile);
+      const badge = escapeDrawtext(`${storyboard.style?.name || 'Code-Motion Explainer'} · $0 Code + Foley`.slice(0, 54));
+      filters.push(
+        `drawtext=fontfile=${fp}:text='${badge}':fontsize=${isPortrait ? 28 : 26}:fontcolor=${accentHex}:x=${padX}:y=${isPortrait ? 120 : 72}`
+      );
+      const step = dur / scenes.length;
+      scenes.forEach((sc, idx) => {
+        const sStart = Number.isFinite(Number(sc.startSec)) ? Number(sc.startSec) : idx * step;
+        const sEnd = Number.isFinite(Number(sc.endSec)) ? Number(sc.endSec) : (idx + 1) * step;
+        const en = `between(t\\,${sStart.toFixed(2)}\\,${sEnd.toFixed(2)})`;
+        const kicker = escapeDrawtext(String(sc.kicker || `0${idx + 1} · SCENE`).slice(0, 34));
+        filters.push(
+          `drawtext=fontfile=${fp}:text='${kicker}':fontsize=${isPortrait ? 26 : 24}:fontcolor=${primaryHex}:x=${padX + 36}:y=${cardY + 46}:enable='${en}'`
+        );
+        const headLines = wrapTextLines(String(sc.headline || sc.title || storyboard.title || `Scene ${idx + 1}`), isPortrait ? 22 : 34, 2);
+        headLines.forEach((hl, hi) => {
+          filters.push(
+            `drawtext=fontfile=${fp}:expansion=none:text='${escapeDrawtext(hl).replace(/\\%/g, '%')}':fontsize=${isPortrait ? 52 : 54}:fontcolor=white:x=${padX + 36}:y=${cardY + 105 + hi * 66}:enable='${en}'`
+          );
+        });
+        const callout = escapeDrawtext(String(sc.callout || '').slice(0, 40)).replace(/\\%/g, '%');
+        if (callout) {
+          filters.push(
+            `drawtext=fontfile=${fp}:expansion=none:text='${callout}':fontsize=${isPortrait ? 26 : 24}:fontcolor=${accentHex}:box=1:boxcolor=black@0.55:boxborderw=12:x=${padX + 36}:y=${cardY + cardH - 110}:enable='${en}'`
+          );
+        }
+        const subLines = wrapTextLines(String(sc.narration || sc.body || sc.subtitle || ''), isPortrait ? 34 : 58, 3);
+        subLines.forEach((sl, si) => {
+          filters.push(
+            `drawtext=fontfile=${fp}:expansion=none:text='${escapeDrawtext(sl).replace(/\\%/g, '%')}':fontsize=${isPortrait ? 30 : 28}:fontcolor=white:box=1:boxcolor=black@0.68:boxborderw=14:x=(w-text_w)/2:y=${Math.round(height * 0.75) + si * 46}:enable='${en}'`
+          );
+        });
+      });
+    }
     const ffArgs = [
       '-y',
       '-f', 'lavfi',
-      '-i', `color=c=${bgHex}:s=${width}x${height}:r=${fps}:d=${storyboard.durationSec}`,
+      '-i', `color=c=${bgHex}:s=${width}x${height}:r=${fps}:d=${dur}`,
       '-i', wavPath,
+      '-vf', filters.join(','),
       '-c:v', 'libx264',
+      '-preset', 'veryfast',
       '-pix_fmt', 'yuv420p',
       '-af', 'loudnorm=I=-14:TP=-1:LRA=11',
       '-c:a', 'aac',
@@ -282,9 +347,10 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
       '-shortest',
       mp4Path,
     ];
-    const ff = spawnSync(ffmpeg, ffArgs, { encoding: 'utf8', windowsHide: true, timeout: 90000 });
+    const ff = spawnSync(ffmpeg, ffArgs, { encoding: 'utf8', windowsHide: true, timeout: 120000 });
     if (ff.status === 0 && fs.existsSync(mp4Path)) {
-      captureMode = 'ffmpeg_audio_mastered_mp4';
+      captureMode = 'ffmpeg_kinetic_scene_mastered_mp4';
+      spawnSync(ffmpeg, ['-y', '-ss', '1.0', '-i', mp4Path, '-frames:v', '1', posterPath], { windowsHide: true, timeout: 15000 });
     }
   }
 

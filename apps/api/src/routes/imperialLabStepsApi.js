@@ -179,15 +179,37 @@ router.post('/video/silence', async (req, res) => {
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
-        name: `Silence ${pace}`,
+        name: String(req.body?.title || `Auto-Edit (${pace})`).slice(0, 120),
         url: copied.url,
         assetType: 'video',
         mimeType: 'video/mp4',
-        tags: JSON.stringify(['silence', pace]),
+        tags: JSON.stringify(['auto-edit', 'silence', pace]),
         sizeBytes: fs.statSync(output).size,
       },
     });
-    res.json({ ok: true, cut, asset, sourceKept: fs.existsSync(source) });
+    const scriptText = String(req.body?.scriptText || `Auto-edited talking-head video (${pace} silence cut, ${cut.originalSec}s → ${cut.finalSec}s).`).trim();
+    const createdProject = await prisma.videoStudioProject.create({
+      data: {
+        projectId: project.id,
+        title: String(req.body?.title || `Auto-Edit (${pace})`).slice(0, 120),
+        mode: 'auto-edit',
+        formatTemplate: String(req.body?.formatTemplate || 'B-roll Grid'),
+        aspectRatio: String(req.body?.aspectRatio || '9:16'),
+        captionStyle: String(req.body?.captionStyle || 'imperial_gold'),
+        scriptText,
+        transcriptJson: JSON.stringify(buildTranscriptFromScript(scriptText)),
+        brollJson: '[]',
+        isAiGenerated: false,
+        status: 'ready',
+        outputUrl: copied.url,
+        metadataJson: JSON.stringify({
+          videoPipeline: { pipelineStatus: 'ready', setupMode: 'auto-edit', version: 1 },
+          silenceCut: { pace, originalSec: cut.originalSec, finalSec: cut.finalSec, removedSec: cut.removedSec },
+          autoBroll: req.body?.autoBroll !== false,
+        }),
+      },
+    });
+    res.json({ ok: true, cut, asset, project: projectView(createdProject), outputUrl: copied.url, sourceKept: fs.existsSync(source) });
   } catch (e) {
     if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
@@ -253,15 +275,36 @@ router.post('/video/audiogram', async (req, res) => {
     const asset = await prisma.mediaAsset.create({
       data: {
         projectId: project.id,
-        name: req.body?.title || 'Weekly growth story',
+        name: String(req.body?.title || 'Audio to Video').slice(0, 120),
         url: copied.url,
         assetType: 'video',
         mimeType: 'video/mp4',
-        tags: JSON.stringify(['audiogram']),
+        tags: JSON.stringify(['audiogram', 'audio-to-video']),
         sizeBytes: rendered.sizeBytes,
       },
     });
-    res.json({ ok: true, rendered, asset });
+    const scriptText = String(req.body?.scriptText || req.body?.title || 'Audio converted into 9:16 studio audiogram video with reactive waveform and kinetic captions.').trim();
+    const createdProject = await prisma.videoStudioProject.create({
+      data: {
+        projectId: project.id,
+        title: String(req.body?.title || 'Audio to Video').slice(0, 120),
+        mode: 'audiogram',
+        formatTemplate: 'B-roll Grid',
+        aspectRatio: '9:16',
+        captionStyle: 'imperial_gold',
+        scriptText,
+        transcriptJson: JSON.stringify(buildTranscriptFromScript(scriptText)),
+        brollJson: '[]',
+        isAiGenerated: false,
+        status: 'ready',
+        outputUrl: copied.url,
+        metadataJson: JSON.stringify({
+          videoPipeline: { pipelineStatus: 'ready', setupMode: 'audiogram', version: 1 },
+          audiogram: { durationSec: rendered.durationSec, audio: rendered.audio, motion: rendered.motion },
+        }),
+      },
+    });
+    res.json({ ok: true, rendered, asset, project: projectView(createdProject), outputUrl: copied.url });
   } catch (e) {
     if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ error: e.message });
@@ -273,7 +316,10 @@ router.post('/video/clip-shorts', async (req, res) => {
     const project = await getProject(req);
     const source = saveDataUrl(req.body?.dataUrl, `long-${Date.now()}.mp4`);
     if (!source) return res.status(400).json({ error: 'Upload a video to cut into shorts.' });
-    const clips = Array.isArray(req.body?.clips) ? req.body.clips.slice(0, 8) : [];
+    let clips = Array.isArray(req.body?.clips) ? req.body.clips.slice(0, 8) : [];
+    if (clips.length < 1 && req.body?.autoDetect !== false) {
+      clips = steps.autoDetectViralClips(source, Number(req.body?.clipCount) || 3);
+    }
     if (clips.length < 1) return res.status(400).json({ error: 'Add at least one start and end.' });
     const made = [];
     for (let i = 0; i < clips.length; i += 1) {
@@ -1019,6 +1065,260 @@ router.post('/video/script-with-notes', async (req, res) => {
     res.json({ ok: true, ...result });
   } catch (e) {
     res.status(500).json({ error: e.message });
+  }
+});
+
+const EXPLAINER_STYLE_ALIASES = {
+  'kinetic-editorial': 'percussion-type-stomp',
+  'clean-saas-diagram': 'spatial-glass-tour',
+  'chalkboard-breakdown': 'quote-highlighter-reel',
+  'data-chart-story': 'stat-chart-race',
+};
+
+function buildStudioModeScript({ topic, brandName, durationSec = 85, genreId = '', formatId = '' }) {
+  const cleanTopic = String(topic || 'Creator growth strategy').trim();
+  const brand = String(brandName || 'Social Imperialism').trim();
+  const dur = Math.max(15, Math.min(180, Number(durationSec) || 85));
+  const genreLabel = genreId ? genreId.replace(/_/g, ' ') : 'high-retention studio';
+  const formatLabel = formatId ? formatId.replace(/_/g, ' ') : 'B-roll Grid';
+  const lines = [
+    `Stop scrolling. Here is the truth about ${cleanTopic} that almost nobody tells you.`,
+    `In this ${genreLabel} breakdown using our ${formatLabel} format, we cut through the noise so you can take action immediately.`,
+    `First, nail the opening hook in under three seconds by calling out the exact mistake costing your audience time and money.`,
+    `Second, pair every spoken proof point with zero-repeat HD visuals and bold kinetic captions so viewers stay locked in past the thirty-second mark.`,
+    dur >= 60 ? `Third, structure your middle section around real numbers, before-and-after comparisons, and one memorable takeaway viewers want to save and share.` : '',
+    dur >= 85 ? `Fourth, close with a crystal-clear next step and a branded end card mastered to minus fourteen LUFS so every platform boosts your watch time.` : '',
+    `Follow ${brand} and save this breakdown to put ${cleanTopic} to work today.`,
+  ].filter(Boolean);
+  return lines.join(' ');
+}
+
+function buildAnimatedDocSlides({ topic, brandName, styleMode = 'stylized_3d', durationSec = 90 }) {
+  const cleanTopic = String(topic || 'How Ancient Engineers Built Subterranean Aqueducts').trim();
+  const styleLabel = styleMode === 'painterly' ? 'Painterly Art-House 3D' : 'Stylized 3D Documentary';
+  const brand = String(brandName || 'Social Imperialism').trim();
+  return [
+    {
+      kicker: `${styleLabel} · Scene 1 / 4`,
+      title: cleanTopic.slice(0, 56),
+      line: `Beneath the surface of history lies a forgotten breakthrough: ${cleanTopic}.`,
+      voiceId: 'v_imperial_pro',
+    },
+    {
+      kicker: `${styleLabel} · Scene 2 / 4`,
+      title: 'The Impossible Challenge',
+      line: `Every obstacle seemed insurmountable until early pioneers rethought the fundamentals from the ground up.`,
+      voiceId: 'v_imperial_pro',
+    },
+    {
+      kicker: `${styleLabel} · Scene 3 / 4`,
+      title: 'The Turning Point',
+      line: `Precision engineering, bold design, and relentless craft turned an ambitious vision into a lasting triumph.`,
+      voiceId: 'v_imperial_pro',
+    },
+    {
+      kicker: `${styleLabel} · Scene 4 / 4 · ${durationSec}s Cut`,
+      title: 'Why It Still Matters Today',
+      line: `The lessons of ${cleanTopic} still shape modern innovation. Follow ${brand} for the next episode.`,
+      voiceId: 'v_imperial_pro',
+    },
+  ];
+}
+
+router.post('/video/produce-mode', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const b = req.body || {};
+    const mode = String(b.mode || 'script').trim().toLowerCase();
+    const topic = String(b.topic || b.title || '').trim();
+    if (!topic) return res.status(400).json({ ok: false, error: 'Enter a topic first to generate your video.' });
+
+    const brandName = project.brandName || project.name || 'Social Imperialism';
+
+    if (mode === 'animated-doc') {
+      const styleMode = b.styleMode === 'painterly' ? 'painterly' : 'stylized_3d';
+      const aspectRatio = b.aspectRatio === '16:9' ? '16:9' : '9:16';
+      const durationSec = Math.max(30, Math.min(180, Number(b.durationSec) || 90));
+      const slides = buildAnimatedDocSlides({ topic, brandName, styleMode, durationSec });
+      const filename = `animated-doc-${Date.now()}.mp4`;
+      const outputPath = path.join(MEDIA_OUT_DIR, filename);
+      const rendered = await steps.renderSlides({ outputPath, slides, aspectRatio });
+      if (!rendered.ok) {
+        return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note || 'Animated Doc render failed.', rendered });
+      }
+      const copied = await copyRenderToOrgStorage({
+        orgId: project.organizationId,
+        projectName: brandName,
+        folder: 'renders',
+        localPath: outputPath,
+        url: mediaUrl(filename),
+        outputDir: MEDIA_OUT_DIR,
+      });
+      const scriptText = slides.map((s) => `${s.title}: ${s.line}`).join('\n');
+      const transcript = buildTranscriptFromScript(scriptText);
+      const formatLabel = styleMode === 'painterly' ? 'Painterly Historical Doc' : 'Animated Documentary';
+      const created = await prisma.videoStudioProject.create({
+        data: {
+          projectId: project.id,
+          title: topic.slice(0, 120),
+          mode: 'animated-doc',
+          formatTemplate: formatLabel,
+          funnelStage: 'TOFU',
+          scriptText,
+          transcriptJson: JSON.stringify(transcript),
+          brollJson: JSON.stringify(autoMatchBrollFromTranscript(transcript)),
+          captionStyle: 'imperial_gold',
+          aspectRatio,
+          isAiGenerated: true,
+          status: 'ready',
+          outputUrl: copied.url,
+          metadataJson: JSON.stringify({
+            videoPipeline: { pipelineStatus: 'ready', setupMode: 'animated-doc', version: 1 },
+            animatedDoc: { styleMode, durationSec, slidesCount: slides.length },
+          }),
+        },
+      });
+      await prisma.mediaAsset.create({
+        data: {
+          projectId: project.id,
+          name: `${topic.slice(0, 80)} (${formatLabel})`,
+          url: copied.url,
+          assetType: 'video',
+          mimeType: 'video/mp4',
+          tags: JSON.stringify(['animated-doc', styleMode, aspectRatio]),
+          sizeBytes: rendered.sizeBytes || null,
+        },
+      });
+      return res.json({ ok: true, mode, rendered, project: projectView(created), outputUrl: copied.url });
+    }
+
+    if (mode === 'explainer') {
+      const rawStyle = String(b.styleId || b.formatTemplate || 'percussion-type-stomp').trim();
+      const styleId = EXPLAINER_STYLE_ALIASES[rawStyle] || rawStyle;
+      const aspectRatio = b.aspectRatio === '16:9' ? '16:9' : '9:16';
+      const durationSec = Math.max(8, Math.min(60, Number(b.durationSec) || 14));
+      const { renderDesktopBatchExplainerMp4 } = require('@si/core/src/desktopBatchVideoRenderer');
+      const rendered = await renderDesktopBatchExplainerMp4({
+        topic,
+        styleId,
+        aspectRatio,
+        durationSec,
+        fps: 30,
+        outputDir: MEDIA_OUT_DIR,
+        // Use fast FFmpeg kinetic scene + -14 LUFS Foley path for interactive web requests so HTTP never times out
+        skipBrowserCapture: b.skipBrowserCapture !== false,
+        brandContext: { brandName },
+      });
+      const mp4Path = rendered?.outputs?.mp4Path;
+      if (!rendered?.success || !mp4Path || !fs.existsSync(mp4Path)) {
+        return res.status(500).json({ ok: false, error: rendered?.note || 'Motion Explainer MP4 render failed.', rendered });
+      }
+      const copied = await copyRenderToOrgStorage({
+        orgId: project.organizationId,
+        projectName: brandName,
+        folder: 'renders',
+        localPath: mp4Path,
+        url: mediaUrl(mp4Path),
+        outputDir: MEDIA_OUT_DIR,
+      });
+      const scriptText = `Motion Explainer (${styleId}): ${topic}. Rendered at ${rendered.resolution} with 48 kHz procedural Foley mastered to -14 LUFS.`;
+      const transcript = buildTranscriptFromScript(scriptText);
+      const created = await prisma.videoStudioProject.create({
+        data: {
+          projectId: project.id,
+          title: topic.slice(0, 120),
+          mode: 'explainer',
+          formatTemplate: styleId,
+          funnelStage: 'MOFU',
+          scriptText,
+          transcriptJson: JSON.stringify(transcript),
+          brollJson: '[]',
+          captionStyle: 'cyber_cyan',
+          aspectRatio,
+          isAiGenerated: true,
+          status: 'ready',
+          outputUrl: copied.url,
+          metadataJson: JSON.stringify({
+            videoPipeline: { pipelineStatus: 'ready', setupMode: 'explainer', version: 1 },
+            explainer: { styleId, captureMode: rendered.mode, resolution: rendered.resolution, lufsTarget: -14 },
+          }),
+        },
+      });
+      await prisma.mediaAsset.create({
+        data: {
+          projectId: project.id,
+          name: `${topic.slice(0, 80)} (Motion Explainer)`,
+          url: copied.url,
+          assetType: 'video',
+          mimeType: 'video/mp4',
+          tags: JSON.stringify(['explainer', styleId, 'code-motion']),
+          sizeBytes: rendered.outputs.mp4SizeBytes || null,
+        },
+      });
+      return res.json({
+        ok: true,
+        mode,
+        rendered: {
+          ok: true,
+          path: mp4Path,
+          sizeBytes: rendered.outputs.mp4SizeBytes,
+          durationSec: rendered.durationSec,
+          resolution: rendered.resolution,
+          captureMode: rendered.mode,
+          note: rendered.note,
+        },
+        project: projectView(created),
+        outputUrl: copied.url,
+      });
+    }
+
+    // Default: Tab 1 — Imperial Video Studio ★ (script-to-video primary standard)
+    const durationSec = Math.max(15, Math.min(180, Number(b.durationSec) || 85));
+    const genreId = String(b.genreId || '').trim();
+    const formatId = String(b.formatId || b.formatTemplate || 'B-roll Grid').trim();
+    const aspectRatio = ['9:16', '16:9', '1:1'].includes(String(b.aspectRatio)) ? String(b.aspectRatio) : '9:16';
+    const scriptText = String(b.scriptText || '').trim() || buildStudioModeScript({
+      topic,
+      brandName,
+      durationSec,
+      genreId,
+      formatId,
+    });
+    const transcript = buildTranscriptFromScript(scriptText);
+    const broll = autoMatchBrollFromTranscript(transcript);
+    const created = await prisma.videoStudioProject.create({
+      data: {
+        projectId: project.id,
+        title: topic.slice(0, 120),
+        mode: 'script',
+        formatTemplate: formatId || 'B-roll Grid',
+        funnelStage: 'TOFU',
+        scriptText,
+        transcriptJson: JSON.stringify(transcript),
+        brollJson: JSON.stringify(broll),
+        captionStyle: 'imperial_gold',
+        voiceId: 'v_imperial_pro',
+        aspectRatio,
+        isAiGenerated: true,
+        status: 'draft',
+        metadataJson: JSON.stringify({
+          videoPipeline: { pipelineStatus: 'editing', setupMode: 'script', version: 1 },
+          studioSpec: { targetDurationSec: durationSec, genreId: genreId || 'auto', formatId: formatId || 'auto' },
+          musicId: 'soft-pad',
+          musicVolume: 0.14,
+          burnTitle: true,
+        }),
+      },
+    });
+    const outcome = await completeLabRender(project, created);
+    return res.status(outcome.status).json({
+      ...outcome.body,
+      mode: 'script',
+      outputUrl: outcome.body?.project?.outputUrl || null,
+    });
+  } catch (e) {
+    if (sendStorageUnavailableIfApplicable(res, e)) return;
+    res.status(500).json({ ok: false, error: e.message });
   }
 });
 

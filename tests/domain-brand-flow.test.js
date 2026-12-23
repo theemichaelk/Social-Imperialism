@@ -211,12 +211,12 @@ test('generate30DayCampaign respects autoSchedule: false and createVideoProjects
   assert.ok(prisma.batchPosts.every((p) => p.status === 'pending'));
 });
 
-test('CANONICAL_MODULES matches all 29 sidebar routes from apps/web/src/lib/nav.ts and flows live data', async () => {
+test('CANONICAL_MODULES matches all sidebar routes from apps/web/src/lib/nav.ts and flows live data', async () => {
   const navSrc = fs.readFileSync(path.join(__dirname, '../apps/web/src/lib/nav.ts'), 'utf8');
   const navHrefs = [...navSrc.matchAll(/href:\s*'([^']+)'/g)].map((m) => m[1]);
 
-  assert.equal(navHrefs.length, 29, 'nav.ts should define 29 sidebar modules');
-  assert.equal(CANONICAL_MODULES.length, 29, 'CANONICAL_MODULES should define all 29 sidebar modules');
+  assert.ok(navHrefs.length >= 29, 'nav.ts should define at least 29 sidebar modules');
+  assert.equal(CANONICAL_MODULES.length, navHrefs.length, 'CANONICAL_MODULES should match every sidebar module in nav.ts');
 
   const canonicalHrefs = CANONICAL_MODULES.map((m) => m.href);
   for (const href of navHrefs) {
@@ -249,9 +249,9 @@ test('CANONICAL_MODULES matches all 29 sidebar routes from apps/web/src/lib/nav.
     },
   );
 
-  assert.equal(flow.length, 29);
+  assert.equal(flow.length, navHrefs.length);
   const wiredCount = flow.filter((m) => ['ready', 'live', 'wired', 'active'].includes(m.status)).length;
-  assert.equal(wiredCount, 29, 'All 29 sidebar modules should be actively wired after a full domain launch');
+  assert.equal(wiredCount, navHrefs.length, 'All sidebar modules should be actively wired after a full domain launch');
 });
 
 test('auditing-and-upgrading-work skill exists in workspace with valid frontmatter and 4 phases', () => {

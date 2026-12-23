@@ -184,7 +184,25 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
 
   // Motion explainer state
   const [explainerTopic, setExplainerTopic] = useState('');
-  const [explainerStyle, setExplainerStyle] = useState('kinetic-editorial');
+  const [explainerStyle, setExplainerStyle] = useState('percussion-type-stomp');
+  const [explainerAspect, setExplainerAspect] = useState<'9:16' | '16:9'>('9:16');
+
+  // Clip Viral Shorts & Audio-to-Video options
+  const [clipCount, setClipCount] = useState<1 | 2 | 3>(3);
+  const [audioTitle, setAudioTitle] = useState('');
+  const [audioCaption, setAudioCaption] = useState('');
+
+  // Inline preview for rendered video(s)
+  const [producedResult, setProducedResult] = useState<{
+    modeLabel: string;
+    title: string;
+    outputUrl: string | null;
+    projectId?: string | null;
+    durationSec?: number | null;
+    sizeBytes?: number | null;
+    note?: string | null;
+    extraClips?: Array<{ id: string; title: string; outputUrl?: string | null; durationSec?: number }>;
+  } | null>(null);
 
   // Format modal state
   const [selectedFormat, setSelectedFormat] = useState<FormatTemplate | null>(null);
@@ -243,6 +261,18 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedFormat, pendingFile, busy]);
+  const fileToDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      if (file.size > 40 * 1024 * 1024) {
+        reject(new Error('File is larger than 40 MB. Trim or compress it first before uploading.'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Could not read the selected file.'));
+      reader.readAsDataURL(file);
+    });
+
   const createProjectAndOpen = async (payload: {
     title: string;
     mode: string;
@@ -273,14 +303,8 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       qs.set('mode', payload.mode);
       if (payload.templateId) { qs.set('templateId', payload.templateId); qs.set('tab', 'templates'); }
       router.push(`/video-studio?${qs.toString()}`);
-    } catch {
-      // Graceful fallback when backend studio API is offline: route directly to Video Studio with params
-      const qs = new URLSearchParams();
-      qs.set('mode', payload.mode);
-      if (payload.title.trim()) qs.set('topic', payload.title.trim());
-      if (payload.formatTemplate) qs.set('format', payload.formatTemplate);
-      if (payload.templateId) { qs.set('templateId', payload.templateId); qs.set('tab', 'templates'); }
-      router.push(`/video-studio?${qs.toString()}`);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not create the video project. Please check your sign-in and try again.');
     } finally {
       setBusy(false);
       setStatusMsg('');
@@ -288,85 +312,291 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
   };
 
   const handleScriptToVideo = async () => {
-    if (!scriptTopic.trim()) {
+    const topic = scriptTopic.trim();
+    if (!topic) {
       setErrorMsg('Enter a topic or hook first to generate your studio video.');
       return;
     }
-    await createProjectAndOpen({
-      title: scriptTopic.trim(),
-      mode: 'script',
-      formatTemplate: scriptFormatId || 'B-roll Grid',
-      aspectRatio: '9:16',
-      scriptText: [
-        `Topic: ${scriptTopic.trim()}`,
-        campaignName ? `Brand: ${campaignName}` : '',
-        `Target duration: ${scriptDuration}s`,
-        scriptGenreId ? `Genre: ${scriptGenreId}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n'),
-    });
+    setBusy(true);
+    setErrorMsg('');
+    setProducedResult(null);
+    setStatusMsg('Generating script, voice narration, captions, and rendering MP4…');
+    try {
+      const res = await studioFetch<{
+        ok?: boolean;
+        error?: string;
+        outputUrl?: string | null;
+        project?: { id?: string; title?: string; outputUrl?: string | null };
+        rendered?: { durationSec?: number; sizeBytes?: number; audio?: string };
+      }>('/video/produce-mode', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'script',
+          topic,
+          durationSec: scriptDuration,
+          genreId: scriptGenreId || undefined,
+          formatId: scriptFormatId || 'B-roll Grid',
+          aspectRatio: '9:16',
+        }),
+      });
+      if (res?.ok === false) throw new Error(res.error || 'Imperial Video Studio render failed.');
+      await loadRecentVideos();
+      setProducedResult({
+        modeLabel: 'Imperial Video Studio ★',
+        title: res?.project?.title || topic,
+        outputUrl: res?.outputUrl || res?.project?.outputUrl || null,
+        projectId: res?.project?.id || null,
+        durationSec: res?.rendered?.durationSec ?? null,
+        sizeBytes: res?.rendered?.sizeBytes ?? null,
+        note: `Rendered with ${res?.rendered?.audio || 'voice'} audio, synced captions, and soft music bed.`,
+      });
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not render Imperial Video Studio video.');
+    } finally {
+      setBusy(false);
+      setStatusMsg('');
+    }
   };
 
   const handleAnimatedDoc = async () => {
-    if (!docTopic.trim()) {
+    const topic = docTopic.trim();
+    if (!topic) {
       setErrorMsg('Enter a documentary topic to start 3D storyboard production.');
       return;
     }
-    await createProjectAndOpen({
-      title: docTopic.trim(),
-      mode: 'animated-doc',
-      formatTemplate: docStyleMode === 'painterly' ? 'Painterly Historical Doc' : 'Animated Documentary',
-      aspectRatio: docAspect,
-      scriptText: `3D Documentary (${docDuration}s, ${docStyleMode}): ${docTopic.trim()}`,
-    });
+    setBusy(true);
+    setErrorMsg('');
+    setProducedResult(null);
+    setStatusMsg('Building 4-scene documentary storyboard, narration, and rendering MP4…');
+    try {
+      const res = await studioFetch<{
+        ok?: boolean;
+        error?: string;
+        outputUrl?: string | null;
+        project?: { id?: string; title?: string; outputUrl?: string | null };
+        rendered?: { durationSec?: number; sizeBytes?: number; slides?: number };
+      }>('/video/produce-mode', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'animated-doc',
+          topic,
+          styleMode: docStyleMode,
+          aspectRatio: docAspect,
+          durationSec: docDuration,
+        }),
+      });
+      if (res?.ok === false) throw new Error(res.error || 'Animated Doc render failed.');
+      await loadRecentVideos();
+      setProducedResult({
+        modeLabel: docStyleMode === 'painterly' ? 'Animated Doc · Painterly 3D' : 'Animated Doc · Stylized 3D',
+        title: res?.project?.title || topic,
+        outputUrl: res?.outputUrl || res?.project?.outputUrl || null,
+        projectId: res?.project?.id || null,
+        durationSec: res?.rendered?.durationSec ?? null,
+        sizeBytes: res?.rendered?.sizeBytes ?? null,
+        note: `${res?.rendered?.slides || 4} narrated scenes rendered in ${docAspect} with slide crossfades.`,
+      });
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not render Animated Doc video.');
+    } finally {
+      setBusy(false);
+      setStatusMsg('');
+    }
   };
 
   const handleMotionExplainer = async () => {
-    if (!explainerTopic.trim()) {
+    const topic = explainerTopic.trim();
+    if (!topic) {
       setErrorMsg('Enter a topic for your code-motion explainer.');
       return;
     }
-    await createProjectAndOpen({
-      title: explainerTopic.trim(),
-      mode: 'explainer',
-      formatTemplate: explainerStyle,
-      aspectRatio: '9:16',
-      scriptText: `Motion Explainer (${explainerStyle}): ${explainerTopic.trim()}`,
-    });
+    setBusy(true);
+    setErrorMsg('');
+    setProducedResult(null);
+    setStatusMsg('Rendering Code-Motion scenes + 48 kHz procedural Foley (-14 LUFS)…');
+    try {
+      const res = await studioFetch<{
+        ok?: boolean;
+        error?: string;
+        outputUrl?: string | null;
+        project?: { id?: string; title?: string; outputUrl?: string | null };
+        rendered?: { durationSec?: number; sizeBytes?: number; resolution?: string; note?: string };
+      }>('/video/produce-mode', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'explainer',
+          topic,
+          styleId: explainerStyle,
+          aspectRatio: explainerAspect,
+          durationSec: 14,
+        }),
+      });
+      if (res?.ok === false) throw new Error(res.error || 'Motion Explainer render failed.');
+      await loadRecentVideos();
+      setProducedResult({
+        modeLabel: 'Motion Explainer · $0 Code + Foley',
+        title: res?.project?.title || topic,
+        outputUrl: res?.outputUrl || res?.project?.outputUrl || null,
+        projectId: res?.project?.id || null,
+        durationSec: res?.rendered?.durationSec ?? null,
+        sizeBytes: res?.rendered?.sizeBytes ?? null,
+        note: res?.rendered?.note || `Rendered at ${res?.rendered?.resolution || '1080p'} mastered to -14 LUFS.`,
+      });
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not render Motion Explainer video.');
+    } finally {
+      setBusy(false);
+      setStatusMsg('');
+    }
   };
 
   const handleAudioSelected = async (file: File) => {
-    await createProjectAndOpen({
-      title: file.name.replace(/\.[^.]+$/, '') || 'Audiogram Studio Video',
-      mode: 'audiogram',
-      formatTemplate: 'B-roll Grid',
-      aspectRatio: '9:16',
-    });
+    setBusy(true);
+    setErrorMsg('');
+    setProducedResult(null);
+    setStatusMsg(`Converting "${file.name}" into a 9:16 waveform studio video…`);
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      const cleanTitle = audioTitle.trim() || file.name.replace(/\.[^.]+$/, '') || 'Audio to Video';
+      const res = await studioFetch<{
+        ok?: boolean;
+        error?: string;
+        outputUrl?: string | null;
+        asset?: { url?: string };
+        project?: { id?: string; title?: string; outputUrl?: string | null };
+        rendered?: { durationSec?: number; sizeBytes?: number };
+      }>('/video/audiogram', {
+        method: 'POST',
+        body: JSON.stringify({
+          dataUrl,
+          title: cleanTitle,
+          scriptText: audioCaption.trim(),
+        }),
+      });
+      if (res?.ok === false) throw new Error(res.error || 'Audio to Video export failed.');
+      await loadRecentVideos();
+      setProducedResult({
+        modeLabel: 'Audio to Video · Studio Audiogram',
+        title: res?.project?.title || cleanTitle,
+        outputUrl: res?.outputUrl || res?.project?.outputUrl || res?.asset?.url || null,
+        projectId: res?.project?.id || null,
+        durationSec: res?.rendered?.durationSec ?? null,
+        sizeBytes: res?.rendered?.sizeBytes ?? null,
+        note: 'Converted uploaded audio into a 9:16 reactive waveform video with synced captions.',
+      });
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not convert audio to video.');
+    } finally {
+      setBusy(false);
+      setStatusMsg('');
+    }
   };
 
   const handleClipSelected = async (file: File) => {
-    await createProjectAndOpen({
-      title: `Viral Clips — ${file.name.replace(/\.[^.]+$/, '')}`,
-      mode: 'clip-shorts',
-      formatTemplate: 'Split screen',
-      aspectRatio: '9:16',
-    });
+    setBusy(true);
+    setErrorMsg('');
+    setProducedResult(null);
+    setStatusMsg(`Slicing "${file.name}" into ${clipCount} viral short clip(s)…`);
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      const res = await studioFetch<{
+        ok?: boolean;
+        error?: string;
+        clips?: Array<{
+          ok?: boolean;
+          error?: string;
+          durationSec?: number;
+          project?: { id?: string; title?: string; outputUrl?: string | null };
+        }>;
+      }>('/video/clip-shorts', {
+        method: 'POST',
+        body: JSON.stringify({
+          dataUrl,
+          autoDetect: true,
+          clipCount,
+        }),
+      });
+      if (res?.ok === false) throw new Error(res.error || 'Viral clip slicing failed.');
+      const okClips = (res?.clips || []).filter((c) => c.ok && c.project);
+      if (!okClips.length) {
+        throw new Error(res?.clips?.[0]?.error || 'No viral clips could be sliced from that file.');
+      }
+      await loadRecentVideos();
+      const first = okClips[0];
+      setProducedResult({
+        modeLabel: `Clip Viral Shorts · ${okClips.length} Clip(s) Ready`,
+        title: first.project?.title || `Viral Shorts — ${file.name}`,
+        outputUrl: first.project?.outputUrl || null,
+        projectId: first.project?.id || null,
+        durationSec: first.durationSec ?? null,
+        note: `Created ${okClips.length} ready viral short(s) while keeping your original long-form upload untouched.`,
+        extraClips: okClips.map((c) => ({
+          id: c.project!.id || '',
+          title: c.project!.title || 'Viral Short',
+          outputUrl: c.project!.outputUrl || null,
+          durationSec: c.durationSec,
+        })),
+      });
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not clip viral shorts from that video.');
+    } finally {
+      setBusy(false);
+      setStatusMsg('');
+    }
   };
 
   const handleConfirmUploadSetup = async () => {
     if (!pendingFile) return;
-    const title = pendingFile.name.replace(/\.[^.]+$/, '') || 'Uploaded Studio Video';
+    const file = pendingFile;
+    const title = file.name.replace(/\.[^.]+$/, '') || 'Auto-Edited Studio Video';
     const format = pendingFormatName || 'B-roll Grid';
     setPendingFile(null);
     setPendingFormatName('');
-    await createProjectAndOpen({
-      title,
-      mode: 'auto-edit',
-      formatTemplate: format,
-      aspectRatio: setupAspect,
-      scriptText: `Caption style: ${setupCaptionStyle} | Silence cut: ${setupRemoveSilence ? 'on' : 'off'} | Auto B-roll: ${setupAutoBroll ? 'on' : 'off'}`,
-    });
+    setBusy(true);
+    setErrorMsg('');
+    setProducedResult(null);
+    setStatusMsg(setupRemoveSilence ? `Analyzing & cutting dead-air silence from "${file.name}"…` : `Preparing "${file.name}" for Video Studio…`);
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      const res = await studioFetch<{
+        ok?: boolean;
+        error?: string;
+        outputUrl?: string | null;
+        asset?: { url?: string; sizeBytes?: number };
+        project?: { id?: string; title?: string; outputUrl?: string | null };
+        cut?: { originalSec?: number; finalSec?: number; removedSec?: number; note?: string };
+      }>('/video/silence', {
+        method: 'POST',
+        body: JSON.stringify({
+          dataUrl,
+          title,
+          pace: setupRemoveSilence ? 'tight' : 'off',
+          aspectRatio: setupAspect,
+          captionStyle: setupCaptionStyle,
+          autoBroll: setupAutoBroll,
+          formatTemplate: format,
+        }),
+      });
+      if (res?.ok === false) throw new Error(res.error || 'Auto-Edit silence cut failed.');
+      await loadRecentVideos();
+      const orig = res?.cut?.originalSec ?? 0;
+      const fin = res?.cut?.finalSec ?? 0;
+      const rem = res?.cut?.removedSec ?? 0;
+      setProducedResult({
+        modeLabel: 'Auto-Edit Video · Silence Cut Complete',
+        title: res?.project?.title || title,
+        outputUrl: res?.outputUrl || res?.project?.outputUrl || res?.asset?.url || null,
+        projectId: res?.project?.id || null,
+        durationSec: fin || null,
+        sizeBytes: res?.asset?.sizeBytes ?? null,
+        note: res?.cut?.note || (rem > 0 ? `Trimmed ${rem}s of dead-air silence (${orig}s → ${fin}s).` : `Ready at ${fin}s (no long pauses detected).`),
+      });
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not auto-edit the uploaded video.');
+    } finally {
+      setBusy(false);
+      setStatusMsg('');
+    }
   };
 
   const handleFormatModalSubmit = async () => {
@@ -683,19 +913,39 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   : 'Upload talking-head video'}
               </h3>
               <p className="si-sh-upload-desc">
-                Automatically transcribes speech, removes silences, injects relevant B-roll, and exports MP4.
+                {heroTab === 'clip'
+                  ? 'Automatically slices your long-form video into ready-to-post viral shorts while keeping your original file safe.'
+                  : 'Automatically detects and cuts dead-air silences, configures captions & B-roll, and renders an edit-ready MP4.'}
               </p>
+              {heroTab === 'clip' && (
+                <div className="si-sh-row" style={{ justifyContent: 'center' }}>
+                  <span className="si-sh-field-label">Shorts to generate</span>
+                  <div className="si-sh-pill-group">
+                    {([1, 2, 3] as const).map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setClipCount(n)}
+                        className={`si-sh-pill ${clipCount === n ? 'is-active' : ''}`}
+                      >
+                        {n} {n === 1 ? 'Short' : 'Shorts'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="si-sh-actions-center">
-                <label className="si-sh-cta-primary">
-                  <span>Choose Video File</span>
+                <label className="si-sh-cta-primary" style={{ opacity: busy ? 0.6 : 1, pointerEvents: busy ? 'none' : 'auto' }}>
+                  <span>{busy ? 'Processing Video…' : 'Choose Video File'}</span>
                   <input
                     type="file"
                     accept="video/*"
+                    disabled={busy}
                     style={{ display: 'none' }}
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       if (f) {
-                        if (heroTab === 'clip') handleClipSelected(f);
+                        if (heroTab === 'clip') void handleClipSelected(f);
                         else setPendingFile(f);
                       }
                       e.target.value = '';
@@ -725,18 +975,35 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
               </div>
               <h3 className="si-sh-upload-title">Upload audio (MP3, WAV, M4A)</h3>
               <p className="si-sh-upload-desc">
-                Generates a tailored studio backdrop, muxes into a 9:16 video, and auto-syncs kinetic captions.
+                Generates a tailored 9:16 studio backdrop with animated dual waveforms and kinetic captions.
               </p>
+              <div className="si-sh-grid-2" style={{ width: '100%', maxWidth: 560 }}>
+                <input
+                  type="text"
+                  value={audioTitle}
+                  onChange={(e) => setAudioTitle(e.target.value)}
+                  placeholder="Optional title (e.g. Founder Growth Episode #1)"
+                  className="si-sh-input"
+                />
+                <input
+                  type="text"
+                  value={audioCaption}
+                  onChange={(e) => setAudioCaption(e.target.value)}
+                  placeholder="Optional on-screen caption hook"
+                  className="si-sh-input"
+                />
+              </div>
               <div className="si-sh-actions-center">
-                <label className="si-sh-cta-primary">
-                  <span>Choose Audio File</span>
+                <label className="si-sh-cta-primary" style={{ opacity: busy ? 0.6 : 1, pointerEvents: busy ? 'none' : 'auto' }}>
+                  <span>{busy ? 'Rendering Audiogram…' : 'Choose Audio File'}</span>
                   <input
                     type="file"
                     accept="audio/*"
+                    disabled={busy}
                     style={{ display: 'none' }}
                     onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (f) handleAudioSelected(f);
+                      if (f) void handleAudioSelected(f);
                       e.target.value = '';
                     }}
                   />
@@ -749,20 +1016,34 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
             <div className="si-sh-form">
               <div className="si-sh-form-head">
                 <span className="si-sh-badge">$0 Code-Motion Engine</span>
-                <span className="si-sh-spec">60fps Programmatic Scenes • Procedural Foley • Brand Tokens</span>
+                <span className="si-sh-spec">Programmatic Scenes • 48 kHz Procedural Foley • -14 LUFS</span>
               </div>
 
-              <select
-                aria-label="Motion explainer visual style"
-                value={explainerStyle}
-                onChange={(e) => setExplainerStyle(e.target.value)}
-                className="si-sh-select"
-              >
-                <option value="kinetic-editorial">Style: Kinetic Editorial Typography</option>
-                <option value="clean-saas-diagram">Style: Clean SaaS Architecture Diagram</option>
-                <option value="chalkboard-breakdown">Style: Chalkboard Concept Breakdown</option>
-                <option value="data-chart-story">Style: Animated Data &amp; Chart Story</option>
-              </select>
+              <div className="si-sh-grid-2">
+                <select
+                  aria-label="Motion explainer visual style"
+                  value={explainerStyle}
+                  onChange={(e) => setExplainerStyle(e.target.value)}
+                  className="si-sh-select"
+                >
+                  <option value="percussion-type-stomp">Style: Kinetic Editorial Typography</option>
+                  <option value="spatial-glass-tour">Style: Spatial Glass SaaS Walkthrough</option>
+                  <option value="quote-highlighter-reel">Style: Editorial Concept Breakdown</option>
+                  <option value="stat-chart-race">Style: Animated Data &amp; Chart Story</option>
+                  <option value="keynote-bento-grid">Style: Keynote Bento Grid</option>
+                  <option value="before-after-split">Style: Before &amp; After Split Wipe</option>
+                </select>
+
+                <select
+                  aria-label="Motion explainer aspect ratio"
+                  value={explainerAspect}
+                  onChange={(e) => setExplainerAspect(e.target.value as '9:16' | '16:9')}
+                  className="si-sh-select"
+                >
+                  <option value="9:16">Aspect: 9:16 Vertical Shorts</option>
+                  <option value="16:9">Aspect: 16:9 Widescreen HD</option>
+                </select>
+              </div>
 
               <input
                 type="text"
@@ -782,8 +1063,115 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                 className="si-sh-cta-primary"
               >
                 <FileText size={15} aria-hidden="true" />
-                <span>Launch Motion Explainer</span>
+                <span>{busy ? 'Rendering Motion Explainer…' : 'Render Motion Explainer & Preview'}</span>
               </button>
+            </div>
+          )}
+
+          {/* Inline Ready Video Preview (shown right after any of the 6 tabs renders a real MP4) */}
+          {producedResult && (
+            <div
+              style={{
+                marginTop: 18,
+                padding: 16,
+                borderRadius: 16,
+                border: '1px solid rgba(16, 185, 129, 0.4)',
+                background: 'rgba(5, 14, 30, 0.92)',
+                textAlign: 'left',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+              }}
+            >
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <div>
+                  <span className="si-sh-badge" style={{ background: '#059669' }}>{producedResult.modeLabel}</span>
+                  <div style={{ marginTop: 6, fontSize: 15, fontWeight: 700, color: '#ffffff' }}>
+                    {producedResult.title}
+                  </div>
+                  <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
+                    {producedResult.note || 'Video rendered and ready to edit or schedule.'}
+                    {producedResult.durationSec ? ` · ${producedResult.durationSec}s` : ''}
+                    {producedResult.sizeBytes ? ` · ${(producedResult.sizeBytes / 1024).toFixed(0)} KB` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setProducedResult(null)}
+                  className="si-sh-error-close"
+                  aria-label="Close video preview"
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
+
+              {producedResult.outputUrl && (
+                <video
+                  key={producedResult.outputUrl}
+                  src={producedResult.outputUrl}
+                  controls
+                  playsInline
+                  style={{
+                    width: '100%',
+                    maxHeight: 360,
+                    borderRadius: 12,
+                    background: '#020617',
+                    border: '1px solid rgba(56, 189, 248, 0.25)',
+                  }}
+                />
+              )}
+
+              {producedResult.extraClips && producedResult.extraClips.length > 1 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {producedResult.extraClips.map((clip, i) => (
+                    <button
+                      key={clip.id || i}
+                      type="button"
+                      onClick={() => setProducedResult((prev) => prev ? {
+                        ...prev,
+                        title: clip.title,
+                        outputUrl: clip.outputUrl || prev.outputUrl,
+                        projectId: clip.id || prev.projectId,
+                        durationSec: clip.durationSec ?? prev.durationSec,
+                      } : prev)}
+                      className={`si-sh-pill ${producedResult.projectId === clip.id ? 'is-active' : ''}`}
+                    >
+                      {clip.title}{clip.durationSec ? ` (${clip.durationSec}s)` : ''}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {producedResult.projectId && (
+                  <>
+                    <Link
+                      href={`/video-studio?tab=editor&projectId=${encodeURIComponent(producedResult.projectId)}`}
+                      className="si-sh-cta-primary"
+                    >
+                      Open in Video Editor (Timeline) →
+                    </Link>
+                    <Link
+                      href={`/video-studio?tab=lab&projectId=${encodeURIComponent(producedResult.projectId)}`}
+                      className="si-sh-cta-secondary"
+                    >
+                      Open in AI Video Lab
+                    </Link>
+                  </>
+                )}
+                {producedResult.outputUrl && (
+                  <a
+                    href={producedResult.outputUrl}
+                    download
+                    className="si-sh-cta-secondary"
+                  >
+                    Download MP4
+                  </a>
+                )}
+                <Link href="/content-hub?tab=compose" className="si-sh-cta-secondary">
+                  Send to Create &amp; Schedule
+                </Link>
+              </div>
             </div>
           )}
         </div>

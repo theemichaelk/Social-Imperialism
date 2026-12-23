@@ -513,9 +513,29 @@ function escapeDrawtext(value) {
   return String(value)
     .replace(/\\/g, '\\\\')
     .replace(/:/g, '\\:')
-    .replace(/'/g, "\\'")
+    .replace(/'/g, '\u2019')
     .replace(/%/g, '\\%')
-    .replace(/\n/g, ' ');
+    .replace(/[\r\n]+/g, ' ')
+    .trim();
+}
+
+function wrapTextLines(value, maxChars = 34, maxLines = 3) {
+  const words = String(value || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  if (!words.length) return [];
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    const next = cur ? `${cur} ${w}` : w;
+    if (next.length > maxChars && cur) {
+      lines.push(cur);
+      cur = w;
+      if (lines.length >= maxLines) break;
+    } else {
+      cur = next;
+    }
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  return lines;
 }
 
 function escapeFontPath(file) {
@@ -620,6 +640,13 @@ function renderStudioMp4({
     audioPath = fittedWav;
   }
 
+  const [cw, ch] = size.split('x').map(Number);
+  const studioChrome = [
+    `drawbox=x=0:y=0:w=18:h=${ch}:color=0xF5C04A@0.95:t=fill`,
+    `drawbox=x=${cw - 18}:y=0:w=18:h=${ch}:color=0x38BDF8@0.55:t=fill`,
+    `drawbox=x=48:y=${ch - 72}:w=${cw - 96}:h=8:color=0x1E293B@0.85:t=fill`,
+    `drawbox=x=48:y=${ch - 72}:w='min(${cw - 96}\\,max(12\\,(t/${duration.toFixed(2)})*${cw - 96}))':h=8:color=0xF5C04A@1:t=fill`,
+  ].join(',');
   const titleFilter = burnTitle && safeTitle && fontFile
     ? `drawtext=fontfile=${escapeFontPath(fontFile)}:text='${safeTitle}':fontsize=28:fontcolor=white:x=(w-text_w)/2:y='if(lt(t\\,0.55)\\,64-36*(1-t/0.55)\\,64)':alpha='min(1\\,t/0.3)'`
     : '';
@@ -630,7 +657,7 @@ function renderStudioMp4({
   const captionFilter = bin.drawtext
     ? drawtextCaptions
     : `subtitles=captions.srt:original_size=${size}:force_style='FontName=Arial\\,FontSize=22\\,PrimaryColour=${colors.ass}\\,OutlineColour=&H00000000\\,BorderStyle=1\\,Outline=2\\,Alignment=2\\,MarginV=${marginV}'`;
-  const videoFilter = [titleFilter, captionFilter].filter(Boolean).join(',');
+  const videoFilter = [studioChrome, titleFilter, captionFilter].filter(Boolean).join(',');
 
   const args = ['-y', '-f', 'lavfi', '-i', `color=c=0x071124:s=${size}:r=30:d=${duration.toFixed(3)}`];
   if (audioPath) args.push('-i', audioPath);
@@ -700,6 +727,7 @@ module.exports = {
   mediaDurationSec,
   fitSpeechToDuration,
   escapeDrawtext,
+  wrapTextLines,
   escapeFontPath,
   resolveFontFile,
   canvasSize,

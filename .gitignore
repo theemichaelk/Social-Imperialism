@@ -13,6 +13,9 @@ dist/
 out/
 release/
 apps/web/.next/
+apps/web/.next-prod/
+apps/web/tsconfig.tsbuildinfo
+exports/
 packages/db/prisma/saas.db
 packages/db/prisma/saas.db-journal
 apps/api/.env
