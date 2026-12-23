@@ -86,8 +86,47 @@ function formatProfileFromUser(user) {
   };
 }
 
+/** Placeholder handles written when OAuth discovery could not resolve the real X handle. */
+function isPlaceholderTwitterHandle(handle) {
+  const s = String(handle || '').trim().toLowerCase();
+  if (!s) return true;
+  if (s.endsWith('@oauth.local')) return true;
+  return s === '@account' || s === 'account' || s === 'oauth';
+}
+
+/** OAuth2 user-context lookup: GET /2/users/me with the linked account's own access token. */
+async function fetchTwitterV2Me(token) {
+  if (!token || typeof token !== 'string') return null;
+  const headers = { Authorization: 'Bearer ' + token };
+  const params = { 'user.fields': 'public_metrics,created_at,username,name,profile_image_url' };
+  for (const url of ['https://api.x.com/2/users/me', 'https://api.twitter.com/2/users/me']) {
+    try {
+      const res = await axios.get(url, { headers, params, timeout: 12000, validateStatus: () => true });
+      if (res.status === 200 && res.data && res.data.data && res.data.data.username) {
+        const u = res.data.data;
+        return formatProfileFromUser({ ...u, ...(u.public_metrics || {}) });
+      }
+      // Definitive auth rejection or success-without-user: the other host will answer the same.
+      if (res.status === 200 || res.status === 401 || res.status === 403) return null;
+    } catch (e) {
+      // network error: try the alternate host
+    }
+  }
+  return null;
+}
+
 async function getProfile(keys, accessToken) {
+  keys = keys || {};
+  const token = typeof accessToken === 'string' ? accessToken : accessToken?.access_token;
   const client = getClient(keys);
+  // 1) The linked account's own OAuth2 user token identifies THIS account. Prefer it over any
+  //    app-level credentials in Settings (OAuth 1.0a keys or bearer), which may belong to a different X account.
+  if (token && token !== keys.twBearer) {
+    const v2 = await fetchTwitterV2Me(token);
+    if (v2) return v2;
+  }
+
+  // 2) v1.1 verify_credentials with OAuth 1.0a user keys (or app bearer).
   if (client) {
     try {
       const user = await client.v1.verifyCredentials({ skip_status: true, include_email: false });
@@ -97,19 +136,42 @@ async function getProfile(keys, accessToken) {
     }
   }
 
-  const token = typeof accessToken === 'string' ? accessToken : accessToken?.access_token;
-  const isAppBearer = token && keys.twBearer && token === keys.twBearer;
-  if (token && !isAppBearer) {
-    try {
-      const oauthClient = new TwitterApi(token);
-      const me = await oauthClient.v2.me({ 'user.fields': 'public_metrics,created_at,username' });
-      return formatProfileFromUser({ ...me.data, ...(me.data.public_metrics || {}) });
-    } catch (e) {
-      console.error('Twitter OAuth2 profile error:', e.message);
-    }
+  // 3) Fall through to v2 /users/me: the account token (if not tried yet) and, when discovery
+  //    stored the OAuth2 user token as keys.twBearer, that token too.
+  const candidates = [];
+  if (token) candidates.push(token);
+  if (keys.twBearer && !candidates.includes(keys.twBearer)) candidates.push(keys.twBearer);
+  for (const t of candidates) {
+    const v2 = await fetchTwitterV2Me(t);
+    if (v2) return v2;
   }
 
   return null;
+}
+
+function cleanTwitterFallbackHandle(username) {
+  const s = String(username || '').trim();
+  if (!s || isPlaceholderTwitterHandle(s)) return '';
+  // An email / phone login is not an X handle.
+  if (/[\s]/.test(s)) return '';
+  if (s.includes('@') && !s.startsWith('@')) return '';
+  if (/^\+?[\d()-]+$/.test(s)) return '';
+  return s.startsWith('@') ? s : '@' + s;
+}
+
+async function discoverAccounts(keys, username, accessToken) {
+  const profile = await getProfile(keys, accessToken);
+  const fallback = cleanTwitterFallbackHandle(username);
+  if (profile) {
+    const screenName = profile.raw?.username || profile.raw?.screen_name || profile.handle?.replace(/^@/, '');
+    return [{
+      platform: 'Twitter / X',
+      handle: screenName ? '@' + screenName : fallback,
+      type: 'Profile',
+      id: String(profile.raw?.id_str || profile.raw?.id || ('tw_' + Date.now())),
+    }];
+  }
+  return [{ platform: 'Twitter / X', handle: fallback, type: 'Profile', id: 'tw_' + Date.now() }];
 }
 
 function getClientForPublish(keys, accessToken) {
@@ -265,18 +327,4 @@ async function engage(payload, keys, accessToken) {
   throw new Error(`Unsupported Twitter action: ${payload.action}`);
 }
 
-async function discoverAccounts(keys, username) {
-  const profile = await getProfile(keys);
-  if (profile) {
-    const screenName = profile.raw?.username || profile.raw?.screen_name || profile.handle?.replace(/^@/, '');
-    return [{
-      platform: 'Twitter / X',
-      handle: screenName ? `@${screenName}` : (username || '@account'),
-      type: 'Profile',
-      id: String(profile.raw?.id_str || profile.raw?.id || `tw_${Date.now()}`),
-    }];
-  }
-  return [{ platform: 'Twitter / X', handle: username || '@account', type: 'Profile', id: `tw_${Date.now()}` }];
-}
-
-module.exports = { searchPosts, getProfile, publish, engage, discoverAccounts, getClient };
+module.exports = { searchPosts, getProfile, publish, engage, discoverAccounts, getClient, isPlaceholderTwitterHandle };

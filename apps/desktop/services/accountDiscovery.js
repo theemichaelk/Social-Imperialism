@@ -128,8 +128,10 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
     case 'X':
     case 'Twitter / X': {
       if (oauthTokens?.access_token) {
+        // Pass the OAuth2 user token explicitly so discovery resolves the handle via v2 /users/me
+        // (v1.1 verify_credentials rejects OAuth2 user tokens with 403).
         const twKeys = { ...keys, twBearer: oauthTokens.access_token };
-        return (await twitter.discoverAccounts(twKeys, username)).map((a) => ({
+        return (await twitter.discoverAccounts(twKeys, username, oauthTokens.access_token)).map((a) => ({
           ...a,
           loginEmail,
           oauthTokens,

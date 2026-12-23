@@ -121,6 +121,35 @@ function getAccountHubStatus(store) {
   };
 }
 
+function isPlaceholderAccountHandle(handle) {
+  const s = String(handle || '').trim().toLowerCase();
+  if (!s) return true;
+  if (s.endsWith('@oauth.local')) return true;
+  return s === '@account' || s === 'account';
+}
+
+/**
+ * Self-heal rows saved with a placeholder handle (e.g. twitter@oauth.local) once the refreshed
+ * profile reports the real handle. Never overwrite a real handle, and never copy a placeholder.
+ */
+function syncAccountHandleFromProfile(account, profile) {
+  if (!account || !profile || profile.needsRelink) return false;
+  const raw = typeof profile.handle === 'string' ? profile.handle.trim() : '';
+  if (!raw || isPlaceholderAccountHandle(raw)) return false;
+  if (!isPlaceholderAccountHandle(account.handle)) return false;
+  const platform = String(account.platform || '').trim().toLowerCase();
+  const isTwitter = platform === 'twitter' || platform === 'x' || platform === 'twitter / x';
+  let next = raw;
+  if (isTwitter) {
+    const bare = raw.replace(/^@+/, '');
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(bare)) return false;
+    next = '@' + bare;
+  }
+  if (account.handle === next) return false;
+  account.handle = next;
+  return true;
+}
+
 async function refreshAccountProfile(store, accountId, keys) {
   const activeCampaignId = store.getItem('activeCampaignId') || 'default';
   let accounts = JSON.parse(store.getItem(`linkedAccounts_${activeCampaignId}`) || '[]');
@@ -131,6 +160,7 @@ async function refreshAccountProfile(store, accountId, keys) {
   const profile = await buildIntelligenceProfile(account, keys);
   accounts[idx].profile = profile;
   accounts[idx].profileRefreshedAt = new Date().toISOString();
+  if (syncAccountHandleFromProfile(accounts[idx], profile)) accounts[idx].handleSyncedAt = accounts[idx].profileRefreshedAt;
   if (profile?.apiNote) accounts[idx].lastApiNote = profile.apiNote;
 
   let groups = accounts[idx].groups || [];
@@ -197,6 +227,7 @@ function canConnectPlatform(platform, keys) {
 module.exports = {
   getAccountHubStatus,
   refreshAccountProfile,
+  syncAccountHandleFromProfile,
   platformKeyStatus,
   platformOAuthReady,
   canConnectPlatform,

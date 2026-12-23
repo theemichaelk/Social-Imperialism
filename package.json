@@ -32,7 +32,7 @@
     "dev:mobile-android": "cd apps/mobile-android && gradlew.bat :app:installDebug",
     "dev:mobile": "npm run start:lan --prefix apps/mobile",
     "deploy:mobile": "powershell -ExecutionPolicy Bypass -File apps/mobile/scripts/deploy-mobile.ps1",
-    "test": "node --test tests/core-engines.test.js && node apps/api/_audit-accuracy-check.js && npm run test:storage && node --test tests/auth-login-mount-order.test.js tests/brand-brain-automation.test.js",
+    "test": "node --test tests/core-engines.test.js && node apps/api/_audit-accuracy-check.js && npm run test:storage && node --test tests/auth-login-mount-order.test.js tests/brand-brain-automation.test.js tests/tumblr-twitter-profile.test.js",
     "test:unit": "node --test tests/core-engines.test.js",
     "test:storage": "node --test tests/storage/",
     "test:e2e": "node tests/ui-smoke.spec.js",

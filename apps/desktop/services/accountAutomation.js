@@ -214,7 +214,7 @@ async function discoverForLinkedAccount(account, keys, allAccounts = []) {
       if (accessToken && accessToken !== keys.twBearer) {
         twKeys.twBearer = accessToken;
       }
-      discovered = await twitter.discoverAccounts(twKeys, account.handle);
+      discovered = await twitter.discoverAccounts(twKeys, account.handle, accessToken);
       break;
     }
     case 'YouTube':
