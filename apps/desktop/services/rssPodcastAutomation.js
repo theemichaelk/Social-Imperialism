@@ -17,6 +17,7 @@ const xml2js = require('xml2js');
 
 const {
   validateSafeHttpUrl,
+  safeHttpGet,
   normalizeUrlForDedup,
   computeNextRunAt,
   isRuleDue,
@@ -33,77 +34,158 @@ const STORAGE_EPISODES_KEY = 'rssPodcast_episodes';
 const MAX_EPISODES = 250;
 const MAX_AUDIO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
 
+const DEFAULT_WEBSUB_HUB_URL = 'https://pubsubhubbub.appspot.com/';
+
+// deliveryMode: how an episode actually reaches the platform.
+//  - universal_rss: the directory pulls the public RSS feed on its own crawl schedule
+//  - direct_api:    we push the episode ourselves through a connected account API
+//  - active_ping:   we notify the directory/hub immediately when an episode publishes
 const PODCAST_PLATFORMS = [
+  {
+    id: 'spotify',
+    name: 'Spotify for Creators',
+    method: 'rss',
+    deliveryMode: 'universal_rss',
+    deliveryLabel: 'Universal RSS Auto-Sync',
+    submitUrl: 'https://creators.spotify.com/',
+    requiresOwnerEmail: true,
+    description: 'Add your Podcast RSS Feed URL once in Spotify for Creators and verify ownership via the <itunes:owner> email. New episodes are picked up automatically; the WebSub hub ping speeds up refreshes.',
+  },
   {
     id: 'apple_podcasts',
     name: 'Apple Podcasts',
     method: 'rss',
+    deliveryMode: 'universal_rss',
+    deliveryLabel: 'Universal RSS Auto-Sync',
     submitUrl: 'https://podcastsconnect.apple.com/',
-    description: 'Submit your Podcast RSS Feed URL once in Apple Podcasts Connect; all scheduled episodes sync automatically.',
-  },
-  {
-    id: 'spotify',
-    name: 'Spotify',
-    method: 'rss',
-    submitUrl: 'https://creators.spotify.com/',
-    description: 'Connect your Podcast RSS Feed URL in Spotify for Creators for automatic episode ingestion.',
+    requiresOwnerEmail: true,
+    description: 'Submit your Podcast RSS Feed URL once in Apple Podcasts Connect. Requires <itunes:owner> email, cover art, and byte-range (HTTP 206) audio streaming, all served by this feed.',
   },
   {
     id: 'youtube_podcasts',
     name: 'YouTube Podcasts',
     method: 'direct_api',
+    deliveryMode: 'direct_api',
+    deliveryLabel: 'Direct API Push',
     submitUrl: 'https://studio.youtube.com/',
-    description: 'Direct automated video/podcast publishing via your linked YouTube channel (plus RSS ingestion in YouTube Studio).',
+    requiresOwnerEmail: false,
+    description: 'Direct automated video upload to your linked YouTube channel when an episode publishes (plus optional RSS ingestion in YouTube Studio).',
   },
   {
     id: 'amazon_music',
     name: 'Amazon Music / Audible',
     method: 'rss',
+    deliveryMode: 'universal_rss',
+    deliveryLabel: 'Universal RSS Auto-Sync',
     submitUrl: 'https://podcasters.amazon.com/',
-    description: 'Submit your Podcast RSS Feed URL in Amazon Music for Podcasters.',
+    requiresOwnerEmail: true,
+    description: 'Submit your Podcast RSS Feed URL in Amazon Music for Podcasters and verify ownership via the owner email.',
   },
   {
     id: 'pocket_casts',
     name: 'Pocket Casts',
     method: 'rss',
+    deliveryMode: 'universal_rss',
+    deliveryLabel: 'Universal RSS Auto-Sync',
     submitUrl: 'https://pocketcasts.com/submit/',
-    description: 'Submit your Podcast RSS Feed URL to Pocket Casts directory.',
+    requiresOwnerEmail: false,
+    description: 'Submit your Podcast RSS Feed URL to Pocket Casts. Pocket Casts subscribes to WebSub hubs, so hub pings trigger faster refreshes.',
   },
   {
     id: 'iheartradio',
     name: 'iHeartRadio',
     method: 'rss',
+    deliveryMode: 'universal_rss',
+    deliveryLabel: 'Universal RSS Auto-Sync',
     submitUrl: 'https://podcasters.iheart.com/',
-    description: 'Submit your Podcast RSS Feed URL via iHeartPodcasts.',
+    requiresOwnerEmail: true,
+    description: 'Submit your Podcast RSS Feed URL via iHeartRadio for Podcasters and verify ownership via the owner email.',
   },
   {
     id: 'castbox',
     name: 'Castbox',
     method: 'rss',
+    deliveryMode: 'universal_rss',
+    deliveryLabel: 'Universal RSS Auto-Sync',
     submitUrl: 'https://castbox.fm/creator/',
-    description: 'Submit your Podcast RSS Feed URL in Castbox Creator Studio.',
+    requiresOwnerEmail: false,
+    description: 'Submit your Podcast RSS Feed URL in Castbox Creator Studio. Also discovers shows through Podcast Index.',
   },
   {
     id: 'overcast',
     name: 'Overcast',
     method: 'rss',
+    deliveryMode: 'universal_rss',
+    deliveryLabel: 'Universal RSS Auto-Sync',
     submitUrl: 'https://overcast.fm/podcasterinfo',
-    description: 'Automatically indexed via Apple Podcasts directory or direct RSS submission.',
+    requiresOwnerEmail: false,
+    description: 'Indexed via the Apple Podcasts directory or direct RSS submission on the Overcast podcaster page.',
+  },
+  {
+    id: 'deezer',
+    name: 'Deezer',
+    method: 'rss',
+    deliveryMode: 'universal_rss',
+    deliveryLabel: 'Universal RSS Auto-Sync',
+    submitUrl: 'https://podcasters.deezer.com/',
+    requiresOwnerEmail: true,
+    description: 'Submit your Podcast RSS Feed URL in Deezer for Podcasters and confirm ownership via the owner email.',
+  },
+  {
+    id: 'tunein',
+    name: 'TuneIn',
+    method: 'rss',
+    deliveryMode: 'universal_rss',
+    deliveryLabel: 'Universal RSS Auto-Sync',
+    submitUrl: 'https://help.tunein.com/contact/add-podcast-S1dgbL6zq',
+    requiresOwnerEmail: true,
+    description: 'Submit your Podcast RSS Feed URL through the TuneIn broadcaster/podcast submission form.',
+  },
+  {
+    id: 'podchaser',
+    name: 'Podchaser',
+    method: 'rss',
+    deliveryMode: 'universal_rss',
+    deliveryLabel: 'Universal RSS Auto-Sync',
+    submitUrl: 'https://www.podchaser.com/creators',
+    requiresOwnerEmail: false,
+    description: 'Claim or add your show on Podchaser Creators using the Podcast RSS Feed URL.',
   },
   {
     id: 'podcast_index',
     name: 'Podcast Index',
     method: 'rss_ping',
+    deliveryMode: 'active_ping',
+    deliveryLabel: 'Active Ping',
     submitUrl: 'https://podcastindex.org/add',
-    description: 'Open podcast directory with automatic real-time pubnotify ping when API credentials are configured.',
+    requiresOwnerEmail: false,
+    description: 'Open podcast directory feeding Podcast Addict, Fountain, Castamatic and 100+ Podcasting 2.0 apps. Sends an automatic pubnotify ping on every publish.',
+  },
+  {
+    id: 'websub_hub',
+    name: 'WebSub / PubSubHubbub Hub',
+    method: 'websub',
+    deliveryMode: 'active_ping',
+    deliveryLabel: 'Active Ping',
+    submitUrl: 'https://www.w3.org/TR/websub/',
+    requiresOwnerEmail: false,
+    description: 'POSTs hub.mode=publish to the WebSub hub on every publish so subscribed directories and readers refresh immediately.',
   },
   {
     id: 'custom_webhook',
     name: 'Custom Distribution Webhook',
     method: 'webhook',
+    deliveryMode: 'active_ping',
+    deliveryLabel: 'Active Push',
     submitUrl: '',
-    description: 'POST episode metadata, MP3 audio URL, and RSS feed URL to any custom distribution endpoint.',
+    requiresOwnerEmail: false,
+    description: 'POSTs episode metadata, MP3 audio URL, and RSS feed URL to any custom endpoint (Zapier, Make, n8n, hosting relays, custom apps).',
   },
+];
+
+const LEGACY_DEFAULT_PLATFORM_IDS = [
+  'apple_podcasts', 'spotify', 'youtube_podcasts', 'amazon_music', 'pocket_casts',
+  'iheartradio', 'castbox', 'overcast', 'podcast_index', 'custom_webhook',
 ];
 
 // ---------------------------------------------------------------------------
@@ -266,25 +348,123 @@ async function parseRssFeedXml(xmlText, feedUrl = '') {
   };
 }
 
+function extractFeedLinksFromHtml(html, baseUrl) {
+  const text = typeof html === "string" ? html : "";
+  if (!text) return [];
+  const discovered = [];
+  const seen = new Set();
+  const linkTags = text.match(/<link\b[^>]*>/gi) || [];
+
+  for (const tag of linkTags) {
+    const attrs = {};
+    const attrRe = /([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+))/g;
+    let m;
+    while ((m = attrRe.exec(tag)) !== null) {
+      attrs[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4] ?? "";
+    }
+    const relTokens = String(attrs.rel || "").toLowerCase().split(/\s+/).filter(Boolean);
+    const type = String(attrs.type || "").toLowerCase().split(";")[0].trim();
+    const href = String(attrs.href || "").replace(/&amp;/gi, "&").trim();
+    if (!href || !relTokens.includes("alternate")) continue;
+    if (!["application/rss+xml", "application/atom+xml", "application/rdf+xml", "application/xml", "text/xml"].includes(type)) continue;
+
+    try {
+      const resolved = new URL(href, baseUrl).toString();
+      const check = validateSafeHttpUrl(resolved);
+      if (check.ok && !seen.has(check.url)) {
+        seen.add(check.url);
+        discovered.push(check.url);
+      }
+    } catch {
+      /* ignore invalid href */
+    }
+  }
+  return discovered;
+}
+
+function buildFallbackFeedCandidates(baseUrl) {
+  const candidates = [];
+  const seen = new Set();
+  try {
+    const parsed = new URL(baseUrl);
+    const origin = parsed.origin;
+    const cleanPath = parsed.pathname.replace(/\/+$/, "");
+    const paths = [];
+    if (cleanPath && cleanPath !== "/") {
+      paths.push(cleanPath + "/feed.xml", cleanPath + "/rss.xml", cleanPath + "/feed");
+    }
+    paths.push("/feed.xml", "/rss.xml", "/feed", "/atom.xml", "/rss");
+    for (const p of paths) {
+      const candidate = origin + p;
+      const check = validateSafeHttpUrl(candidate);
+      if (check.ok && !seen.has(check.url)) {
+        seen.add(check.url);
+        candidates.push(check.url);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return candidates;
+}
+
 async function fetchRssFeed(feedUrl, deps = {}) {
   const check = validateSafeHttpUrl(feedUrl);
   if (!check.ok) throw new Error(check.error);
 
-  if (typeof deps.httpGet === 'function') {
-    const res = await deps.httpGet(check.url, { responseType: 'text' });
-    return parseRssFeedXml(res.data, check.url);
-  }
+  const doGet = async (url) => {
+    if (typeof deps.httpGet === "function") {
+      const r = await deps.httpGet(url, { responseType: "text" });
+      return { data: r?.data, finalUrl: r?.finalUrl || url };
+    }
+    const r = await safeHttpGet(url, {
+      timeoutMs: 18000,
+      maxBytes: 5 * 1024 * 1024,
+      responseType: "text",
+      accept: "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, text/html;q=0.8, */*;q=0.7",
+      headers: {
+        "User-Agent": "SocialImperialism-PodcastStudio/1.0 (+https://socialimperialism.com)",
+      },
+    });
+    return { data: r.data, finalUrl: r.finalUrl || url };
+  };
 
-  const res = await axios.get(check.url, {
-    timeout: 18000,
-    maxContentLength: 5 * 1024 * 1024,
-    responseType: 'text',
-    headers: {
-      'User-Agent': 'SocialImperialism-PodcastStudio/1.0 (+https://socialimperialism.com)',
-      Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
-    },
-  });
-  return parseRssFeedXml(res.data, check.url);
+  const primary = await doGet(check.url);
+  const primaryUrl = primary.finalUrl || check.url;
+  try {
+    const parsed = await parseRssFeedXml(primary.data, primaryUrl);
+    return { ...parsed, resolvedFeedUrl: primaryUrl, discoveredFrom: null };
+  } catch (primaryErr) {
+    const tried = new Set([check.url, primaryUrl]);
+    const candidates = [
+      ...extractFeedLinksFromHtml(primary.data, primaryUrl),
+      ...buildFallbackFeedCandidates(primaryUrl),
+    ].filter((u) => {
+      if (tried.has(u)) return false;
+      tried.add(u);
+      return true;
+    }).slice(0, 6);
+
+    for (const candidateUrl of candidates) {
+      try {
+        const candRes = await doGet(candidateUrl);
+        const candFinal = candRes.finalUrl || candidateUrl;
+        const parsed = await parseRssFeedXml(candRes.data, candFinal);
+        return {
+          ...parsed,
+          resolvedFeedUrl: candFinal,
+          discoveredFrom: check.url,
+        };
+      } catch {
+        /* try next candidate */
+      }
+    }
+
+    if (candidates.length > 0) {
+      throw new Error("No RSS 2.0 or Atom feed found at " + check.url + " (checked " + candidates.length + " discovered/common feed paths)");
+    }
+    throw primaryErr;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -536,62 +716,138 @@ function isEpisodePubliclyLive(ep, now = new Date()) {
   return false;
 }
 
+// RFC 4122 URL namespace UUID, used by Podcasting 2.0 for <podcast:guid>.
+const PODCAST_GUID_NAMESPACE = 'ead4c236-49c0-4a00-b2f5-3d6d04a3f0a1';
+
+function uuidv5(name, namespace = PODCAST_GUID_NAMESPACE) {
+  const nsBytes = Buffer.from(namespace.replace(/-/g, ''), 'hex');
+  const hash = crypto.createHash('sha1').update(nsBytes).update(String(name), 'utf8').digest();
+  const b = Buffer.from(hash.subarray(0, 16));
+  b[6] = (b[6] & 0x0f) | 0x50;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = b.toString('hex');
+  return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join('-');
+}
+
+function computePodcastGuid(feedUrl) {
+  // Podcasting 2.0: UUIDv5 of the feed URL without scheme or trailing slash.
+  const normalized = String(feedUrl || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  return uuidv5(normalized);
+}
+
+function normalizeCountryCode(value) {
+  const code = String(value || '').trim().toLowerCase();
+  return /^[a-z]{2}$/.test(code) ? code : '';
+}
+
+function resolveWebsubHubUrl(show) {
+  if (show && show.websubEnabled === false) return '';
+  const candidate = String((show && show.websubHubUrl) || DEFAULT_WEBSUB_HUB_URL).trim();
+  const check = validateSafeHttpUrl(candidate);
+  return check.ok ? check.url : DEFAULT_WEBSUB_HUB_URL;
+}
+
 function generatePodcastRssXml(show, episodes, options = {}) {
   const now = options.now instanceof Date ? options.now : new Date();
   const baseUrl = String(options.publicBaseUrl || show.publicBaseUrl || 'https://socialimperialism.com').replace(/\/+$/, '');
   const showId = show.id || 'default';
-  const feedSelfUrl = `${baseUrl}/api/podcasts/${encodeURIComponent(showId)}/feed.xml`;
+  const feedSelfUrl = baseUrl + '/api/podcasts/' + encodeURIComponent(showId) + '/feed.xml';
+  const hubUrl = resolveWebsubHubUrl(show);
+  const author = show.author || 'Social Imperialism';
+  const explicitStr = show.explicit ? 'true' : 'false';
+  const country = normalizeCountryCode(show.countryOfOrigin);
+  const spotifyLimit = Math.max(0, Math.min(1000, Number(show.spotifyLimit) || 0));
+  const podcastGuid = String(show.podcastGuid || '').trim() || computePodcastGuid(feedSelfUrl);
+  const showType = show.showType === 'serial' ? 'serial' : 'episodic';
 
   const liveEpisodes = (Array.isArray(episodes) ? episodes : [])
     .filter((ep) => isEpisodePubliclyLive(ep, now))
     .sort((a, b) => new Date(b.publishedAt || b.scheduledPublishAt || b.createdAt).getTime() - new Date(a.publishedAt || a.scheduledPublishAt || a.createdAt).getTime());
 
+  // Stable lastBuildDate: newest live episode timestamp / show update, never "now",
+  // so repeat requests produce identical XML and stable ETags for conditional GET/HEAD.
+  const buildCandidates = liveEpisodes
+    .map((ep) => new Date(ep.updatedAt || ep.publishedAt || ep.scheduledPublishAt || ep.createdAt || 0).getTime())
+    .concat([new Date(show.updatedAt || 0).getTime()])
+    .filter((t) => Number.isFinite(t) && t > 0 && t <= now.getTime());
+  const lastBuild = buildCandidates.length ? new Date(Math.max(...buildCandidates)) : new Date(0);
+
   const itemsXml = liveEpisodes.map((ep) => {
-    const audioUrl = ep.publicAudioUrl || `${baseUrl}/api/podcasts/${encodeURIComponent(showId)}/episodes/${encodeURIComponent(ep.id)}/audio.mp3`;
+    const audioUrl = ep.publicAudioUrl || (baseUrl + '/api/podcasts/' + encodeURIComponent(showId) + '/episodes/' + encodeURIComponent(ep.id) + '/audio.mp3');
     const pubDate = new Date(ep.publishedAt || ep.scheduledPublishAt || ep.createdAt || now).toUTCString();
     const lengthBytes = Math.max(0, Number(ep.fileSizeBytes) || 0);
-    const duration = formatItunesDuration(ep.durationSeconds || 0);
+    const durationSecs = Math.max(0, Math.round(Number(ep.durationSeconds) || 0));
+    const duration = formatItunesDuration(durationSecs);
     const desc = ep.showNotes || ep.summary || ep.title || '';
+    const episodeType = ['full', 'trailer', 'bonus'].includes(ep.episodeType) ? ep.episodeType : 'full';
+    const transcriptUrl = ep.transcriptUrl && validateSafeHttpUrl(ep.transcriptUrl).ok ? ep.transcriptUrl : '';
+    const transcriptType = ep.transcriptType || 'text/plain';
 
     return [
       '    <item>',
-      `      <title>${escapeXml(ep.title)}</title>`,
-      `      <guid isPermaLink="false">${escapeXml(ep.id)}</guid>`,
-      `      <pubDate>${escapeXml(pubDate)}</pubDate>`,
-      ep.sourceUrl ? `      <link>${escapeXml(ep.sourceUrl)}</link>` : '',
-      `      <description>${safeCdata(desc)}</description>`,
-      `      <content:encoded>${safeCdata(desc.replace(/\n/g, '<br/>'))}</content:encoded>`,
-      `      <enclosure url="${escapeXml(audioUrl)}" length="${lengthBytes}" type="audio/mpeg"/>`,
-      `      <itunes:title>${escapeXml(ep.title)}</itunes:title>`,
-      `      <itunes:author>${escapeXml(show.author || 'Social Imperialism')}</itunes:author>`,
-      `      <itunes:duration>${duration}</itunes:duration>`,
-      `      <itunes:explicit>${show.explicit ? 'true' : 'false'}</itunes:explicit>`,
-      '      <itunes:episodeType>full</itunes:episodeType>',
+      '      <title>' + escapeXml(ep.title) + '</title>',
+      '      <guid isPermaLink="false">' + escapeXml(ep.id) + '</guid>',
+      '      <pubDate>' + escapeXml(pubDate) + '</pubDate>',
+      ep.sourceUrl ? '      <link>' + escapeXml(ep.sourceUrl) + '</link>' : '',
+      '      <description>' + safeCdata(desc) + '</description>',
+      '      <content:encoded>' + safeCdata(desc.replace(/\n/g, '<br/>')) + '</content:encoded>',
+      '      <enclosure url="' + escapeXml(audioUrl) + '" length="' + lengthBytes + '" type="audio/mpeg"/>',
+      '      <media:content url="' + escapeXml(audioUrl) + '" fileSize="' + lengthBytes + '" type="audio/mpeg" medium="audio"' + (durationSecs ? ' duration="' + durationSecs + '"' : '') + '/>',
+      '      <itunes:title>' + escapeXml(ep.title) + '</itunes:title>',
+      '      <itunes:author>' + escapeXml(author) + '</itunes:author>',
+      '      <itunes:duration>' + duration + '</itunes:duration>',
+      '      <itunes:explicit>' + explicitStr + '</itunes:explicit>',
+      '      <itunes:episodeType>' + episodeType + '</itunes:episodeType>',
+      show.coverImageUrl ? '      <itunes:image href="' + escapeXml(show.coverImageUrl) + '"/>' : '',
+      '      <googleplay:description>' + safeCdata(desc) + '</googleplay:description>',
+      '      <googleplay:explicit>' + explicitStr + '</googleplay:explicit>',
+      transcriptUrl ? '      <podcast:transcript url="' + escapeXml(transcriptUrl) + '" type="' + escapeXml(transcriptType) + '"/>' : '',
       '    </item>',
     ].filter(Boolean).join('\n');
   }).join('\n');
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:podcast="https://podcastindex.org/namespace/1.0">',
+    '<rss version="2.0"'
+      + ' xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"'
+      + ' xmlns:atom="http://www.w3.org/2005/Atom"'
+      + ' xmlns:content="http://purl.org/rss/1.0/modules/content/"'
+      + ' xmlns:podcast="https://podcastindex.org/namespace/1.0"'
+      + ' xmlns:spotify="http://www.spotify.com/ns/rss"'
+      + ' xmlns:googleplay="http://www.google.com/schemas/play-podcasts/1.0"'
+      + ' xmlns:media="http://search.yahoo.com/mrss/">',
     '  <channel>',
-    `    <title>${escapeXml(show.title || 'AI Podcast Studio')}</title>`,
-    `    <link>${escapeXml(show.websiteUrl || baseUrl)}</link>`,
-    `    <description>${safeCdata(show.description || 'Automated deep-dive audio overviews and commentary.')}</description>`,
-    `    <language>${escapeXml(show.language || 'en-us')}</language>`,
-    `    <lastBuildDate>${escapeXml(now.toUTCString())}</lastBuildDate>`,
-    `    <atom:link href="${escapeXml(feedSelfUrl)}" rel="self" type="application/rss+xml"/>`,
-    `    <itunes:author>${escapeXml(show.author || 'Social Imperialism')}</itunes:author>`,
-    '    <itunes:type>episodic</itunes:type>',
-    `    <itunes:explicit>${show.explicit ? 'true' : 'false'}</itunes:explicit>`,
+    '    <title>' + escapeXml(show.title || 'AI Podcast Studio') + '</title>',
+    '    <link>' + escapeXml(show.websiteUrl || baseUrl) + '</link>',
+    '    <description>' + safeCdata(show.description || 'Automated deep-dive audio overviews and commentary.') + '</description>',
+    '    <language>' + escapeXml(show.language || 'en-us') + '</language>',
+    '    <lastBuildDate>' + escapeXml(lastBuild.toUTCString()) + '</lastBuildDate>',
+    '    <generator>Social Imperialism Podcast Studio</generator>',
+    '    <atom:link href="' + escapeXml(feedSelfUrl) + '" rel="self" type="application/rss+xml"/>',
+    hubUrl ? '    <atom:link href="' + escapeXml(hubUrl) + '" rel="hub"/>' : '',
+    '    <itunes:author>' + escapeXml(author) + '</itunes:author>',
+    '    <itunes:type>' + showType + '</itunes:type>',
+    '    <itunes:explicit>' + explicitStr + '</itunes:explicit>',
     show.ownerEmail ? [
       '    <itunes:owner>',
-      `      <itunes:name>${escapeXml(show.author || show.title || 'Podcast Host')}</itunes:name>`,
-      `      <itunes:email>${escapeXml(show.ownerEmail)}</itunes:email>`,
+      '      <itunes:name>' + escapeXml(show.author || show.title || 'Podcast Host') + '</itunes:name>',
+      '      <itunes:email>' + escapeXml(show.ownerEmail) + '</itunes:email>',
       '    </itunes:owner>',
     ].join('\n') : '',
-    show.coverImageUrl ? `    <itunes:image href="${escapeXml(show.coverImageUrl)}"/>` : '',
-    `    <itunes:category text="${escapeXml(show.category || 'Technology')}"/>`,
+    show.coverImageUrl ? '    <itunes:image href="' + escapeXml(show.coverImageUrl) + '"/>' : '',
+    '    <itunes:category text="' + escapeXml(show.category || 'Technology') + '"/>',
+    country ? '    <spotify:countryOfOrigin>' + escapeXml(country) + '</spotify:countryOfOrigin>' : '',
+    spotifyLimit > 0 ? '    <spotify:limit recentCount="' + spotifyLimit + '"/>' : '',
+    '    <googleplay:author>' + escapeXml(author) + '</googleplay:author>',
+    show.ownerEmail ? '    <googleplay:email>' + escapeXml(show.ownerEmail) + '</googleplay:email>' : '',
+    '    <googleplay:description>' + safeCdata(show.description || '') + '</googleplay:description>',
+    show.coverImageUrl ? '    <googleplay:image href="' + escapeXml(show.coverImageUrl) + '"/>' : '',
+    '    <googleplay:category text="' + escapeXml(show.category || 'Technology') + '"/>',
+    '    <googleplay:explicit>' + explicitStr + '</googleplay:explicit>',
+    '    <podcast:guid>' + escapeXml(podcastGuid) + '</podcast:guid>',
+    '    <podcast:locked owner="' + escapeXml(show.ownerEmail || '') + '">' + (show.locked === false ? 'no' : 'yes') + '</podcast:locked>',
+    '    <podcast:medium>podcast</podcast:medium>',
+    show.podcastVerifyToken ? '    <podcast:txt purpose="verify">' + escapeXml(show.podcastVerifyToken) + '</podcast:txt>' : '',
     itemsXml,
     '  </channel>',
     '</rss>',
@@ -601,6 +857,18 @@ function generatePodcastRssXml(show, episodes, options = {}) {
 // ---------------------------------------------------------------------------
 // Show, Feed, & Episode Store Operations
 // ---------------------------------------------------------------------------
+
+function resolveEnabledPlatforms(savedList, schemaVersion) {
+  const allIds = PODCAST_PLATFORMS.map((p) => p.id);
+  if (!Array.isArray(savedList)) return allIds;
+  const known = Array.from(new Set(savedList.filter((id) => allIds.includes(id))));
+  if (Number(schemaVersion) >= 2) return known; // saved with the expanded directory: respect the user's choice exactly
+  if (known.length === 0) return allIds;
+  // Legacy shows that had every legacy platform enabled are opted into the new directories too.
+  const hadAllLegacy = LEGACY_DEFAULT_PLATFORM_IDS.every((id) => known.includes(id));
+  if (hadAllLegacy) return allIds;
+  return known;
+}
 
 function getShow(store) {
   const saved = loadJson(store, STORAGE_SHOW_KEY, null);
@@ -616,13 +884,21 @@ function getShow(store) {
     coverImageUrl: saved?.coverImageUrl || '',
     websiteUrl: saved?.websiteUrl || 'https://socialimperialism.com',
     publicBaseUrl: saved?.publicBaseUrl || 'https://socialimperialism.com',
-    enabledPlatforms: Array.isArray(saved?.enabledPlatforms) && saved.enabledPlatforms.length
-      ? saved.enabledPlatforms
-      : PODCAST_PLATFORMS.map((p) => p.id),
+    enabledPlatforms: resolveEnabledPlatforms(saved?.enabledPlatforms, saved?.platformsSchemaVersion),
     podcastIndexApiKey: saved?.podcastIndexApiKey || '',
     podcastIndexApiSecret: saved?.podcastIndexApiSecret || '',
     customWebhookUrl: saved?.customWebhookUrl || '',
     youtubeAccountId: saved?.youtubeAccountId || '',
+    countryOfOrigin: normalizeCountryCode(saved?.countryOfOrigin),
+    spotifyLimit: Math.max(0, Math.min(1000, Number(saved?.spotifyLimit) || 0)),
+    showType: saved?.showType === 'serial' ? 'serial' : 'episodic',
+    websubEnabled: saved?.websubEnabled !== undefined ? Boolean(saved.websubEnabled) : true,
+    websubHubUrl: saved?.websubHubUrl || DEFAULT_WEBSUB_HUB_URL,
+    podcastGuid: saved?.podcastGuid || '',
+    locked: saved?.locked !== undefined ? Boolean(saved.locked) : true,
+    podcastVerifyToken: saved?.podcastVerifyToken || '',
+    lastDirectoryPing: saved?.lastDirectoryPing || null,
+    platformsSchemaVersion: 2,
     updatedAt: saved?.updatedAt || null,
   };
 }
@@ -637,10 +913,32 @@ function saveShow(store, input) {
     const check = validateSafeHttpUrl(input.coverImageUrl);
     if (!check.ok) throw new Error(`Invalid Cover Image URL: ${check.error}`);
   }
+  if (input?.websubHubUrl) {
+    const check = validateSafeHttpUrl(input.websubHubUrl);
+    if (!check.ok) throw new Error('Invalid WebSub Hub URL: ' + check.error);
+  }
+  if (input?.ownerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(input.ownerEmail).trim())) {
+    throw new Error('Invalid Owner Email address');
+  }
+  if (input?.countryOfOrigin && !normalizeCountryCode(input.countryOfOrigin)) {
+    throw new Error('Country of Origin must be a 2-letter ISO country code (e.g. us)');
+  }
+  const merged = { ...current, ...input };
   const next = {
-    ...current,
-    ...input,
+    ...merged,
     id: String(input?.id || current.id || 'default').replace(/[^a-zA-Z0-9_-]/g, '') || 'default',
+    ownerEmail: String(merged.ownerEmail || '').trim(),
+    countryOfOrigin: normalizeCountryCode(merged.countryOfOrigin),
+    spotifyLimit: Math.max(0, Math.min(1000, Number(merged.spotifyLimit) || 0)),
+    showType: merged.showType === 'serial' ? 'serial' : 'episodic',
+    websubEnabled: merged.websubEnabled !== undefined ? Boolean(merged.websubEnabled) : true,
+    websubHubUrl: String(merged.websubHubUrl || DEFAULT_WEBSUB_HUB_URL).trim(),
+    locked: merged.locked !== undefined ? Boolean(merged.locked) : true,
+    podcastVerifyToken: String(merged.podcastVerifyToken || '').trim().slice(0, 256),
+    platformsSchemaVersion: 2,
+    enabledPlatforms: Array.isArray(merged.enabledPlatforms)
+      ? Array.from(new Set(merged.enabledPlatforms.filter((id) => PODCAST_PLATFORMS.some((p) => p.id === id))))
+      : PODCAST_PLATFORMS.map((p) => p.id),
     updatedAt: new Date().toISOString(),
   };
   saveJson(store, STORAGE_SHOW_KEY, next);
@@ -683,6 +981,9 @@ function saveFeed(store, input) {
     targetPodcastPlatforms: Array.isArray(input.targetPodcastPlatforms) && input.targetPodcastPlatforms.length
       ? input.targetPodcastPlatforms
       : (existing?.targetPodcastPlatforms || PODCAST_PLATFORMS.map((p) => p.id)),
+    platformsSchemaVersion: Array.isArray(input.targetPodcastPlatforms) && input.targetPodcastPlatforms.length
+      ? 2
+      : (existing ? existing.platformsSchemaVersion : 2),
     processedGuids: existing?.processedGuids || {},
     lastRunAt: existing?.lastRunAt || null,
     nextRunAt: input.nextRunAt || existing?.nextRunAt || computeNextRunAt(frequency, new Date()),
@@ -733,129 +1034,330 @@ function deleteEpisode(store, episodeId) {
 // Multi-Platform Podcast Distribution
 // ---------------------------------------------------------------------------
 
+function showFeedUrl(show, deps = {}) {
+  const baseUrl = String(deps.publicBaseUrl || show.publicBaseUrl || 'https://socialimperialism.com').replace(/\/+$/, '');
+  return baseUrl + '/api/podcasts/' + encodeURIComponent(show.id) + '/feed.xml';
+}
+
+function episodeAudioUrl(show, ep, deps = {}) {
+  const baseUrl = String(deps.publicBaseUrl || show.publicBaseUrl || 'https://socialimperialism.com').replace(/\/+$/, '');
+  return ep.publicAudioUrl || (baseUrl + '/api/podcasts/' + encodeURIComponent(show.id) + '/episodes/' + encodeURIComponent(ep.id) + '/audio.mp3');
+}
+
+function httpErrorText(err) {
+  const status = err?.response?.status;
+  const body = err?.response?.data;
+  let detail = '';
+  if (typeof body === 'string') detail = body.slice(0, 200);
+  else if (body && typeof body === 'object') {
+    try { detail = JSON.stringify(body).slice(0, 200); } catch { detail = ''; }
+  }
+  return (status ? 'HTTP ' + status + ': ' : '') + (err?.message || String(err)) + (detail ? ' - ' + detail : '');
+}
+
+function isHttpSuccess(res) {
+  if (!res || res.status === undefined) return true; // injected test doubles may omit status
+  return Number(res.status) >= 200 && Number(res.status) < 300;
+}
+
+// --- Active push: WebSub / PubSubHubbub hub.mode=publish ---------------------
+async function pingWebsubHub(show, feedUrl, deps = {}) {
+  const hubUrl = resolveWebsubHubUrl(show);
+  if (!hubUrl) return { ok: false, skipped: true, error: 'WebSub hub notifications are disabled in Show Settings.' };
+  const hubCheck = validateSafeHttpUrl(hubUrl);
+  if (!hubCheck.ok) return { ok: false, error: 'Unsafe WebSub hub URL: ' + hubCheck.error };
+  const feedCheck = validateSafeHttpUrl(feedUrl);
+  if (!feedCheck.ok) return { ok: false, error: 'Feed URL is not publicly reachable: ' + feedCheck.error };
+  const body = new URLSearchParams({ 'hub.mode': 'publish', 'hub.url': feedCheck.url }).toString();
+  try {
+    const httpPost = deps.httpPost || ((u, b, cfg) => axios.post(u, b, cfg));
+    const res = await httpPost(hubCheck.url, body, {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      timeout: 15000,
+      maxRedirects: 3,
+    });
+    if (!isHttpSuccess(res)) return { ok: false, hubUrl: hubCheck.url, error: 'Hub responded HTTP ' + res.status };
+    return { ok: true, hubUrl: hubCheck.url, httpStatus: res?.status ?? null };
+  } catch (err) {
+    return { ok: false, hubUrl: hubCheck.url, error: httpErrorText(err) };
+  }
+}
+
+// --- Active push: Podcast Index pubnotify -----------------------------------
+async function pingPodcastIndex(show, feedUrl, deps = {}) {
+  const feedCheck = validateSafeHttpUrl(feedUrl);
+  if (!feedCheck.ok) return { ok: false, error: 'Feed URL is not publicly reachable: ' + feedCheck.error };
+  const url = 'https://api.podcastindex.org/api/1.0/hub/pubnotify?url=' + encodeURIComponent(feedCheck.url);
+  const hasKeys = Boolean(show.podcastIndexApiKey && show.podcastIndexApiSecret);
+  const headers = { 'User-Agent': 'SocialImperialism-PodcastStudio/1.0' };
+  if (hasKeys) {
+    const authTime = Math.floor(Date.now() / 1000);
+    headers['X-Auth-Key'] = show.podcastIndexApiKey;
+    headers['X-Auth-Date'] = String(authTime);
+    headers.Authorization = crypto
+      .createHash('sha1')
+      .update(String(show.podcastIndexApiKey) + String(show.podcastIndexApiSecret) + String(authTime))
+      .digest('hex');
+  }
+  try {
+    const httpGet = deps.httpGet || ((u, cfg) => axios.get(u, cfg));
+    const res = await httpGet(url, { headers, timeout: 12000 });
+    if (!isHttpSuccess(res)) return { ok: false, authenticated: hasKeys, error: 'Podcast Index responded HTTP ' + res.status };
+    const apiStatus = res?.data && typeof res.data === 'object' ? String(res.data.status ?? '') : '';
+    if (apiStatus && apiStatus.toLowerCase() === 'false') {
+      return { ok: false, authenticated: hasKeys, error: 'Podcast Index rejected ping: ' + String(res.data.description || 'status=false') };
+    }
+    return { ok: true, authenticated: hasKeys, httpStatus: res?.status ?? null };
+  } catch (err) {
+    return { ok: false, authenticated: hasKeys, error: httpErrorText(err) };
+  }
+}
+
+// --- Active push: Custom webhook ---------------------------------------------
+async function postCustomWebhook(show, ep, feedUrl, audioUrl, deps = {}) {
+  if (!show.customWebhookUrl) return { ok: false, skipped: true, error: 'Set a Custom Webhook URL in Show Settings to enable.' };
+  const check = validateSafeHttpUrl(show.customWebhookUrl);
+  if (!check.ok) return { ok: false, error: 'Unsafe webhook URL: ' + check.error };
+  try {
+    const httpPost = deps.httpPost || ((u, b, cfg) => axios.post(u, b, cfg));
+    const res = await httpPost(check.url, {
+      event: 'podcast.episode.published',
+      showId: show.id,
+      showTitle: show.title,
+      feedUrl,
+      episode: {
+        id: ep.id,
+        title: ep.title,
+        summary: ep.summary,
+        showNotes: ep.showNotes,
+        audioUrl,
+        durationSeconds: ep.durationSeconds,
+        publishedAt: ep.publishedAt,
+      },
+    }, { timeout: 15000, maxRedirects: 0 });
+    if (!isHttpSuccess(res)) return { ok: false, error: 'Webhook responded HTTP ' + res.status };
+    return { ok: true, httpStatus: res?.status ?? null };
+  } catch (err) {
+    return { ok: false, error: httpErrorText(err) };
+  }
+}
+
+// --- Direct push: YouTube Podcasts -------------------------------------------
+async function pushYouTubePodcast(show, ep, feedUrl, deps = {}) {
+  const videoForYt = (ep.videos || []).find((v) => v.success && v.videoPath);
+  if (typeof deps.publishPost !== 'function') {
+    return { ok: false, skipped: true, error: 'Direct YouTube upload unavailable in this runtime; episode is still available to YouTube via RSS ingestion.' };
+  }
+  if (!videoForYt) {
+    return { ok: false, skipped: true, error: 'No rendered episode video; episode is still available to YouTube via RSS ingestion.' };
+  }
+  try {
+    const ytRes = await deps.publishPost({
+      platform: 'YouTube',
+      accountId: show.youtubeAccountId || null,
+      title: ep.title,
+      content: (ep.showNotes || ep.summary || '') + '\n\nPodcast RSS: ' + feedUrl,
+      videoPath: videoForYt.videoPath,
+      mediaUrl: videoForYt.videoPath,
+      isVideo: true,
+      privacyStatus: 'public',
+    });
+    if (ytRes?.success) return { ok: true, externalUrl: ytRes.url || null };
+    return { ok: false, error: ytRes?.error || 'YouTube publish failed' };
+  } catch (err) {
+    return { ok: false, error: httpErrorText(err) };
+  }
+}
+
+function summarizeDistribution(distribution) {
+  const entries = Object.values(distribution || {});
+  return {
+    total: entries.length,
+    delivered: entries.filter((d) => ['published_direct', 'pinged_live', 'syndicated_via_rss'].includes(d.status)).length,
+    activePushes: entries.filter((d) => ['published_direct', 'pinged_live'].includes(d.status)).length,
+    failed: entries.filter((d) => d.status === 'failed').length,
+    queued: entries.filter((d) => d.status === 'queued_for_rss').length,
+  };
+}
+
+/**
+ * Publishes an episode into the public RSS feed and actively pushes it to every
+ * enabled automated destination (YouTube direct upload, WebSub hub, Podcast Index,
+ * custom webhook) with isolated per-platform error handling. Records an honest
+ * per-platform status for every enabled directory.
+ */
+const activeEpisodeDistributions = new Set();
+
 async function distributeEpisode(store, episodeId, deps = {}) {
+  const lockKey = String(episodeId);
+  if (activeEpisodeDistributions.has(lockKey)) {
+    throw new Error('This episode is already being distributed. Wait for the current run to finish.');
+  }
+  activeEpisodeDistributions.add(lockKey);
+  try {
+    return await distributeEpisodeUnlocked(store, episodeId, deps);
+  } finally {
+    activeEpisodeDistributions.delete(lockKey);
+  }
+}
+
+async function distributeEpisodeUnlocked(store, episodeId, deps = {}) {
   const show = getShow(store);
   const episodes = listEpisodes(store);
   const ep = episodes.find((e) => e.id === episodeId);
-  if (!ep) throw new Error(`Episode not found: ${episodeId}`);
+  if (!ep) throw new Error('Episode not found: ' + episodeId);
 
   const targetIds = Array.isArray(ep.targetPodcastPlatforms) && ep.targetPodcastPlatforms.length
-    ? ep.targetPodcastPlatforms
+    ? resolveEnabledPlatforms(ep.targetPodcastPlatforms, ep.platformsSchemaVersion)
     : show.enabledPlatforms;
 
-  const baseUrl = String(deps.publicBaseUrl || show.publicBaseUrl || 'https://socialimperialism.com').replace(/\/+$/, '');
-  const feedUrl = `${baseUrl}/api/podcasts/${encodeURIComponent(show.id)}/feed.xml`;
-  const audioUrl = ep.publicAudioUrl || `${baseUrl}/api/podcasts/${encodeURIComponent(show.id)}/episodes/${encodeURIComponent(ep.id)}/audio.mp3`;
+  const feedUrl = showFeedUrl(show, deps);
+  const audioUrl = episodeAudioUrl(show, ep, deps);
+  const nowIso = new Date().toISOString();
+
+  if (!ep.audioPath && !ep.publicAudioUrl) {
+    throw new Error('Episode has no audio yet. Generate or import audio before publishing.');
+  }
 
   ep.status = 'published';
-  ep.publishedAt = ep.publishedAt || new Date().toISOString();
-  const distribution = { ...(ep.distribution || {}) };
+  ep.publishedAt = ep.publishedAt || nowIso;
+  const live = isEpisodePubliclyLive(ep);
+  const distribution = {};
 
-  for (const pid of targetIds) {
-    const meta = PODCAST_PLATFORMS.find((p) => p.id === pid);
-    if (!meta) continue;
+  const enabled = PODCAST_PLATFORMS.filter((p) => targetIds.includes(p.id));
+  const want = (id) => enabled.some((p) => p.id === id);
 
-    if (meta.method === 'rss') {
+  // Run all active pushes concurrently; each is isolated so one failure never blocks the others.
+  const jobs = {};
+  if (want('youtube_podcasts')) jobs.youtube_podcasts = pushYouTubePodcast(show, ep, feedUrl, deps);
+  if (want('websub_hub')) jobs.websub_hub = pingWebsubHub(show, feedUrl, deps);
+  if (want('podcast_index')) jobs.podcast_index = pingPodcastIndex(show, feedUrl, deps);
+  if (want('custom_webhook')) jobs.custom_webhook = postCustomWebhook(show, ep, feedUrl, audioUrl, deps);
+
+  const jobIds = Object.keys(jobs);
+  const settled = await Promise.allSettled(jobIds.map((id) => jobs[id]));
+  const results = {};
+  jobIds.forEach((id, i) => {
+    const r = settled[i];
+    results[id] = r.status === 'fulfilled' ? r.value : { ok: false, error: r.reason?.message || String(r.reason) };
+  });
+
+  const ownerNote = show.ownerEmail
+    ? ''
+    : ' Add an Owner Email in Show Settings so directories can verify ownership.';
+
+  for (const meta of enabled) {
+    const pid = meta.id;
+    const base = { platform: meta.name, deliveryMode: meta.deliveryMode, feedUrl, updatedAt: new Date().toISOString() };
+
+    if (meta.deliveryMode === 'universal_rss') {
       distribution[pid] = {
-        status: 'rss_live',
-        feedUrl,
-        updatedAt: new Date().toISOString(),
-        note: `Live in Podcast RSS feed for ${meta.name}`,
+        ...base,
+        status: live ? 'syndicated_via_rss' : 'queued_for_rss',
+        note: (live
+          ? 'Episode is live in the public Podcast RSS feed; ' + meta.name + ' ingests it on its next feed refresh.'
+          : 'Episode will appear in the public Podcast RSS feed at its scheduled time.')
+          + (meta.requiresOwnerEmail ? ownerNote : ''),
       };
-    } else if (meta.method === 'direct_api' && pid === 'youtube_podcasts') {
-      const videoForYt = (ep.videos || []).find((v) => v.success && v.videoPath);
-      if (typeof deps.publishPost === 'function' && videoForYt) {
-        try {
-          const ytRes = await deps.publishPost({
-            platform: 'YouTube',
-            accountId: show.youtubeAccountId || null,
-            title: ep.title,
-            content: `${ep.showNotes || ep.summary}\n\nPodcast RSS: ${feedUrl}`,
-            videoPath: videoForYt.videoPath,
-            mediaUrl: videoForYt.videoPath,
-            isVideo: true,
-            privacyStatus: 'public',
-          });
-          distribution[pid] = {
-            status: ytRes?.success ? 'published' : 'error',
-            externalUrl: ytRes?.url || null,
-            error: ytRes?.success ? null : (ytRes?.error || 'YouTube publish failed'),
-            updatedAt: new Date().toISOString(),
-          };
-        } catch (err) {
-          distribution[pid] = { status: 'error', error: err.message, updatedAt: new Date().toISOString() };
-        }
+      continue;
+    }
+
+    const r = results[pid] || { ok: false, error: 'Not attempted' };
+    if (pid === 'youtube_podcasts') {
+      if (r.ok) {
+        distribution[pid] = { ...base, status: 'published_direct', externalUrl: r.externalUrl || null, note: 'Uploaded directly to the linked YouTube channel.' };
+      } else if (r.skipped) {
+        distribution[pid] = { ...base, status: live ? 'syndicated_via_rss' : 'queued_for_rss', externalUrl: null, note: r.error };
+      } else {
+        distribution[pid] = { ...base, status: 'failed', externalUrl: null, error: r.error, note: 'Direct upload failed; episode remains available to YouTube via RSS ingestion.' };
+      }
+    } else if (pid === 'websub_hub') {
+      if (r.ok) {
+        distribution[pid] = { ...base, status: 'pinged_live', hubUrl: r.hubUrl, note: 'WebSub hub accepted hub.mode=publish; subscribers are notified to refresh the feed.' };
+      } else if (r.skipped) {
+        distribution[pid] = { ...base, status: 'not_configured', note: r.error };
+      } else {
+        distribution[pid] = { ...base, status: 'failed', hubUrl: r.hubUrl || null, error: r.error };
+      }
+    } else if (pid === 'podcast_index') {
+      if (r.ok) {
+        distribution[pid] = {
+          ...base,
+          status: 'pinged_live',
+          note: r.authenticated
+            ? 'Podcast Index pubnotify ping accepted (authenticated).'
+            : 'Podcast Index pubnotify ping accepted (unauthenticated public ping).',
+        };
       } else {
         distribution[pid] = {
-          status: 'rss_live',
-          feedUrl,
-          updatedAt: new Date().toISOString(),
-          note: 'Available via YouTube Studio RSS ingestion (render a video & connect YouTube for direct upload).',
+          ...base,
+          status: 'failed',
+          error: r.error + (r.authenticated ? '' : ' (no Podcast Index API key configured; add keys in Show Settings for authenticated pings)'),
+          note: live ? 'Episode is still live in the RSS feed for Podcast Index crawlers.' : '',
         };
       }
-    } else if (meta.method === 'rss_ping' && pid === 'podcast_index') {
-      if (show.podcastIndexApiKey && show.podcastIndexApiSecret) {
-        try {
-          const authTime = Math.floor(Date.now() / 1000);
-          const authHash = crypto
-            .createHash('sha1')
-            .update(`${show.podcastIndexApiKey}${show.podcastIndexApiSecret}${authTime}`)
-            .digest('hex');
-          const httpGet = deps.httpGet || ((u, cfg) => axios.get(u, cfg));
-          await httpGet(`https://api.podcastindex.org/api/1.0/hub/pubnotify?url=${encodeURIComponent(feedUrl)}`, {
-            headers: {
-              'X-Auth-Key': show.podcastIndexApiKey,
-              'X-Auth-Date': String(authTime),
-              Authorization: authHash,
-              'User-Agent': 'SocialImperialism-PodcastStudio/1.0',
-            },
-            timeout: 12000,
-          });
-          distribution[pid] = { status: 'published', feedUrl, updatedAt: new Date().toISOString(), note: 'Podcast Index pubnotify pinged' };
-        } catch (err) {
-          distribution[pid] = { status: 'error', error: err.message, updatedAt: new Date().toISOString() };
-        }
+    } else if (pid === 'custom_webhook') {
+      if (r.ok) {
+        distribution[pid] = { ...base, status: 'pinged_live', note: 'Webhook delivered episode metadata.' };
+      } else if (r.skipped) {
+        distribution[pid] = { ...base, status: 'not_configured', note: r.error };
       } else {
-        distribution[pid] = { status: 'rss_live', feedUrl, updatedAt: new Date().toISOString(), note: 'Live in RSS (add Podcast Index API keys for instant ping)' };
-      }
-    } else if (meta.method === 'webhook' && pid === 'custom_webhook') {
-      if (show.customWebhookUrl) {
-        const check = validateSafeHttpUrl(show.customWebhookUrl);
-        if (!check.ok) {
-          distribution[pid] = { status: 'error', error: check.error, updatedAt: new Date().toISOString() };
-        } else {
-          try {
-            const httpPost = deps.httpPost || ((u, body, cfg) => axios.post(u, body, cfg));
-            await httpPost(check.url, {
-              event: 'podcast.episode.published',
-              showId: show.id,
-              showTitle: show.title,
-              feedUrl,
-              episode: {
-                id: ep.id,
-                title: ep.title,
-                summary: ep.summary,
-                showNotes: ep.showNotes,
-                audioUrl,
-                durationSeconds: ep.durationSeconds,
-                publishedAt: ep.publishedAt,
-              },
-            }, { timeout: 15000 });
-            distribution[pid] = { status: 'published', updatedAt: new Date().toISOString(), note: 'Webhook delivered' };
-          } catch (err) {
-            distribution[pid] = { status: 'error', error: err.message, updatedAt: new Date().toISOString() };
-          }
-        }
-      } else {
-        distribution[pid] = { status: 'not_configured', updatedAt: new Date().toISOString(), note: 'Set a Custom Webhook URL in Show Settings to enable.' };
+        distribution[pid] = { ...base, status: 'failed', error: r.error };
       }
     }
   }
 
   ep.distribution = distribution;
-  ep.updatedAt = new Date().toISOString();
+  ep.distributionSummary = summarizeDistribution(distribution);
+  ep.distributedAt = new Date().toISOString();
+  ep.updatedAt = ep.distributedAt;
   saveEpisodes(store, episodes);
-  return { success: true, episode: ep, feedUrl, distribution };
+  return { success: true, episode: ep, feedUrl, distribution, summary: ep.distributionSummary };
+}
+
+/**
+ * Re-pings active directories (WebSub hub + Podcast Index) for the show feed without
+ * re-uploading to YouTube or re-posting webhooks. Optionally updates one episode's
+ * recorded WebSub / Podcast Index statuses.
+ */
+async function pingDirectoriesNow(store, options = {}, deps = {}) {
+  const show = getShow(store);
+  const feedUrl = showFeedUrl(show, deps);
+  const [websub, index] = await Promise.all([
+    pingWebsubHub(show, feedUrl, deps),
+    pingPodcastIndex(show, feedUrl, deps),
+  ]);
+  const at = new Date().toISOString();
+  const results = {
+    websub_hub: websub.ok
+      ? { status: 'pinged_live', hubUrl: websub.hubUrl, updatedAt: at }
+      : { status: websub.skipped ? 'not_configured' : 'failed', error: websub.error, updatedAt: at },
+    podcast_index: index.ok
+      ? { status: 'pinged_live', note: index.authenticated ? 'Authenticated pubnotify' : 'Public pubnotify', updatedAt: at }
+      : { status: 'failed', error: index.error, updatedAt: at },
+  };
+
+  const saved = loadJson(store, STORAGE_SHOW_KEY, null) || {};
+  saveJson(store, STORAGE_SHOW_KEY, { ...saved, lastDirectoryPing: { at, feedUrl, results } });
+
+  if (options.episodeId) {
+    const episodes = listEpisodes(store);
+    const ep = episodes.find((e) => e.id === options.episodeId);
+    if (ep) {
+      ep.distribution = { ...(ep.distribution || {}) };
+      for (const pid of ['websub_hub', 'podcast_index']) {
+        if (ep.distribution[pid] || show.enabledPlatforms.includes(pid)) {
+          const meta = PODCAST_PLATFORMS.find((p) => p.id === pid);
+          ep.distribution[pid] = { ...(ep.distribution[pid] || {}), platform: meta.name, deliveryMode: meta.deliveryMode, feedUrl, ...results[pid] };
+        }
+      }
+      ep.distributionSummary = summarizeDistribution(ep.distribution);
+      ep.updatedAt = at;
+      saveEpisodes(store, episodes);
+    }
+  }
+
+  return { success: true, feedUrl, pingedAt: at, results };
 }
 
 // ---------------------------------------------------------------------------
@@ -933,6 +1435,8 @@ async function generateEpisodeFromItem(store, item, config = {}, deps = {}) {
     durationSeconds: audio.durationSeconds || 0,
     videos: videos.map((v) => ({ aspectRatio: v.aspectRatio, success: v.success, videoPath: v.videoPath, error: v.error || null })),
     targetPodcastPlatforms: config.targetPodcastPlatforms || show.enabledPlatforms,
+    // 2 = chosen with the expanded 14-platform directory; legacy lists (no version) get migrated at distribution.
+    platformsSchemaVersion: config.platformsSchemaVersion || (config.targetPodcastPlatforms ? undefined : 2),
     status: config.publishImmediately ? 'published' : 'scheduled',
     scheduledPublishAt,
     publishedAt: config.publishImmediately ? nowIso : null,
@@ -950,10 +1454,14 @@ async function generateEpisodeFromItem(store, item, config = {}, deps = {}) {
   if (config.generateSocialPosts !== false && Array.isArray(config.targetAccounts) && config.targetAccounts.length > 0) {
     const scheduledStore = loadJson(store, 'scheduled_posts', []);
     const primaryVideo = videos.find((v) => v.success && v.videoPath);
-    for (const acc of config.targetAccounts) {
+    const campId = config.campaignId || store.getItem('activeCampaignId') || 'default';
+    const linkedAccounts = loadJson(store, `linkedAccounts_${campId}`, []);
+    for (const rawAcc of config.targetAccounts) {
+      const acc = typeof rawAcc === 'string' ? linkedAccounts.find((a) => String(a.id) === rawAcc) : rawAcc;
+      if (!acc || !acc.platform) continue;
       const postRec = {
         id: `sched_pod_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-        campaignId: config.campaignId || store.getItem('activeCampaignId') || 'default',
+        campaignId: campId,
         platform: acc.platform,
         accountId: acc.accountId || acc.id || null,
         title: episode.title,
@@ -1032,6 +1540,7 @@ async function executeFeedRun(store, feedId, deps = {}) {
         publishImmediately: feed.publishImmediately,
         targetAccounts: feed.targetAccounts,
         targetPodcastPlatforms: feed.targetPodcastPlatforms,
+        platformsSchemaVersion: feed.platformsSchemaVersion,
       }, deps);
       processed[batch[i].guid] = { episodeId: res.episode.id, processedAt: new Date().toISOString() };
       episodesCreated.push(res.episode);
@@ -1049,6 +1558,8 @@ async function executeFeedRun(store, feedId, deps = {}) {
   return {
     success: true,
     feed,
+    resolvedFeedUrl: parsed.resolvedFeedUrl || feed.feedUrl,
+    discoveredFrom: parsed.discoveredFrom || null,
     totalItemsInFeed: parsed.items.length,
     newItemsFound: fresh.length,
     episodesCreated,
@@ -1161,6 +1672,7 @@ module.exports = {
   resolvePodcastMediaDir,
   isPathInsideDir,
   parseRssFeedXml,
+  extractFeedLinksFromHtml,
   fetchRssFeed,
   buildNotebookSourcePack,
   generatePodcastScript,
@@ -1179,6 +1691,11 @@ module.exports = {
   listEpisodes,
   deleteEpisode,
   distributeEpisode,
+  pingDirectoriesNow,
+  summarizeDistribution,
+  computePodcastGuid,
+  resolveWebsubHubUrl,
+  DEFAULT_WEBSUB_HUB_URL,
   generateEpisodeFromItem,
   runFeedNow,
   importExternalAudio,

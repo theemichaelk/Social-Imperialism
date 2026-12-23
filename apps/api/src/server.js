@@ -144,6 +144,10 @@ app.post(
   handleStripeWebhook,
 );
 
+// Signed Brand Brain bridge + content webhooks need the exact raw bytes for HMAC verification
+// (must be registered before the JSON body parser).
+app.use(require('./routes/brandBrainAutomation').createSignedBridgeRouter());
+
 // Route-scoped JSON body caps (4 MB default globally; 16 MB for OCR/Studio/Media upload endpoints)
 const largeJsonParser = express.json({ limit: '16mb' });
 const defaultJsonParser = express.json({ limit: '4mb' });
@@ -380,6 +384,7 @@ app.use('/api/public', require('./routes/studioGrowthFlowApi').publicFeedbackRou
 app.use('/', require('./routes/imperialPublic'));
 app.use('/api/podcasts', require('./routes/podcastPublic'));
 app.use('/api/media', require('./routes/media'));
+app.use('/api', requireAuth, require('./routes/brandBrainAutomation').createBrandBrainRouter());
 
 app.use('/api/auth', authRoutes);
 app.use('/api/billing', billingRoutes);

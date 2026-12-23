@@ -112,6 +112,8 @@ function registerRssPodcastAutomationHandlers({ ipcMain, store, generateAI, publ
         success: true,
         feedTitle: parsed.feedTitle,
         feedDescription: parsed.feedDescription,
+        resolvedFeedUrl: parsed.resolvedFeedUrl || feedUrl,
+        discoveredFrom: parsed.discoveredFrom || null,
         totalItems: parsed.items.length,
         items: parsed.items.slice(0, 25),
       };
@@ -168,6 +170,12 @@ function registerRssPodcastAutomationHandlers({ ipcMain, store, generateAI, publ
   ipcMain.handle('podcast-publish-episode', async (_event, payload) => {
     try {
       const id = typeof payload === 'string' ? payload : payload?.episodeId;
+      const action = typeof payload === 'object' && payload ? payload.action : undefined;
+      // action: 'ping_directories' re-pings WebSub + Podcast Index without re-uploading/re-posting.
+      if (action === 'ping_directories' || action === 'test_distribution') {
+        return await service.pingDirectoriesNow(store, { episodeId: id || null }, { publishPost });
+      }
+      // action: 'redistribute' re-runs all active pushes for an already published episode.
       return await service.distributeEpisode(store, id, { publishPost });
     } catch (e) {
       return { success: false, error: e.message };
@@ -194,8 +202,23 @@ function registerRssPodcastAutomationHandlers({ ipcMain, store, generateAI, publ
     }
   });
 
-  ipcMain.handle('podcast-get-platforms', async () => {
-    return { success: true, platforms: service.PODCAST_PLATFORMS };
+  ipcMain.handle('podcast-get-platforms', async (_event, payload) => {
+    try {
+      const show = service.getShow(store);
+      const action = typeof payload === 'object' && payload ? payload.action : undefined;
+      if (action === 'ping_directories' || action === 'test_distribution') {
+        const ping = await service.pingDirectoriesNow(store, { episodeId: payload?.episodeId || null });
+        return { ...ping, platforms: service.PODCAST_PLATFORMS };
+      }
+      return {
+        success: true,
+        platforms: service.PODCAST_PLATFORMS,
+        enabledPlatforms: show.enabledPlatforms,
+        lastDirectoryPing: show.lastDirectoryPing || null,
+      };
+    } catch (e) {
+      return { success: false, error: e.message, platforms: service.PODCAST_PLATFORMS };
+    }
   });
 
   ipcMain.handle('podcast-run-due', async () => {

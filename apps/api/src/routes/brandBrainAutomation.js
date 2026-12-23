@@ -1,0 +1,173 @@
+/**
+ * Brand Brain & SaaS Automation REST routes + signed bridge / content webhook endpoints.
+ *
+ * Authenticated (mounted behind requireAuth):
+ *   GET   /api/brand-brains                  (?brand_group=)
+ *   POST  /api/brand-brains                  (create or auto-crawl from domain URL)
+ *   PATCH /api/brand-brains/:site_id
+ *   POST  /api/brand-brains/:site_id/refresh
+ *   GET   /api/content-listeners
+ *   POST  /api/content-listeners/poll
+ *   GET   /api/automations/recipes           (?brand_group=)
+ *   PATCH /api/automations/recipes/:id
+ *   GET   /api/bridge/outbox, POST /api/bridge/outbox/:id/approve
+ *
+ * Signed (no session; HMAC verified against the RAW request body):
+ *   POST  /api/bridge/publish
+ *   POST  /webhooks/content-published
+ */
+const path = require('path');
+const express = require('express');
+
+const service = require(path.join(__dirname, '../../../desktop/services/brandBrainAutomation'));
+
+const SIGNED_PATHS = ['/api/bridge/publish', '/webhooks/content-published'];
+
+function rawBodyOf(req) {
+  if (Buffer.isBuffer(req.body)) return req.body;
+  if (req.rawBody && Buffer.isBuffer(req.rawBody)) return req.rawBody;
+  return Buffer.alloc(0);
+}
+
+async function defaultProjectStore(req) {
+  const { prisma } = require('@si/db');
+  const { createPrismaStore } = require('@si/core');
+  const { resolveActiveProject } = require('../projectEnsure');
+  const project = await resolveActiveProject(req.user.orgId, req.headers['x-project-id'] || req.query?.projectId);
+  return createPrismaStore({ projectId: project.id, organizationId: req.user.orgId });
+}
+
+async function defaultSignedStore(req) {
+  const { prisma } = require('@si/db');
+  const { createPrismaStore } = require('@si/core');
+  const wanted = String(req.headers['x-si-project-id'] || process.env.SOCIAL_IMPERIALISM_BRIDGE_PROJECT_ID || '').trim();
+  let project = null;
+  if (wanted) {
+    project = await prisma.project.findUnique({ where: { id: wanted } });
+    if (!project) return null;
+  } else {
+    // Never guess a tenant: without SOCIAL_IMPERIALISM_BRIDGE_PROJECT_ID (or X-SI-Project-Id)
+    // only fall back to the single active project, if there is exactly one.
+    const active = await prisma.project.findMany({ where: { isActive: true }, orderBy: { createdAt: 'asc' }, select: { id: true, organizationId: true }, take: 2 });
+    if (active.length !== 1) return null;
+    project = active[0];
+  }
+  if (!project) return null;
+  const store = await createPrismaStore({ projectId: project.id, organizationId: project.organizationId });
+  if (store && typeof store === 'object') {
+    Object.defineProperty(store, '__brandBrainProject', { value: { projectId: project.id, organizationId: project.organizationId }, enumerable: false });
+  }
+  return store;
+}
+
+/** Publish-mode jobs go through Social Imperialism's unified publisher ('publish-post' handler). */
+async function defaultDeps(req, store) {
+  const ctx = store && store.__brandBrainProject;
+  if (!ctx) return {};
+  const { invoke } = require('@si/core');
+  return {
+    publishPost: (postData) => invoke({ projectId: ctx.projectId, organizationId: ctx.organizationId, channel: 'publish-post', args: [postData] }),
+  };
+}
+
+function createBrandBrainRouter(options = {}) {
+  const router = express.Router();
+  const getStore = options.getStore || defaultProjectStore;
+  const wrap = (fn) => async (req, res) => {
+    try {
+      const store = await getStore(req);
+      await fn(req, res, store);
+    } catch (e) {
+      const status = /not found/i.test(e.message) ? 404 : (/required|invalid|must|blocked|Disallowed|URL/i.test(e.message) ? 400 : 500);
+      res.status(status).json({ success: false, error: e.message });
+    }
+  };
+
+  router.get('/brand-brains', wrap(async (req, res, store) => {
+    const brains = service.listBrandBrains(store, { brand_group: req.query.brand_group });
+    if (!brains.length && !req.query.brand_group && !service.listBrandBrains(store).length) {
+      service.seedBrandBrains(store);
+      return res.json({ success: true, brains: service.listBrandBrains(store), seeded: true });
+    }
+    res.json({ success: true, brains, total: brains.length });
+  }));
+
+  router.post('/brand-brains', wrap(async (req, res, store) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const result = await service.createOrCrawlBrandBrain(store, body, {});
+    res.status(result.created ? 201 : 200).json({ success: true, ...result });
+  }));
+
+  router.patch('/brand-brains/:site_id', wrap(async (req, res, store) => {
+    const brain = service.updateBrandBrain(store, req.params.site_id, req.body || {});
+    res.json({ success: true, brain });
+  }));
+
+  router.post('/brand-brains/:site_id/refresh', wrap(async (req, res, store) => {
+    const brain = await service.refreshBrandBrain(store, req.params.site_id, {});
+    res.json({ success: true, brain });
+  }));
+
+  router.get('/content-listeners', wrap(async (req, res, store) => {
+    res.json({ success: true, ...service.getListenerOverview(store) });
+  }));
+
+  router.post('/content-listeners/poll', wrap(async (req, res, store) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const result = await service.pollContentListeners(store, { ...body, force: body.force !== false }, {});
+    res.status(result.skipped ? 409 : 200).json(result);
+  }));
+
+  router.get('/automations/recipes', wrap(async (req, res, store) => {
+    res.json({ success: true, recipes: service.listRecipes(store, { brand_group: req.query.brand_group }), definitions: service.RECIPE_DEFINITIONS });
+  }));
+
+  router.patch('/automations/recipes/:id', wrap(async (req, res, store) => {
+    const recipe = service.updateRecipe(store, req.params.id, req.body || {});
+    res.json({ success: true, recipe });
+  }));
+
+  router.get('/bridge/outbox', wrap(async (req, res, store) => {
+    res.json({ success: true, outbox: service.listOutbox(store, { status: req.query.status }).slice(0, 200), bridge: service.getBridgeStatus(store) });
+  }));
+
+  router.post('/bridge/outbox/:id/approve', wrap(async (req, res, store) => {
+    res.json(await service.approveOutboxDraft(store, req.params.id, {}, { publish: req.body?.publish === true }));
+  }));
+
+  return router;
+}
+
+/**
+ * Signed endpoints. Must be mounted BEFORE the global JSON body parser so the exact
+ * raw bytes are available for HMAC verification.
+ */
+function createSignedBridgeRouter(options = {}) {
+  const router = express.Router();
+  const getStore = options.getSignedStore || defaultSignedStore;
+  const raw = express.raw({ type: () => true, limit: '1mb' });
+
+  const handler = (fn) => [raw, async (req, res) => {
+    try {
+      const store = await getStore(req);
+      if (!store) return res.status(503).json({ ok: false, error: 'bridge_project_not_configured' });
+      const deps = options.getDeps ? await options.getDeps(req, store) : await defaultDeps(req, store);
+      const out = await fn(store, rawBodyOf(req), req.headers, req.query || {}, deps);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(out.statusCode).json(out.body);
+    } catch (e) {
+      return res.status(500).json({ ok: false, error: 'internal_error' });
+    }
+  }];
+
+  router.post('/api/bridge/publish', ...handler((store, body, headers, query, deps) => service.handleBridgePublish(store, body, headers, deps)));
+  router.post('/webhooks/content-published', ...handler((store, body, headers, query, deps) => service.handleContentPublishedWebhook(store, body, headers, query, deps)));
+
+  router.use((err, req, res, next) => {
+    if (err && (err.type === 'entity.too.large' || err.status === 413)) return res.status(413).json({ ok: false, error: 'payload_too_large' });
+    return next(err);
+  });
+  return router;
+}
+
+module.exports = { createBrandBrainRouter, createSignedBridgeRouter, SIGNED_PATHS, defaultProjectStore, defaultSignedStore };

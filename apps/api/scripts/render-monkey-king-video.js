@@ -1,17 +1,17 @@
 /**
- * Render "The Last Monkey King" — OpenMontage-layout + FFmpeg compose.
+ * Render "The Last Monkey King" — SI project layout + FFmpeg compose.
  * Usage: node apps/api/scripts/render-monkey-king-video.js
  */
 require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
 
 const path = require('path');
 const { composeMonkeyKingVideo } = require('../../../packages/core/src/imperialVideoComposer');
-const { getOpenMontageStatus } = require('../../../packages/core/src/openMontageBridge');
+const { isFfmpegAvailable } = require('../../../packages/core/src/mediaRuntimePaths');
 
 async function main() {
-  const status = getOpenMontageStatus();
-  console.log('OpenMontage:', status.connected ? 'cloned' : 'missing', '| FFmpeg:', status.ffmpeg ? 'ok' : 'missing');
-  if (!status.ffmpeg) {
+  const ffmpegOk = isFfmpegAvailable();
+  console.log('FFmpeg:', ffmpegOk ? 'ok' : 'missing');
+  if (!ffmpegOk) {
     console.error('Install FFmpeg: winget install Gyan.FFmpeg');
     process.exit(1);
   }

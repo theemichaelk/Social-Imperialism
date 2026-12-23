@@ -1,11 +1,10 @@
 /**
- * Reference video analyst — OpenMontage-style grounded production plan from a URL or local clip.
+ * Reference video analyst — grounded production plan from a URL or local clip.
  */
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const axios = require('axios');
-const { resolveOpenMontageRoot, resolvePythonBin, getOpenMontageStatus } = require('./openMontageBridge');
+const { isFfmpegAvailable } = require('./mediaRuntimePaths');
 
 function extractYouTubeId(url = '') {
   const m = String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|shorts\/|embed\/))([\w-]{11})/i);
@@ -38,58 +37,7 @@ async function fetchReferenceMetadata(url = '') {
   return { title: null, author: null, platform: 'unknown', durationSec: null };
 }
 
-function runOpenMontageVideoAnalyzer(source, opts = {}) {
-  const omRoot = resolveOpenMontageRoot();
-  if (!omRoot) return { success: false, error: 'OpenMontage not cloned' };
-
-  const outDir = path.join(omRoot, 'projects', '_analysis', `ref-${Date.now()}`);
-  fs.mkdirSync(outDir, { recursive: true });
-
-  const inputs = {
-    source,
-    analysis_depth: opts.analysisDepth || 'standard',
-    max_keyframes: opts.maxKeyframes || 12,
-    output_dir: outDir.replace(/\\/g, '/'),
-  };
-
-  const py = resolvePythonBin();
-  const script = `
-import json
-from tools.analysis.video_analyzer import VideoAnalyzer
-tool = VideoAnalyzer()
-result = tool.execute(${JSON.stringify(inputs)})
-print(json.dumps({
-  "success": result.success,
-  "data": result.data,
-  "error": result.error,
-  "artifacts": result.artifacts,
-  "duration_seconds": result.duration_seconds,
-}))
-`;
-  const res = spawnSync(py, ['-c', script], {
-    cwd: omRoot,
-    encoding: 'utf8',
-    timeout: opts.timeoutMs || 300000,
-    maxBuffer: 20 * 1024 * 1024,
-  });
-
-  if (res.status !== 0) {
-    return {
-      success: false,
-      error: (res.stderr || res.stdout || 'video_analyzer failed').slice(0, 800),
-      outputDir: outDir,
-    };
-  }
-
-  try {
-    const parsed = JSON.parse(String(res.stdout || '').trim().split('\n').pop());
-    return { ...parsed, outputDir: outDir };
-  } catch (e) {
-    return { success: false, error: `Parse error: ${e.message}`, raw: res.stdout?.slice(0, 500) };
-  }
-}
-
-function buildToolPlan(keys = {}, omStatus = {}) {
+function buildToolPlan(keys = {}, runtime = {}) {
   const plan = {};
   const tools = [];
 
@@ -106,7 +54,7 @@ function buildToolPlan(keys = {}, omStatus = {}) {
   }
 
   if (!plan.video_generation) {
-    if (omStatus.ffmpeg) {
+    if (runtime.ffmpeg) {
       plan.motion_fallback = { tool: 'ffmpeg_ken_burns', label: 'Ken Burns slideshow (FFmpeg)', cost_per_unit: 0 };
       tools.push('run-imperial-video-compose (Ken Burns)');
     }
@@ -124,10 +72,8 @@ function buildToolPlan(keys = {}, omStatus = {}) {
     tools.push('play-tts (local)');
   }
 
-  plan.compose = omStatus.remotionComposer
-    ? { tool: 'openmontage_remotion', label: 'OpenMontage Remotion compose', cost_per_unit: 0 }
-    : { tool: 'ffmpeg_concat', label: 'FFmpeg concat compose', cost_per_unit: 0 };
-  tools.push(omStatus.remotionComposer ? 'openmontage-remotion' : 'ffmpeg-compose');
+  plan.compose = { tool: 'ffmpeg_concat', label: 'FFmpeg concat compose', cost_per_unit: 0 };
+  tools.push('ffmpeg-compose');
 
   if (keys.falKey || keys.openrouter) tools.push('export-design-subtitles');
 
@@ -334,8 +280,8 @@ function analyzeReferenceVideoQuick(payload = {}, metadata = {}) {
   };
 
   const keys = payload.keys || {};
-  const omStatus = payload.omStatus || {};
-  const { plan: toolPlan, tools: toolPath } = buildToolPlan(keys, omStatus);
+  const runtime = payload.runtime || {};
+  const { plan: toolPlan, tools: toolPath } = buildToolPlan(keys, runtime);
   const { keeps, changes } = buildKeepsAndChanges(topic, pseudoBrief, metadata);
   const costEstimate = estimateProductionCost(pseudoBrief, targetDurationSec, toolPlan);
 
@@ -358,7 +304,7 @@ function analyzeReferenceVideoQuick(payload = {}, metadata = {}) {
     samplePreview: buildSamplePreview({ topic, brief: pseudoBrief, toolPlan, targetDurationSec }),
     recommendedPipeline: metadata.platform === 'shorts' ? 'social-explainer' : 'kinetic-promo',
     targetDurationSec,
-    honestNote: 'Quick structural analysis — run with OpenMontage locally for transcript, scene detection, and keyframes.',
+    honestNote: 'Quick structural analysis from reference metadata — transcript, scene detection, and keyframes are not extracted.',
   };
 }
 
@@ -367,52 +313,29 @@ async function analyzeReferenceVideo(payload = {}, deps = {}) {
   const topic = payload.topic || payload.brief || 'your topic';
   const targetDurationSec = payload.targetDurationSec || payload.durationSec || 60;
   const keys = deps.keys || payload.keys || {};
-  const omStatus = deps.omStatus || getOpenMontageStatus(keys);
+  const runtime = { ffmpeg: isFfmpegAvailable() };
 
   if (!source.trim()) {
     return { success: false, error: 'Paste a reference URL or local clip path' };
   }
 
   const metadata = await fetchReferenceMetadata(source);
-  let brief = null;
-  let analyzerMode = 'quick';
+  const quick = analyzeReferenceVideoQuick({ ...payload, topic, keys, runtime }, metadata);
 
-  const omRoot = resolveOpenMontageRoot();
-  const canAnalyze = omRoot && omStatus.ffmpeg && (source.startsWith('http') || fs.existsSync(source));
-
-  if (canAnalyze && payload.quick !== true) {
-    const analyzed = runOpenMontageVideoAnalyzer(source, {
-      analysisDepth: payload.analysisDepth || 'standard',
-      maxKeyframes: payload.maxKeyframes || 12,
-      timeoutMs: payload.timeoutMs || 300000,
-    });
-    if (analyzed.success && analyzed.data) {
-      brief = analyzed.data;
-      analyzerMode = 'openmontage-video_analyzer';
-      if (brief.source && !brief.source.duration_seconds && metadata.durationSec) {
-        brief.source.duration_seconds = metadata.durationSec;
-      }
-    }
-  }
-
-  if (!brief) {
-    const quick = analyzeReferenceVideoQuick({ ...payload, topic, keys, omStatus }, metadata);
-    return quick;
-  }
-
-  const { plan: toolPlan, tools: toolPath } = buildToolPlan(keys, omStatus);
-  const { keeps, changes } = buildKeepsAndChanges(topic, brief, metadata);
-  const costEstimate = estimateProductionCost(brief, targetDurationSec, toolPlan);
-  const analysis = mapBriefToAnalysis(brief, metadata, topic);
-  let concepts = buildConceptVariants(topic, brief, metadata);
-
+  // Optional AI enrichment of the structural plan (deep analysis).
   if (payload.deep && deps.generateAI) {
     try {
-      const prompt = `You are the OpenMontage video-reference-analyst. Reference: ${source}
+      const briefExcerpt = JSON.stringify({
+        analysis: quick.analysis,
+        keeps: quick.keeps,
+        changes: quick.changes,
+        metadata: quick.metadata,
+      }, null, 2).slice(0, 6000);
+      const prompt = `You are the Imperial Video Studio video-reference-analyst. Reference: ${source}
 Title: ${metadata.title || 'unknown'} | Platform: ${metadata.platform}
 User topic: ${topic}
 Target duration: ${targetDurationSec}s
-Structural brief (JSON excerpt): ${JSON.stringify(brief, null, 2).slice(0, 6000)}
+Structural brief (JSON excerpt): ${briefExcerpt}
 
 Return JSON only:
 {
@@ -425,43 +348,26 @@ Return JSON only:
       const jsonMatch = String(raw).match(/\{[\s\S]*\}/);
       if (jsonMatch) {
         const enriched = JSON.parse(jsonMatch[0]);
-        if (enriched.concepts?.length) concepts = enriched.concepts;
-        if (enriched.whatMakesItWork?.length) analysis.whatMakesItWork = enriched.whatMakesItWork;
-        if (enriched.sampleHook) analysis.sampleHook = enriched.sampleHook;
-        if (enriched.recommendedPipeline) analysis.recommendedPipeline = enriched.recommendedPipeline;
+        if (enriched.concepts?.length) quick.concepts = enriched.concepts;
+        if (quick.analysis && typeof quick.analysis === 'object') {
+          if (enriched.whatMakesItWork?.length) quick.analysis.whatMakesItWork = enriched.whatMakesItWork;
+          if (enriched.sampleHook) quick.analysis.sampleHook = enriched.sampleHook;
+          if (enriched.recommendedPipeline) quick.analysis.recommendedPipeline = enriched.recommendedPipeline;
+        }
+        if (enriched.recommendedPipeline) quick.recommendedPipeline = enriched.recommendedPipeline;
+        quick.mode = 'deep';
       }
     } catch { /* keep deterministic output */ }
   }
 
   return {
-    success: true,
-    mode: analyzerMode,
-    reference: source,
-    metadata: {
-      title: metadata.title,
-      author: metadata.author,
-      platform: metadata.platform,
-    },
-    analysis,
-    keeps,
-    changes,
-    concepts,
-    toolPath,
-    toolPlan,
-    costEstimate,
-    samplePreview: buildSamplePreview({ topic, brief, toolPlan, targetDurationSec }),
-    recommendedPipeline: analysis.recommendedPipeline
-      || (estimateMotionRatio(brief).ratio > 0.5 ? 'cinematic-teaser' : 'social-explainer'),
-    targetDurationSec,
-    configuredTools: toolPath,
-    agentNote: 'Works with Claude Code, Cursor, Copilot, Windsurf, Codex — any assistant that can read brain/skills/video-studio/ and run OpenMontage tools.',
+    ...quick,
+    agentNote: 'Works with Claude Code, Cursor, Copilot, Windsurf, Codex — any assistant that can read brain/skills/video-studio/.',
   };
 }
-
 module.exports = {
   extractYouTubeId,
   fetchReferenceMetadata,
-  runOpenMontageVideoAnalyzer,
   buildToolPlan,
   estimateProductionCost,
   buildConceptVariants,

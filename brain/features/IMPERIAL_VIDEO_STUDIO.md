@@ -24,7 +24,7 @@ World's first **open-source, agentic video production system** integrated into S
 
 ---
 
-## How OpenMontage works (agent-first)
+## How Imperial Video Studio works (agent-first)
 
 There is **no code orchestrator** — the AI coding assistant is the orchestrator. Python provides **tools** and **checkpoints**; YAML manifests and Markdown skills hold stages, review criteria, and quality bars.
 
@@ -72,7 +72,7 @@ Approval gates on proposal, script, scene_plan, and assets — wired to **THEE_M
 
 ### Pipelines
 
-Each pipeline is a complete production workflow, from idea to finished video. OpenMontage manifests: `vendor/OpenMontage/pipeline_defs/*.yaml`.
+Each pipeline is a complete production workflow, from idea to finished video. Pipeline manifests are exposed via `get-imperial-video-studio-config`.
 
 | Pipeline (OM) | What it produces | Best for | SI `id` |
 |---------------|------------------|----------|---------|
@@ -138,7 +138,7 @@ Pipeline stage **Research** may call `serp-search` via tool `web-research`. When
 
 **Rule zero:** Treat every video request as a **pipeline selection problem**. Pick the right pipeline first, then read the manifest, then read the stage skill, then use tools.
 
-1. **Pick pipeline** — match the brief to one of 12 pipelines (`get-imperial-video-studio-config`) or OpenMontage `vendor/OpenMontage/pipeline_defs/*.yaml`. If unclear, ask.
+1. **Pick pipeline** — match the brief to one of 12 pipelines (`get-imperial-video-studio-config`). If unclear, ask.
 2. **Read manifest** — `pipeline_defs/<pipeline>.yaml` (stages, `tools_available`, approval gates) before any creative work.
 3. **Preflight** — `get-imperial-video-tool-registry` / registry `provider_menu()` so you only promise what is configured.
 4. **Reference URL** — `analyze-reference-video` before creative work when the user supplies inspiration footage.
@@ -151,7 +151,7 @@ Do **not** improvise orchestration, skip the manifest, or call APIs without read
 
 ### What you get with zero API keys
 
-You don't need paid API keys to make real videos. After `make setup` (or `deploy/setup-openmontage.ps1` / `.sh`):
+You don't need paid API keys to make real videos. With FFmpeg installed:
 
 | Capability | Free tool | What it does |
 |------------|-----------|--------------|
@@ -163,7 +163,7 @@ You don't need paid API keys to make real videos. After `make setup` (or `deploy
 | Post-production | FFmpeg | Encode, subtitle burn, mix, grade |
 | Subtitles | Built-in | Word-level caption timing |
 
-**`render_runtime`:** OpenMontage locks Remotion vs HyperFrames at proposal time. Remotion default for data-driven explainers; HyperFrames for motion-graphics-heavy briefs. Matrix: `vendor/OpenMontage/skills/core/hyperframes.md`.
+**`render_runtime`:** Imperial Video Studio locks Remotion vs HyperFrames at proposal time. Remotion default for data-driven explainers; HyperFrames for motion-graphics-heavy briefs.
 
 **Two free-ish paths:** (1) zero-key — Piper + public-domain stock + Remotion/HyperFrames + FFmpeg; (2) free developer keys — Pexels/Pixabay/Unsplash for larger stock libraries.
 
@@ -189,11 +189,11 @@ For real footage: prompt *documentary montage*, *tone poem*, or *stock-footage c
 | For audiences | *photosynthesis for 8th graders* · *REST API demo* · *Product Hunt OKR launch* · *blog → 90s video* |
 | ~$1–$3 | *premium brand film for {{brandName}}* |
 
-More: `vendor/OpenMontage/PROMPT_GALLERY.md` (costs + output examples). Zero-key instant demos: `make demo` or `python render_demo.py` in OpenMontage root.
+More: Prompt Vault → Video Studio Prompt Gallery (costs + output examples).
 
 ### API keys — `.env` (every key is optional; add what you have)
 
-**Supported providers:** 14 video · 10 image · 4 TTS · Suno/ElevenLabs music · free stock · local GPU · Remotion/HyperFrames compose. Vault: `pv_skill_video_providers_*`. Full guide: `vendor/OpenMontage/docs/PROVIDERS.md`.
+**Supported providers:** 14 video · 10 image · 4 TTS · Suno/ElevenLabs music · free stock · local GPU · Remotion/HyperFrames compose. Vault: `pv_skill_video_providers_*`.
 
 Add keys to expand the registry `provider_menu_summary()` beyond the free floor:
 
@@ -209,7 +209,7 @@ Add keys to expand the registry `provider_menu_summary()` beyond the free floor:
 | `XAI_API_KEY` | Grok image edits/generation + Grok video |
 | `PEXELS_API_KEY` / `PIXABAY_API_KEY` | Stock footage & stills |
 
-Configure via **Settings → Integrations** (desktop syncs to `vendor/OpenMontage/.env`) or copy `vendor/OpenMontage/.env.example` → `.env`. Put your key before any inline `#` comment (`FAL_KEY=your-key  # …`); empty `KEY=  # …` lines do not count.
+Configure via **Settings → Integrations**. Put your key before any inline `#` comment (`FAL_KEY=your-key  # …`); empty `KEY=  # …` lines do not count.
 
 ---
 

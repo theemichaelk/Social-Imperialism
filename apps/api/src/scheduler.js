@@ -210,6 +210,34 @@ async function tickDailySelfHeal() {
   }
 }
 
+let brandBrainTickRunning = false;
+
+/** Brand Brain content listeners + evergreen recycler (mutex-guarded so ticks never overlap). */
+async function tickBrandBrainAutomations() {
+  if (brandBrainTickRunning) return { skipped: true, reason: 'previous_tick_running' };
+  brandBrainTickRunning = true;
+  try {
+    const projects = await prisma.project.findMany({ select: { id: true, organizationId: true }, take: 200 });
+    const results = [];
+    for (const p of projects) {
+      try {
+        const data = await invoke({ projectId: p.id, organizationId: p.organizationId, channel: 'brand-brain-run-due', args: [] });
+        results.push({ projectId: p.id, ok: true, newItems: data?.poll?.new_items_count || 0 });
+      } catch (e) {
+        results.push({ projectId: p.id, ok: false });
+      }
+    }
+    const fresh = results.reduce((n, r) => n + (r.newItems || 0), 0);
+    if (fresh) console.log(`[scheduler] brand brain listeners: ${fresh} new content items`);
+    return { skipped: false, results };
+  } catch (e) {
+    console.warn('[scheduler] brand brain automations:', e.message);
+    return { skipped: false, error: e.message };
+  } finally {
+    brandBrainTickRunning = false;
+  }
+}
+
 async function tickSheetAndPodcastAutomations() {
   try {
     const projects = await prisma.project.findMany({ select: { id: true, organizationId: true }, take: 200 });
@@ -223,6 +251,32 @@ async function tickSheetAndPodcastAutomations() {
     }
   } catch (e) {
     console.warn('[scheduler] sheet/podcast automations:', e.message);
+  }
+}
+
+let trendingFeedTickRunning = false;
+
+/** Keyword & Daily Trending News -> Excel/Google Sheets feeds (mutex-guarded so ticks never overlap). */
+async function tickTrendingSheetFeeds() {
+  if (trendingFeedTickRunning) return { skipped: true, reason: 'previous_tick_running' };
+  trendingFeedTickRunning = true;
+  try {
+    const projects = await prisma.project.findMany({ select: { id: true, organizationId: true }, take: 200 });
+    const results = [];
+    for (const p of projects) {
+      try {
+        const data = await invoke({ projectId: p.id, organizationId: p.organizationId, channel: 'trending-feed-run-due', args: [] });
+        results.push({ projectId: p.id, ok: true, executed: Array.isArray(data?.executed) ? data.executed.length : 0 });
+      } catch (e) { /* project may have no trending feeds */ }
+    }
+    const ran = results.reduce((n, r) => n + (r.executed || 0), 0);
+    if (ran) console.log(`[scheduler] trending/keyword sheet feeds: ${ran} feed run(s)`);
+    return { skipped: false, results };
+  } catch (e) {
+    console.warn('[scheduler] trending sheet feeds:', e.message);
+    return { skipped: false, error: e.message };
+  } finally {
+    trendingFeedTickRunning = false;
   }
 }
 
@@ -245,7 +299,15 @@ function startScheduler() {
   timers.push(setInterval(() => tickDripRules().catch(console.error), dripInterval));
   const sheetPodcastInterval = parseInt(process.env.SCHEDULER_SHEET_PODCAST_MS || '300000', 10);
   timers.push(setInterval(() => tickSheetAndPodcastAutomations().catch(console.error), sheetPodcastInterval));
+  const trendingFeedInterval = parseInt(process.env.SCHEDULER_TRENDING_FEED_MS || '60000', 10);
+  if (process.env.DISABLE_TRENDING_FEED_POLLING !== '1') {
+    timers.push(setInterval(() => tickTrendingSheetFeeds().catch(console.error), Math.max(30000, trendingFeedInterval || 60000)));
+  }
   timers.push(setInterval(() => tickDailySelfHeal().catch(console.error), selfHealInterval));
+  const brandBrainInterval = parseInt(process.env.SCHEDULER_BRAND_BRAIN_MS || '900000', 10);
+  if (process.env.DISABLE_BRAND_BRAIN_POLLING !== '1') {
+    timers.push(setInterval(() => tickBrandBrainAutomations().catch(console.error), brandBrainInterval));
+  }
   tickOnboardingEmails().catch(console.error);
   // Kick due posts shortly after boot so weekly backlog clears without waiting full interval
   setTimeout(() => tickDuePosts().catch(console.error), 15000);
@@ -262,4 +324,4 @@ function stopScheduler() {
   timers = [];
 }
 
-module.exports = { startScheduler, stopScheduler, tickWorkerAndSearch, tickDuePosts, tickAutoContent, parseFreq };
+module.exports = { startScheduler, stopScheduler, tickWorkerAndSearch, tickDuePosts, tickAutoContent, parseFreq, tickBrandBrainAutomations, tickSheetAndPodcastAutomations, tickTrendingSheetFeeds };

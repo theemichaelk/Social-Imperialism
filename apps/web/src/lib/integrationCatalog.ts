@@ -26,7 +26,7 @@ export const INTEGRATION_GROUPS: IntegrationGroup[] = [
       { key: 'openai', label: 'OpenAI API Key (optional)', placeholder: 'sk-...', type: 'password' },
       { key: 'openrouter', label: 'OpenRouter API Key', placeholder: 'sk-or-...', type: 'password', metric: 'OpenRouter', hint: '100+ models through one key' },
       { key: 'advancedWorkflowKey', label: 'Advanced AI Workflow Key', placeholder: 'Workflow key', type: 'password', metric: 'AI Workflows' },
-      { key: 'falKey', label: 'FAL AI Key (image + video gen)', placeholder: 'FAL key', type: 'password', metric: 'FAL', hint: 'Unlocks FLUX images, Kling/Veo/MiniMax video in OpenMontage' },
+      { key: 'falKey', label: 'FAL AI Key (image + video gen)', placeholder: 'FAL key', type: 'password', metric: 'FAL', hint: 'Unlocks FLUX images, Kling/Veo/MiniMax video in Video Studio' },
       { key: 'contentStudioApiKey', label: 'ContentStudio API Key', placeholder: 'ContentStudio key', type: 'password', metric: 'Content Studio' },
       { key: 'pineconeApiKey', label: 'Imperial Smart Memory Key', placeholder: 'Smart Memory API key', type: 'password', metric: 'Imperial Smart Memory', hint: 'Powers private per-brand semantic memory for AI replies, Content Library, Prompt Vault, and Blueprint Brain Q&A' },
     ],

@@ -1134,6 +1134,13 @@ function saveRule(store, ruleInput) {
     createdAt: existing?.createdAt || nowIso,
     updatedAt: nowIso,
   };
+  // Preserve the link back to a Trending/Keyword feed (set by trending-feed-connect-content)
+  if (existing?.linkedTrendingFeedId) rule.linkedTrendingFeedId = existing.linkedTrendingFeedId;
+  if (existing?.googleAccessToken && sourceType === 'google_sheet' && ruleInput.googleAccessToken === undefined) {
+    rule.googleAccessToken = existing.googleAccessToken;
+  } else if (sourceType === 'google_sheet' && ruleInput.googleAccessToken) {
+    rule.googleAccessToken = String(ruleInput.googleAccessToken);
+  }
 
   if (existingIdx >= 0) rules[existingIdx] = rule;
   else rules.unshift(rule);
@@ -1259,7 +1266,15 @@ async function executeRuleRun(store, ruleId, deps = {}) {
   if (!rule) throw new Error(`Spreadsheet automation rule not found: ${ruleId}`);
 
   const startedAt = new Date();
-  const sourceResult = await fetchLinksFromSource(rule, deps);
+  // Private Google Sheets linked from a Trending/Keyword feed: fall back to the feed's stored token.
+  let sourceForFetch = rule;
+  if (rule.sourceType === 'google_sheet' && !rule.googleAccessToken && !rule.googleApiKey && rule.linkedTrendingFeedId) {
+    try {
+      const linkedFeed = loadJson(store, 'trendingSheetFeed_feeds', []).find((f) => f && f.id === rule.linkedTrendingFeedId);
+      if (linkedFeed?.googleAccessToken) sourceForFetch = { ...rule, googleAccessToken: linkedFeed.googleAccessToken };
+    } catch { /* ignore */ }
+  }
+  const sourceResult = await fetchLinksFromSource(sourceForFetch, deps);
   const processedMap = rule.processedLinks || {};
 
   const unprocessed = sourceResult.links.filter((l) => !processedMap[l.normalizedUrl]);
@@ -1414,6 +1429,7 @@ async function runDueRules(store, deps = {}) {
 
 module.exports = {
   validateSafeHttpUrl,
+  safeHttpGet,
   normalizeUrlForDedup,
   normalizeGoogleSheetUrl,
   parseCsvText,

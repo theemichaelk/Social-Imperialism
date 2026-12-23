@@ -28,9 +28,9 @@
 | `pv_seed_guardian_gatekeeper` | guardian |
 | `pv_seed_sovereign_threat` | sovereign |
 
-### OpenMontage Prompt Gallery (**36**, `feature: video-studio`)
+### Imperial Video Studio Prompt Gallery (**36**, `feature: video-studio`)
 
-Source: `vendor/OpenMontage/PROMPT_GALLERY.md` → `packages/core/src/promptVaultVideoGallery.js`
+Source: `packages/core/src/promptVaultVideoGallery.js`
 
 | Tier | Count | Seed id prefix |
 |------|-------|----------------|
@@ -43,7 +43,7 @@ Source: `vendor/OpenMontage/PROMPT_GALLERY.md` → `packages/core/src/promptVaul
 | Broadcast Quality | 3 | `pv_skill_video_full_scifi_trailer`, `pv_skill_video_full_quantum_soundtrack`, `pv_skill_video_broadcast_avatar_rebrand` |
 | For Specific Audiences | 4 | `pv_skill_video_audience_*` |
 | Tips for Better Results | 1 | `pv_skill_video_tips_better_results` |
-| How OpenMontage Works | 2 | `pv_skill_video_arch_how_it_works`, `pv_skill_video_arch_repo_layers` |
+| How Imperial Video Studio Works | 2 | `pv_skill_video_arch_how_it_works`, `pv_skill_video_arch_repo_layers` |
 | Supported Providers | 2 | `pv_skill_video_providers_capability_map` (full README tables), `pv_skill_video_providers_setup_order` |
 | Style System | 1 | `pv_skill_video_style_playbooks` — YAML playbooks (typography, palette, motion) |
 | Platform Profiles | 1 | `pv_skill_video_platform_output_profiles` — YouTube, Reels, TikTok, LinkedIn, cinematic |
@@ -53,11 +53,11 @@ Source: `vendor/OpenMontage/PROMPT_GALLERY.md` → `packages/core/src/promptVaul
 
 Broadcast tier uses Veo/Kling/Runway motion clips, ElevenLabs TTS, Suno/music, HeyGen avatars where noted.
 
-Provider reference mirrors `vendor/OpenMontage/docs/PROVIDERS.md` — preflight via `provider_menu_summary()`, not raw `support_envelope()`.
+Provider reference — preflight via `provider_menu_summary()`, not raw `support_envelope()`.
 
 Architecture guides document agent-first orchestration (no code orchestrator), repo layout (`tools/`, `pipeline_defs/`, `skills/`), and L1/L2/L3 knowledge layers.
 
-Gallery fields on each template: `galleryTier`, `pipeline`, `estimatedCost`, `estimatedMinutes`, `deliverable`. Header line uses `Estimated time: … minutes | Cost: …` (OpenMontage Prompt Gallery format).
+Gallery fields on each template: `galleryTier`, `pipeline`, `estimatedCost`, `estimatedMinutes`, `deliverable`. Header line uses `Estimated time: … minutes | Cost: …` (Video Studio Prompt Gallery format).
 
 ## Audit accuracy rule (mandatory)
 

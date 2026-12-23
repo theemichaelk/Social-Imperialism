@@ -27,6 +27,8 @@ function registerSheetLinkAutomationHandlers({ ipcMain, store, generateAI, publi
         // Never send bulky base64 back in list responses
         hasUploadedFile: Boolean(r.fileBase64),
         fileBase64: undefined,
+        googleAccessToken: undefined,
+        hasGoogleAccessToken: Boolean(r.googleAccessToken),
         processedCount: Object.keys(r.processedLinks || {}).length,
       }));
       return { success: true, rules };
@@ -43,7 +45,7 @@ function registerSheetLinkAutomationHandlers({ ipcMain, store, generateAI, publi
         rule: {
           ...rule,
           hasUploadedFile: Boolean(rule.fileBase64),
-          fileBase64: undefined,
+          fileBase64: undefined, googleAccessToken: undefined,
           processedCount: Object.keys(rule.processedLinks || {}).length,
         },
       };
@@ -64,7 +66,7 @@ function registerSheetLinkAutomationHandlers({ ipcMain, store, generateAI, publi
   ipcMain.handle('sheet-auto-toggle-rule', async (_event, payload) => {
     try {
       const rule = service.toggleRule(store, payload?.id, payload?.enabled);
-      return { success: true, rule: { ...rule, fileBase64: undefined } };
+      return { success: true, rule: { ...rule, fileBase64: undefined, googleAccessToken: undefined } };
     } catch (e) {
       return { success: false, error: e.message };
     }
@@ -118,7 +120,7 @@ function registerSheetLinkAutomationHandlers({ ipcMain, store, generateAI, publi
     try {
       const id = typeof payload === 'string' ? payload : payload?.id;
       const rule = service.resetProcessedLinks(store, id);
-      return { success: true, rule: { ...rule, fileBase64: undefined } };
+      return { success: true, rule: { ...rule, fileBase64: undefined, googleAccessToken: undefined } };
     } catch (e) {
       return { success: false, error: e.message };
     }

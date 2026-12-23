@@ -149,6 +149,10 @@ function registerParityHandlers(deps) {
     registerSheetLinkAutomationHandlers({ ipcMain, store, publishPost: deps.publishPost });
     const { registerRssPodcastAutomationHandlers } = require('./services/rssPodcastAutomationIpc');
     registerRssPodcastAutomationHandlers({ ipcMain, store, resolveKeys, publishPost: deps.publishPost });
+    const { registerBrandBrainAutomationHandlers } = require('./services/brandBrainAutomationIpc');
+    registerBrandBrainAutomationHandlers({ ipcMain, store, generateAI: deps.generateAI, publishPost: deps.publishPost });
+    const { registerTrendingSheetFeedHandlers } = require('./services/trendingSheetFeedIpc');
+    registerTrendingSheetFeedHandlers({ ipcMain, store, publishPost: deps.publishPost, userDataPath: deps.userDataPath });
   } catch (e) {
     console.warn('[desktop] Sheet/Podcast automation handlers skipped:', e.message);
   }

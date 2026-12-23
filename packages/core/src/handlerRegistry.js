@@ -388,6 +388,23 @@ async function registerAllHandlers(store, deps = {}) {
     publishPost: (postData) => calendarApi.executePublishPost(postData),
   });
 
+  const { registerBrandBrainAutomationHandlers } = require(path.join(DESKTOP_SERVICES, 'brandBrainAutomationIpc'));
+  registerBrandBrainAutomationHandlers({
+    ipcMain,
+    store,
+    generateAI,
+    publishPost: (postData) => calendarApi.executePublishPost(postData),
+  });
+
+  const { registerTrendingSheetFeedHandlers } = require(path.join(DESKTOP_SERVICES, 'trendingSheetFeedIpc'));
+  registerTrendingSheetFeedHandlers({
+    ipcMain,
+    store,
+    generateAI,
+    userDataPath,
+    publishPost: (postData) => calendarApi.executePublishPost(postData),
+  });
+
   return { handlers, calendarApi, integrations, pendingOAuth: () => deps.pendingOAuthUrl };
 }
 

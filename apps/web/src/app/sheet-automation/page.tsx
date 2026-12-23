@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PageShell } from '@/components/PageShell';
 import { invoke } from '@/lib/api';
+import TrendingFeedPanel from './TrendingFeedPanel';
 
 type LinkedAccount = {
   id: string;
@@ -39,6 +40,8 @@ type SheetRule = {
   targetAccounts: Array<{ accountId: string | null; platform: string; label?: string }>;
   brandGroupId?: string | null;
   processedCount?: number;
+  linkedTrendingFeedId?: string | null;
+  filePath?: string;
   lastRunAt?: string | null;
   nextRunAt?: string | null;
 };
@@ -110,6 +113,7 @@ export default function SheetAutomationPage() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [runningRuleId, setRunningRuleId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'trending' | 'sheet'>('sheet');
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -313,6 +317,46 @@ export default function SheetAutomationPage() {
         </div>
       )}
 
+      <div role="tablist" aria-label="Sheet automation sections" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 20 }}>
+        <button
+          type="button"
+          role="tab"
+          id="tab-trending-feed"
+          aria-selected={activeTab === 'trending'}
+          aria-controls="panel-trending-feed"
+          className={activeTab === 'trending' ? 'btn btn-primary' : 'btn'}
+          onClick={() => { setActiveTab('trending'); setStatusMsg(null); setErrorMsg(null); }}
+        >
+          Trending News &amp; Keyword -&gt; Sheet
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-sheet-social"
+          aria-selected={activeTab === 'sheet'}
+          aria-controls="panel-sheet-social"
+          className={activeTab === 'sheet' ? 'btn btn-primary' : 'btn'}
+          onClick={() => { setActiveTab('sheet'); setStatusMsg(null); setErrorMsg(null); }}
+        >
+          Sheet-to-Social Auto Content &amp; Video
+        </button>
+      </div>
+
+      {activeTab === 'trending' && (
+        <div role="tabpanel" id="panel-trending-feed" aria-labelledby="tab-trending-feed">
+          <TrendingFeedPanel
+            accounts={accounts}
+            brandGroups={brandGroups}
+            sheetRules={rules.map((r) => ({ id: r.id, name: r.name }))}
+            onSheetRulesChanged={loadAll}
+            onStatus={setStatusMsg}
+            onError={setErrorMsg}
+          />
+        </div>
+      )}
+
+      {activeTab === 'sheet' && (
+      <div role="tabpanel" id="panel-sheet-social" aria-labelledby="tab-sheet-social">
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 20, marginBottom: 24 }}>
         <form className="card" onSubmit={handleSaveRule} style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <h2 style={{ margin: 0, fontSize: 18 }}>{editingId ? 'Edit Spreadsheet Rule' : 'New Spreadsheet Link Automation'}</h2>
@@ -524,12 +568,19 @@ export default function SheetAutomationPage() {
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <strong>{r.name}</strong>
+                  <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  {r.linkedTrendingFeedId && (
+                    <span style={{ fontSize: 12, padding: '2px 8px', borderRadius: 99, background: 'rgba(56,189,248,0.2)' }}>
+                      Linked to Trending/Keyword Feed
+                    </span>
+                  )}
                   <span style={{ fontSize: 12, padding: '2px 8px', borderRadius: 99, background: r.enabled ? 'rgba(34,197,94,0.2)' : 'rgba(148,163,184,0.2)' }}>
                     {r.enabled ? 'Active' : 'Paused'}
                   </span>
+                  </span>
                 </div>
                 <div style={{ fontSize: 13, opacity: 0.85 }}>
-                  Source: {r.sourceType === 'google_sheet' ? r.sheetUrl : (r.fileName || 'Uploaded Spreadsheet')}
+                  Source: {r.sourceType === 'google_sheet' ? r.sheetUrl : r.sourceType === 'excel_path' ? (r.filePath || 'Local Spreadsheet') : (r.fileName || 'Uploaded Spreadsheet')}
                 </div>
                 <div style={{ fontSize: 13, opacity: 0.85 }}>
                   Cadence: <b>{r.frequency}</b> · Pull <b>{r.linksPerRun}</b> links/run · Mode: <b>{r.outputMode}</b> ({r.videoAspectRatio}) · Post at <b>{r.postTime}</b>
@@ -606,6 +657,8 @@ export default function SheetAutomationPage() {
           </div>
         )}
       </div>
+    </div>
+      )}
     </div>
   );
 }

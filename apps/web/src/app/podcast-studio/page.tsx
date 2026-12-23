@@ -21,6 +21,13 @@ type PodcastShow = {
   podcastIndexApiKey?: string;
   podcastIndexApiSecret?: string;
   customWebhookUrl?: string;
+  countryOfOrigin?: string;
+  spotifyLimit?: number;
+  showType?: 'episodic' | 'serial';
+  websubEnabled?: boolean;
+  websubHubUrl?: string;
+  podcastVerifyToken?: string;
+  lastDirectoryPing?: { at: string; feedUrl: string; results: Record<string, { status: string; error?: string }> } | null;
 };
 
 type PodcastPlatform = {
@@ -29,6 +36,42 @@ type PodcastPlatform = {
   method: string;
   submitUrl: string;
   description: string;
+  deliveryMode?: 'universal_rss' | 'direct_api' | 'active_ping';
+  deliveryLabel?: string;
+  requiresOwnerEmail?: boolean;
+};
+
+type DistributionEntry = {
+  status: string;
+  note?: string;
+  error?: string | null;
+  externalUrl?: string | null;
+  platform?: string;
+  deliveryMode?: string;
+  updatedAt?: string;
+};
+
+const STATUS_LABELS: Record<string, { label: string; color: string }> = {
+  published_direct: { label: 'Published (Direct API)', color: '#22c55e' },
+  pinged_live: { label: 'Pinged (Active)', color: '#22c55e' },
+  syndicated_via_rss: { label: 'Live in RSS Feed', color: '#38bdf8' },
+  queued_for_rss: { label: 'Queued for RSS', color: '#f59e0b' },
+  not_configured: { label: 'Not Configured', color: '#94a3b8' },
+  failed: { label: 'Failed', color: '#ef4444' },
+  // Legacy statuses recorded before the multi-platform upgrade
+  published: { label: 'Published', color: '#22c55e' },
+  rss_live: { label: 'Live in RSS Feed', color: '#38bdf8' },
+  error: { label: 'Failed', color: '#ef4444' },
+};
+
+function statusInfo(status: string) {
+  return STATUS_LABELS[status] || { label: status, color: '#94a3b8' };
+}
+
+const DELIVERY_COLORS: Record<string, string> = {
+  direct_api: '#a855f7',
+  active_ping: '#22c55e',
+  universal_rss: '#38bdf8',
 };
 
 type RssFeedRule = {
@@ -67,7 +110,8 @@ type PodcastEpisode = {
   status: 'scheduled' | 'published' | 'draft';
   scheduledPublishAt?: string;
   publishedAt?: string | null;
-  distribution?: Record<string, { status: string; note?: string; error?: string | null; externalUrl?: string | null }>;
+  distribution?: Record<string, DistributionEntry>;
+  distributedAt?: string;
 };
 
 export default function PodcastStudioPage() {
@@ -96,6 +140,8 @@ export default function PodcastStudioPage() {
   const [generatingId, setGeneratingId] = useState<string | null>(null);
   const [expandedEpisodeId, setExpandedEpisodeId] = useState<string | null>(null);
   const [scheduleInput, setScheduleInput] = useState<Record<string, string>>({});
+  const [busyEpisodeId, setBusyEpisodeId] = useState<string | null>(null);
+  const [pinging, setPinging] = useState(false);
 
   const loadAll = useCallback(async () => {
     const [showRes, platRes, feedRes, epRes] = await Promise.all([
@@ -171,12 +217,72 @@ export default function PodcastStudioPage() {
   async function handlePublishEpisode(episodeId: string) {
     setErrorMsg(null);
     setStatusMsg(null);
-    const res = await invoke<{ success: boolean; error?: string }>('podcast-publish-episode', { episodeId });
+    const res = await invoke<{ success: boolean; error?: string; distribution?: Record<string, DistributionEntry> }>('podcast-publish-episode', { episodeId });
     if (!res?.success) setErrorMsg(res?.error || 'Publish failed');
     else {
-      setStatusMsg('Episode published to Podcast RSS feed and distributed to enabled podcast platforms.');
+      const entries = Object.entries(res.distribution || {});
+      const failed = entries.filter(([, d]) => d.status === 'failed').map(([pid]) => platforms.find((p) => p.id === pid)?.name || pid);
+      setStatusMsg(
+        'Episode published to the Podcast RSS feed and distributed to ' + entries.length + ' platform(s)' +
+          (failed.length ? '. Failed: ' + failed.join(', ') + ' (see episode details).' : '.')
+      );
       await loadAll();
     }
+  }
+
+  async function handleRedistributeEpisode(episodeId: string) {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setBusyEpisodeId(episodeId);
+    try {
+      const res = await invoke<{ success: boolean; error?: string; distribution?: Record<string, DistributionEntry> }>(
+        'podcast-publish-episode',
+        { episodeId, action: 'redistribute' }
+      );
+      if (!res?.success) setErrorMsg(res?.error || 'Re-distribution failed');
+      else {
+        const entries = Object.values(res.distribution || {});
+        const ok = entries.filter((d) => ['published_direct', 'pinged_live', 'syndicated_via_rss'].includes(d.status)).length;
+        const failed = entries.filter((d) => d.status === 'failed' || d.status === 'error').length;
+        setStatusMsg('Re-distributed to ' + entries.length + ' platform(s): ' + ok + ' delivered, ' + failed + ' failed.');
+        await loadAll();
+      }
+    } finally {
+      setBusyEpisodeId(null);
+    }
+  }
+
+  async function handlePingDirectories(episodeId?: string) {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setPinging(true);
+    try {
+      const res = await invoke<{
+        success: boolean;
+        error?: string;
+        results?: Record<string, { status: string; error?: string }>;
+      }>('podcast-get-platforms', { action: 'ping_directories', episodeId: episodeId || undefined });
+      if (!res?.success) {
+        setErrorMsg(res?.error || 'Directory ping failed');
+      } else {
+        const parts = Object.entries(res.results || {}).map(([pid, r]) => {
+          const name = platforms.find((p) => p.id === pid)?.name || pid;
+          return name + ': ' + statusInfo(r.status).label + (r.error ? ' (' + r.error + ')' : '');
+        });
+        setStatusMsg('Directory ping complete. ' + parts.join(' · '));
+        await loadAll();
+      }
+    } finally {
+      setPinging(false);
+    }
+  }
+
+  function togglePlatform(pid: string, enabled: boolean) {
+    if (!show) return;
+    const current = new Set(show.enabledPlatforms || []);
+    if (enabled) current.add(pid);
+    else current.delete(pid);
+    setShow({ ...show, enabledPlatforms: platforms.map((p) => p.id).filter((id) => current.has(id)) });
   }
 
   async function handleScheduleEpisode(episodeId: string) {
@@ -433,6 +539,16 @@ export default function PodcastStudioPage() {
                           Publish & Distribute Now
                         </button>
                       )}
+                      {ep.status === 'published' && (
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={busyEpisodeId === ep.id}
+                          onClick={() => handleRedistributeEpisode(ep.id)}
+                        >
+                          {busyEpisodeId === ep.id ? 'Distributing...' : 'Re-distribute to All Platforms'}
+                        </button>
+                      )}
                       <button type="button" className="btn" onClick={() => downloadSourcePack(ep)}>
                         Export Source Pack (.md)
                       </button>
@@ -443,6 +559,30 @@ export default function PodcastStudioPage() {
                   </div>
 
                   <p style={{ margin: 0, fontSize: 14, opacity: 0.9 }}>{ep.summary}</p>
+
+                  {ep.distribution && Object.keys(ep.distribution).length > 0 && (
+                    <div>
+                      <div style={{ fontSize: 12, opacity: 0.8, marginBottom: 6 }}>
+                        Multi-platform distribution ({Object.keys(ep.distribution).length} platforms)
+                        {ep.distributedAt ? ' · ' + new Date(ep.distributedAt).toLocaleString() : ''}
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {Object.entries(ep.distribution).map(([pid, st]) => {
+                          const info = statusInfo(st.status);
+                          const name = st.platform || platforms.find((p) => p.id === pid)?.name || pid;
+                          return (
+                            <span
+                              key={pid}
+                              title={[st.note, st.error].filter(Boolean).join(' — ')}
+                              style={{ fontSize: 12, padding: '3px 8px', borderRadius: 999, border: '1px solid ' + info.color, color: info.color }}
+                            >
+                              {name}: <b>{info.label}</b>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {ep.audioPath && ep.status === 'published' && (
                     <audio controls src={audioUrl} style={{ width: '100%' }} />
@@ -488,12 +628,25 @@ export default function PodcastStudioPage() {
                       {ep.distribution && Object.keys(ep.distribution).length > 0 && (
                         <div>
                           <strong>Platform Distribution Status</strong>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
-                            {Object.entries(ep.distribution).map(([pid, st]) => (
-                              <span key={pid} style={{ fontSize: 12, padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(148,163,184,0.3)' }}>
-                                {pid}: <b>{st.status}</b>
-                              </span>
-                            ))}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                            {Object.entries(ep.distribution).map(([pid, st]) => {
+                              const info = statusInfo(st.status);
+                              const name = st.platform || platforms.find((p) => p.id === pid)?.name || pid;
+                              return (
+                                <div key={pid} style={{ fontSize: 12, padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(148,163,184,0.3)' }}>
+                                  <b>{name}</b>: <span style={{ color: info.color }}>{info.label}</span>
+                                  {st.updatedAt ? <span style={{ opacity: 0.65 }}> · {new Date(st.updatedAt).toLocaleString()}</span> : null}
+                                  {st.externalUrl ? (
+                                    <>
+                                      {' · '}
+                                      <a href={st.externalUrl} target="_blank" rel="noreferrer">View</a>
+                                    </>
+                                  ) : null}
+                                  {st.note ? <div style={{ opacity: 0.8 }}>{st.note}</div> : null}
+                                  {st.error ? <div style={{ color: '#ef4444' }}>{st.error}</div> : null}
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       )}
@@ -511,7 +664,7 @@ export default function PodcastStudioPage() {
           <form className="card" onSubmit={handleSaveShow} style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <h2 style={{ margin: 0, fontSize: 18 }}>Podcast Show Settings</h2>
             <div style={{ fontSize: 13, padding: 10, borderRadius: 8, background: 'rgba(56,189,248,0.1)' }}>
-              <strong>Public Podcast RSS 2.0 + iTunes Feed URL:</strong>
+              <strong>Universal Multi-Platform Podcast RSS Feed URL (Apple, Spotify, Amazon, YouTube, Deezer, iHeart &amp; more):</strong>
               <div style={{ wordBreak: 'break-all', marginTop: 4 }}>{feedUrlPublic}</div>
             </div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -523,7 +676,7 @@ export default function PodcastStudioPage() {
               <input className="input" value={show.author} onChange={(e) => setShow({ ...show, author: e.target.value })} />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span>Owner Email (for Apple/Spotify verification)</span>
+              <span>Owner Email (ownership verification for Spotify, Apple, Amazon Music, Deezer, iHeartRadio, TuneIn)</span>
               <input className="input" type="email" value={show.ownerEmail} onChange={(e) => setShow({ ...show, ownerEmail: e.target.value })} />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -540,6 +693,52 @@ export default function PodcastStudioPage() {
                 <input className="input" value={show.coverImageUrl} onChange={(e) => setShow({ ...show, coverImageUrl: e.target.value })} />
               </label>
             </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span>Country of Origin (Spotify, e.g. us)</span>
+                <input
+                  className="input"
+                  maxLength={2}
+                  value={show.countryOfOrigin || ''}
+                  onChange={(e) => setShow({ ...show, countryOfOrigin: e.target.value.toLowerCase() })}
+                  placeholder="us"
+                />
+              </label>
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span>Show Type</span>
+                <select className="input" value={show.showType || 'episodic'} onChange={(e) => setShow({ ...show, showType: e.target.value as 'episodic' | 'serial' })}>
+                  <option value="episodic">Episodic</option>
+                  <option value="serial">Serial</option>
+                </select>
+              </label>
+            </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input
+                type="checkbox"
+                checked={show.websubEnabled !== false}
+                onChange={(e) => setShow({ ...show, websubEnabled: e.target.checked })}
+              />
+              <span>Send WebSub hub notifications on every publish (instant refresh for Spotify, Pocket Casts, Feedly &amp; subscribers)</span>
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span>WebSub Hub URL</span>
+              <input
+                className="input"
+                type="url"
+                value={show.websubHubUrl || ''}
+                onChange={(e) => setShow({ ...show, websubHubUrl: e.target.value })}
+                placeholder="https://pubsubhubbub.appspot.com/"
+                disabled={show.websubEnabled === false}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span>Podcasting 2.0 Verification Token (optional)</span>
+              <input
+                className="input"
+                value={show.podcastVerifyToken || ''}
+                onChange={(e) => setShow({ ...show, podcastVerifyToken: e.target.value })}
+              />
+            </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <span>Custom Distribution Webhook URL (optional)</span>
               <input className="input" type="url" value={show.customWebhookUrl || ''} onChange={(e) => setShow({ ...show, customWebhookUrl: e.target.value })} placeholder="https://your-webhook.example.com/podcast" />
@@ -548,23 +747,72 @@ export default function PodcastStudioPage() {
           </form>
 
           <div className="card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <h2 style={{ margin: 0, fontSize: 18 }}>All Podcast Platforms ({platforms.length})</h2>
-            <p style={{ margin: 0, fontSize: 13, opacity: 0.8 }}>
-              Submit your Public Podcast RSS URL once to each directory below; every scheduled episode automatically goes live when its scheduled publish time arrives (YouTube Podcasts also supports direct automated video upload).
-            </p>
-            {platforms.map((p) => (
-              <div key={p.id} style={{ border: '1px solid rgba(148,163,184,0.25)', borderRadius: 8, padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div>
-                  <div style={{ fontWeight: 600 }}>{p.name}</div>
-                  <div style={{ fontSize: 12, opacity: 0.78 }}>{p.description}</div>
-                </div>
-                {p.submitUrl && (
-                  <a href={p.submitUrl} target="_blank" rel="noreferrer" className="btn" style={{ whiteSpace: 'nowrap' }}>
-                    Connect
-                  </a>
-                )}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <h2 style={{ margin: 0, fontSize: 18 }}>
+                All Podcast Platforms ({(show.enabledPlatforms || []).length}/{platforms.length} enabled)
+              </h2>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setShow({ ...show, enabledPlatforms: platforms.map((p) => p.id) })}
+                >
+                  Select All Platforms
+                </button>
+                <button type="button" className="btn" onClick={() => setShow({ ...show, enabledPlatforms: [] })}>
+                  Deselect All
+                </button>
+                <button type="button" className="btn btn-primary" disabled={pinging} onClick={() => handlePingDirectories()}>
+                  {pinging ? 'Pinging...' : 'Ping Directories Now'}
+                </button>
               </div>
-            ))}
+            </div>
+            <p style={{ margin: 0, fontSize: 13, opacity: 0.8 }}>
+              Submit your Public Podcast RSS URL once to each directory below; every episode goes live in the feed at its scheduled publish time.
+              On publish, the studio also pushes directly to YouTube (when connected), pings the WebSub hub and Podcast Index, and posts to your custom webhook.
+              Platform choices apply after you click &ldquo;Save Show Settings&rdquo;.
+            </p>
+            {show.lastDirectoryPing && (
+              <div style={{ fontSize: 12, opacity: 0.85 }}>
+                Last directory ping: {new Date(show.lastDirectoryPing.at).toLocaleString()} ·{' '}
+                {Object.entries(show.lastDirectoryPing.results || {})
+                  .map(([pid, r]) => (platforms.find((p) => p.id === pid)?.name || pid) + ': ' + statusInfo(r.status).label)
+                  .join(' · ')}
+              </div>
+            )}
+            {!show.ownerEmail && (
+              <div style={{ fontSize: 12, padding: 8, borderRadius: 6, background: 'rgba(245,158,11,0.12)' }}>
+                Add an Owner Email above: Spotify, Apple Podcasts, Amazon Music, Deezer, iHeartRadio and TuneIn use it to verify show ownership.
+              </div>
+            )}
+            {platforms.map((p) => {
+              const enabled = (show.enabledPlatforms || []).includes(p.id);
+              const modeColor = DELIVERY_COLORS[p.deliveryMode || 'universal_rss'] || '#94a3b8';
+              return (
+                <div key={p.id} style={{ border: '1px solid rgba(148,163,184,0.25)', borderRadius: 8, padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, opacity: enabled ? 1 : 0.6 }}>
+                  <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={enabled} onChange={(e) => togglePlatform(p.id, e.target.checked)} style={{ marginTop: 4 }} />
+                    <div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 600 }}>{p.name}</span>
+                        <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 999, border: '1px solid ' + modeColor, color: modeColor }}>
+                          {p.deliveryLabel || 'Universal RSS Auto-Sync'}
+                        </span>
+                        {p.requiresOwnerEmail && (
+                          <span style={{ fontSize: 11, opacity: 0.7 }}>Owner email verification</span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 12, opacity: 0.78 }}>{p.description}</div>
+                    </div>
+                  </label>
+                  {p.submitUrl && (
+                    <a href={p.submitUrl} target="_blank" rel="noreferrer" className="btn" style={{ whiteSpace: 'nowrap' }}>
+                      {p.deliveryMode === 'active_ping' ? 'Learn More' : 'Submit Feed'}
+                    </a>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

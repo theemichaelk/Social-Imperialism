@@ -389,8 +389,12 @@ function writeVideoJob(store, job) {
   store.setItem(VIDEO_JOB_KEY, JSON.stringify(job));
 }
 
+function safeClipProjectId(projectId) {
+  const safe = String(projectId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  return safe || 'clips';
+}
+
 function registerImperialVideoStudioHandlers({ ipcMain, generateAI, store }) {
-  const { getOpenMontageStatus, syncOpenMontageEnv, runOpenMontagePreflight, runOpenMontageSetup, OM_REPO } = require('./openMontageBridge');
   const { composeImperialVideo } = require('./imperialVideoComposer');
   const { analyzeReferenceVideo } = require('./referenceVideoAnalyst');
   const { getBacklotStatus, getBacklotBoardState, openBacklotBoard, runBacklotSimulate } = require('./backlotBridge');
@@ -399,28 +403,18 @@ function registerImperialVideoStudioHandlers({ ipcMain, generateAI, store }) {
   ipcMain.handle('get-imperial-video-studio-config', () => {
     let keys = {};
     try { keys = JSON.parse(store?.getItem?.('globalApiKeys') || '{}'); } catch { /* ignore */ }
-    const om = getOpenMontageStatus(keys);
+    const { isFfmpegAvailable } = require('./mediaRuntimePaths');
     return {
-      version: '1.1.0',
-      tagline: 'Agentic video production — powered by OpenMontage + Imperial Video Studio',
-      openMontage: { repo: OM_REPO, ...om },
+      version: '1.2.0',
+      tagline: 'Agentic video production — Imperial Video Studio',
+      renderRuntime: { ffmpeg: isFfmpegAvailable() },
       pipelineCount: VIDEO_PIPELINES.length,
       toolCount: VIDEO_TOOLS.length,
       skillCount: SKILLS_CATALOG.length,
       stageFlow: STAGE_FLOW,
       pipelines: VIDEO_PIPELINES,
-      compositionRuntimes: om.ready
-        ? ['openmontage-remotion', 'openmontage-hyperframes', 'ffmpeg', 'design-compositor', 'grok-motion']
-        : ['ffmpeg', 'design-compositor', 'grok-motion'],
+      compositionRuntimes: ['ffmpeg', 'design-compositor', 'grok-motion'],
     };
-  });
-
-  ipcMain.handle('get-openmontage-status', () => {
-    let keys = {};
-    try { keys = JSON.parse(store?.getItem?.('globalApiKeys') || '{}'); } catch { /* ignore */ }
-    const status = getOpenMontageStatus(keys);
-    const sync = status.root ? syncOpenMontageEnv(keys) : null;
-    return { success: true, ...status, envSync: sync };
   });
 
   ipcMain.handle('fal-generate-video', async (_event, payload = {}) => {
@@ -430,28 +424,10 @@ function registerImperialVideoStudioHandlers({ ipcMain, generateAI, store }) {
     try { keys = JSON.parse(store?.getItem?.('globalApiKeys') || '{}'); } catch { /* ignore */ }
     const prompt = payload.prompt || payload.text || '';
     if (!prompt) return { success: false, error: 'prompt required' };
-    const omRoot = require('./openMontageBridge').resolveOpenMontageRoot();
-    const outDir = omRoot
-      ? path.join(omRoot, 'projects', payload.projectId || 'si-clip', 'assets/video')
-      : path.join(__dirname, '../../../data/video-projects/clips');
+    const outDir = path.join(__dirname, '../../../data/video-projects', safeClipProjectId(payload.projectId), 'assets/video');
     require('fs').mkdirSync(outDir, { recursive: true });
     const out = payload.outputPath || path.join(outDir, `kling-${Date.now()}.mp4`);
     return generateKlingClip(prompt, keys, out, payload);
-  });
-
-  ipcMain.handle('run-openmontage-preflight', () => {
-    let keys = {};
-    try { keys = JSON.parse(store?.getItem?.('globalApiKeys') || '{}'); } catch { /* ignore */ }
-    if (keys && Object.keys(keys).length) syncOpenMontageEnv(keys);
-    return runOpenMontagePreflight();
-  });
-
-  ipcMain.handle('run-openmontage-setup', async () => {
-    let keys = {};
-    try { keys = JSON.parse(store?.getItem?.('globalApiKeys') || '{}'); } catch { /* ignore */ }
-    const result = runOpenMontageSetup();
-    if (result.success && keys && Object.keys(keys).length) syncOpenMontageEnv(keys);
-    return result;
   });
 
   ipcMain.handle('get-imperial-video-tool-registry', () => {
@@ -488,10 +464,8 @@ function registerImperialVideoStudioHandlers({ ipcMain, generateAI, store }) {
   ipcMain.handle('analyze-reference-video', async (_event, payload = {}) => {
     let keys = {};
     try { keys = JSON.parse(store?.getItem?.('globalApiKeys') || '{}'); } catch { /* ignore */ }
-    const omStatus = getOpenMontageStatus(keys);
     return analyzeReferenceVideo(payload, {
       keys,
-      omStatus,
       generateAI: payload.deep !== false ? generateAI : null,
     });
   });

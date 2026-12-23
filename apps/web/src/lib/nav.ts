@@ -79,6 +79,7 @@ export const NAV_SECTIONS: NavSection[] = [
     { id: 'automations', href: '/automations', icon: '🔀', label: 'Automations', hint: 'RSS-to-Social, evergreen recycling, webhook pipelines' },
     { id: 'sheet-automation', href: '/sheet-automation', icon: '📊', label: 'Sheet Automation', hint: 'Google Sheets & Excel link research, video rendering, and scheduled posting' },
     { id: 'podcast-studio', href: '/podcast-studio', icon: '🎙️', label: 'AI Podcast Studio', hint: 'RSS-to-content, video, deep-dive audio overviews, and multi-platform podcast distribution' },
+    { id: 'brand-brain', href: '/brand-brain', icon: '🧬', label: 'Brand Brain', hint: 'Brand Brains, always-on content listeners, automation recipes, and the signed publish bridge' },
     { id: 'rules', href: '/rules', icon: '⚙️', label: 'Auto-Rules', hint: 'Trigger rules, auto-moderation, scheduling rules' },
   ]},
   { id: 'accounts', label: 'Accounts', items: [

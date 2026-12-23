@@ -1,5 +1,5 @@
 /**
- * Imperial Video Composer — FFmpeg render path (OpenMontage-compatible project layout).
+ * Imperial Video Composer — FFmpeg render path (SI project layout under data/video-projects).
  * Produces real MP4 when Grok/Remotion cloud paths are unavailable.
  */
 const fs = require('fs');
@@ -8,7 +8,7 @@ const https = require('https');
 const http = require('http');
 const { spawn, spawnSync } = require('child_process');
 const axios = require('axios');
-const { resolveFfmpegBin, resolveOpenMontageRoot, getOpenMontageStatus } = require('./openMontageBridge');
+const { resolveFfmpegBin, isFfmpegAvailable } = require('./mediaRuntimePaths');
 
 const SI_PROJECTS_ROOT = path.join(__dirname, '../../../data/video-projects');
 
@@ -282,10 +282,7 @@ const MONKEY_KING_SCENES = [
 ];
 
 async function composeMonkeyKingVideo({ keys = {}, projectId = 'last-monkey-king', publicCopyDir, motionClips } = {}) {
-  const omRoot = resolveOpenMontageRoot();
-  const base = omRoot
-    ? path.join(omRoot, 'projects', projectId)
-    : path.join(SI_PROJECTS_ROOT, projectId);
+  const base = path.join(SI_PROJECTS_ROOT, projectId);
   const assetsDir = path.join(base, 'assets/images');
   const rendersDir = path.join(base, 'renders');
   const clipsDir = path.join(base, 'assets/video');
@@ -336,7 +333,6 @@ async function composeMonkeyKingVideo({ keys = {}, projectId = 'last-monkey-king
     id: projectId,
     title: 'The Last Monkey King',
     pipeline: 'character-short',
-    openMontageProject: !!omRoot,
     createdAt: new Date().toISOString(),
   }, null, 2), 'utf8');
 
@@ -345,7 +341,7 @@ async function composeMonkeyKingVideo({ keys = {}, projectId = 'last-monkey-king
     ? 'kling-v3+fal (Last Banana motion path)'
     : klingCount > 0
       ? `hybrid: ${klingCount} kling + ${MONKEY_KING_SCENES.length - klingCount} ken-burns`
-      : (omRoot ? 'openmontage-layout+ffmpeg-kenburns' : 'si-ffmpeg-kenburns');
+      : 'si-ffmpeg-kenburns';
 
   return {
     success: true,
@@ -362,18 +358,16 @@ async function composeMonkeyKingVideo({ keys = {}, projectId = 'last-monkey-king
     clipSources,
     narration: tts.success,
     message: klingCount === MONKEY_KING_SCENES.length
-      ? 'Rendered with Kling v3 motion clips (OpenMontage Last Banana stack)'
+      ? 'Rendered with Kling v3 motion clips (Last Banana-style motion stack)'
       : 'Rendered final.mp4 — add FAL_KEY in Settings for Kling v3 motion like The Last Banana',
   };
 }
 
 async function composeImperialVideo(payload = {}, deps = {}) {
-  const status = getOpenMontageStatus();
-  if (!status.ffmpeg) {
+  if (!isFfmpegAvailable()) {
     return {
       success: false,
       error: 'FFmpeg required for video render. Install: winget install Gyan.FFmpeg',
-      openMontage: status,
     };
   }
 
@@ -388,8 +382,7 @@ async function composeImperialVideo(payload = {}, deps = {}) {
 
   const brief = payload.brief || payload.topic || 'Social Imperialism video';
   const projectId = slugify(payload.projectId || brief);
-  const omRoot = resolveOpenMontageRoot();
-  const base = omRoot ? path.join(omRoot, 'projects', projectId) : path.join(SI_PROJECTS_ROOT, projectId);
+  const base = path.join(SI_PROJECTS_ROOT, projectId);
   ensureDir(path.join(base, 'renders'));
 
   const placeholder = path.join(base, 'renders', 'compose-queued.json');
@@ -399,7 +392,6 @@ async function composeImperialVideo(payload = {}, deps = {}) {
     runtime: payload.runtime || 'ffmpeg-kenburns',
     status: 'needs_asset_generation',
     hint: 'Run full pipeline then compose with template last-monkey-king, or add FAL_KEY for scene images',
-    openMontage: status,
   }, null, 2), 'utf8');
 
   return {
@@ -407,10 +399,7 @@ async function composeImperialVideo(payload = {}, deps = {}) {
     status: 'queued',
     runtime: payload.runtime || 'design-compositor',
     projectPath: base,
-    openMontage: status,
-    message: status.ready
-      ? 'OpenMontage runtime detected — use template "last-monkey-king" or character-short pipeline for MP4 output.'
-      : 'Composition project initialized. Install OpenMontage runtime (deploy/setup-openmontage.ps1) + FAL_KEY for Last Banana-quality motion clips.',
+    message: 'Composition project initialized. Use template "last-monkey-king" or the character-short pipeline for MP4 output; add FAL_KEY for Last Banana-quality motion clips.',
     outputPath: null,
   };
 }

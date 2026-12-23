@@ -83,7 +83,7 @@ function countQaPages() {
 
 // --- Checks ---
 const pageFocusRoutes = countPageFocusRoutes();
-const EXPECTED_MODULES = 31;
+const EXPECTED_MODULES = 32; // +1: Brand Brain & Automations (/brand-brain)
 
 if (pageFocusRoutes !== EXPECTED_MODULES) fail(`pageFocus.ts routes: expected ${EXPECTED_MODULES}, got ${pageFocusRoutes}`);
 
@@ -298,8 +298,8 @@ if (!exists(promptVaultGallery)) {
   if (!gallerySrc.includes('Tips for Better Results')) {
     fail('promptVaultVideoGallery.js must include Tips for Better Results gallery guide');
   }
-  if (!gallerySrc.includes('How OpenMontage Works')) {
-    fail('promptVaultVideoGallery.js must include How OpenMontage Works architecture guides');
+  if (!gallerySrc.includes('How Imperial Video Studio Works')) {
+    fail('promptVaultVideoGallery.js must include How Imperial Video Studio Works architecture guides');
   }
   if (!gallerySrc.includes('Three-Layer Knowledge Architecture')) {
     fail('promptVaultVideoGallery.js must document three-layer knowledge architecture');
@@ -488,7 +488,7 @@ else if (!read(globalsCss).includes('grid-template-columns: repeat(3, 1fr)')) {
   fail('globals.css must use 3-column daily social trends grid');
 }
 
-const EXPECTED_HANDLERS = 521; // +2: sync-oauth-accounts-campaign, get-oauth-accounts-inventory; +1: get-oauth-key-scope
+const EXPECTED_HANDLERS = 547; // +9: Keyword & Daily Trending News -> Sheet feed channels // +20: Brand Brain & Automations channels // -3: removed the three retired external-runtime video handlers // +2: sync-oauth-accounts-campaign, get-oauth-accounts-inventory; +1: get-oauth-key-scope
 
 // --- Report (async handler count) ---
 (async () => {

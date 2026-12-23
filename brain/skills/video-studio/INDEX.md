@@ -7,7 +7,7 @@
 
 Treat every video request as a **pipeline selection problem**:
 
-1. **Pick pipeline** — `get-imperial-video-studio-config` or OpenMontage `pipeline_defs/`
+1. **Pick pipeline** — `get-imperial-video-studio-config`
 2. **Read manifest** — `pipeline_defs/<pipeline>.yaml` (stages, tools, gates)
 3. **Read stage skill** — `pipelines/<id>/<stage>.md` (this tree) or OM `skills/pipelines/<pipeline>/<stage>-director.md`
 4. **Use tools** — registry preflight, then only manifest-allowed tools for that stage
@@ -42,7 +42,7 @@ Reuses `grok-imagine`, SEO intel, campaign mastery, design compositor, prompt va
 
 ## Prompt Vault video seeds
 
-36 OpenMontage Prompt Gallery templates (`pv_skill_video_*`, `feature: video-studio`) — seeded from `packages/core/src/promptVaultVideoGallery.js`:
+36 Imperial Video Studio Prompt Gallery templates (`pv_skill_video_*`, `feature: video-studio`) — seeded from `packages/core/src/promptVaultVideoGallery.js`:
 
 | Tier | Seeds |
 |------|-------|
@@ -56,7 +56,7 @@ Reuses `grok-imagine`, SEO intel, campaign mastery, design compositor, prompt va
 | For Specific Audiences | teachers, dev advocates, indie hackers, content creators |
 | Tips | `pv_skill_video_tips_better_results` — charts, duration, audience, zero-key, anime |
 | How OM works | `pv_skill_video_arch_*` — agent-first flow, repo map, three-layer knowledge |
-| Supported providers | `pv_skill_video_providers_*` — full README tables + setup order (`vendor/OpenMontage/docs/PROVIDERS.md`) |
+| Supported providers | `pv_skill_video_providers_*` — full README tables + setup order |
 | Style system | `pv_skill_video_style_playbooks` — clean-professional, flat-motion, ghibli |
 | Platform profiles | `pv_skill_video_platform_output_profiles` — 8 render targets (9:16, 16:9, 1:1, 21:9) |
 | Production governance | `pv_skill_video_production_governance` — gates, audit trail, budget controls |

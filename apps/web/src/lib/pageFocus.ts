@@ -438,6 +438,20 @@ export const PAGE_FOCUS: Record<string, PageFocusConfig> = {
       { label: 'Automations', href: '/automations' },
     ],
   },
+  '/brand-brain': {
+    id: 'brand-brain',
+    title: 'Brand Brain & Automations',
+    outcome: 'Profile every connected site into a Brand Brain, listen for new content, and repurpose it into 7 platform-native drafts through toggleable automation recipes.',
+    subtitle: 'Manage Brand Brains, content listeners, automation recipes, and the signed publish bridge outbox.',
+    flow: ['Brand Brains', 'Listeners', 'Recipes', 'Bridge & Outbox'],
+    focusTabIds: [],
+    collapseGroups: [],
+    actions: [{ label: 'Sheet Automation', href: '/sheet-automation' }],
+    related: [
+      { label: 'AI Podcast Studio', href: '/podcast-studio' },
+      { label: 'Calendar', href: '/calendar' },
+    ],
+  },
   '/settings': {
     id: 'settings',
     title: 'Settings',

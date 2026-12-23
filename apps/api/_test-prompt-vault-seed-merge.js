@@ -78,7 +78,7 @@ assert(
 );
 assert(
   VIDEO_PROMPT_GALLERY_SEED.some((i) => i.id === 'pv_skill_video_arch_how_it_works'),
-  'How OpenMontage works flow seeded',
+  'How Imperial Video Studio works flow seeded',
 );
 assert(
   VIDEO_PROMPT_GALLERY_SEED.some((i) => i.galleryTier === 'Supported Providers'),
@@ -122,7 +122,7 @@ const storeRev = makeStore({
 });
 const upgraded = ensureSeeded(storeRev);
 const styleItem = upgraded.find((i) => i.id === 'pv_skill_video_style_playbooks');
-assert(styleItem?.seedRevision === 3, 'ensureSeeded upgrades gallery seed when seedRevision increases');
+assert(styleItem?.seedRevision === 4, 'ensureSeeded upgrades gallery seed when seedRevision increases');
 assert(
   styleItem?.body?.includes('Clean Professional — Corporate, educational, SaaS'),
   'upgraded style seed has readable playbook rows',

@@ -32,6 +32,16 @@ const PAGES = [
     ],
   },
   {
+    route: '/brand-brain',
+    name: 'Brand Brain & Automations',
+    features: [
+      { name: 'List Brand Brains', channel: 'brand-brain-list', validate: (d) => d?.success !== false && Array.isArray(d?.brains) },
+      { name: 'List content listeners', channel: 'brand-brain-list-listeners', validate: (d) => Array.isArray(d?.listeners) },
+      { name: 'List automation recipes', channel: 'brand-brain-list-recipes', validate: (d) => Array.isArray(d?.recipes) },
+      { name: 'Bridge status', channel: 'brand-brain-bridge-status', validate: (d) => d?.success !== false },
+    ],
+  },
+  {
     route: '/dashboard',
     name: 'Dashboard',
     features: [
