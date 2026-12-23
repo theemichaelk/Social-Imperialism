@@ -141,9 +141,11 @@ final class APIClient {
         req.setValue("application/json", forHTTPHeaderField: "Accept")
 
         if auth {
-            guard let token = AuthStore.shared.token else { throw APIError.unauthorized }
+            let token = await MainActor.run { AuthStore.shared.token }
+            guard let token else { throw APIError.unauthorized }
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            if let projectId = AuthStore.shared.projectId, !projectId.hasPrefix("camp_") {
+            let projectId = await MainActor.run { AuthStore.shared.projectId }
+            if let projectId, !projectId.hasPrefix("camp_") {
                 req.setValue(projectId, forHTTPHeaderField: "x-project-id")
             }
         }

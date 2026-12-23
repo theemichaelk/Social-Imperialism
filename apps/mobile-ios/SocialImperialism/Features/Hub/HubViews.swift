@@ -325,7 +325,11 @@ struct LibraryView: View {
         await load()
     }
 }
-struct KeywordsView: View { JSONListScreen(title: "Keywords", channel: "get-keywords") }
+struct KeywordsView: View {
+    var body: some View {
+        JSONListScreen(title: "Keywords", channel: "get-keywords")
+    }
+}
 struct AnalyticsView: View {
     var body: some View {
         JSONObjectScreen(title: "Analytics", loader: {
