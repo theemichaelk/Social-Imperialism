@@ -42,11 +42,20 @@ function validatePassword(password, { requireConfirm, confirm } = {}) {
 }
 
 function validateLoginBody(body) {
+  // Login only checks that credentials are present and well-formed. Password-strength rules
+  // (length, letter + number) apply when a password is SET (register / setup / reset), never when
+  // signing in: otherwise accounts whose password predates the current policy get a 400 and can
+  // never reach the credential check. Wrong credentials always answer 401 'Invalid email or password.'.
   const emailResult = validateEmail(body?.email);
   if (!emailResult.ok) return emailResult;
-  const passwordResult = validatePassword(body?.password);
-  if (!passwordResult.ok) return passwordResult;
-  return { ok: true, email: emailResult.email, password: String(body.password) };
+  const password = body?.password;
+  if (typeof password !== 'string' || password.length === 0) {
+    return { ok: false, error: 'Password is required.' };
+  }
+  if (password.length > 128) {
+    return { ok: false, error: 'Password must be 128 characters or fewer.' };
+  }
+  return { ok: true, email: emailResult.email, password };
 }
 
 function validateSetupPasswordBody(body) {

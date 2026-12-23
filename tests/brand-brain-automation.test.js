@@ -529,7 +529,7 @@ async function withServer(store, fn) {
   const app = express();
   app.use(routes.createSignedBridgeRouter({ getSignedStore: async () => store, getDeps: async () => ({}) }));
   app.use(express.json());
-  app.use('/api', routes.createBrandBrainRouter({ getStore: async () => store }));
+  app.use('/api', routes.createBrandBrainRouter({ getStore: async () => store, requireAuth: (req, res, next) => next() }));
   const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
   try { await fn(base); } finally { await new Promise((r) => server.close(r)); }

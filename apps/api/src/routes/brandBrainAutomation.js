@@ -1,7 +1,8 @@
 /**
  * Brand Brain & SaaS Automation REST routes + signed bridge / content webhook endpoints.
  *
- * Authenticated (mounted behind requireAuth):
+ * Authenticated (requireAuth is applied to EACH route below, never at the '/api' mount,
+ * because a mount-level guard on '/api' would also reject later public routes such as /api/auth/login):
  *   GET   /api/brand-brains                  (?brand_group=)
  *   POST  /api/brand-brains                  (create or auto-crawl from domain URL)
  *   PATCH /api/brand-brains/:site_id
@@ -96,6 +97,14 @@ async function defaultDeps(req, store) {
 
 function createBrandBrainRouter(options = {}) {
   const router = express.Router();
+  // Fail closed: default to the real session guard when the caller does not inject one.
+  const requireAuth = options.requireAuth || require('../middleware/auth').requireAuth;
+  if (typeof requireAuth !== 'function') {
+    throw new TypeError('createBrandBrainRouter: requireAuth must be a middleware function');
+  }
+  // IMPORTANT: do NOT use router.use(requireAuth) here. This router is mounted at '/api',
+  // so an unprefixed router-level guard runs for EVERY /api/* request and blocks public
+  // routes registered afterwards (e.g. POST /api/auth/login -> 401 {"error":"Unauthorized"}).
   const getStore = options.getStore || defaultProjectStore;
   const wrap = (fn) => async (req, res) => {
     try {
@@ -107,7 +116,7 @@ function createBrandBrainRouter(options = {}) {
     }
   };
 
-  router.get('/brand-brains', wrap(async (req, res, store) => {
+  router.get('/brand-brains', requireAuth, wrap(async (req, res, store) => {
     const brains = service.listBrandBrains(store, { brand_group: req.query.brand_group });
     if (!brains.length && !req.query.brand_group && !service.listBrandBrains(store).length) {
       service.seedBrandBrains(store);
@@ -117,51 +126,51 @@ function createBrandBrainRouter(options = {}) {
     res.json({ success: true, brains, total: brains.length });
   }));
 
-  router.post('/brand-brains', wrap(async (req, res, store) => {
+  router.post('/brand-brains', requireAuth, wrap(async (req, res, store) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const result = await service.createOrCrawlBrandBrain(store, body, {});
     await flushStore(store);
     res.status(result.created ? 201 : 200).json({ success: true, ...result });
   }));
 
-  router.patch('/brand-brains/:site_id', wrap(async (req, res, store) => {
+  router.patch('/brand-brains/:site_id', requireAuth, wrap(async (req, res, store) => {
     const brain = service.updateBrandBrain(store, req.params.site_id, req.body || {});
     await flushStore(store);
     res.json({ success: true, brain });
   }));
 
-  router.post('/brand-brains/:site_id/refresh', wrap(async (req, res, store) => {
+  router.post('/brand-brains/:site_id/refresh', requireAuth, wrap(async (req, res, store) => {
     const brain = await service.refreshBrandBrain(store, req.params.site_id, {});
     await flushStore(store);
     res.json({ success: true, brain });
   }));
 
-  router.get('/content-listeners', wrap(async (req, res, store) => {
+  router.get('/content-listeners', requireAuth, wrap(async (req, res, store) => {
     res.json({ success: true, ...service.getListenerOverview(store) });
   }));
 
-  router.post('/content-listeners/poll', wrap(async (req, res, store) => {
+  router.post('/content-listeners/poll', requireAuth, wrap(async (req, res, store) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const result = await service.pollContentListeners(store, { ...body, force: body.force !== false }, {});
     await flushStore(store);
     res.status(result.skipped ? 409 : 200).json(result);
   }));
 
-  router.get('/automations/recipes', wrap(async (req, res, store) => {
+  router.get('/automations/recipes', requireAuth, wrap(async (req, res, store) => {
     res.json({ success: true, recipes: service.listRecipes(store, { brand_group: req.query.brand_group }), definitions: service.RECIPE_DEFINITIONS });
   }));
 
-  router.patch('/automations/recipes/:id', wrap(async (req, res, store) => {
+  router.patch('/automations/recipes/:id', requireAuth, wrap(async (req, res, store) => {
     const recipe = service.updateRecipe(store, req.params.id, req.body || {});
     await flushStore(store);
     res.json({ success: true, recipe });
   }));
 
-  router.get('/bridge/outbox', wrap(async (req, res, store) => {
+  router.get('/bridge/outbox', requireAuth, wrap(async (req, res, store) => {
     res.json({ success: true, outbox: service.listOutbox(store, { status: req.query.status }).slice(0, 200), bridge: service.getBridgeStatus(store) });
   }));
 
-  router.post('/bridge/outbox/:id/approve', wrap(async (req, res, store) => {
+  router.post('/bridge/outbox/:id/approve', requireAuth, wrap(async (req, res, store) => {
     const out = await service.approveOutboxDraft(store, req.params.id, {}, { publish: req.body?.publish === true });
     await flushStore(store);
     res.json(out);

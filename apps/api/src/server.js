@@ -384,7 +384,9 @@ app.use('/api/public', require('./routes/studioGrowthFlowApi').publicFeedbackRou
 app.use('/', require('./routes/imperialPublic'));
 app.use('/api/podcasts', require('./routes/podcastPublic'));
 app.use('/api/media', require('./routes/media'));
-app.use('/api', requireAuth, require('./routes/brandBrainAutomation').createBrandBrainRouter());
+// Brand Brain REST routes enforce requireAuth on each route internally. Never put requireAuth on the
+// bare '/api' mount: it would gate every later /api/* route, including public /api/auth/login.
+app.use('/api', require('./routes/brandBrainAutomation').createBrandBrainRouter({ requireAuth }));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/billing', billingRoutes);
