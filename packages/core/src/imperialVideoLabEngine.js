@@ -699,6 +699,10 @@ async function renderStudioMp4({
   voiceId = 'v_imperial_pro',
   burnTitle = true,
   skipStockFetch = false,
+  queries = null,
+  formatPreset = null,
+  genrePreset = null,
+  beats = null,
 }) {
   const bin = resolveLabFfmpeg();
   if (!bin.ok) {
@@ -712,8 +716,8 @@ async function renderStudioMp4({
 
   const words = activeTranscriptWords(transcript);
   const spokenTranscript = words.length ? transcript : buildTranscriptFromScript(scriptText || title);
-  const cues = buildCaptionCues(spokenTranscript, 5);
-  const duration = editDurationSec(spokenTranscript, durationSec);
+  let cues = buildCaptionCues(spokenTranscript, 5);
+  let duration = editDurationSec(spokenTranscript, durationSec);
   const spokenText = activeTranscriptWords(spokenTranscript).map((w) => w.word).join(' ');
   const { size, marginV } = canvasSize(aspectRatio);
   const colors = captionColors(captionStyle);
@@ -729,26 +733,58 @@ async function renderStudioMp4({
   const srtPath = path.join(work, 'captions.srt');
   const backdropMp4 = path.join(work, 'backdrop.mp4');
   const tempMp4 = path.join(work, 'cut.mp4');
+
+  // Sovereign Neural Voice (Gemini 2.5 Flash TTS -> works identically on Linux EC2 & Windows!)
+  let audioKind = 'silent';
+  let voiceEngine = 'none';
+  let audioPath = null;
+  if (!skipStockFetch && spokenText.trim()) {
+    try {
+      const { synthesizeSovereignVoiceWav } = require('./presetVideoDirector');
+      const tts = await synthesizeSovereignVoiceWav({
+        text: spokenText,
+        outPath: rawWav,
+        voiceId: voiceId || genrePreset?.voiceId || 'v_imperial_pro',
+        styleHint: genrePreset?.label || '',
+      });
+      if (tts.ok && fs.existsSync(rawWav)) {
+        const spokenDur = mediaDurationSec(bin.path, rawWav);
+        if (spokenDur > 1.5) {
+          // Match video duration cleanly to actual spoken neural voice duration (scaled captions stay in exact sync!)
+          const oldDur = Math.max(1, duration);
+          duration = Number(Math.max(4, Math.min(180, spokenDur + 0.6)).toFixed(2));
+          const scale = duration / oldDur;
+          cues = cues.map((c) => ({ ...c, start: +(c.start * scale).toFixed(2), end: +(c.end * scale).toFixed(2) }));
+        }
+        if (fitSpeechToDuration(bin.path, rawWav, fittedWav, duration)) {
+          audioKind = 'speech';
+          voiceEngine = tts.provider || 'gemini-tts-sovereign';
+          audioPath = fittedWav;
+        }
+      }
+    } catch { /* fallback to system voice below */ }
+  }
+  if (!audioPath) {
+    const spoke = speakWithSystemVoice(spokenText, rawWav, voiceId);
+    if (spoke && fitSpeechToDuration(bin.path, rawWav, fittedWav, duration)) {
+      audioKind = 'speech';
+      voiceEngine = 'system-tts';
+      audioPath = fittedWav;
+    }
+  }
   writeSrtFile(srtPath, cues);
 
-  const spoke = speakWithSystemVoice(spokenText, rawWav, voiceId);
-  let audioKind = 'silent';
-  let audioPath = null;
-  if (spoke && fitSpeechToDuration(bin.path, rawWav, fittedWav, duration)) {
-    audioKind = 'speech';
-    audioPath = fittedWav;
-  }
-
-  // Fetch zero-repeat real HD moving video clips matched to topic/title (NEVER a flat blanket when keys exist!)
+  // Fetch zero-repeat real HD moving video clips matched to Director's visual queries (NEVER a flat blanket!)
   let hasRealBackdrop = false;
   let footageClipsCount = 0;
   let footageProviders = [];
   if (!skipStockFetch) {
     try {
       const { fetchRealVideoClips, buildMultiClipBackdrop } = require('./realFootageResolver');
-      const clipTarget = Math.min(6, Math.max(3, Math.ceil(duration / 5)));
+      const clipTarget = Math.min(6, Math.max(formatPreset?.splitScreen ? 4 : 3, Math.ceil(duration / 6)));
       const clips = await fetchRealVideoClips({
         topic: topic || title || scriptText,
+        queries: Array.isArray(queries) && queries.length ? queries : null,
         aspectRatio: aspectRatio || '9:16',
         count: clipTarget,
       });
@@ -761,6 +797,8 @@ async function renderStudioMp4({
           height: ch,
           durationSec: duration,
           grade: 'cinema',
+          colorGrade: genrePreset?.colorGrade || '',
+          splitScreen: !!formatPreset?.splitScreen,
           runFfmpeg,
         });
         if (composed.ok && fs.existsSync(backdropMp4)) {
@@ -774,6 +812,21 @@ async function renderStudioMp4({
     }
   }
 
+  let formatHudFilters = [];
+  if (formatPreset && fontFile) {
+    try {
+      const { buildFormatOverlayFilters } = require('./presetVideoDirector');
+      formatHudFilters = buildFormatOverlayFilters({
+        formatPreset,
+        beats: Array.isArray(beats) ? beats : [],
+        width: cw,
+        height: ch,
+        durationSec: duration,
+        fontFile,
+      });
+    } catch { /* ignore */ }
+  }
+
   const studioChrome = [
     ...(hasRealBackdrop
       ? [
@@ -785,6 +838,7 @@ async function renderStudioMp4({
     `drawbox=x=${cw - 14}:y=0:w=14:h=${ch}:color=0x38BDF8@0.55:t=fill`,
     `drawbox=x=48:y=${ch - 72}:w=${cw - 96}:h=8:color=0x1E293B@0.85:t=fill`,
     `drawbox=x=48:y=${ch - 72}:w='min(${cw - 96}\\,max(12\\,(t/${duration.toFixed(2)})*${cw - 96}))':h=8:color=0xF5C04A@1:t=fill`,
+    ...formatHudFilters,
   ].join(',');
 
   const wrappedTitle = burnTitle && fontFile ? wrapTextLines(String(title || 'Social Imperialism'), cw >= 1000 ? 48 : 30, 2) : [];
@@ -811,6 +865,10 @@ async function renderStudioMp4({
   if (audioPath) args.push('-i', audioPath);
   else args.push('-f', 'lavfi', '-i', `anullsrc=r=48000:cl=stereo:d=${duration.toFixed(3)}`);
   if (videoFilter) args.push('-vf', videoFilter);
+  if (audioPath) {
+    // C-10 Broadcast Vocal Chain: 80 Hz HPF + -14 LUFS / -1 dBTP Loudness Master
+    args.push('-af', 'highpass=f=80,loudnorm=I=-14:TP=-1:LRA=11');
+  }
   args.push(
     '-t', duration.toFixed(3),
     '-c:v', 'libx264',
@@ -822,7 +880,7 @@ async function renderStudioMp4({
     tempMp4,
   );
 
-  const result = await runFfmpeg(bin.path, args, work);
+  const result = await runFfmpeg(bin.path, args, work, 150000);
   const cleanup = () => {
     for (const file of [rawWav, fittedWav, srtPath, backdropMp4, tempMp4]) {
       try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch { /* ignore */ }
@@ -853,10 +911,14 @@ async function renderStudioMp4({
     durationSec: Number(duration.toFixed(2)),
     captionCues: cues.length,
     audio: audioKind,
+    voiceEngine,
+    lufsTarget: audioKind === 'speech' ? -14 : null,
     aspectRatio: aspectRatio || '9:16',
     footageSource: hasRealBackdrop ? 'real_stock_video' : 'studio_backdrop',
     footageClipsCount,
     footageProviders,
+    formatApplied: formatPreset?.label || null,
+    genreApplied: genrePreset?.label || null,
   };
 }
 

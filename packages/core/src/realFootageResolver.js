@@ -406,6 +406,8 @@ async function buildMultiClipBackdrop({
   height = 1280,
   durationSec = 15,
   grade = 'cinema',
+  colorGrade = '',
+  splitScreen = false,
   runFfmpeg,
 }) {
   const validClips = (Array.isArray(clips) ? clips : []).filter((c) => c?.path && fs.existsSync(c.path));
@@ -414,9 +416,9 @@ async function buildMultiClipBackdrop({
   }
 
   const totalDur = Math.max(3, Number(durationSec) || 15);
-  const segDur = Math.max(2.0, totalDur / validClips.length);
-  const gradeFilter =
-    grade === 'dark_glass'
+  const gradeFilter = colorGrade && String(colorGrade).trim()
+    ? String(colorGrade).trim()
+    : grade === 'dark_glass'
       ? 'eq=brightness=-0.24:contrast=1.12:saturation=1.08'
       : grade === 'audiogram'
         ? 'eq=brightness=-0.22:contrast=1.10:saturation=1.12'
@@ -424,15 +426,49 @@ async function buildMultiClipBackdrop({
 
   const args = ['-y'];
   const filterParts = [];
-  validClips.forEach((clip, idx) => {
-    args.push('-stream_loop', '-1', '-i', clip.path);
-    filterParts.push(
-      `[${idx}:v]trim=0:${segDur.toFixed(3)},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=30,format=yuv420p,${gradeFilter}[v${idx}]`
-    );
-  });
 
-  const concatInputs = validClips.map((_, idx) => `[v${idx}]`).join('');
-  filterParts.push(`${concatInputs}concat=n=${validClips.length}:v=1:a=0[vout]`);
+  if (splitScreen && validClips.length >= 2) {
+    // True 50/50 vertical split-screen: top half cycles first half of clips, bottom half cycles second half
+    const halfH = Math.floor(height / 2);
+    const botH = height - halfH;
+    const topClips = validClips.filter((_, i) => i % 2 === 0);
+    const botClips = validClips.filter((_, i) => i % 2 === 1);
+    const topSeg = Math.max(2.0, totalDur / topClips.length);
+    const botSeg = Math.max(2.0, totalDur / botClips.length);
+
+    let idx = 0;
+    const topTags = [];
+    for (const c of topClips) {
+      args.push('-stream_loop', '-1', '-i', c.path);
+      filterParts.push(
+        `[${idx}:v]trim=0:${topSeg.toFixed(3)},setpts=PTS-STARTPTS,scale=${width}:${halfH}:force_original_aspect_ratio=increase,crop=${width}:${halfH},setsar=1,fps=30,format=yuv420p,${gradeFilter}[t${idx}]`
+      );
+      topTags.push(`[t${idx}]`);
+      idx += 1;
+    }
+    const botTags = [];
+    for (const c of botClips) {
+      args.push('-stream_loop', '-1', '-i', c.path);
+      filterParts.push(
+        `[${idx}:v]trim=0:${botSeg.toFixed(3)},setpts=PTS-STARTPTS,scale=${width}:${botH}:force_original_aspect_ratio=increase,crop=${width}:${botH},setsar=1,fps=30,format=yuv420p,${gradeFilter}[b${idx}]`
+      );
+      botTags.push(`[b${idx}]`);
+      idx += 1;
+    }
+    filterParts.push(`${topTags.join('')}concat=n=${topTags.length}:v=1:a=0[vtop]`);
+    filterParts.push(`${botTags.join('')}concat=n=${botTags.length}:v=1:a=0[vbot]`);
+    filterParts.push(`[vtop][vbot]vstack=inputs=2[vout]`);
+  } else {
+    const segDur = Math.max(2.0, totalDur / validClips.length);
+    validClips.forEach((clip, idx) => {
+      args.push('-stream_loop', '-1', '-i', clip.path);
+      filterParts.push(
+        `[${idx}:v]trim=0:${segDur.toFixed(3)},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=30,format=yuv420p,${gradeFilter}[v${idx}]`
+      );
+    });
+    const concatInputs = validClips.map((_, idx) => `[v${idx}]`).join('');
+    filterParts.push(`${concatInputs}concat=n=${validClips.length}:v=1:a=0[vout]`);
+  }
 
   args.push(
     '-filter_complex', filterParts.join(';'),

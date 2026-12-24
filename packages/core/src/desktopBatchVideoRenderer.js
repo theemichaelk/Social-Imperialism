@@ -281,21 +281,55 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     const surfaceHex = String(storyboard.palette?.surface || '#111827').replace('#', '0x');
     const primaryHex = String(storyboard.palette?.primary || '#38bdf8').replace('#', '0x');
     const accentHex = String(storyboard.palette?.accent || '#f59e0b').replace('#', '0x');
-    const { escapeDrawtext, escapeFontPath, resolveFontFile, wrapTextLines, runFfmpeg } = require('./imperialVideoLabEngine');
+    const { escapeDrawtext, escapeFontPath, resolveFontFile, wrapTextLines, runFfmpeg, mediaDurationSec } = require('./imperialVideoLabEngine');
     const fontFile = resolveFontFile();
-    const scenes = Array.isArray(storyboard.scenes) && storyboard.scenes.length
-      ? storyboard.scenes
-      : [{ kicker: '01 · MOTION', headline: storyboard.title || 'Motion Explainer', narration: storyboard.style?.name || 'Code-Motion', startSec: 0, endSec: storyboard.durationSec }];
-    const dur = Math.max(4, Number(storyboard.durationSec) || 12);
+    const scenes = Array.isArray(payload.customScenes) && payload.customScenes.length
+      ? payload.customScenes
+      : Array.isArray(storyboard.scenes) && storyboard.scenes.length
+        ? storyboard.scenes
+        : [{ kicker: '01 · MOTION', headline: storyboard.title || 'Motion Explainer', narration: storyboard.style?.name || 'Code-Motion', startSec: 0, endSec: storyboard.durationSec }];
+    let dur = Math.max(4, Number(storyboard.durationSec) || 12);
 
-    // Fetch real topic-matched moving HD B-roll backdrop so Motion Explainer is never a flat color blanket!
+    // Optional Sovereign Neural Voice (Gemini TTS) mixed cleanly over 48 kHz procedural Foley + BGM
+    const voiceWav = path.join(workDir, 'explainer-voice.wav');
+    let hasVoice = false;
+    let voiceEngine = 'foley-only';
+    const fullNarration = scenes.map((s) => String(s.narration || s.headline || '').trim()).filter(Boolean).join(' ');
+    if (!payload.skipStockFetch && payload.enableVoice !== false && fullNarration.length > 10) {
+      try {
+        const { synthesizeSovereignVoiceWav } = require('./presetVideoDirector');
+        const tts = await synthesizeSovereignVoiceWav({
+          text: fullNarration,
+          outPath: voiceWav,
+          voiceId: 'v_creator_bright',
+          styleHint: 'energetic clear motion explainer narrator',
+        });
+        if (tts.ok && fs.existsSync(voiceWav)) {
+          hasVoice = true;
+          voiceEngine = tts.provider || 'gemini-tts-sovereign';
+          const vDur = mediaDurationSec(ffmpeg, voiceWav);
+          if (vDur > dur && vDur <= 60) {
+            dur = Math.ceil(vDur + 0.6);
+            const step = dur / scenes.length;
+            scenes.forEach((sc, idx) => {
+              sc.startSec = Number((idx * step).toFixed(2));
+              sc.endSec = Number(((idx + 1) * step).toFixed(2));
+            });
+          }
+        }
+      } catch { /* keep procedural foley */ }
+    }
+
+    // Fetch real topic-matched moving HD B-roll backdrop using per-scene Gemini visual queries!
     const backdropMp4 = path.join(workDir, 'explainer-backdrop.mp4');
     let hasRealBackdrop = false;
     if (!payload.skipStockFetch) {
       try {
         const { fetchRealVideoClips, buildMultiClipBackdrop } = require('./realFootageResolver');
+        const sceneQueries = scenes.map((s) => s.visualQuery).filter(Boolean);
         const clips = await fetchRealVideoClips({
           topic: payload.topic || storyboard.title || 'futuristic motion graphics tech',
+          queries: sceneQueries.length ? sceneQueries : null,
           aspectRatio: storyboard.aspectRatio || '9:16',
           count: Math.min(4, Math.max(2, scenes.length)),
         });
@@ -364,24 +398,44 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     const bgArgs = hasRealBackdrop
       ? ['-i', backdropMp4]
       : ['-f', 'lavfi', '-i', `color=c=${bgHex}:s=${width}x${height}:r=${fps}:d=${dur}`];
-    const ffArgs = [
-      '-y',
-      ...bgArgs,
-      '-i', wavPath,
-      '-vf', filters.join(','),
-      '-c:v', 'libx264',
-      '-preset', 'veryfast',
-      '-pix_fmt', 'yuv420p',
-      '-af', 'loudnorm=I=-14:TP=-1:LRA=11',
-      '-c:a', 'aac',
-      '-b:a', '192k',
-      '-movflags', '+faststart',
-      '-shortest',
-      mp4Path,
-    ];
-    const ff = spawnSync(ffmpeg, ffArgs, { encoding: 'utf8', windowsHide: true, timeout: 120000 });
+    const ffArgs = hasVoice
+      ? [
+          '-y',
+          ...bgArgs,
+          '-stream_loop', '-1', '-i', wavPath,
+          '-i', voiceWav,
+          '-filter_complex', `[0:v]${filters.join(',')}[vout];[1:a]volume=0.22[bed];[2:a]highpass=f=80,volume=1.0[vo];[bed][vo]amix=inputs=2:duration=longest:dropout_transition=0,loudnorm=I=-14:TP=-1:LRA=11[aout]`,
+          '-map', '[vout]',
+          '-map', '[aout]',
+          '-t', dur.toFixed(3),
+          '-c:v', 'libx264',
+          '-preset', 'veryfast',
+          '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac',
+          '-b:a', '192k',
+          '-movflags', '+faststart',
+          mp4Path,
+        ]
+      : [
+          '-y',
+          ...bgArgs,
+          '-i', wavPath,
+          '-vf', filters.join(','),
+          '-c:v', 'libx264',
+          '-preset', 'veryfast',
+          '-pix_fmt', 'yuv420p',
+          '-af', 'loudnorm=I=-14:TP=-1:LRA=11',
+          '-c:a', 'aac',
+          '-b:a', '192k',
+          '-movflags', '+faststart',
+          '-shortest',
+          mp4Path,
+        ];
+    const ff = spawnSync(ffmpeg, ffArgs, { encoding: 'utf8', windowsHide: true, timeout: 150000 });
     if (ff.status === 0 && fs.existsSync(mp4Path)) {
-      captureMode = 'ffmpeg_kinetic_scene_mastered_mp4';
+      captureMode = hasVoice ? 'ffmpeg_kinetic_scene_voice_foley_mp4' : 'ffmpeg_kinetic_scene_mastered_mp4';
+      storyboard.durationSec = dur;
+      storyboard.voiceEngine = voiceEngine;
       spawnSync(ffmpeg, ['-y', '-ss', '1.0', '-i', mp4Path, '-frames:v', '1', posterPath], { windowsHide: true, timeout: 15000 });
     } else {
       ffmpegErrorNote = String(ff.stderr || ff.error?.message || 'FFmpeg explainer render failed.').slice(-400);

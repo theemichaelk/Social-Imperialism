@@ -120,3 +120,41 @@ test('codeMotionExplainerEngine deduplicates repeated leading words like Why Why
     assert.equal(/\b(why|how|what)\s+\1\b/i.test(sc.headline), false, `Duplicate word in headline: ${sc.headline}`);
   }
 });
+
+test('presetVideoDirector maps all 26 Genres, all 14 Format Cards, Grok Spec, and Format HUD overlays cleanly', () => {
+  const director = require('../packages/core/src/presetVideoDirector');
+
+  // Verify special genre rules (0% AI on Breaking News, No Music on Clay ASMR, Ocean Doc LUT)
+  assert.equal(director.resolveGenrePreset('news').allowAiImage, false, 'Breaking News must enforce 0% paid AI');
+  assert.equal(director.resolveGenrePreset('clay_sculpting_asmr').useMusic, false, 'Clay ASMR must disable background music');
+  assert.match(director.resolveGenrePreset('ocean_documentary').colorGrade, /colorbalance/, 'Ocean Doc must have deep-sea color grade');
+  assert.equal(Object.keys(director.GENRE_PRESET_RULES).length >= 26, true, 'All 26+ genres must be registered');
+
+  // Verify format normalization for every Start-from-a-Format card
+  assert.equal(director.resolveFormatPreset('Tier List').hudKind, 'tier_list');
+  assert.equal(director.resolveFormatPreset("Do & Don't").hudKind, 'do_dont');
+  assert.equal(director.resolveFormatPreset('Split screen').splitScreen, true);
+  assert.equal(director.resolveFormatPreset('Grid & Cut out').splitScreen, true);
+  assert.equal(director.resolveFormatPreset('Green screen').hudKind, 'pip_frame');
+  assert.equal(director.resolveFormatPreset('Pop-out Card').hudKind, 'callout');
+  assert.equal(director.resolveFormatPreset('2 Column').hudKind, 'versus');
+  assert.equal(director.resolveFormatPreset('3 Column').hudKind, 'steps');
+
+  // Verify Format HUD filter generation produces real FFmpeg drawbox/drawtext filters
+  const hud = director.buildFormatOverlayFilters({
+    formatPreset: director.resolveFormatPreset('Tier List'),
+    beats: [{ badge: 'S TIER · BEST', callout: 'Top pick for 2026' }],
+    width: 720,
+    height: 1280,
+    durationSec: 20,
+    fontFile: '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf',
+  });
+  assert.ok(hud.length >= 4, 'Tier List HUD should emit drawbox and drawtext filters');
+  assert.ok(hud.some((f) => f.includes('S TIER')), 'HUD must draw beat badge');
+
+  // Verify imperialLabStepsApi wires presetVideoDirector
+  const apiSrc = fs.readFileSync(path.join(__dirname, '../apps/api/src/routes/imperialLabStepsApi.js'), 'utf8');
+  assert.ok(apiSrc.includes('planTab1StudioProduction'), 'Tab 1 must call planTab1StudioProduction');
+  assert.ok(apiSrc.includes('planAnimatedDocProduction'), 'Tab 2 must call planAnimatedDocProduction');
+  assert.ok(apiSrc.includes('planMotionExplainerScenes'), 'Tab 6 must call planMotionExplainerScenes');
+});

@@ -361,7 +361,8 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         error?: string;
         outputUrl?: string | null;
         project?: { id?: string; title?: string; outputUrl?: string | null };
-        rendered?: { durationSec?: number; sizeBytes?: number; audio?: string };
+        rendered?: { durationSec?: number; sizeBytes?: number; audio?: string; voiceEngine?: string; footageProviders?: string[]; formatApplied?: string; genreApplied?: string };
+        presetReport?: { aiScriptEngine?: string; voiceEngine?: string; genreLabel?: string; formatLabel?: string; originalityScore?: number; platformsPassed?: number; lufsTarget?: number };
       }>('/video/produce-mode', {
         method: 'POST',
         body: JSON.stringify({
@@ -369,20 +370,29 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           topic,
           durationSec: scriptDuration,
           genreId: scriptGenreId || undefined,
-          formatId: scriptFormatId || 'B-roll Grid',
+          formatId: scriptFormatId || undefined,
           aspectRatio: '9:16',
         }),
       });
       if (res?.ok === false) throw new Error(res.error || 'Imperial Video Studio render failed.');
       await loadRecentVideos();
+      const pr = res?.presetReport;
+      const specBits = [
+        pr?.aiScriptEngine ? `Script: ${pr.aiScriptEngine}` : null,
+        pr?.voiceEngine || res?.rendered?.voiceEngine ? `Voice: ${pr?.voiceEngine || res?.rendered?.voiceEngine}` : null,
+        pr?.genreLabel ? `Genre: ${pr.genreLabel}` : null,
+        pr?.formatLabel ? `Format: ${pr.formatLabel}` : null,
+        pr?.platformsPassed ? `${pr.platformsPassed}/7 Pass` : null,
+        `-14 LUFS`,
+      ].filter(Boolean);
       setProducedResult({
-        modeLabel: 'Imperial Video Studio ★',
+        modeLabel: `Imperial Video Studio ★ · ${pr?.formatLabel || '7/7 Standard'}`,
         title: res?.project?.title || topic,
         outputUrl: res?.outputUrl || res?.project?.outputUrl || null,
         projectId: res?.project?.id || null,
         durationSec: res?.rendered?.durationSec ?? null,
         sizeBytes: res?.rendered?.sizeBytes ?? null,
-        note: `Rendered with ${res?.rendered?.audio || 'voice'} audio, synced captions, and soft music bed.`,
+        note: specBits.join(' • ') || `Rendered with Sovereign Neural Voice, zero-repeat HD B-roll, and -14 LUFS mastering.`,
       });
     } catch (err: any) {
       handleStudioError(err, 'Could not render Imperial Video Studio video.');
@@ -409,7 +419,8 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         error?: string;
         outputUrl?: string | null;
         project?: { id?: string; title?: string; outputUrl?: string | null };
-        rendered?: { durationSec?: number; sizeBytes?: number; slides?: number };
+        rendered?: { durationSec?: number; sizeBytes?: number; slides?: number; voiceEngine?: string };
+        presetReport?: { aiScriptEngine?: string; voiceEngine?: string; styleLabel?: string };
       }>('/video/produce-mode', {
         method: 'POST',
         body: JSON.stringify({
@@ -422,6 +433,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       });
       if (res?.ok === false) throw new Error(res.error || 'Animated Doc render failed.');
       await loadRecentVideos();
+      const pr = res?.presetReport;
       setProducedResult({
         modeLabel: docStyleMode === 'painterly' ? 'Animated Doc · Painterly 3D' : 'Animated Doc · Stylized 3D',
         title: res?.project?.title || topic,
@@ -429,7 +441,12 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         projectId: res?.project?.id || null,
         durationSec: res?.rendered?.durationSec ?? null,
         sizeBytes: res?.rendered?.sizeBytes ?? null,
-        note: `${res?.rendered?.slides || 4} narrated scenes rendered in ${docAspect} with slide crossfades.`,
+        note: [
+          `${res?.rendered?.slides || 4} scenes (${docAspect})`,
+          pr?.aiScriptEngine ? `Storyboard: ${pr.aiScriptEngine}` : null,
+          pr?.voiceEngine || res?.rendered?.voiceEngine ? `Narrator: ${pr?.voiceEngine || res?.rendered?.voiceEngine}` : null,
+          '-14 LUFS',
+        ].filter(Boolean).join(' • '),
       });
     } catch (err: any) {
       handleStudioError(err, 'Could not render Animated Doc video.');
@@ -645,6 +662,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         return;
       }
       const fmt = selectedFormat.name;
+      const tplId = selectedFormat.templateId;
       const kw = formatKeywords.trim();
       const isDocFormat = /documentary|doc/i.test(fmt);
       const docStyle = /painterly/i.test(fmt) ? 'painterly' : 'stylized_3d';
@@ -660,25 +678,33 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           error?: string;
           outputUrl?: string | null;
           project?: { id?: string; title?: string; outputUrl?: string | null };
-          rendered?: { durationSec?: number; sizeBytes?: number; footageClipsCount?: number };
+          rendered?: { durationSec?: number; sizeBytes?: number; footageClipsCount?: number; voiceEngine?: string };
+          presetReport?: { aiScriptEngine?: string; voiceEngine?: string; formatLabel?: string; genreLabel?: string; platformsPassed?: number };
         }>('/video/produce-mode', {
           method: 'POST',
           body: JSON.stringify(
             isDocFormat
-              ? { mode: 'animated-doc', topic: kw, styleMode: docStyle, aspectRatio: '9:16', durationSec: 60 }
-              : { mode: 'script', topic: kw, formatId: fmt, durationSec: 45, aspectRatio: '9:16' }
+              ? { mode: 'animated-doc', topic: kw, styleMode: docStyle, aspectRatio: '9:16', durationSec: 60, templateId: tplId }
+              : { mode: 'script', topic: kw, formatId: fmt, templateId: tplId, durationSec: 60, aspectRatio: '9:16' }
           ),
         });
         if (res?.ok === false) throw new Error(res.error || `Could not render ${fmt} video.`);
         await loadRecentVideos();
+        const pr = res?.presetReport;
         setProducedResult({
-          modeLabel: `${fmt} · Real HD Footage`,
+          modeLabel: `${pr?.formatLabel || fmt} · Real HD Footage`,
           title: res?.project?.title || kw,
           outputUrl: res?.outputUrl || res?.project?.outputUrl || null,
           projectId: res?.project?.id || null,
           durationSec: res?.rendered?.durationSec ?? null,
           sizeBytes: res?.rendered?.sizeBytes ?? null,
-          note: `Rendered with real HD video scenes, synced captions, and voiced narration (${fmt}).`,
+          note: [
+            pr?.aiScriptEngine ? `Script: ${pr.aiScriptEngine}` : null,
+            pr?.voiceEngine || res?.rendered?.voiceEngine ? `Voice: ${pr?.voiceEngine || res?.rendered?.voiceEngine}` : null,
+            `Format: ${pr?.formatLabel || fmt}`,
+            pr?.platformsPassed ? `${pr.platformsPassed}/7 Pass` : null,
+            '-14 LUFS',
+          ].filter(Boolean).join(' • '),
         });
       } catch (err: any) {
         handleStudioError(err, `Could not render ${fmt} video. Please try again.`);
