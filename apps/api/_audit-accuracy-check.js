@@ -488,7 +488,7 @@ else if (!read(globalsCss).includes('grid-template-columns: repeat(3, 1fr)')) {
   fail('globals.css must use 3-column daily social trends grid');
 }
 
-const EXPECTED_HANDLERS = 557; // +3: cos-oauth-preflight, cos-oauth-discover, cos-oauth-smoke-test // +9: Keyword & Daily Trending News -> Sheet feed channels // +20: Brand Brain & Automations channels // -3: removed the three retired external-runtime video handlers // +2: sync-oauth-accounts-campaign, get-oauth-accounts-inventory; +1: get-oauth-key-scope
+const EXPECTED_HANDLERS = 577; // +3: cos-oauth-preflight, cos-oauth-discover, cos-oauth-smoke-test // +9: Keyword & Daily Trending News -> Sheet feed channels // +20: Brand Brain & Automations channels // -3: removed the three retired external-runtime video handlers // +2: sync-oauth-accounts-campaign, get-oauth-accounts-inventory; +1: get-oauth-key-scope
 
 // --- Report (async handler count) ---
 (async () => {
@@ -501,6 +501,16 @@ const EXPECTED_HANDLERS = 557; // +3: cos-oauth-preflight, cos-oauth-discover, c
     if (handlerCount !== EXPECTED_HANDLERS) {
       fail(`IPC handlers: expected ${EXPECTED_HANDLERS}, got ${handlerCount}`);
     }
+    // Engagement Commando (COD-75)
+    for (const ch of ['commando-run-sweep', 'commando-get-analytics', 'commando-get-module-context', 'commando-onboarding-start']) {
+      if (!handlers[ch]) fail('handler registry missing ' + ch);
+    }
+    if (Object.keys(handlers).filter((k) => k.startsWith('commando-')).length !== 20) fail('expected 20 commando-* IPC handlers');
+    for (const d of ['brain/COMMANDO_ENGAGEMENT_ENGINE.md', 'brain/features/COMMANDO_ENGAGEMENT_ENGINE.md']) {
+      if (!exists(path.join(ROOT, d))) fail('Missing ' + d);
+      else if (!read(path.join(ROOT, d)).includes('AUDIT_ACCURACY_RULE.md')) fail(d + ' missing audit accuracy rule reference');
+    }
+    if (!read(path.join(ROOT, 'apps/api/src/server.js')).includes("'/api/commando'")) fail('server.js must mount /api/commando');
     if (!handlers['get-imperial-pipeline-config']) fail('handler registry missing get-imperial-pipeline-config');
     if (!handlers['run-imperial-pipeline']) fail('handler registry missing run-imperial-pipeline');
     if (!handlers['get-imperial-pipeline-result']) fail('handler registry missing get-imperial-pipeline-result');

@@ -43,6 +43,16 @@ const PLAYBOOK_SPECS = Object.freeze([
   },
 ]);
 
+/**
+ * Default Commando Auto-Rules triggers. Kept outside PLAYBOOK_SPECS so the published
+ * playbook catalogue is unchanged; Auto-Rules can enable them per campaign.
+ */
+const COMMANDO_PLAYBOOK_SPECS = Object.freeze([
+  { id: 'commando_publish_watch', name: 'Post Published -> Start 2h First-Comment Watch', events: ['post.published'] },
+  { id: 'commando_warm_lead_notify', name: 'Commando Warm Lead -> Tag CRM & Notify', events: ['commando.warm_lead_detected'] },
+  { id: 'commando_rate_limit_backoff', name: 'Commando Rate Limited -> Backoff & Pause Platform', events: ['commando.rate_limited'] },
+]);
+
 class WorkflowTriggerEngine {
   constructor(options = {}) {
     this.bus = options.bus || defaultQuantumBus;
@@ -56,6 +66,10 @@ class WorkflowTriggerEngine {
 
   listPlaybooks() {
     return PLAYBOOK_SPECS.map((p) => ({ ...p }));
+  }
+
+  listCommandoPlaybooks() {
+    return COMMANDO_PLAYBOOK_SPECS.map((p) => ({ ...p }));
   }
 
   attach() {
@@ -270,6 +284,7 @@ const defaultWorkflowTriggers = new WorkflowTriggerEngine();
 
 module.exports = {
   PLAYBOOK_SPECS,
+  COMMANDO_PLAYBOOK_SPECS,
   WorkflowTriggerEngine,
   defaultWorkflowTriggers,
 };

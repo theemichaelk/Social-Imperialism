@@ -1,0 +1,10 @@
+#!/bin/sh
+# THEE_MICHAEL auto-sync (pre-commit): regenerate the capability manifest + doc blocks
+# from the staged snapshot and stage the refreshed outputs.
+if command -v node >/dev/null 2>&1; then
+  node scripts/sync-thee-michael.js --staged || {
+    echo "pre-commit: THEE_MICHAEL sync failed" >&2
+    exit 1
+  }
+fi
+exit 0

@@ -536,6 +536,10 @@ Return JSON array: [{ "platform": "...", "headline": "...", "audience": "...", "
   ipcMain.handle('get-all-post-history', () => JSON.parse(store.getItem('postHistory') || '[]'));
 
   ipcMain.handle('engage-post', async (event, payload) => {
+    const commandoHold = reserveCommandoInboxBudget(store, payload || {});
+    if (commandoHold && !commandoHold.allowed) {
+      return { success: false, deferred: true, retryAfterMs: commandoHold.retryAfterMs, error: 'Shared platform rate budget exhausted; reply deferred.' };
+    }
     const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
     const activeId = store.getItem('activeCampaignId') || 'default';
     const linkedAccounts = JSON.parse(store.getItem(`linkedAccounts_${activeId}`) || '[]');
@@ -690,6 +694,10 @@ Return JSON array: [{ "platform": "...", "headline": "...", "audience": "...", "
   ipcMain.handle('publish-ai-reply', async (event, id) => {
     const replies = aiReplyStore.loadAllReplies(store);
     const reply = replies.find((r) => r.id === id);
+    const commandoHold = reply ? reserveCommandoInboxBudget(store, { platform: reply.platform, userTriggered: true }) : null;
+    if (commandoHold && !commandoHold.allowed) {
+      return { success: false, deferred: true, retryAfterMs: commandoHold.retryAfterMs, error: 'Shared platform rate budget exhausted; reply deferred.' };
+    }
     if (!reply) return { success: false, error: 'Reply not found' };
     const content = String(reply.replyContent || reply.content || '').trim();
     if (!content) return { success: false, error: 'Reply is empty — edit the draft before publishing.' };
@@ -1349,3 +1357,22 @@ Return JSON array: [{ "platform": "...", "headline": "...", "audience": "...", "
 }
 
 module.exports = { registerCoreHandlers };
+/** Hook 2: shared platform rate budget for inbox/AI replies. Returns null when allowed or scope unknown. */
+function reserveCommandoInboxBudget(store, payload = {}) {
+  try {
+    const budget = require('./commando/rateBudgetCoordinator');
+    const profiles = require('./commando/platformProfiles');
+    const platform = profiles.resolvePlatformId(payload.platform);
+    if (!platform) return null;
+    const organizationId = (store && store.organizationId) || (store && store.getItem && store.getItem('saasOrgId'));
+    const projectId = (store && store.projectId) || (store && store.getItem && store.getItem('saasProjectId'));
+    if (!organizationId || !projectId) return null;
+    const campaignId = (store.getItem && store.getItem('activeCampaignId')) || 'default';
+    const scope = { organizationId, projectId, campaignId };
+    const source = payload.userTriggered === true ? 'user' : 'inbox';
+    const r = budget.reserve(scope, platform, { source });
+    return { budget, scope, ...r };
+  } catch (_) {
+    return null;
+  }
+}

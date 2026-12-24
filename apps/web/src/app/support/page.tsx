@@ -8,6 +8,7 @@ import { NAV_SECTIONS } from '@/lib/nav';
 import { executeLiveSupportAction, resolveNavigationIntent } from '@/lib/liveSupportActions';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { OnboardingPipelinePanel } from '@/components/OnboardingPipelinePanel';
 
 const HELP_TOPICS = [
   { title: 'Connect platforms', desc: 'OAuth, API keys, expired tokens', href: '/integrations', iconId: 'integrations' },
@@ -85,6 +86,7 @@ export default function SupportPage() {
 
         <div className="support-chat-col">
           <LiveSupportPanel embedded initContext="support" />
+          <OnboardingPipelinePanel source="imperialism_brain" />
         </div>
       </div>
       <ChiefOfStaffMissionControl />

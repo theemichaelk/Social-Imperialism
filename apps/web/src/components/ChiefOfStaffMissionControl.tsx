@@ -17,6 +17,7 @@ import {
   type CosRoutine,
 } from '@/lib/chiefOfStaffApi';
 import { ChiefOfStaffCommandModal } from '@/components/ChiefOfStaffCommandModal';
+import { CommandoRadarCard } from '@/components/CommandoRadarCard';
 
 export function ChiefOfStaffMissionControl() {
   const pathname = usePathname() || '/support';
@@ -205,6 +206,7 @@ export function ChiefOfStaffMissionControl() {
         marginTop: 18,
       }}
     >
+      <CommandoRadarCard />
       <div
         className="card"
         style={{

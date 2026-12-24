@@ -421,6 +421,8 @@ app.use('/api/guide', requireAuth, require('./routes/guide'));
 app.use('/api/seo', requireAuth, require('./routes/seoIntel'));
 app.use('/api/self-heal', requireAuth, require('./routes/selfHeal'));
 app.use('/api/chief-of-staff', requireAuth, require('./routes/chiefOfStaff'));
+// Engagement Commando (23-platform first-comment radar, QuantumBus hooks, onboarding pipeline)
+app.use('/api/commando', requireAuth, require('./routes/commando'));
 app.use('/api/onboarding', requireAuth, require('./routes/onboardingIntel'));
 app.use('/api/suite', requireAuth, require('./routes/imperialSuite'));
 app.use('/api/brand-groups', requireAuth, require('./routes/brandGroups'));

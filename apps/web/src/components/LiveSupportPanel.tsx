@@ -909,3 +909,10 @@ export function LiveSupportPanel({
     </div>
   );
 }
+
+/** Engagement Commando quick actions surfaced by LIVE SUPPORT (diagnostics + watchlist setup + onboarding). */
+export const COMMANDO_LIVE_SUPPORT_HINTS = [
+  { id: 'commando_diagnose', label: 'Why did Commando not comment?', endpoint: 'GET /api/commando/diagnostics' },
+  { id: 'commando_watchlist', label: 'Watch my competitor every 30 minutes', endpoint: 'POST /api/commando/watchlists' },
+  { id: 'commando_onboard', label: 'Set up my business', endpoint: 'POST /api/commando/onboarding/start' },
+] as const;

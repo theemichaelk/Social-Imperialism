@@ -5,6 +5,7 @@
 
 import { buildProductKnowledgeAppend } from '@/lib/productKnowledge';
 import { OVERLORD_SYSTEM_APPEND } from '@/lib/theeMichaelOverlord';
+import { THEE_MICHAEL_CAPABILITY_APPEND } from '@/lib/theeMichaelCapabilityManifest';
 import { recordApprovalResolution } from '@/lib/theeMichaelNotificationLedger';
 import { isSeoIntelligencePrompt, THEE_MICHAEL_SEO_EXPERT_APPEND, SEO_QUICK_PROMPTS } from '@/lib/theeMichaelSeoExpert';
 import { SELF_HEAL_EXPERT_APPEND } from '@/lib/selfHealIntelligence';
@@ -443,7 +444,7 @@ export function buildSupportPrompt(
   const lostPage = context?.pathname === '/404' || context?.pathname?.includes('not-found')
     ? '\nUser is on a 404 / lost page — prioritize finding the right module and [[NAV:...]] routing.'
     : '';
-  return `${LIVE_SUPPORT_SYSTEM_PROMPT}${productBlock}${THEE_MICHAEL_SEO_EXPERT_APPEND}${SELF_HEAL_EXPERT_APPEND}${ONBOARDING_EXPERT_APPEND}${MASTERY_EXPERT_APPEND}${OVERLORD_SYSTEM_APPEND}${ctx}${lostPage}${seoBlock}${healBlock}${onboardBlock}${masteryBlock}
+  return `${LIVE_SUPPORT_SYSTEM_PROMPT}${productBlock}${THEE_MICHAEL_SEO_EXPERT_APPEND}${SELF_HEAL_EXPERT_APPEND}${ONBOARDING_EXPERT_APPEND}${MASTERY_EXPERT_APPEND}${OVERLORD_SYSTEM_APPEND}${THEE_MICHAEL_CAPABILITY_APPEND}${ctx}${lostPage}${seoBlock}${healBlock}${onboardBlock}${masteryBlock}
 
 Conversation:
 ${history}
@@ -455,3 +456,7 @@ Reply as the Imperialism Brain. Be concise. End with one clear next step or one 
 export function approvalAcknowledgement(ticket: ApprovalTicket): string {
   return `I prepared this for review and routed it to ${ticket.routedTo}. **Waiting on ${ticket.routedTo} approval.**\n\nTicket \`${ticket.id}\` · Module: ${ticket.module} · Risk: ${ticket.riskLevel}\n\nOnce approved, Social Imperialism can apply the update safely. You can keep working in draft or review mode meanwhile.`;
 }
+
+/** Engagement Commando guidance for LIVE SUPPORT answers. */
+export const COMMANDO_LIVE_SUPPORT_GUIDANCE =
+  'Engagement Commando watches keywords, brands and accounts across 23 platforms on a schedule (default every 30 minutes) and drafts first comments for approval. Diagnose issues with GET /api/commando/diagnostics (token health, browser fallback, automation freeze, rate-limit cooldowns, anti-spam blocks, next sweep). Business onboarding starts with POST /api/commando/onboarding/start; secrets are only entered in the secure key input, never in chat.';

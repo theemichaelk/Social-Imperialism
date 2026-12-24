@@ -337,10 +337,107 @@ const CLI_COMMANDS = [
     description: 'Run a safe token refresh wave for expiring accounts (respects automation freeze)',
     argsSchema: { campaignId: 'string (optional)' },
   },
+  {
+    name: 'commando_watchlist',
+    cli: 'si commando watchlist [list|create|update] [--id <watchlistId>]',
+    category: 'Engagement Commando',
+    description: 'Create, list or update campaign Commando watchlists (niches, keywords, brands, accounts, platforms, schedule)',
+    argsSchema: { op: 'list|create|update', id: 'string (optional)', name: 'string (optional)', keywords: 'string[] (optional)', platforms: 'string[] (optional)', schedule: 'string (optional, @every 30m or 5-field cron)', mode: 'draft_first|auto_approved', confirmCritical: 'boolean (required true for auto_approved)' },
+  },
+  {
+    name: 'commando_sweep',
+    cli: 'si commando sweep <watchlistId> [--dry-run]',
+    category: 'Engagement Commando',
+    description: 'Trigger an immediate first-comment discovery and draft/reply sweep (423 when automation is frozen)',
+    argsSchema: { watchlistId: 'string', dryRun: 'boolean (optional)', mode: 'draft_first|auto_approved', confirmCritical: 'boolean (required true for auto_approved)' },
+  },
+  {
+    name: 'commando_queue',
+    cli: 'si commando queue [--status pending|approved|rejected|all]',
+    category: 'Engagement Commando',
+    description: 'Inspect pending draft comments awaiting approval',
+    argsSchema: { status: 'pending|approved|rejected|all', limit: 'number (optional)' },
+  },
+  {
+    name: 'commando_approve',
+    cli: 'si commando approve <draftId> [--reject] [--batch <draftId...>]',
+    category: 'Engagement Commando',
+    description: 'Approve or reject queued drafts (batch approval requires confirmCritical)',
+    argsSchema: { draftId: 'string', draftIds: 'string[] (optional batch)', action: 'approve|reject', confirmCritical: 'boolean (required true for batch approve)' },
+  },
+  {
+    name: 'commando_ledger',
+    cli: 'si commando ledger [--platform <platform>]',
+    category: 'Engagement Commando',
+    description: 'Inspect deduplication and reply history with anti-spam stats',
+    argsSchema: { platform: 'string (optional)', limit: 'number (optional)', offset: 'number (optional)' },
+  },
+  {
+    name: 'commando_diagnose',
+    cli: 'si commando diagnose',
+    category: 'Engagement Commando',
+    description: 'Run 23-platform readiness, OAuth/browser transport and rate-limit diagnostics',
+    argsSchema: { campaignId: 'string (optional)' },
+  },
+  {
+    name: 'commando_analytics',
+    cli: 'si commando analytics [--range 7d|30d|90d]',
+    category: 'Engagement Commando',
+    description: 'Show campaign Commando metrics, Publish-to-Watch queue and shared rate-budget utilization',
+    argsSchema: { range: '7d|30d|90d', platform: 'string (optional)' },
+  },
+  {
+    name: 'commando_modules',
+    cli: 'si commando modules [moduleId]',
+    category: 'Engagement Commando',
+    description: 'List the 32-module Commando capability map or show one module live Commando context',
+    argsSchema: { moduleId: 'string (optional)' },
+  },
+  {
+    name: 'commando_onboard',
+    cli: 'si commando onboard <start|status|resume|launch> [--session <sessionId>]',
+    category: 'Engagement Commando',
+    description: 'Start, inspect, resume or launch an onboarding session. Never accepts secrets as arguments (use the secure-input dialog)',
+    argsSchema: { op: 'start|status|resume|launch', sessionId: 'string (optional)', mode: 'draft_first|auto_approved', confirmCritical: 'boolean (required true for auto_approved)' },
+  },
 ];
 
 async function executeCliCommand(name, args = {}, apiCall) {
   switch (name) {
+    case 'commando_watchlist': {
+      const op = String(args.op || 'list').toLowerCase();
+      if (op === 'create') return apiCall('/api/commando/watchlists', 'POST', args);
+      if (op === 'update') return apiCall('/api/commando/watchlists/' + encodeURIComponent(String(args.id || args.watchlistId || '')), 'PATCH', args);
+      return apiCall('/api/commando/watchlists' + (args.campaignId ? '?campaignId=' + encodeURIComponent(args.campaignId) : ''), 'GET');
+    }
+    case 'commando_sweep':
+      return apiCall('/api/commando/watchlists/' + encodeURIComponent(String(args.watchlistId || args.id || '')) + '/run', 'POST', { dryRun: args.dryRun === true, mode: typeof args.mode === 'string' ? args.mode : undefined, confirmCritical: args.confirmCritical === true ? true : undefined, candidates: args.candidates });
+    case 'commando_queue':
+      return apiCall('/api/commando/queue?status=' + encodeURIComponent(String(args.status || 'pending')), 'GET');
+    case 'commando_approve': {
+      const reject = String(args.action || '').toLowerCase() === 'reject' || args.reject === true;
+      const id = encodeURIComponent(String(args.draftId || args.id || (Array.isArray(args.draftIds) ? args.draftIds[0] : '') || ''));
+      return apiCall('/api/commando/queue/' + id + '/' + (reject ? 'reject' : 'approve'), 'POST', { draftIds: Array.isArray(args.draftIds) ? args.draftIds : undefined, confirmCritical: args.confirmCritical === true ? true : undefined });
+    }
+    case 'commando_ledger':
+      return apiCall('/api/commando/ledger' + (args.platform ? '?platform=' + encodeURIComponent(String(args.platform)) : ''), 'GET');
+    case 'commando_diagnose':
+      return apiCall('/api/commando/diagnostics', 'GET');
+    case 'commando_analytics':
+      return apiCall('/api/commando/analytics?range=' + encodeURIComponent(String(args.range || '30d')), 'GET');
+    case 'commando_modules':
+      if (args.moduleId) return apiCall('/api/commando/modules/' + encodeURIComponent(String(args.moduleId)), 'GET');
+      return apiCall('/api/commando/modules/campaign-switcher', 'GET');
+    case 'commando_onboard': {
+      const secretArg = Object.keys(args || {}).find((k) => /(secret|token|password|api_?key|client_?id|credential)/i.test(k));
+      if (secretArg) throw new Error('Secrets are not accepted as CLI arguments. Use the secure-input dialog.');
+      const op = String(args.op || 'status').toLowerCase();
+      const sid = encodeURIComponent(String(args.sessionId || ''));
+      if (op === 'start') return apiCall('/api/commando/onboarding/start', 'POST', { source: 'cli' });
+      if (op === 'resume') return apiCall('/api/commando/onboarding/' + sid + '/provision', 'POST', {});
+      if (op === 'launch') return apiCall('/api/commando/onboarding/' + sid + '/launch', 'POST', { mode: typeof args.mode === 'string' ? args.mode : undefined, confirmCritical: args.confirmCritical === true ? true : undefined });
+      return apiCall('/api/commando/onboarding/' + sid, 'GET');
+    }
     case 'extract_brand_dna':
       return apiCall('/api/studio/brand-dna/extract', 'POST', { url: args.url });
     case 'generate_30day_campaign':

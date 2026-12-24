@@ -180,3 +180,9 @@ Escalate operational failures, self-healing proposals, and production change req
 ## OAuth Intelligence preflight
 
 LIVE SUPPORT extends the OAuth health check with the 6-point OAuth Preflight & Blocker Matrix (key & vault integrity, redirect URI parity, token freshness, scope audit, sub-account links, policy/review blockers) and emits remediation Decision Cards. See brain/OAUTH_INTELLIGENCE.md.
+
+## Engagement Commando diagnostics and onboarding
+
+LIVE SUPPORT routes Commando questions ("Why didn't Commando comment on Reddit?", "How do I watch my competitor every 30 minutes?") to live 23-platform Commando diagnostics with 1-click actions, and routes onboarding intents ("Here's my business info, set everything up") to the autonomous onboarding pipeline. Secrets pasted into chat are rejected with a secure-input prompt and never stored; OTP, 2FA, captcha and consent steps are shown as human checkpoint handoff cards.
+
+See [COMMANDO_ENGAGEMENT_ENGINE.md](./COMMANDO_ENGAGEMENT_ENGINE.md) and the audit accuracy rule [features/AUDIT_ACCURACY_RULE.md](./features/AUDIT_ACCURACY_RULE.md).

@@ -32,7 +32,7 @@
     "dev:mobile-android": "cd apps/mobile-android && gradlew.bat :app:installDebug",
     "dev:mobile": "npm run start:lan --prefix apps/mobile",
     "deploy:mobile": "powershell -ExecutionPolicy Bypass -File apps/mobile/scripts/deploy-mobile.ps1",
-    "test": "node --test tests/core-engines.test.js && node apps/api/_audit-accuracy-check.js && npm run test:storage && node --test tests/auth-login-mount-order.test.js tests/brand-brain-automation.test.js tests/tumblr-twitter-profile.test.js",
+    "test": "node --test tests/core-engines.test.js && node apps/api/_audit-accuracy-check.js && npm run test:storage && node --test tests/auth-login-mount-order.test.js tests/brand-brain-automation.test.js tests/tumblr-twitter-profile.test.js && node --test tests/commando-engagement-engine.test.js tests/commando-onboarding-provisioning.test.js tests/commando-quantumbus-hooks.test.js tests/commando-routines-and-api.test.js tests/commando-security-isolation.test.js tests/commando-self-audit.test.js tests/commando-sidebar-modules.test.js tests/commando-qa-fixes.test.js tests/thee-michael-sync.test.js",
     "test:unit": "node --test tests/core-engines.test.js",
     "test:storage": "node --test tests/storage/",
     "test:e2e": "node tests/ui-smoke.spec.js",
@@ -72,7 +72,10 @@
     "floci:up": "powershell -ExecutionPolicy Bypass -File deploy/floci-up.ps1",
     "floci:bootstrap": "node deploy/floci-bootstrap.js",
     "floci:down": "docker compose -f deploy/docker-compose.floci.yml down",
-    "pinecone:sync-brain": "node deploy/sync-pinecone-brain.js"
+    "pinecone:sync-brain": "node deploy/sync-pinecone-brain.js",
+    "sync:thee-michael": "node scripts/sync-thee-michael.js",
+    "check:thee-michael": "node scripts/sync-thee-michael.js --check",
+    "hooks:install": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

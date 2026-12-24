@@ -264,7 +264,11 @@ class RoutinesEngine {
     if (!routine) throw createHttpError(404, 'ROUTINE_NOT_FOUND', `Routine '${safeId}' not found`);
 
     let result;
-    if (this.orchestrator) {
+    if (routine.commando === true && typeof routine.action === 'string' && routine.action.startsWith('commando.')) {
+      // Commando routine actions are freeze-guarded above (423) and always run draft-first.
+      result = await require('../commando/commandoRoutines').dispatchCommandoRoutineAction(valid, routine.action, {}, { store: runtimeOpts.store });
+      result = { ...result, status: 'completed' };
+    } else if (this.orchestrator) {
       result = await this.orchestrator.executeCommand(
         valid,
         {
@@ -344,6 +348,8 @@ const defaultRoutinesEngine = new RoutinesEngine();
 module.exports = {
   BUILTIN_ROUTINES,
   OAUTH_ROUTINE_TEMPLATES,
+  get COMMANDO_ROUTINE_TEMPLATES() { return require('../commando/commandoRoutines').COMMANDO_ROUTINE_TEMPLATES; },
+  seedCommandoRoutineTemplates(scope, runtime) { return require('../commando/commandoRoutines').seedCommandoRoutineTemplates(scope, runtime); },
   RoutinesEngine,
   defaultRoutinesEngine,
 };

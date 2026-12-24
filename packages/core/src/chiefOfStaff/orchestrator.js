@@ -46,6 +46,70 @@ function classifyOauthIntent(lower) {
   return null;
 }
 
+/** COD75_COMMANDO: natural-language Engagement Commando / onboarding directives. */
+function classifyCommandoIntent(lower) {
+  const l = String(lower || '');
+  const diag = require('../commando/commandoSupportDiagnostics');
+  const kind = diag.classifyCommandoSupportIntent(l);
+  if (!kind) return null;
+  if (/\b(delete|remove|purge|destroy)\b/.test(l)) return null;
+  if (kind === 'onboarding') return { action: 'commando_onboarding_start', moduleId: 'support' };
+  if (/\b(why|diagnos|status|health|didn'?t|did not|not comment|failed)\b/.test(l)) return { action: 'commando_diagnose', moduleId: 'support' };
+  if (/\b(analytics|attribution|metrics|performance)\b/.test(l)) return { action: 'commando_analytics', moduleId: 'engagement' };
+  if (/\b(seed|routine|schedule|every\s+\d+)\b/.test(l)) return { action: 'commando_schedule_routine', moduleId: 'automations' };
+  if (/\b(sweep|run|scan|radar now)\b/.test(l)) return { action: 'commando_run_sweep', moduleId: 'engagement' };
+  if (/\b(create|add|set up|setup|watch|monitor|track)\b/.test(l)) return { action: 'commando_create_watchlist', moduleId: 'engagement' };
+  return { action: 'commando_diagnose', moduleId: 'support' };
+}
+
+const COMMANDO_NODE_ACTIONS = new Set([
+  'commando_diagnose', 'commando_analytics', 'commando_schedule_routine', 'commando_run_sweep',
+  'commando_create_watchlist', 'commando_onboarding_start',
+]);
+
+/** Cross-module targets named in a directive ("send hot questions to Create + Podcast Studio"). */
+function commandoCrossModuleTargets(text) {
+  const l = String(text || '').toLowerCase();
+  const out = [];
+  const map = [['create', 'content-hub'], ['content hub', 'content-hub'], ['podcast', 'podcast-studio'], ['video studio', 'video-studio'], ['design', 'design-studio'], ['calendar', 'calendar'], ['inbox', 'engagement'], ['keywords', 'keywords']];
+  for (const [word, id] of map) if (l.includes(word) && !out.includes(id)) out.push(id);
+  return out;
+}
+
+/** Commando nodes are read-only or draft-first plans; nothing here posts or approves autonomously. */
+async function executeCommandoNode(scope, node, runtimeOpts = {}) {
+  const valid = validScopeForNode(scope);
+  const base = { executed: true, action: node.action, moduleId: node.moduleId, tier: node.risk && node.risk.tier, draftFirst: true };
+  const targets = commandoCrossModuleTargets(node.description);
+  try {
+    switch (node.action) {
+      case 'commando_diagnose': {
+        const d = require('../commando/commandoSupportDiagnostics').diagnose(valid, { store: runtimeOpts.store });
+        return { ...base, summary: 'Commando diagnostics: ' + d.watchlists.total + ' watchlist(s), ' + d.pendingDrafts + ' pending draft(s), ' + d.findings.length + ' finding(s)', diagnostics: d, crossModuleTargets: targets };
+      }
+      case 'commando_analytics': {
+        const a = require('../commando/commandoAnalytics').computeAnalytics(valid, {});
+        return { ...base, summary: 'Commando attribution analytics ready', analytics: a, crossModuleTargets: targets };
+      }
+      case 'commando_schedule_routine': {
+        const r = require('../commando/commandoRoutines');
+        const templates = typeof r.listCommandoRoutineTemplates === 'function' ? r.listCommandoRoutineTemplates() : [];
+        return { ...base, executed: false, planned: true, summary: 'Planned Commando routine seeding (' + templates.length + ' templates); confirm in Automations to seed', templates, crossModuleTargets: targets };
+      }
+      case 'commando_run_sweep':
+        return { ...base, executed: false, planned: true, summary: 'Planned draft-first Commando sweep; run it from Engagement or approve the plan', crossModuleTargets: targets };
+      case 'commando_create_watchlist':
+        return { ...base, executed: false, planned: true, summary: 'Planned Commando watchlist (draft_first by default); confirm creation in Engagement', directive: String(node.description || '').slice(0, 300), crossModuleTargets: targets };
+      case 'commando_onboarding_start':
+        return { ...base, executed: false, planned: true, summary: 'Open the secure onboarding pipeline; secrets are entered only through the secure input, never chat', endpoint: 'POST /api/commando/onboarding/start', crossModuleTargets: targets };
+      default:
+        return { ...base, executed: false };
+    }
+  } catch (err) {
+    return { ...base, executed: false, error: String((err && err.message) || 'Commando node failed') };
+  }
+}
+
 function inferStepSpec(clause, idx, defaultModule = 'support') {
   const lower = String(clause || '').trim().toLowerCase();
   let action = 'research';
@@ -64,6 +128,10 @@ function inferStepSpec(clause, idx, defaultModule = 'support') {
   } else if (/\b(billing|role|permission)\b/.test(lower) && /\b(change|modify|update|upgrade)\b/.test(lower)) {
     action = lower.includes('billing') ? 'modify_billing' : 'modify_roles';
     moduleId = 'settings';
+  } else if (classifyCommandoIntent(lower)) {
+    const ci = classifyCommandoIntent(lower);
+    action = ci.action;
+    moduleId = ci.moduleId;
   } else if (classifyOauthIntent(lower)) {
     const oi = classifyOauthIntent(lower);
     action = oi.action;
@@ -293,6 +361,11 @@ class ChiefOfStaffOrchestrator {
     const startedAt = new Date().toISOString();
     if (typeof this.nodeExecutor === 'function') {
       const result = await this.nodeExecutor({ scope, node, contextBundle, runtimeOpts });
+      return { startedAt, completedAt: new Date().toISOString(), result: redactSecrets(result) };
+    }
+
+    if (COMMANDO_NODE_ACTIONS.has(node.action)) {
+      const result = await executeCommandoNode(scope, node, runtimeOpts);
       return { startedAt, completedAt: new Date().toISOString(), result: redactSecrets(result) };
     }
 
@@ -559,4 +632,7 @@ module.exports = {
   formatCommandResponse,
   classifyOauthIntent,
   OAUTH_NODE_ACTIONS,
+  classifyCommandoIntent,
+  COMMANDO_NODE_ACTIONS,
+  commandoCrossModuleTargets,
 };

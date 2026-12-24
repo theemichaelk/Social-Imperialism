@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageFocusRail } from '@/components/PageFocusRail';
+import { CommandoModuleStrip } from '@/components/CommandoModuleStrip';
 import type { FocusAction } from '@/lib/pageFocus';
 
 type Props = {
@@ -39,6 +40,7 @@ export function PageShell({
         useFocusSubtitle={useFocusSubtitle}
       />
       <PageFocusRail stats={focusStats} onAction={onFocusAction} onTabAction={onFocusTab} />
+      <CommandoModuleStrip />
       {children}
     </>
   );

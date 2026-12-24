@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke, setProjectId } from '@/lib/api';
 import { dispatchCampaignChanged, getStoredActiveCampaignId, setStoredActiveCampaignId, SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
+import { CommandoModuleStrip } from '@/components/CommandoModuleStrip';
 
 type Campaign = { id: string; brandName?: string; domain?: string; status?: string };
 
@@ -156,6 +157,7 @@ export function CampaignSwitcher({ onSwitch, variant = 'bar', onNavigate }: Camp
           </select>
         )}
         {switching && <div className="sidebar-campaign-switcher-switching">Switching campaign…</div>}
+        <CommandoModuleStrip moduleId="campaign-switcher" />
       </div>
     );
   }

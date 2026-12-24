@@ -5,6 +5,7 @@ import { PageShell } from '@/components/PageShell';
 import UnifiedInboxPanel from '@/components/suite/UnifiedInboxPanel';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { AccountSelectField } from '@/components/AccountSelectField';
+import { CommandoEngagementPanel } from '@/components/CommandoEngagementPanel';
 
 type EngList = { id: string; name: string; type?: string; autoEngage?: boolean; profileUrls?: string[]; supporterCount?: number };
 type FeedPost = {
@@ -160,6 +161,7 @@ Keep it under 300 characters, human, and compliant with LinkedIn norms. Return o
   return (
     <div>
       <PageShell title="Engagement CRM" />
+      <CommandoEngagementPanel />
 
       <SectionLivePanel section="engagement" />
 

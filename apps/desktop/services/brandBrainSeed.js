@@ -576,3 +576,20 @@ module.exports = {
     }
   ]
 };
+
+/** Commando onboarding: build a campaign Brand Brain seed profile from verified, non-secret intake. */
+module.exports.seedFromOnboardingIntake = function seedFromOnboardingIntake(store, scope, intake = {}) {
+  if (!store || typeof store.setItem !== 'function') return { seeded: false, reason: 'no_store' };
+  const key = 'commandoBrandBrainSeed::' + String((scope && scope.campaignId) || 'default');
+  const profile = {
+    brand_name: String(intake.businessName || '').slice(0, 160),
+    url: String(intake.website || '').slice(0, 500),
+    voice_and_tone: { style: String(intake.brandVoice || '').slice(0, 1500) },
+    content_pillars: Array.isArray(intake.niches) ? intake.niches.slice(0, 20) : [],
+    keywords: Array.isArray(intake.keywords) ? intake.keywords.slice(0, 50) : [],
+    seeded_from: 'commando_onboarding',
+    seeded_at: new Date().toISOString(),
+  };
+  store.setItem(key, JSON.stringify(profile));
+  return { seeded: true, key };
+};

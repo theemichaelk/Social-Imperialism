@@ -7,6 +7,7 @@ import {
   type CosCommandMode,
   type CosCommandResponse,
 } from '@/lib/chiefOfStaffApi';
+import { CommandoQuickPrompts } from '@/components/CommandoQuickPrompts';
 
 interface ChiefOfStaffCommandModalProps {
   embedded?: boolean;
@@ -386,6 +387,7 @@ export function ChiefOfStaffCommandModal({
         padding: 16,
       }}
     >
+      <CommandoQuickPrompts />
       {content}
     </div>
   );

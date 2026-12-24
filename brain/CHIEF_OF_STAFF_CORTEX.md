@@ -25,3 +25,9 @@ The **Chief of Staff Cortex** (`packages/core/src/chiefOfStaff/`) unifies **Impe
 ## OAuth Intelligence
 
 The Chief of Staff Cortex registers the OAuth Intelligence adapter (alias oauth -> account-hub) and routes natural-language OAuth directives (audit, discover, setup guide, smoke test, refresh) to packages/core/src/oauthIntelligence/. Tenant-scoped oauth.* events travel on the Quantum Bus, oauth.connected triggers a post-connect Deep Discovery preview, and OAuth routine templates (daily token freshness sweep, weekly scope/smoke check) can be seeded per tenant. See brain/OAUTH_INTELLIGENCE.md.
+
+## Engagement Commando routines and events
+
+Routine templates total **10**: the 7 Chief of Staff templates plus 3 Commando templates (`commando_first_comment_radar` @every 30m, `commando_thread_followup` @every 2h, `commando_antispam_audit` 0 8 * * *). Scheduled Commando runs are always draft-first and honor the automation freeze (423). Commando publishes scoped, redacted QuantumBus events such as `commando.draft_queued`, `commando.idea_captured`, `commando.warm_lead_detected`, `commando.rate_limited` and `commando.onboarding_*`.
+
+See [COMMANDO_ENGAGEMENT_ENGINE.md](./COMMANDO_ENGAGEMENT_ENGINE.md) and the audit accuracy rule [features/AUDIT_ACCURACY_RULE.md](./features/AUDIT_ACCURACY_RULE.md).

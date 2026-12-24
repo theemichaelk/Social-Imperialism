@@ -13,7 +13,11 @@ const { MEMORY_TIERS, LIMITS } = require('./types');
 const { assertTenantCampaignScope, redactSecrets } = require('./security');
 const { readJsonFile, writeJsonAtomic, scopeToFileSlug, DEFAULT_BASE_DIR } = require('./persistence');
 
-class ContextGraph {
+function valid0(snap) {
+  return { organizationId: snap.organizationId, projectId: snap.projectId, campaignId: snap.campaignId };
+}
+
+class ContextGraph { /* COD75_COMMANDO */
   constructor(options = {}) {
     this.baseDir = options.baseDir || DEFAULT_BASE_DIR;
     this.cache = new Map();
@@ -192,6 +196,17 @@ class ContextGraph {
       semanticRules: snap.tiers.semantic,
       workingMemory: snap.tiers.working.slice(-10),
       knowledgeHits,
+      // COD75_COMMANDO: campaign-scoped Engagement Commando summary for the context graph.
+      commando: (() => {
+        try {
+          const bridge = require('../commando/sidebarModuleBridge');
+          const wl = require('../commando/watchlistStore').listWatchlists(valid0(snap));
+          const stats = require('../commando/dedupLedger').antiSpamStats(valid0(snap));
+          return { moduleBindings: bridge.listModuleDescriptors().length, watchlists: wl.length, pendingDrafts: stats.pendingDrafts };
+        } catch (_) {
+          return { moduleBindings: 0, watchlists: 0, pendingDrafts: 0 };
+        }
+      })(),
     };
   }
 

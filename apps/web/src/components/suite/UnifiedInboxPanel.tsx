@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { SUITE_NETWORKS, suiteFetch } from '@/lib/suiteApi';
 import { dispatchCreditsChanged } from '@/lib/studioHandoff';
 import { studioRequest } from '@/components/studio/videoPipelineTypes';
+import { CommandoWarmLeadsPanel } from '@/components/CommandoWarmLeadsPanel';
 
 interface InboxMessage {
   id: string;
@@ -173,6 +174,7 @@ export default function UnifiedInboxPanel() {
 
   return (
     <section className="rounded-2xl border border-sky-500/25 bg-[#071124]/95 p-5 shadow-xl space-y-4">
+      <CommandoWarmLeadsPanel />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-sky-500/15 pb-3">
         <div>
           <span className="text-[11px] uppercase tracking-widest text-amber-400 font-semibold">Imperial Community Desk</span>

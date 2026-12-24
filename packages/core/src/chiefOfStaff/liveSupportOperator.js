@@ -187,6 +187,23 @@ class LiveSupportOperator {
         : `Credit balance healthy (${balance} available)`,
     });
 
+    // COD75_COMMANDO: route Commando / onboarding questions to live Commando diagnostics.
+    let commando = null;
+    const commandoQuery = String(snapshot.query || snapshot.question || snapshot.prompt || '');
+    if (commandoQuery) {
+      try {
+        const diag = require('../commando/commandoSupportDiagnostics');
+        const intent = diag.classifyCommandoSupportIntent(commandoQuery);
+        if (intent) {
+          const d = diag.diagnose(valid, { store: snapshot.store });
+          commando = { intent, diagnostics: d, actions: d.actions, checkpointHandoffs: intent === 'onboarding' ? [{ title: 'Secure onboarding pipeline', href: '/support', note: 'Enter API keys only in the secure input; complete OTP / 2FA / captcha / consent checkpoints yourself.' }] : [] };
+          checks.push({ id: 'commando_engagement', label: 'Engagement Commando', status: d.freeze.frozen ? 'degraded' : d.findings.length ? 'warning' : 'healthy', findings: d.findings });
+        }
+      } catch (_) {
+        commando = null;
+      }
+    }
+
     const degradedCount = checks.filter((c) => c.status === 'degraded').length;
     const warningCount = checks.filter((c) => c.status === 'warning').length;
     const healthScore = Math.max(0, 100 - degradedCount * 22 - warningCount * 10);
@@ -204,6 +221,7 @@ class LiveSupportOperator {
       checks,
       decisionCards,
       oauthPreflight,
+      ...(commando ? { commando } : {}),
       diagnosedAt: new Date(now).toISOString(),
     });
 
@@ -229,7 +247,16 @@ class LiveSupportOperator {
 
 const defaultLiveSupportOperator = new LiveSupportOperator();
 
+function routeCommandoSupportIntent(scope, text, runtime = {}) {
+  const valid = assertTenantCampaignScope(scope);
+  const diag = require('../commando/commandoSupportDiagnostics');
+  const intent = diag.classifyCommandoSupportIntent(text);
+  if (!intent) return { intent: null };
+  return redactSecrets({ intent, diagnostics: diag.diagnose(valid, runtime) });
+}
+
 module.exports = {
+  routeCommandoSupportIntent,
   LiveSupportOperator,
   defaultLiveSupportOperator,
 };

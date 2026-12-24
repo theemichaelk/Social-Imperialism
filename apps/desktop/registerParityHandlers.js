@@ -157,6 +157,19 @@ function registerParityHandlers(deps) {
     console.warn('[desktop] Sheet/Podcast automation handlers skipped:', e.message);
   }
 
+  try {
+    const { registerCommandoHandlers } = require('../../packages/core/src/commando/handlers');
+    const commandoIpc = {
+      handle(channel, fn) {
+        if (desktopIpcHandlers[channel]) return;
+        try { ipcMain.removeHandler(channel); } catch { /* ignore */ }
+        ipcMain.handle(channel, fn);
+      },
+    };
+    registerCommandoHandlers({ ipcMain: commandoIpc, store });
+  } catch (e) {
+    console.warn('[desktop] Commando handlers skipped:', e.message);
+  }
   console.log('[desktop] Parity handlers registered (brand, live audit, intelligence, traffic health)');
 }
 

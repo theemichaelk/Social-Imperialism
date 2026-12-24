@@ -194,3 +194,17 @@ export function groupModuleFlowBySection(flow: ModuleFlowItem[]) {
   }
   return sections;
 }
+
+/** Map POST /research-brand results into Commando onboarding intake pre-fill (non-secret fields only). */
+export function mapResearchBrandToCommandoIntake(research: Record<string, unknown> | null | undefined) {
+  const r = (research || {}) as Record<string, unknown>;
+  const dna = (r.brandDna || r.brand_dna || r.dna || {}) as Record<string, unknown>;
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+  return {
+    businessName: String(r.brandName || r.brand_name || dna.brandName || ''),
+    website: String(r.url || r.website || ''),
+    brandVoice: String((dna.voice as string) || r.voice || ''),
+    niches: list(dna.niches || r.niches),
+    keywords: list(dna.keywords || r.keywords),
+  };
+}

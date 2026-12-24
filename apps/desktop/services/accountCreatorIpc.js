@@ -698,7 +698,30 @@ async function processBrowserBatchQueueInternal(store, onBatchProgress) {
   });
 }
 
+
+/**
+ * Commando onboarding: surface human-step pauses (OTP / captcha / 2FA / consent) as checkpoint
+ * events instead of failing the batch. Read-only helper for onboardingProvisioner.
+ */
+function describeCommandoHumanStep(result = {}) {
+  const text = String((result && (result.error || result.message || result.status)) || '');
+  const m = /(captcha|2fa|two[- ]factor|otp|one[- ]time|passkey|consent|verify)/i.exec(text);
+  if (!m) return null;
+  const k = m[1].toLowerCase();
+  const step = k.startsWith('2fa') || k.startsWith('two') ? '2fa' : (k === 'captcha' ? 'captcha' : (k === 'consent' ? 'oauth_consent' : (k === 'passkey' ? 'passkey' : 'otp')));
+  return { checkpoint: true, step, state: 'awaiting_human', message: 'A human step is required; this platform is paused until the user completes it.' };
+}
+
+function getCommandoProvisioningCapabilities() {
+  return {
+    profileKitPlatforms: Array.isArray(accountCreator.SUPPORTED_PLATFORMS) ? [...accountCreator.SUPPORTED_PLATFORMS] : [],
+    browserBatchChannels: ['schedule-browser-batch', 'run-browser-batch-now', 'apply-kit-browser-automation'],
+    kits: typeof accountCreator.getProfileKits === 'function',
+  };
+}
 module.exports = {
+  describeCommandoHumanStep,
+  getCommandoProvisioningCapabilities,
   registerAccountCreatorHandlers,
   generateFullProfileKit,
   processBrowserBatchQueue: processBrowserBatchQueueInternal,

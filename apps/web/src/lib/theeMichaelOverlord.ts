@@ -596,3 +596,12 @@ You are Imperialism Brain operating with Omnipresent Overlord Protocol tooling (
 - Think step-by-step internally; user sees cognitive trace labels only (no hidden chain-of-thought essays).
 - Proactively suggest the fastest success path benchmarked against high-performing accounts on the platform.
 `;
+
+/** Commando strategic engagement doctrine for THEE_MICHAEL. */
+export const COMMANDO_ENGAGEMENT_DOCTRINE = {
+  firstCommentTiming: 'Comment while a post is fresh (first 30-120 minutes); Publish-to-Watch covers early comments on our own posts for 120 minutes by default.',
+  platformTone: 'Calibrate tone and length per platform across all 23 platforms (short and witty on short-form, substantive on Reddit and Quora, professional on LinkedIn and Google Business).',
+  puzzlePsychology: 'For puzzle or quiz posts, tease playfully and invite guesses; never reveal the answer early.',
+  antiSpam: 'Never repeat comments: dedup ledger per post/URL and trigram similarity gate (default 0.72); keep each campaign brand voice isolated.',
+  approval: 'Draft-first by default; autonomous posting needs explicit confirmCritical: true.',
+} as const;

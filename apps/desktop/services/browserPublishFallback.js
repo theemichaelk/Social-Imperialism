@@ -322,7 +322,62 @@ async function publishWithBrowserFallback(apiAttempt, ctx) {
   return apiResult;
 }
 
+/**
+ * Commando Tier 3: post a comment/reply through the existing signed-in browser session.
+ * Reuses the captcha / 2FA abort guards of the browser publisher: any human-verification
+ * signal stops the attempt and is reported (never solved or bypassed).
+ * payload: { platform, targetUrl|url, postId, comment|content, account }
+ */
+async function commentWithBrowserFallback(payload = {}, options = {}) {
+  const platform = payload.platform;
+  if (!browserAutomation.isBrowserPublishSupported(platform)) {
+    const err = new Error('Signed-in browser commenting is not supported for ' + String(platform || 'unknown') + '.');
+    err.status = 409;
+    throw err;
+  }
+  const runner = typeof options.browserCommenter === 'function'
+    ? options.browserCommenter
+    : resolveBrowserRunner({ ...payload, disableBrowserFallback: payload.disableBrowserFallback }, options);
+  if (!runner) {
+    const err = new Error('Browser comment unavailable: ' + unavailableReason(payload, options) + '.');
+    err.status = 409;
+    err.code = 'BROWSER_TRANSPORT_UNAVAILABLE';
+    throw err;
+  }
+  const job = {
+    kind: 'comment',
+    action: payload.action || 'comment',
+    platform: browserAutomation.canonicalBrowserPlatform(platform),
+    targetUrl: payload.targetUrl || payload.url || null,
+    postId: payload.postId || payload.externalId || null,
+    content: String(payload.comment || payload.content || ''),
+    account: payload.account || null,
+  };
+  if (!job.content.trim()) {
+    const err = new Error('Comment text is required.');
+    err.status = 400;
+    throw err;
+  }
+  try {
+    const outcome = await runner(job, { ...options, platform: job.platform, account: job.account, action: job.action });
+    if (outcome && outcome.success === false) {
+      throw new Error(outcome.error || outcome.message || 'Browser automation reported that the comment was not posted.');
+    }
+    return { ...(outcome && typeof outcome === 'object' ? outcome : {}), success: true, commentedVia: 'browser_automation', platform: job.platform };
+  } catch (err) {
+    const msg = redactSecrets(errorMessage(err));
+    const wrapped = new Error(msg);
+    wrapped.status = errorStatus(err) || undefined;
+    if (/captcha|2fa|two[- ]factor|otp|checkpoint|challenge/i.test(msg)) {
+      wrapped.code = 'HUMAN_STEP_REQUIRED';
+      wrapped.humanStepRequired = true;
+    }
+    throw wrapped;
+  }
+}
+
 module.exports = {
+  commentWithBrowserFallback,
   redactSecrets,
   errorMessage,
   isBrowserFallbackEligible,

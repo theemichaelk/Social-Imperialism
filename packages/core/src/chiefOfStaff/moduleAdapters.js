@@ -101,6 +101,17 @@ class ModuleAdapters {
         campaignId: valid.campaignId,
       },
       recentEvents,
+      // COD75_COMMANDO: every sidebar module adapter exposes its Commando capability binding.
+      commando: (() => {
+        try {
+          const bridge = require('../commando/sidebarModuleBridge');
+          if (!bridge.isKnownModule(mod.id)) return null;
+          const c = bridge.getModuleContext(mod.id, valid);
+          return { moduleId: c.moduleId, group: c.group, capability: c.capability, enabled: c.enabled, commandCenter: c.commandCenter };
+        } catch (_) {
+          return null;
+        }
+      })(),
     };
   }
 
