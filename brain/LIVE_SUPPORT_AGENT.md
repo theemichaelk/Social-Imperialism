@@ -176,3 +176,7 @@ Escalate operational failures, self-healing proposals, and production change req
 | Security layer | [SOVEREIGN_THREAT_CAPTURE.md](./SOVEREIGN_THREAT_CAPTURE.md) |
 | Prompt Vault seed | `feature: support` → `pv_seed_live_support` |
 | Brain index | `brain/BRAIN.md` |
+
+## OAuth Intelligence preflight
+
+LIVE SUPPORT extends the OAuth health check with the 6-point OAuth Preflight & Blocker Matrix (key & vault integrity, redirect URI parity, token freshness, scope audit, sub-account links, policy/review blockers) and emits remediation Decision Cards. See brain/OAUTH_INTELLIGENCE.md.

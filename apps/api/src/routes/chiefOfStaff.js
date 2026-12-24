@@ -19,9 +19,12 @@ async function resolveRequestScope(req, extra = {}) {
   let projectId = '';
   try {
     const project = await resolveActiveProject(organizationId, projectHint);
-    projectId = project?.id || String(projectHint || '');
-  } catch (_) {
-    projectId = String(projectHint || '');
+    projectId = project?.id || '';
+  } catch (err) {
+    // Never fall back to an unverified caller-supplied project id: authorization
+    // failures (403 / INVALID_PROJECT) and any resolution error are re-thrown so the
+    // request fails closed instead of operating on a foreign project scope.
+    throw err;
   }
   const campaignId = String(extra.campaignId || req.body?.campaignId || req.query?.campaignId || 'default');
   return cortex.security.assertTenantCampaignScope({ organizationId, projectId, campaignId });
@@ -40,11 +43,38 @@ async function gatherLiveDiagnosticSnapshot(scope) {
   const soft = async (fn, fallback) => {
     try { return await fn(); } catch (_) { return fallback; }
   };
+  const emptySnapshot = () => ({
+    socialAccounts: [],
+    verifiedNodes: [],
+    scheduledPosts: [],
+    platformIssues: [],
+    jobs: [],
+    storage: { provider: process.env.STORAGE_PROVIDER || 's3', healthy: true },
+    credits: { balance: 100, lowThreshold: 10 },
+  });
+
+  const organizationId = String(scope?.organizationId || '');
+  const projectId = String(scope?.projectId || '');
+  if (!organizationId || !projectId) return emptySnapshot();
+
+  // Enforce organization ownership before reading any project-scoped rows.
+  const owned = await soft(
+    () => prisma.project.findFirst({ where: { id: projectId, organizationId }, select: { id: true } }),
+    null
+  );
+  if (!owned) return emptySnapshot();
+
+  const ownedWhere = { projectId, project: { organizationId } };
   const [socialAccounts, verifiedNodes, scheduledPosts, platformIssues] = await Promise.all([
-    soft(() => prisma.socialAccount?.findMany?.({ where: { projectId: scope.projectId }, take: 50 }), []),
-    soft(() => prisma.verifiedPlatformNode?.findMany?.({ where: { projectId: scope.projectId }, take: 50 }), []),
-    soft(() => prisma.scheduledPost?.findMany?.({ where: { projectId: scope.projectId }, orderBy: { scheduledAt: 'desc' }, take: 50 }), []),
-    soft(() => prisma.platformIssue?.findMany?.({ where: { projectId: scope.projectId }, take: 50 }), []),
+    soft(() => prisma.socialAccount?.findMany?.({
+      where: ownedWhere,
+      take: 50,
+      // Never load encrypted OAuth tokens into diagnostic snapshots.
+      select: { id: true, projectId: true, platform: true, handle: true, accountType: true, status: true },
+    }), []),
+    soft(() => prisma.verifiedPlatformNode?.findMany?.({ where: ownedWhere, take: 50 }), []),
+    soft(() => prisma.scheduledPost?.findMany?.({ where: ownedWhere, orderBy: { scheduledFor: 'desc' }, take: 50 }), []),
+    soft(() => prisma.platformIssue?.findMany?.({ where: ownedWhere, take: 50 }), []),
   ]);
 
   return {
@@ -127,7 +157,15 @@ router.post('/live-support/diagnose', async (req, res) => {
     const liveSnap = req.body?.snapshot && typeof req.body.snapshot === 'object'
       ? req.body.snapshot
       : await gatherLiveDiagnosticSnapshot(scope);
-    const report = await cortex.liveSupportOperator.diagnose(scope, liveSnap);
+    let diagStore = null;
+    try {
+      const { createPrismaStore, syncProjectToStore } = require('@si/core');
+      diagStore = await createPrismaStore({ projectId: scope.projectId, organizationId: scope.organizationId });
+      await syncProjectToStore(diagStore, scope.projectId);
+    } catch (_) {
+      diagStore = null;
+    }
+    const report = await cortex.liveSupportOperator.diagnose(scope, { ...liveSnap, store: diagStore || liveSnap.store });
     res.json({ ok: true, report });
   } catch (err) {
     sendError(res, err);
@@ -250,3 +288,6 @@ router.get('/metrics', async (req, res) => {
 });
 
 module.exports = router;
+// Exposed for regression tests (tenant-scope resolution & diagnostic ownership checks).
+module.exports.resolveRequestScope = resolveRequestScope;
+module.exports.gatherLiveDiagnosticSnapshot = gatherLiveDiagnosticSnapshot;

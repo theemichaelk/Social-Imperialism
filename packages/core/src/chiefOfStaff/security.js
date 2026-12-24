@@ -81,7 +81,9 @@ function assertPayloadLimits(payload, opts = {}) {
         throw createHttpError(400, 'PROMPT_TOO_LONG', `${field} exceeds ${maxPrompt} character limit`);
       }
     }
-    if (payload.mode != null && !COMMAND_MODES.includes(payload.mode)) {
+    // opts.skipModeCheck: callers whose 'mode' is not a Chief of Staff command mode
+    // (e.g. OAuth Intelligence smoke-test modes read/draft/publish) validate it themselves.
+    if (!opts.skipModeCheck && payload.mode != null && !COMMAND_MODES.includes(payload.mode)) {
       throw createHttpError(400, 'INVALID_MODE', `Unsupported command mode: ${payload.mode}`);
     }
   }

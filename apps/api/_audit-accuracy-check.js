@@ -488,7 +488,7 @@ else if (!read(globalsCss).includes('grid-template-columns: repeat(3, 1fr)')) {
   fail('globals.css must use 3-column daily social trends grid');
 }
 
-const EXPECTED_HANDLERS = 554; // +9: Keyword & Daily Trending News -> Sheet feed channels // +20: Brand Brain & Automations channels // -3: removed the three retired external-runtime video handlers // +2: sync-oauth-accounts-campaign, get-oauth-accounts-inventory; +1: get-oauth-key-scope
+const EXPECTED_HANDLERS = 557; // +3: cos-oauth-preflight, cos-oauth-discover, cos-oauth-smoke-test // +9: Keyword & Daily Trending News -> Sheet feed channels // +20: Brand Brain & Automations channels // -3: removed the three retired external-runtime video handlers // +2: sync-oauth-accounts-campaign, get-oauth-accounts-inventory; +1: get-oauth-key-scope
 
 // --- Report (async handler count) ---
 (async () => {

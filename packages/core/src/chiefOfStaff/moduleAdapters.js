@@ -55,6 +55,8 @@ const MODULE_ALIASES = Object.freeze({
   'verified-nodes': 'campaign-manager',
   brain: 'support',
   'live-support': 'support',
+  oauth: 'account-hub',
+  'oauth-intelligence': 'account-hub',
 });
 
 class ModuleAdapters {

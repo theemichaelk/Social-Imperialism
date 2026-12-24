@@ -278,6 +278,9 @@ export default function BrandGroupSelector({
           <div className="text-xs font-bold uppercase tracking-wider text-sky-400">
             Brand Groups · Cross-Channel Posting
           </div>
+          <div className="text-[11px] text-slate-400">
+            Deep Discovery keeps manually edited groups and ignores generic names like News, Official, or Media.
+          </div>
           <p className="text-[11px] text-slate-400">
             Pick a brand to target all of its matched social channels at once, or toggle individual channels below.
           </p>

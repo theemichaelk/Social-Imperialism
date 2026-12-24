@@ -85,3 +85,7 @@ Full catalog: Mission Control, Create & Publish, Discovery & Replies, Growth Lab
 ## Audit
 
 Comply with [features/AUDIT_ACCURACY_RULE.md](./features/AUDIT_ACCURACY_RULE.md) — run `npm run audit:accuracy` before release claims.
+
+## OAuth Intelligence interventions
+
+THEE_MICHAEL records OAuth preflight, discovery and smoke-test steps in the Cognitive Trace, checkpoints Brand Group reconciliation before applying it, and raises contextual interventions for redirect URI mismatches, unlinked Instagram Business accounts and expiring tokens on Account Hub, Settings and Schedule. See brain/OAUTH_INTELLIGENCE.md.

@@ -56,6 +56,38 @@ class LiveSupportOperator {
       });
     }
 
+    // 1b. OAuth Intelligence: 6-point OAuth Preflight & Blocker Matrix (when a tenant store is supplied)
+    let oauthPreflight = null;
+    if (snapshot.store && typeof snapshot.store.getItem === 'function') {
+      try {
+        const { runOauthPreflight } = require('../oauthIntelligence/oauthSupportDiagnostics');
+        oauthPreflight = runOauthPreflight({
+          store: snapshot.store,
+          scope: valid,
+          accounts: Array.isArray(snapshot.oauthAccounts) ? snapshot.oauthAccounts : undefined,
+          redirectUri: snapshot.redirectUri,
+          registeredRedirectUris: snapshot.registeredRedirectUris,
+          fallbackKeyPresence: snapshot.fallbackKeyPresence,
+        });
+        for (const pt of oauthPreflight.points) {
+          checks.push({
+            id: 'oauth_' + pt.id,
+            label: 'OAuth · ' + pt.label,
+            status: pt.status,
+            issues: Array.isArray(pt.issues) ? pt.issues.length : 0,
+            details: pt.details,
+          });
+        }
+        for (const c of oauthPreflight.decisionCards) {
+          if (c.action === 'oauth_discover' && oauthPreflight.overallStatus === 'healthy') continue;
+          if (decisionCards.some((d) => d.action === c.action)) continue;
+          decisionCards.push({ ...c });
+        }
+      } catch (_) {
+        oauthPreflight = null;
+      }
+    }
+
     // 2. Verified Platform Nodes probe
     const nodes = Array.isArray(snapshot.verifiedNodes) ? snapshot.verifiedNodes : [];
     const failedNodes = nodes.filter((n) => n.status === 'failed' || n.status === 'unverified' || n.healthy === false);
@@ -171,6 +203,7 @@ class LiveSupportOperator {
       healthScore,
       checks,
       decisionCards,
+      oauthPreflight,
       diagnosedAt: new Date(now).toISOString(),
     });
 

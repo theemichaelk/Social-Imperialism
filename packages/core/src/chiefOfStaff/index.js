@@ -11,7 +11,7 @@ const { TaskGraphStore } = require('./taskGraphStore');
 const wisdomCore = require('./wisdomCore');
 const { ChiefOfStaffOrchestrator, decomposeDirective, formatCommandResponse } = require('./orchestrator');
 const { LiveSupportOperator } = require('./liveSupportOperator');
-const { QuantumBus } = require('./quantumBus');
+const { QuantumBus, isQuantumBusEnvelope, sseClientMayReceive } = require('./quantumBus');
 const { SIDEBAR_MODULES, MODULE_ALIASES, ModuleAdapters } = require('./moduleAdapters');
 const { PLAYBOOK_SPECS, WorkflowTriggerEngine } = require('./workflowTriggers');
 const { BUILTIN_ROUTINES, RoutinesEngine } = require('./routinesEngine');
@@ -86,6 +86,8 @@ module.exports = {
   formatCommandResponse,
   LiveSupportOperator,
   QuantumBus,
+  isQuantumBusEnvelope,
+  sseClientMayReceive,
   SIDEBAR_MODULES,
   MODULE_ALIASES,
   ModuleAdapters,

@@ -110,7 +110,7 @@ export function ChiefOfStaffCommandModal({
         if (mountedRef.current) setBusy(false);
       }
     },
-    [activeRun, busy, pathname, onRunComplete]
+    [activeRun, busy, pathname, onRunComplete, confirmCritical]
   );
 
   if (!open && !embedded) {
@@ -157,6 +157,25 @@ export function ChiefOfStaffCommandModal({
       </div>
 
       <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }} aria-label="OAuth quick commands">
+          {[
+            'Audit OAuth health for this campaign',
+            'Discover all Facebook Pages, Instagram accounts, and YouTube channels and match Brand Groups',
+            'Generate Meta and LinkedIn developer console setup guide for this campaign',
+            'Test live API connectivity for all connected channels',
+            'Refresh all expiring tokens',
+          ].map((q) => (
+            <button
+              key={q}
+              type="button"
+              disabled={busy}
+              onClick={() => setPrompt(q)}
+              style={{ fontSize: 11, padding: '3px 8px', borderRadius: 999, border: '1px solid rgba(99,102,241,0.45)', background: 'rgba(99,102,241,0.14)', color: '#e0e7ff', cursor: 'pointer' }}
+            >
+              {q}
+            </button>
+          ))}
+        </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <label htmlFor={promptInputId} className="sr-only">
             Executive directive

@@ -22,6 +22,30 @@ const { classifyActionRisk, assembleLivingWisdomPrompt, critiqueOutput } = requi
 const { defaultContextGraph } = require('./contextGraph');
 const { defaultTaskGraphStore } = require('./taskGraphStore');
 
+// Optional polite prefixes followed by a reversible draft/read verb at the start of the clause.
+const LEADING_REVERSIBLE_VERB_RE =
+  /^(?:(?:please|kindly|pls|can you|could you|would you)\s+)?(?:draft|write|compose|outline|research|audit|check|summari[sz]e)\b/;
+
+/**
+ * OAuth Intelligence intents (natural-language OAuth operations).
+ * Destructive key/account mutations are handled earlier (mutate_oauth etc.).
+ */
+function classifyOauthIntent(lower) {
+  const l = String(lower || '');
+  const oauthCtx = /\b(oauth|token|tokens|account|accounts|channel|channels|facebook|instagram|youtube|linkedin|tiktok|brand groups?|developer console|console setup|smoke)\b/.test(l);
+  if (!oauthCtx) return null;
+  if (/\b(smoke|live api|api connectivity|connectivity test|test live)\b/.test(l) && /\b(publish|post live|live post)\b/.test(l) && !/\bdraft\b/.test(l)) {
+    return { action: 'oauth_smoke_publish' };
+  }
+  if (/\b(smoke|live api|api connectivity|connectivity)\b/.test(l) && /\bdraft\b/.test(l)) return { action: 'oauth_smoke_draft' };
+  if (/\b(setup[- ]guide|console (?:setup|guide|walkthrough)|developer console)\b/.test(l)) return { action: 'oauth_setup_guide' };
+  if (/\brefresh\b/.test(l) && /\b(tokens?|oauth)\b/.test(l)) return { action: 'oauth_refresh' };
+  if (/\b(discover|discovery|re-?scan)\b/.test(l) && /\b(accounts?|pages|channels|instagram|facebook|youtube|linkedin|brand groups?|sub-?accounts?)\b/.test(l)) return { action: 'oauth_discover' };
+  if (/\b(smoke|live api|api connectivity|connectivity)\b/.test(l) || (/\btest\b/.test(l) && /\b(oauth|api|channels?|connectivity)\b/.test(l))) return { action: 'oauth_smoke_test' };
+  if (/\boauth\b/.test(l) && /\b(audit|health|preflight|check|diagnose)\b/.test(l)) return { action: 'oauth_audit' };
+  return null;
+}
+
 function inferStepSpec(clause, idx, defaultModule = 'support') {
   const lower = String(clause || '').trim().toLowerCase();
   let action = 'research';
@@ -40,6 +64,24 @@ function inferStepSpec(clause, idx, defaultModule = 'support') {
   } else if (/\b(billing|role|permission)\b/.test(lower) && /\b(change|modify|update|upgrade)\b/.test(lower)) {
     action = lower.includes('billing') ? 'modify_billing' : 'modify_roles';
     moduleId = 'settings';
+  } else if (classifyOauthIntent(lower)) {
+    const oi = classifyOauthIntent(lower);
+    action = oi.action;
+    moduleId = 'account-hub';
+  } else if (LEADING_REVERSIBLE_VERB_RE.test(lower)) {
+    // Leading draft/read verbs describe reversible preparation or inspection, even when
+    // the clause later mentions publishing/scheduling (e.g. "draft a post to publish tomorrow").
+    // Critical/destructive intents above still take precedence.
+    if (/^(?:(?:please|kindly|can you|could you|pls)\s+)?(?:audit|check)\b/.test(lower)) {
+      action = /^(?:(?:please|kindly|can you|could you|pls)\s+)?audit\b/.test(lower) ? 'audit' : 'diagnose';
+      moduleId = action === 'diagnose' ? 'support' : defaultModule;
+    } else if (/^(?:(?:please|kindly|can you|could you|pls)\s+)?(?:research|summari[sz]e)\b/.test(lower)) {
+      action = 'research';
+      moduleId = defaultModule;
+    } else {
+      action = /\breply\b/.test(lower) ? 'draft_reply' : 'draft_post';
+      moduleId = action === 'draft_reply' ? 'history' : 'content-hub';
+    }
   } else if (/\b(publish|go live|post live|post to|blast|broadcast)\b/.test(lower)) {
     action = 'publish';
     moduleId = 'scheduler';
@@ -91,6 +133,65 @@ function inferStepSpec(clause, idx, defaultModule = 'support') {
     output: null,
     error: null,
   };
+}
+
+const OAUTH_NODE_ACTIONS = new Set([
+  'oauth_audit', 'oauth_preflight', 'oauth_discover', 'oauth_smoke_test', 'oauth_smoke_draft',
+  'oauth_smoke_publish', 'oauth_setup_guide', 'oauth_refresh',
+]);
+
+function validScopeForNode(scope) {
+  return scope && scope.scopeKey ? scope : assertTenantCampaignScope(scope);
+}
+
+/** Execute an OAuth Intelligence node against the tenant-bound store. Never returns secrets. */
+async function executeOauthNode(scope, node, runtimeOpts = {}) {
+  const svc = require('../oauthIntelligence/oauthService');
+  const store = runtimeOpts.store;
+  const desc = String(node.description || '').toLowerCase();
+  const base = { executed: true, action: node.action, moduleId: node.moduleId, tier: node.risk?.tier };
+  switch (node.action) {
+    case 'oauth_audit':
+    case 'oauth_preflight': {
+      const pf = svc.preflight(store, scope, {});
+      return { ...base, summary: 'OAuth preflight ' + pf.report.overallStatus + ' (' + pf.report.score + '/100)', preflight: pf.report };
+    }
+    case 'oauth_discover': {
+      const apply = /\b(save|apply|link)\b/.test(desc) && !/\bpreview\b/.test(desc);
+      const res = await svc.discover(store, scope, { apply }, runtimeOpts.oauthRuntime || {});
+      return { ...base, summary: 'Deep discovery ' + res.mode + ': ' + res.discoveredCount + ' discovered, ' + res.brandGroups.length + ' Brand Group(s)', discovery: res };
+    }
+    case 'oauth_smoke_test': {
+      const res = await svc.smokeTest(store, scope, { mode: 'read' }, runtimeOpts.oauthRuntime || {});
+      return { ...base, summary: 'Read smoke test score ' + res.score + '/100', smokeTest: res };
+    }
+    case 'oauth_smoke_draft':
+    case 'oauth_smoke_publish': {
+      // Approving the Decision Card only GRANTS the approval. The write smoke check runs
+      // exactly once when the caller retries with approvalRunId (which consumes the approval),
+      // so approving here must never execute the write itself (prevents duplicate runs).
+      return {
+        ...base,
+        executed: false,
+        approvalGranted: Boolean(node.approvedAt),
+        summary: node.action + ' approved; the write smoke check runs once when retried with approvalRunId',
+      };
+    }
+    case 'oauth_setup_guide': {
+      const ids = [];
+      for (const [word, id] of [['meta', 'meta'], ['facebook', 'meta'], ['instagram', 'meta'], ['threads', 'threads'], ['linkedin', 'linkedin'], ['youtube', 'google'], ['google', 'google'], ['tiktok', 'tiktok'], ['pinterest', 'pinterest'], ['reddit', 'reddit'], ['tumblr', 'tumblr'], ['discord', 'discord'], ['twitch', 'twitch'], ['snapchat', 'snapchat'], ['medium', 'medium'], ['bluesky', 'bluesky'], ['flickr', 'flickr'], ['twitter', 'twitter']]) {
+        if (new RegExp('\\b' + word + '\\b').test(desc) && !ids.includes(id)) ids.push(id);
+      }
+      const res = svc.setupGuide(ids);
+      return { ...base, summary: 'Console setup guide for ' + res.guides.length + ' platform(s)', guides: res.guides };
+    }
+    case 'oauth_refresh': {
+      const res = await svc.refreshTokens(store, scope, {}, runtimeOpts.oauthRuntime || {});
+      return { ...base, summary: 'Refresh wave: ' + res.refreshed + ' refreshed, ' + res.needsAttention + ' need attention', refresh: res };
+    }
+    default:
+      return { ...base, executed: false };
+  }
 }
 
 function decomposeDirective(prompt, options = {}) {
@@ -192,6 +293,11 @@ class ChiefOfStaffOrchestrator {
     const startedAt = new Date().toISOString();
     if (typeof this.nodeExecutor === 'function') {
       const result = await this.nodeExecutor({ scope, node, contextBundle, runtimeOpts });
+      return { startedAt, completedAt: new Date().toISOString(), result: redactSecrets(result) };
+    }
+
+    if (OAUTH_NODE_ACTIONS.has(node.action) && runtimeOpts.store) {
+      const result = await executeOauthNode(validScopeForNode(scope), node, runtimeOpts);
       return { startedAt, completedAt: new Date().toISOString(), result: redactSecrets(result) };
     }
 
@@ -451,4 +557,6 @@ module.exports = {
   defaultOrchestrator,
   decomposeDirective,
   formatCommandResponse,
+  classifyOauthIntent,
+  OAUTH_NODE_ACTIONS,
 };

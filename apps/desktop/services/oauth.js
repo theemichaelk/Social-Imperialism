@@ -93,6 +93,7 @@ function sanitizeOAuthErrorMessage(err) {
   }
   if (!msg) msg = (err && err.message) || String(err || '') || 'Authorization failed';
   if (err && err.response && err.response.status && !/HTTP \d+/.test(msg)) msg = msg + ' (HTTP ' + err.response.status + ')';
+  msg = redactOauthText(String(msg));
   msg = String(msg)
     .replace(/(access_token|refresh_token|client_secret|code_verifier|code|token|secret)("|')?\s*[:=]\s*("|')?[^\s"',&}]+/gi, '$1=[redacted]')
     .replace(/\b[A-Za-z0-9_\-\.]{40,}\b/g, '[redacted]')
@@ -532,8 +533,99 @@ async function exchangeToken(platform, code, keys, pkceVerifier, redirectUri = R
  * Refresh OAuth tokens. Tumblr: POST https://api.tumblr.com/v2/oauth2/token grant_type=refresh_token.
  * Returns merged token object with refreshedAt / expiresAt, or null when unsupported / no refresh token.
  */
+/**
+ * Canonical registry lookup (packages/core/src/oauthIntelligence/platformRegistry.js).
+ * Returns the registry entry for any platform label/alias, or null.
+ */
+function getCanonicalPlatform(platform) {
+  try {
+    return require('../../../packages/core/src/oauthIntelligence/platformRegistry').resolvePlatform(platform);
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Query-preserving secret redaction shared with Chief of Staff security (keeps &safe params and #fragments). */
+function redactOauthText(text) {
+  try {
+    return require('../../../packages/core/src/chiefOfStaff/security').redactString(String(text || ''));
+  } catch (e) {
+    return String(text || '');
+  }
+}
+
+const FORM_HEADERS = { 'Content-Type': 'application/x-www-form-urlencoded' };
+
+function basicAuth(id, secret) {
+  return 'Basic ' + Buffer.from((id || '') + ':' + (secret || '')).toString('base64');
+}
+
+/**
+ * Extended refresh-token grants for OAuth2 platforms beyond Tumblr/Google/X.
+ * Returns provider response data or undefined when the platform has no refresh grant here.
+ */
+async function refreshExtendedPlatform(p, refreshToken, keys = {}) {
+  const body = new URLSearchParams();
+  body.append('grant_type', 'refresh_token');
+  body.append('refresh_token', refreshToken);
+  const t = 15000;
+  if (p === 'linkedin' || p === 'linkedin company page') {
+    if (!keys.liId || !keys.liSecret) throw new Error('LinkedIn Client ID + Secret required to refresh tokens.');
+    body.append('client_id', keys.liId);
+    body.append('client_secret', keys.liSecret);
+    return (await axios.post('https://www.linkedin.com/oauth/v2/accessToken', body, { headers: FORM_HEADERS, timeout: t })).data;
+  }
+  if (p === 'tiktok') {
+    if (!keys.tkId || !keys.tkSecret) throw new Error('TikTok Client Key + Secret required to refresh tokens.');
+    body.append('client_key', keys.tkId);
+    body.append('client_secret', keys.tkSecret);
+    const d = (await axios.post('https://open.tiktokapis.com/v2/oauth/token/', body, { headers: FORM_HEADERS, timeout: t })).data;
+    return d && d.data ? d.data : d;
+  }
+  if (p === 'pinterest') {
+    if (!keys.pinterestAppId || !keys.pinterestSecret) throw new Error('Pinterest App ID + Secret required to refresh tokens.');
+    return (await axios.post('https://api.pinterest.com/v5/oauth/token', body, { headers: { ...FORM_HEADERS, Authorization: basicAuth(keys.pinterestAppId, keys.pinterestSecret) }, timeout: t })).data;
+  }
+  if (p === 'reddit') {
+    if (!keys.rdId || !keys.rdSecret) throw new Error('Reddit Client ID + Secret required to refresh tokens.');
+    return (await axios.post('https://www.reddit.com/api/v1/access_token', body, { headers: { ...FORM_HEADERS, Authorization: basicAuth(keys.rdId, keys.rdSecret), 'User-Agent': 'SocialImperialism/1.0' }, timeout: t })).data;
+  }
+  if (p === 'discord') {
+    if (!keys.discordClientId || !keys.discordClientSecret) throw new Error('Discord Client ID + Secret required to refresh tokens.');
+    return (await axios.post('https://discord.com/api/oauth2/token', body, { headers: { ...FORM_HEADERS, Authorization: basicAuth(keys.discordClientId, keys.discordClientSecret) }, timeout: t })).data;
+  }
+  if (p === 'twitch') {
+    if (!keys.twitchClientId || !keys.twitchClientSecret) throw new Error('Twitch Client ID + Secret required to refresh tokens.');
+    body.append('client_id', keys.twitchClientId);
+    body.append('client_secret', keys.twitchClientSecret);
+    return (await axios.post('https://id.twitch.tv/oauth2/token', body, { headers: FORM_HEADERS, timeout: t })).data;
+  }
+  if (p === 'snapchat') {
+    if (!keys.snapchatClientId || !keys.snapchatSecret) throw new Error('Snapchat Client ID + Secret required to refresh tokens.');
+    body.append('client_id', keys.snapchatClientId);
+    body.append('client_secret', keys.snapchatSecret);
+    return (await axios.post('https://accounts.snapchat.com/login/oauth2/access_token', body, { headers: FORM_HEADERS, timeout: t })).data;
+  }
+  if (p === 'medium') {
+    if (!keys.mediumClientId || !keys.mediumClientSecret) throw new Error('Medium Client ID + Secret required to refresh tokens.');
+    body.append('client_id', keys.mediumClientId);
+    body.append('client_secret', keys.mediumClientSecret);
+    return (await axios.post('https://api.medium.com/v1/tokens', body, { headers: FORM_HEADERS, timeout: t })).data;
+  }
+  return undefined;
+}
+
+const META_REFRESH_PLATFORMS = new Set(['facebook', 'facebook business page', 'facebook pages', 'instagram', 'meta']);
+
 async function refreshTokens(platform, tokens = {}, keys = {}) {
   const refreshToken = tokens && (tokens.refresh_token || tokens.refreshToken);
+  const pLower = String(platform || '').toLowerCase();
+  // Meta: long-lived user tokens are extended by re-exchanging the current valid token.
+  if (!refreshToken && META_REFRESH_PLATFORMS.has(pLower) && tokens && tokens.access_token) {
+    const ll = await exchangeMetaLongLivedUserToken({ access_token: tokens.access_token }, keys || {});
+    if (!ll || !ll.access_token || ll.access_token === tokens.access_token) return null;
+    return { ...tokens, ...ll, refreshedAt: new Date().toISOString() };
+  }
   if (!refreshToken) return null;
   const p = String(platform || '').toLowerCase();
   const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
@@ -562,7 +654,8 @@ async function refreshTokens(platform, tokens = {}, keys = {}) {
     const res = await axios.post('https://api.twitter.com/2/oauth2/token', body, { headers: { ...headers, Authorization: 'Basic ' + auth }, timeout: 15000 });
     data = res.data;
   } else {
-    return null;
+    data = await refreshExtendedPlatform(p, refreshToken, keys || {});
+    if (data === undefined) return null;
   }
   if (!data || !data.access_token) return null;
   const now = Date.now();
@@ -706,6 +799,8 @@ module.exports = {
   getRedirectUri,
   canonicalizeTumblrRedirectUri,
   sanitizeOAuthErrorMessage,
+  getCanonicalPlatform,
+  redactOauthText,
   getOAuthRedirectUris,
   getWebOAuthRedirect,
   usesLoopbackRedirect,

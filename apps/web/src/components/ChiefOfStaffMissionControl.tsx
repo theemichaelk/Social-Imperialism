@@ -63,16 +63,37 @@ export function ChiefOfStaffMissionControl() {
     loadContext();
   }, [loadContext]);
 
-  const handleDecisionCard = async (runId: string, mode: 'approve' | 'reject' | 'rollback') => {
+  // Per-run explicit confirmation for critical-risk Decision Cards (confirmCritical gate).
+  const [criticalConfirmed, setCriticalConfirmed] = useState<Record<string, boolean>>({});
+
+  const handleDecisionCard = async (
+    runId: string,
+    mode: 'approve' | 'reject' | 'rollback',
+    options: { requiresExplicitConfirm?: boolean } = {}
+  ) => {
+    const needsCriticalConfirm = mode === 'approve' && Boolean(options.requiresExplicitConfirm);
+    if (needsCriticalConfirm && !criticalConfirmed[runId]) {
+      setError('Critical-risk action requires explicit confirmation before approval.');
+      return;
+    }
     setBusyAction(`${mode}:${runId}`);
     setError(null);
     try {
       await runChiefOfStaffCommand({
         mode,
         runId,
+        confirmCritical: needsCriticalConfirm ? true : undefined,
         reason: mode === 'reject' ? 'Rejected in Mission Control' : undefined,
         route: pathname,
       });
+      if (mountedRef.current) {
+        setCriticalConfirmed((prev) => {
+          if (!(runId in prev)) return prev;
+          const next = { ...prev };
+          delete next[runId];
+          return next;
+        });
+      }
       await loadContext();
     } catch (err: unknown) {
       if (mountedRef.current) setError(err instanceof Error ? err.message : `Failed to ${mode} decision card`);
@@ -202,6 +223,9 @@ export function ChiefOfStaffMissionControl() {
               ? `Persona: ${ctx.persona} · ${ctx.modulesCount} Sidebar Modules Wired · ${ctx.playbooks.length} Automated Playbooks · ${ctx.knowledge.fileCount} Living Docs Indexed`
               : 'Loading Chief of Staff Cortex…'}
           </p>
+          <p style={{ margin: '4px 0 0', fontSize: 12, color: '#94a3b8' }}>
+            OAuth Intelligence: try “Audit OAuth health”, “Discover accounts and match Brand Groups”, or “Refresh all expiring tokens” in the command prompt. High-impact OAuth actions wait for Decision Card approval.
+          </p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button
@@ -303,12 +327,35 @@ export function ChiefOfStaffMissionControl() {
                 <div style={{ fontSize: 12 }}>
                   <strong>{card.title}</strong> ({card.riskTier.toUpperCase()}) — {card.description}
                 </div>
+                {card.runId && card.requiresExplicitConfirm && (
+                  <label
+                    style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: '#fca5a5' }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(criticalConfirmed[card.runId])}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        const id = card.runId!;
+                        setCriticalConfirmed((prev) => ({ ...prev, [id]: checked }));
+                      }}
+                    />
+                    Confirm irreversible critical-risk action
+                  </label>
+                )}
                 {card.runId && (
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
                       type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => handleDecisionCard(card.runId!, 'approve')}
+                      disabled={
+                        busyAction !== null ||
+                        (Boolean(card.requiresExplicitConfirm) && !criticalConfirmed[card.runId])
+                      }
+                      onClick={() =>
+                        handleDecisionCard(card.runId!, 'approve', {
+                          requiresExplicitConfirm: Boolean(card.requiresExplicitConfirm),
+                        })
+                      }
                       className="btn btn-primary"
                       style={{ fontSize: 11 }}
                     >

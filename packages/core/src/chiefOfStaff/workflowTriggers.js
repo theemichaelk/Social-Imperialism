@@ -60,6 +60,7 @@ class WorkflowTriggerEngine {
 
   attach() {
     if (this.unsubscribers.length > 0) return;
+    this.attachOauthConnectedListener();
     for (const playbook of PLAYBOOK_SPECS) {
       for (const evt of playbook.events) {
         const unsub = this.bus.subscribe(evt, (envelope) => {
@@ -69,6 +70,57 @@ class WorkflowTriggerEngine {
         });
         this.unsubscribers.push(unsub);
       }
+    }
+  }
+
+  /**
+   * Post-connect trigger: oauth.connected -> Deep Account Discovery PREVIEW + Brand Group
+   * reconciliation diff (never writes; non-destructive). Kept outside PLAYBOOK_SPECS so the
+   * published playbook catalogue is unchanged. Respects freeze + re-entrancy guards.
+   */
+  attachOauthConnectedListener() {
+    const unsub = this.bus.subscribe('oauth.connected', (envelope) => {
+      this.handleOauthConnected(envelope).catch((err) => {
+        console.warn('[workflowTriggers] oauth_post_connect_discovery:', err.message);
+      });
+    });
+    this.unsubscribers.push(unsub);
+  }
+
+  async handleOauthConnected(envelope) {
+    const playbookId = 'oauth_post_connect_discovery';
+    if (!envelope || !envelope.scope) return { skipped: true, reason: 'missing_scope' };
+    if (envelope._fromWorkflowTrigger) return { skipped: true, reason: 'cycle_guard_from_workflow_trigger' };
+    const valid = assertTenantCampaignScope(envelope.scope);
+    if (isAutomationFrozen(valid).frozen) {
+      this.bus.recordReceipt(valid, { eventType: envelope.type, playbookId, status: 'blocked_frozen', summary: 'Post-connect discovery blocked by automation freeze' });
+      return { skipped: true, reason: 'automation_frozen' };
+    }
+    const lockKey = valid.scopeKey + '::' + playbookId;
+    if (this.inFlightTenantTriggers.has(lockKey)) return { skipped: true, reason: 'reentrancy_blocked' };
+    this.inFlightTenantTriggers.add(lockKey);
+    try {
+      // Stores are never carried on bus payloads; a runtime store may be injected on the engine.
+      const store = this.runtimeStore || null;
+      let preview = null;
+      if (store && typeof store.getItem === 'function') {
+        const { runDiscoveryOrchestration } = require('../oauthIntelligence/discoveryOrchestrator');
+        preview = await runDiscoveryOrchestration({ store, scope: valid, apply: false });
+      }
+      this.bus.recordReceipt(valid, {
+        eventType: envelope.type,
+        playbookId,
+        status: 'executed',
+        summary: preview ? 'Post-connect discovery preview: ' + preview.brandGroups.length + ' Brand Group(s)' : 'Post-connect discovery preview queued (no store attached)',
+      });
+      this.bus.publish(valid, 'oauth.discovery_completed', {
+        trigger: playbookId,
+        mode: 'preview',
+        brandGroups: preview ? preview.brandGroups.length : 0,
+      }, { _fromWorkflowTrigger: true, playbookId, recordEpisodic: false });
+      return { skipped: false, playbookId, preview };
+    } finally {
+      this.inFlightTenantTriggers.delete(lockKey);
     }
   }
 

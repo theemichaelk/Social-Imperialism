@@ -207,6 +207,10 @@ app.get('/api/oauth/setup', (req, res) => {
       primaryRedirect: oauth.getWebOAuthRedirect(),
       websiteUrl: process.env.WEB_URL || 'https://www.socialimperialism.com',
       platforms: setup.platforms,
+      // Canonical 15-platform registry metadata (public, secret-free) for the web setup UI.
+      registryPlatforms: (() => {
+        try { return require('@si/core/src/oauthIntelligence/platformRegistry').toWebPlatformSetup(); } catch (_) { return []; }
+      })(),
     });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -315,6 +319,15 @@ app.get('/api/oauth/callback', async (req, res) => {
       }
     }
 
+    const classifyBlocker = (rawError, platform) => {
+      try {
+        const { classifyOAuthBlocker } = require('@si/core/src/oauthIntelligence/blockerClassifier');
+        return classifyOAuthBlocker(oauth.sanitizeOAuthErrorMessage(rawError), { platform });
+      } catch (_) {
+        return null;
+      }
+    };
+
     const oauthErrorRedirect = async (state, rawError) => {
       const safeError = oauth.sanitizeOAuthErrorMessage(rawError);
       let flow = null;
@@ -326,6 +339,8 @@ app.get('/api/oauth/callback', async (req, res) => {
       const base = ((flow && flow.returnOrigin) || webBase).replace(/\/$/, '');
       const q = new URLSearchParams({ oauth: 'error', error: safeError });
       if (flow && flow.platform) q.set('platform', String(flow.platform));
+      const blocker = classifyBlocker(rawError, flow && flow.platform);
+      if (blocker && blocker.code) q.set('blocker', String(blocker.code));
       if (flow && flow.campaignId) q.set('campaignId', String(flow.campaignId));
       if (state) q.set('state', String(state));
       return res.redirect(302, base + '/account-hub?' + q.toString());
@@ -409,6 +424,8 @@ app.use('/api/chief-of-staff', requireAuth, require('./routes/chiefOfStaff'));
 app.use('/api/onboarding', requireAuth, require('./routes/onboardingIntel'));
 app.use('/api/suite', requireAuth, require('./routes/imperialSuite'));
 app.use('/api/brand-groups', requireAuth, require('./routes/brandGroups'));
+// Social OAuth Intelligence (registry, preflight, discovery, smoke tests, refresh, campaign vault)
+app.use('/api/oauth/intelligence', requireAuth, require('./routes/oauthIntelligence'));
 app.use('/api/studio', requireAuth, require('./routes/imperialStudioApi'));
 app.use('/api/studio', requireAuth, require('./routes/studioFlowApi').studioRouter);
 app.use('/api/suite', requireAuth, require('./routes/studioFlowApi').suiteRouter);
@@ -489,11 +506,25 @@ try {
   });
 } catch (_) {}
 
+// Fail-closed tenant fan-out: deliver an event to an SSE client only when the event
+// carries that client's organization (top-level or nested scope). QuantumBus envelopes
+// are skipped here because the scoped broadcaster above already delivers them once.
+const sseClientMayReceive = (() => {
+  try {
+    const { chiefOfStaff } = require('@si/core');
+    if (typeof chiefOfStaff?.sseClientMayReceive === 'function') return chiefOfStaff.sseClientMayReceive;
+  } catch (_) {}
+  return (client, event) => Boolean(
+    client && event && client.orgId && (event.organizationId || event.scope?.organizationId) &&
+    String(client.orgId) === String(event.organizationId || event.scope?.organizationId) &&
+    !(event.eventId && event.scope)
+  );
+})();
+
 eventBus.on('*', (event) => {
   const payload = `data: ${JSON.stringify(event)}\n\n`;
   for (const [id, client] of sseClients) {
-    if (client.orgId && event.organizationId && client.orgId !== event.organizationId) continue;
-    if (client.projectId && event.projectId && client.projectId !== event.projectId) continue;
+    if (!sseClientMayReceive(client, event)) continue;
     try { client.res.write(payload); } catch (e) { sseClients.delete(id); }
   }
 });

@@ -5,96 +5,557 @@
   ],
   "desktopRedirectUri": "social-imperialism://oauth-callback",
   "websiteUrl": "https://www.socialimperialism.com",
+  "registryVersion": 1,
   "platforms": [
+    {
+      "id": "meta",
+      "name": "Meta (Facebook / Instagram / Threads)",
+      "consoleUrl": "https://developers.facebook.com/apps",
+      "appType": "Business app — Facebook Login",
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "public_profile",
+        "email",
+        "pages_show_list",
+        "pages_read_engagement",
+        "pages_manage_posts",
+        "instagram_basic",
+        "instagram_content_publish",
+        "threads_basic",
+        "threads_content_publish"
+      ],
+      "optionalScopes": [
+        "email",
+        "business_management",
+        "pages_manage_engagement"
+      ],
+      "envKeys": [
+        "META_APP_ID",
+        "META_APP_SECRET"
+      ],
+      "aliases": [
+        "facebook",
+        "fb",
+        "instagram",
+        "ig",
+        "facebook page",
+        "facebook pages",
+        "facebook business page",
+        "instagram business",
+        "meta"
+      ],
+      "refreshStrategy": "meta_long_lived_exchange",
+      "discoveryCapabilities": [
+        "user_profile",
+        "pages",
+        "linked_instagram_business"
+      ],
+      "reviewGates": [
+        "APP_REVIEW_REQUIRED",
+        "IG_PAGE_UNLINKED",
+        "BUSINESS_VERIFICATION"
+      ],
+      "smokeTests": [
+        "read_profile",
+        "read_pages",
+        "read_linked_instagram"
+      ]
+    },
+    {
+      "id": "threads",
+      "name": "Threads",
+      "consoleUrl": "https://developers.facebook.com/apps",
+      "appType": "Meta app — Threads API use case",
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "threads_basic",
+        "threads_content_publish"
+      ],
+      "optionalScopes": [
+        "threads_manage_replies",
+        "threads_read_replies"
+      ],
+      "envKeys": [
+        "META_APP_ID",
+        "META_APP_SECRET",
+        "THREADS_APP_ID",
+        "THREADS_APP_SECRET"
+      ],
+      "aliases": [
+        "threads",
+        "threads.net"
+      ],
+      "refreshStrategy": "threads_long_lived_exchange",
+      "discoveryCapabilities": [
+        "user_profile"
+      ],
+      "reviewGates": [
+        "APP_REVIEW_REQUIRED"
+      ],
+      "smokeTests": [
+        "read_profile"
+      ]
+    },
     {
       "id": "twitter",
       "name": "X / Twitter",
       "consoleUrl": "https://developer.x.com/en/portal/dashboard",
       "appType": "Native App or Web App",
-      "redirectUris": ["https://www.socialimperialism.com/oauth/callback"],
-      "scopes": ["tweet.read", "tweet.write", "users.read", "offline.access"],
-      "envKeys": ["TWITTER_CLIENT_ID", "TWITTER_CLIENT_SECRET"]
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "tweet.read",
+        "tweet.write",
+        "users.read",
+        "offline.access"
+      ],
+      "optionalScopes": [
+        "media.write"
+      ],
+      "envKeys": [
+        "TWITTER_CLIENT_ID",
+        "TWITTER_CLIENT_SECRET"
+      ],
+      "aliases": [
+        "x",
+        "twitter",
+        "twitter / x",
+        "twitter/x"
+      ],
+      "refreshStrategy": "refresh_token",
+      "discoveryCapabilities": [
+        "user_profile"
+      ],
+      "reviewGates": [
+        "APP_ACCESS_TIER"
+      ],
+      "smokeTests": [
+        "read_profile"
+      ]
     },
     {
       "id": "linkedin",
       "name": "LinkedIn",
       "consoleUrl": "https://www.linkedin.com/developers/apps",
       "appType": "Web application",
-      "redirectUris": ["https://www.socialimperialism.com/oauth/callback"],
-      "scopes": ["openid", "profile", "email", "w_member_social", "w_organization_social", "r_organization_social"],
-      "envKeys": ["LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"]
-    },
-    {
-      "id": "meta",
-      "name": "Meta (Facebook / Instagram / Threads)",
-      "consoleUrl": "https://developers.facebook.com/apps",
-      "appType": "Business app — Facebook Login",
-      "redirectUris": ["https://www.socialimperialism.com/oauth/callback"],
-      "scopes": ["public_profile", "email", "pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic", "instagram_content_publish", "threads_basic", "threads_content_publish"],
-      "envKeys": ["META_APP_ID", "META_APP_SECRET"]
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "openid",
+        "profile",
+        "email",
+        "w_member_social",
+        "w_organization_social",
+        "r_organization_social"
+      ],
+      "optionalScopes": [
+        "w_organization_social",
+        "r_organization_social",
+        "r_organization_admin",
+        "rw_organization_admin"
+      ],
+      "envKeys": [
+        "LINKEDIN_CLIENT_ID",
+        "LINKEDIN_CLIENT_SECRET"
+      ],
+      "aliases": [
+        "linkedin",
+        "linkedin company page",
+        "linkedin organization"
+      ],
+      "refreshStrategy": "refresh_token_if_issued",
+      "discoveryCapabilities": [
+        "user_profile",
+        "administered_organizations"
+      ],
+      "reviewGates": [
+        "APP_REVIEW_REQUIRED",
+        "COMPANY_PAGE_VERIFICATION"
+      ],
+      "smokeTests": [
+        "read_profile",
+        "read_organizations"
+      ]
     },
     {
       "id": "google",
       "name": "YouTube (Google Cloud)",
       "consoleUrl": "https://console.cloud.google.com/apis/credentials",
       "appType": "Web application (NOT Desktop)",
-      "redirectUris": ["https://www.socialimperialism.com/oauth/callback"],
-      "scopes": ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"],
-      "envKeys": ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "https://www.googleapis.com/auth/youtube.upload",
+        "https://www.googleapis.com/auth/youtube.readonly"
+      ],
+      "optionalScopes": [
+        "https://www.googleapis.com/auth/business.manage"
+      ],
+      "envKeys": [
+        "GOOGLE_CLIENT_ID",
+        "GOOGLE_CLIENT_SECRET"
+      ],
+      "aliases": [
+        "youtube",
+        "youtube channel",
+        "google",
+        "google business"
+      ],
+      "refreshStrategy": "refresh_token",
+      "discoveryCapabilities": [
+        "owned_channels",
+        "managed_channels"
+      ],
+      "reviewGates": [
+        "OAUTH_CONSENT_VERIFICATION",
+        "API_QUOTA"
+      ],
+      "smokeTests": [
+        "read_channels"
+      ]
     },
     {
       "id": "tiktok",
       "name": "TikTok",
       "consoleUrl": "https://developers.tiktok.com/",
       "appType": "Web",
-      "redirectUris": ["https://www.socialimperialism.com/oauth/callback"],
-      "scopes": ["user.info.basic", "video.publish", "video.upload"],
-      "envKeys": ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"]
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "user.info.basic",
+        "video.publish",
+        "video.upload"
+      ],
+      "optionalScopes": [
+        "video.upload"
+      ],
+      "envKeys": [
+        "TIKTOK_CLIENT_KEY",
+        "TIKTOK_CLIENT_SECRET"
+      ],
+      "aliases": [
+        "tiktok"
+      ],
+      "refreshStrategy": "refresh_token",
+      "discoveryCapabilities": [
+        "user_profile"
+      ],
+      "reviewGates": [
+        "APP_REVIEW_REQUIRED",
+        "DOMAIN_UNVERIFIED"
+      ],
+      "smokeTests": [
+        "read_profile"
+      ]
     },
     {
       "id": "pinterest",
       "name": "Pinterest",
       "consoleUrl": "https://developers.pinterest.com/",
       "appType": "Web",
-      "redirectUris": ["https://www.socialimperialism.com/oauth/callback"],
-      "scopes": ["boards:read", "boards:write", "pins:read", "pins:write"],
-      "envKeys": ["PINTEREST_APP_ID", "PINTEREST_APP_SECRET"]
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "boards:read",
+        "boards:write",
+        "pins:read",
+        "pins:write"
+      ],
+      "optionalScopes": [
+        "user_accounts:read"
+      ],
+      "envKeys": [
+        "PINTEREST_APP_ID",
+        "PINTEREST_APP_SECRET"
+      ],
+      "aliases": [
+        "pinterest"
+      ],
+      "refreshStrategy": "refresh_token",
+      "discoveryCapabilities": [
+        "user_profile",
+        "boards"
+      ],
+      "reviewGates": [
+        "TRIAL_ACCESS"
+      ],
+      "smokeTests": [
+        "read_profile",
+        "read_boards"
+      ]
     },
     {
       "id": "reddit",
       "name": "Reddit",
       "consoleUrl": "https://www.reddit.com/prefs/apps",
       "appType": "web app (change from installed app)",
-      "redirectUris": ["https://www.socialimperialism.com/oauth/callback"],
-      "scopes": ["identity", "submit", "read"],
-      "envKeys": ["REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET"]
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "identity",
+        "submit",
+        "read"
+      ],
+      "optionalScopes": [
+        "mysubreddits"
+      ],
+      "envKeys": [
+        "REDDIT_CLIENT_ID",
+        "REDDIT_CLIENT_SECRET"
+      ],
+      "aliases": [
+        "reddit"
+      ],
+      "refreshStrategy": "refresh_token",
+      "discoveryCapabilities": [
+        "user_profile",
+        "moderated_subreddits"
+      ],
+      "reviewGates": [
+        "RESPONSIBLE_BUILDER_POLICY"
+      ],
+      "smokeTests": [
+        "read_profile"
+      ]
+    },
+    {
+      "id": "tumblr",
+      "name": "Tumblr",
+      "consoleUrl": "https://www.tumblr.com/oauth/apps",
+      "appType": "Web",
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "basic",
+        "write",
+        "offline_access"
+      ],
+      "optionalScopes": [],
+      "envKeys": [
+        "TUMBLR_CLIENT_ID",
+        "TUMBLR_CLIENT_SECRET"
+      ],
+      "aliases": [
+        "tumblr"
+      ],
+      "refreshStrategy": "refresh_token",
+      "discoveryCapabilities": [
+        "user_profile",
+        "blogs"
+      ],
+      "reviewGates": [],
+      "smokeTests": [
+        "read_blogs"
+      ]
     },
     {
       "id": "discord",
       "name": "Discord",
       "consoleUrl": "https://discord.com/developers/applications",
       "appType": "OAuth2",
-      "redirectUris": ["https://www.socialimperialism.com/oauth/callback"],
-      "scopes": ["identify", "guilds"],
-      "envKeys": ["DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET"]
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "identify",
+        "guilds"
+      ],
+      "optionalScopes": [
+        "bot",
+        "webhook.incoming"
+      ],
+      "envKeys": [
+        "DISCORD_CLIENT_ID",
+        "DISCORD_CLIENT_SECRET"
+      ],
+      "aliases": [
+        "discord"
+      ],
+      "refreshStrategy": "refresh_token",
+      "discoveryCapabilities": [
+        "user_profile",
+        "guilds"
+      ],
+      "reviewGates": [],
+      "smokeTests": [
+        "read_profile",
+        "read_guilds"
+      ]
     },
     {
       "id": "twitch",
       "name": "Twitch",
       "consoleUrl": "https://dev.twitch.tv/console/apps",
       "appType": "Web",
-      "redirectUris": ["https://www.socialimperialism.com/oauth/callback"],
-      "scopes": ["user:read:email", "channel:read:stream_key"],
-      "envKeys": ["TWITCH_CLIENT_ID", "TWITCH_CLIENT_SECRET"]
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "user:read:email",
+        "channel:read:stream_key"
+      ],
+      "optionalScopes": [
+        "channel:read:stream_key"
+      ],
+      "envKeys": [
+        "TWITCH_CLIENT_ID",
+        "TWITCH_CLIENT_SECRET"
+      ],
+      "aliases": [
+        "twitch"
+      ],
+      "refreshStrategy": "refresh_token",
+      "discoveryCapabilities": [
+        "user_profile",
+        "channel"
+      ],
+      "reviewGates": [],
+      "smokeTests": [
+        "read_profile"
+      ]
     },
     {
       "id": "snapchat",
       "name": "Snapchat",
       "consoleUrl": "https://kit.snapchat.com/portal",
       "appType": "Login Kit — Web",
-      "redirectUris": ["https://www.socialimperialism.com/oauth/callback"],
-      "scopes": ["https://auth.snapchat.com/oauth2/api/user.display_name"],
-      "envKeys": ["SNAPCHAT_CLIENT_ID", "SNAPCHAT_CLIENT_SECRET"]
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "https://auth.snapchat.com/oauth2/api/user.display_name"
+      ],
+      "optionalScopes": [],
+      "envKeys": [
+        "SNAPCHAT_CLIENT_ID",
+        "SNAPCHAT_CLIENT_SECRET"
+      ],
+      "aliases": [
+        "snapchat",
+        "snap"
+      ],
+      "refreshStrategy": "refresh_token",
+      "discoveryCapabilities": [
+        "user_profile"
+      ],
+      "reviewGates": [],
+      "smokeTests": [
+        "read_profile"
+      ]
+    },
+    {
+      "id": "medium",
+      "name": "Medium",
+      "consoleUrl": "https://medium.com/me/applications",
+      "appType": "Web (integration tokens or OAuth app)",
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "basicProfile",
+        "publishPost"
+      ],
+      "optionalScopes": [
+        "listPublications"
+      ],
+      "envKeys": [
+        "MEDIUM_CLIENT_ID",
+        "MEDIUM_CLIENT_SECRET"
+      ],
+      "aliases": [
+        "medium"
+      ],
+      "refreshStrategy": "refresh_token_if_issued",
+      "discoveryCapabilities": [
+        "user_profile",
+        "publications"
+      ],
+      "reviewGates": [
+        "OAUTH_APP_ISSUANCE_CLOSED"
+      ],
+      "smokeTests": [
+        "read_profile"
+      ]
+    },
+    {
+      "id": "bluesky",
+      "name": "Bluesky",
+      "consoleUrl": "https://bsky.app/settings/app-passwords",
+      "appType": "App password (no OAuth console)",
+      "redirectUris": [],
+      "scopes": [],
+      "optionalScopes": [],
+      "envKeys": [
+        "BLUESKY_HANDLE",
+        "BLUESKY_APP_PASSWORD"
+      ],
+      "aliases": [
+        "bluesky",
+        "bsky"
+      ],
+      "refreshStrategy": "session_refresh",
+      "discoveryCapabilities": [
+        "user_profile"
+      ],
+      "reviewGates": [],
+      "smokeTests": [
+        "read_profile"
+      ]
+    },
+    {
+      "id": "flickr",
+      "name": "Flickr",
+      "consoleUrl": "https://www.flickr.com/services/apps/create/",
+      "appType": "OAuth 1.0a app",
+      "redirectUris": [
+        "https://www.socialimperialism.com/oauth/callback",
+        "https://socialimperialism.com/oauth/callback"
+      ],
+      "scopes": [
+        "write"
+      ],
+      "optionalScopes": [
+        "read"
+      ],
+      "envKeys": [
+        "FLICKR_API_KEY",
+        "FLICKR_API_SECRET"
+      ],
+      "aliases": [
+        "flickr"
+      ],
+      "refreshStrategy": "none_oauth1_tokens_do_not_expire",
+      "discoveryCapabilities": [
+        "user_profile",
+        "photosets"
+      ],
+      "reviewGates": [],
+      "smokeTests": [
+        "read_profile"
+      ]
     }
   ]
 }

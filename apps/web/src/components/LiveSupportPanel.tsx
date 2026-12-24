@@ -822,6 +822,20 @@ export function LiveSupportPanel({
           </button>
         </div>
         {cosDiagErr && <div role="alert" style={{ fontSize: 11, color: "#fecaca" }}>{cosDiagErr}</div>}
+        {cosDiag?.oauthPreflight && (
+          <div style={{ fontSize: 11, color: "#cbd5e1" }} data-testid="live-support-oauth-matrix">
+            <div>
+              OAuth preflight: {cosDiag.oauthPreflight.overallStatus} ({cosDiag.oauthPreflight.score}/100)
+            </div>
+            <ul style={{ margin: "4px 0 0", paddingLeft: 16 }}>
+              {cosDiag.oauthPreflight.points.map((p) => (
+                <li key={p.id} style={{ color: p.status === "healthy" ? "#34d399" : p.status === "warning" ? "#fbbf24" : "#fca5a5" }}>
+                  {p.label}: {p.details}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
       <div className="live-support-messages" ref={scrollRef}>
         {messages.map((m, i) => (

@@ -91,6 +91,11 @@ class QuantumBus {
       _fromWorkflowTrigger: Boolean(options._fromWorkflowTrigger),
       at: new Date().toISOString(),
     };
+    // Mirror tenant ids top-level so any consumer that only inspects event.organizationId
+    // still sees the tenant boundary (nested scope remains authoritative).
+    envelope.organizationId = valid.organizationId;
+    envelope.projectId = valid.projectId;
+    envelope.campaignId = valid.campaignId;
 
     if (options.recordEpisodic !== false) {
       try {
@@ -150,7 +155,58 @@ class QuantumBus {
 
 const defaultQuantumBus = new QuantumBus();
 
+/**
+ * True when a base eventBus payload is a QuantumBus envelope (tenant lives under
+ * envelope.scope). Such events reach SSE exclusively through the tenant-scoped
+ * broadcaster registered via setSseBroadcaster, so the generic '*' fan-out must skip
+ * them to avoid cross-tenant leaks and duplicate delivery.
+ */
+function isQuantumBusEnvelope(event) {
+  return Boolean(
+    event &&
+    typeof event === 'object' &&
+    typeof event.eventId === 'string' &&
+    event.eventId.startsWith('evt_') &&
+    event.scope &&
+    typeof event.scope === 'object'
+  );
+}
+
+function normalizeId(value) {
+  if (value == null) return '';
+  return String(value).trim();
+}
+
+/**
+ * Fail-closed SSE delivery predicate for the generic eventBus '*' fan-out.
+ * A client bound to an organization only receives events that carry that same
+ * organization (top-level organizationId or nested scope.organizationId).
+ * Events without any tenant organization are never delivered to a tenant-bound client.
+ */
+function sseClientMayReceive(client, event) {
+  if (!client || typeof client !== 'object') return false;
+  if (!event || typeof event !== 'object') return false;
+  if (isQuantumBusEnvelope(event)) return false;
+
+  const scope = event.scope && typeof event.scope === 'object' ? event.scope : null;
+  const eventOrg = normalizeId(event.organizationId) || normalizeId(scope && scope.organizationId);
+  const eventProject = normalizeId(event.projectId) || normalizeId(scope && scope.projectId);
+  const clientOrg = normalizeId(client.orgId);
+  const clientProject = normalizeId(client.projectId);
+
+  if (clientOrg) {
+    if (!eventOrg || eventOrg !== clientOrg) return false;
+  } else if (eventOrg) {
+    // Unbound client must not receive tenant-scoped events.
+    return false;
+  }
+  if (clientProject && eventProject && clientProject !== eventProject) return false;
+  return true;
+}
+
 module.exports = {
   QuantumBus,
   defaultQuantumBus,
+  isQuantumBusEnvelope,
+  sseClientMayReceive,
 };

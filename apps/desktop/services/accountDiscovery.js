@@ -474,4 +474,18 @@ async function discoverAccounts(credentials, keys, openExternal, options = {}) {
   }
 }
 
-module.exports = { discoverAccounts, usesOAuth };
+/**
+ * Structured sub-account & link diagnostics (token-free) for OAuth Intelligence.
+ * Reports Meta Page <-> Instagram Business link gaps and missing parent links.
+ */
+function diagnoseDiscoveredSubAccounts(accounts = []) {
+  try {
+    const { diagnoseSubAccountLinks, stripSensitive } = require('../../../packages/core/src/oauthIntelligence/discoveryOrchestrator');
+    const safe = (Array.isArray(accounts) ? accounts : []).map((a) => stripSensitive(a));
+    return { accountCount: safe.length, diagnostics: diagnoseSubAccountLinks(safe) };
+  } catch (e) {
+    return { accountCount: 0, diagnostics: [], error: 'diagnostics_unavailable' };
+  }
+}
+
+module.exports = { discoverAccounts, usesOAuth, diagnoseDiscoveredSubAccounts };

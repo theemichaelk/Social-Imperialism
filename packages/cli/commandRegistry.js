@@ -302,6 +302,41 @@ const CLI_COMMANDS = [
     description: 'List, create, or run proactive Chief of Staff routines',
     argsSchema: { op: 'list|create|run', routineId: 'string (optional)', name: 'string (optional)', schedule: 'manual|hourly|6h|12h|daily|weekly', commandPrompt: 'string (<= 4000 chars)' },
   },
+  {
+    name: 'oauth_audit',
+    cli: 'si oauth audit [--campaign <campaignId>]',
+    category: 'OAuth Intelligence',
+    description: 'Run the 6-point OAuth preflight & blocker matrix for a campaign',
+    argsSchema: { campaignId: 'string (optional)', redirectUri: 'string (optional)' },
+  },
+  {
+    name: 'oauth_discover',
+    cli: 'si oauth discover [--campaign <campaignId>] [--apply]',
+    category: 'OAuth Intelligence',
+    description: 'Deep Account Discovery + Brand Group match preview (non-destructive; --apply saves additions)',
+    argsSchema: { campaignId: 'string (optional)', apply: 'boolean (optional)' },
+  },
+  {
+    name: 'oauth_test',
+    cli: 'si oauth test [--campaign <campaignId>] [--mode read|draft|publish]',
+    category: 'OAuth Intelligence',
+    description: 'Run the E2E OAuth smoke test harness (draft/publish modes require Decision Card approval)',
+    argsSchema: { campaignId: 'string (optional)', mode: 'read|draft|publish', approvalRunId: 'string (optional)' },
+  },
+  {
+    name: 'oauth_setup_guide',
+    cli: 'si oauth setup-guide [platform...]',
+    category: 'OAuth Intelligence',
+    description: 'Generate developer console setup guides (redirect URIs, scopes, env key names) from the canonical registry',
+    argsSchema: { platforms: 'string[] (optional)', platform: 'string (optional)' },
+  },
+  {
+    name: 'oauth_refresh',
+    cli: 'si oauth refresh [--campaign <campaignId>]',
+    category: 'OAuth Intelligence',
+    description: 'Run a safe token refresh wave for expiring accounts (respects automation freeze)',
+    argsSchema: { campaignId: 'string (optional)' },
+  },
 ];
 
 async function executeCliCommand(name, args = {}, apiCall) {
@@ -397,6 +432,7 @@ async function executeCliCommand(name, args = {}, apiCall) {
         mode: args.mode || 'execute',
         runId: args.runId,
         reason: args.reason,
+        confirmCritical: args.confirmCritical === true || args.confirmCritical === 'true',
         campaignId: args.campaignId || 'default',
       });
     }
@@ -433,6 +469,46 @@ async function executeCliCommand(name, args = {}, apiCall) {
       }
       return apiCall('/api/chief-of-staff/routines?campaignId=' + encodeURIComponent(args.campaignId || 'default'), 'GET');
     }
+    case 'oauth_audit': {
+      const q = args.campaignId ? '?campaignId=' + encodeURIComponent(args.campaignId) : '';
+      return apiCall('/api/oauth/intelligence/preflight' + q, 'POST', {
+        campaignId: args.campaignId,
+        redirectUri: args.redirectUri,
+      });
+    }
+    case 'oauth_discover':
+      return apiCall('/api/oauth/intelligence/discover', 'POST', {
+        campaignId: args.campaignId,
+        apply: args.apply === true || args.apply === 'true',
+      });
+    case 'oauth_test': {
+      // Mirror the REST smoke-test contract: string-only mode, trimmed, case-insensitive (' read' -> 'read'); ['read'] is rejected.
+      if (args.mode !== undefined && args.mode !== null && typeof args.mode !== 'string') throw new Error('Invalid mode: mode must be read, draft or publish');
+      const mode = (typeof args.mode === 'string' && args.mode.trim() ? args.mode.trim() : 'read').toLowerCase();
+      if (!['read', 'draft', 'publish'].includes(mode)) throw new Error('Invalid mode: ' + mode);
+      if (process.env.SI_AUTOMATION_FREEZE === '1' && mode !== 'read') {
+        throw new Error('Automation freeze active: oauth_test write modes blocked');
+      }
+      return apiCall('/api/oauth/intelligence/smoke-test', 'POST', {
+        campaignId: args.campaignId,
+        mode,
+        approvalRunId: args.approvalRunId,
+      });
+    }
+    case 'oauth_setup_guide': {
+      if (args.platform && !args.platforms) {
+        return apiCall('/api/oauth/intelligence/console-blueprint/' + encodeURIComponent(String(args.platform)), 'GET');
+      }
+      const platforms = Array.isArray(args.platforms)
+        ? args.platforms
+        : (typeof args.platforms === 'string' && args.platforms ? args.platforms.split(',').map((s) => s.trim()).filter(Boolean) : undefined);
+      return apiCall('/api/oauth/intelligence/setup-guide', 'POST', { platforms });
+    }
+    case 'oauth_refresh':
+      if (process.env.SI_AUTOMATION_FREEZE === '1') {
+        throw new Error('Automation freeze active: oauth_refresh blocked');
+      }
+      return apiCall('/api/oauth/intelligence/refresh', 'POST', { campaignId: args.campaignId });
     default:
       throw new Error(`Unknown CLI command: ${name}`);
   }

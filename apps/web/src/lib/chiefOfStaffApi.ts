@@ -104,6 +104,11 @@ export interface CosDiagnosticReport {
   checks: CosDiagnosticCheck[];
   decisionCards: CosDecisionCard[];
   diagnosedAt: string;
+  oauthPreflight?: {
+    overallStatus: 'healthy' | 'warning' | 'degraded';
+    score: number;
+    points: Array<{ id: string; label: string; status: string; details: string }>;
+  } | null;
 }
 
 export interface CosKnowledgeHit {

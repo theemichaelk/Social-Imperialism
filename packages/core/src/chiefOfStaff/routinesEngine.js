@@ -71,6 +71,35 @@ const BUILTIN_ROUTINES = Object.freeze([
   },
 ]);
 
+/**
+ * OAuth Intelligence proactive routine templates. Seeded on demand (seedOauthRoutineTemplates)
+ * so existing tenants' built-in routine catalogue is unchanged until they opt in.
+ */
+const OAUTH_ROUTINE_TEMPLATES = Object.freeze([
+  {
+    routineId: 'oauth_token_freshness_sweep',
+    name: 'Daily OAuth Token Freshness & Refresh Sweep',
+    description: 'Daily 48h-lookahead token freshness check and safe refresh wave for the active campaign (respects automation freeze).',
+    schedule: 'daily',
+    enabled: true,
+    builtin: false,
+    template: true,
+    moduleId: 'account-hub',
+    commandPrompt: 'audit oauth health then refresh expiring tokens',
+  },
+  {
+    routineId: 'oauth_weekly_scope_smoke_check',
+    name: 'Weekly OAuth Scope Drift & Read Smoke Test',
+    description: 'Weekly scope-drift audit and read-only E2E smoke test per active campaign.',
+    schedule: 'weekly',
+    enabled: true,
+    builtin: false,
+    template: true,
+    moduleId: 'account-hub',
+    commandPrompt: 'audit oauth scope drift and test live api connectivity for connected channels',
+  },
+]);
+
 class RoutinesEngine {
   constructor(options = {}) {
     this.baseDir = options.baseDir || DEFAULT_BASE_DIR;
@@ -108,6 +137,30 @@ class RoutinesEngine {
     this.cache.set(state.scopeKey, state);
     writeJsonAtomic(this.baseDir, this._fileName(state.scopeKey), state);
     return state;
+  }
+
+  listOauthRoutineTemplates() {
+    return OAUTH_ROUTINE_TEMPLATES.map((r) => ({ ...r }));
+  }
+
+  /**
+   * Idempotently add OAuth routine templates to this tenant/campaign routine list.
+   * Fails closed (423 AUTOMATION_FROZEN) under env / global / scoped / containment freezes,
+   * so direct service callers (not only the REST route) cannot seed while frozen.
+   * Pass the tenant store as scope.store (or runtime.store) so containment freezes are seen.
+   */
+  seedOauthRoutineTemplates(scope, runtime = {}) {
+    const valid = assertTenantCampaignScope(scope);
+    assertAutomationNotFrozen({ ...valid, store: (runtime && runtime.store) || (scope && scope.store) });
+    const state = this._load(valid);
+    const added = [];
+    for (const tpl of OAUTH_ROUTINE_TEMPLATES) {
+      if (state.routines.some((r) => r.routineId === tpl.routineId)) continue;
+      state.routines.push({ ...tpl, lastRunAt: null, lastStatus: 'idle', runCount: 0, createdAt: new Date().toISOString() });
+      added.push(tpl.routineId);
+    }
+    if (added.length) this._save(state);
+    return { added, routines: state.routines.map((r) => structuredClone(r)) };
   }
 
   listRoutines(scope) {
@@ -165,13 +218,18 @@ class RoutinesEngine {
     if (patch.name !== undefined) {
       const n = String(patch.name).trim();
       if (!n) throw createHttpError(400, 'INVALID_ROUTINE', 'Routine name cannot be empty');
-      target.name = n.slice(0, 120);
+      target.name = redactSecrets(n.slice(0, 120));
     }
-    if (patch.description !== undefined) target.description = String(patch.description).slice(0, 400);
+    if (patch.description !== undefined) target.description = redactSecrets(String(patch.description).slice(0, 400));
     if (patch.schedule !== undefined) target.schedule = validateSchedule(patch.schedule);
     if (patch.enabled !== undefined) target.enabled = Boolean(patch.enabled);
-    if (patch.commandPrompt !== undefined) {
-      const p = String(patch.commandPrompt).trim();
+    if (patch.moduleId !== undefined) {
+      const mod = String(patch.moduleId || '').trim();
+      if (mod) target.moduleId = redactSecrets(mod.slice(0, 64));
+    }
+    const promptPatch = patch.commandPrompt !== undefined ? patch.commandPrompt : patch.prompt;
+    if (promptPatch !== undefined) {
+      const p = String(promptPatch).trim();
       if (!p) throw createHttpError(400, 'INVALID_ROUTINE', 'commandPrompt cannot be empty');
       if (p.length > LIMITS.MAX_PROMPT_CHARS) {
         throw createHttpError(400, 'PROMPT_TOO_LONG', `commandPrompt exceeds ${LIMITS.MAX_PROMPT_CHARS} characters`);
@@ -285,6 +343,7 @@ const defaultRoutinesEngine = new RoutinesEngine();
 
 module.exports = {
   BUILTIN_ROUTINES,
+  OAUTH_ROUTINE_TEMPLATES,
   RoutinesEngine,
   defaultRoutinesEngine,
 };

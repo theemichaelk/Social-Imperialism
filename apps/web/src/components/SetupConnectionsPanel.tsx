@@ -146,6 +146,10 @@ export function SetupConnectionsPanel({ onSaved }: Props) {
       )}
 
       <OAuthKeyScopeBar onScopeChange={refresh} />
+      <p className="settings-panel-desc" style={{ margin: '0 0 10px', fontSize: '0.78rem' }}>
+        Need the exact callback URLs and scopes for a developer console? Use the Console Setup Wizard in the bar above, or open{' '}
+        <a href="/account-hub">Account Hub → OAuth Intelligence</a> for the 6-point preflight and read smoke test.
+      </p>
       <TumblrConnectButton beforeConnect={async () => { await invoke('save-global-keys', keys); }} />
       <IntegrationKeyForm
         keys={keys}

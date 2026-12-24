@@ -401,7 +401,30 @@ function registerOauthCampaignSyncHandlers(ipcMain, store, options = {}) {
   });
 }
 
+/**
+ * Campaign-scoped BYO OAuth key vault (generalized from the single hardcoded test campaign).
+ * Any tenant/project/campaign tuple can hold its own encrypted OAuth app credentials.
+ * Delegates to packages/core/src/oauthIntelligence/campaignVault.js (AES-256-GCM at rest).
+ * Only redacted metadata is ever returned.
+ */
+function getCampaignOauthVault() {
+  return require('./oauthIntelligence/campaignVault');
+}
+
+function resolveCampaignVaultScope(store, requested = {}, trusted = {}) {
+  return getCampaignOauthVault().bindOauthScope(store, requested, trusted);
+}
+
+function listCampaignOauthVault(store, requested = {}, trusted = {}) {
+  const vault = getCampaignOauthVault();
+  const scope = vault.bindOauthScope(store, requested, trusted);
+  return { ok: true, scope: { organizationId: scope.organizationId, projectId: scope.projectId, campaignId: scope.campaignId }, vault: vault.listVaultMetadata(store, scope) };
+}
+
 module.exports = {
+  getCampaignOauthVault,
+  resolveCampaignVaultScope,
+  listCampaignOauthVault,
   OAUTH_CAMPAIGN_ID,
   OAUTH_CAMPAIGN_NAME,
   SOURCE_TAG,

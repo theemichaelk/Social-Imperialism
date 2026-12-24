@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
 import { dispatchCampaignChanged, setStoredActiveCampaignId, SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
+import { fetchOauthVault } from '@/lib/oauthIntelligenceApi';
+import { OAuthConsoleWizardModal } from '@/components/OAuthConsoleWizardModal';
 
 type Scope = {
   campaignId?: string | null;
@@ -21,6 +23,8 @@ export function OAuthKeyScopeBar({ onScopeChange }: { onScopeChange?: () => void
   const [scope, setScope] = useState<Scope>({});
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [switching, setSwitching] = useState(false);
+  const [vaultCount, setVaultCount] = useState<number | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
 
   const load = useCallback(async () => {
     const [s, list, active] = await Promise.all([
@@ -31,6 +35,12 @@ export function OAuthKeyScopeBar({ onScopeChange }: { onScopeChange?: () => void
     const resolvedId = s?.campaignId || active?.id || null;
     setScope({ ...(s || {}), campaignId: resolvedId, campaignName: s?.campaignName || active?.brandName || null });
     setCampaigns(Array.isArray(list) ? list : []);
+    try {
+      const v = await fetchOauthVault(resolvedId || undefined);
+      setVaultCount(Array.isArray(v.vault) ? v.vault.filter((e) => e.configured).length : 0);
+    } catch {
+      setVaultCount(null);
+    }
   }, []);
 
   useEffect(() => {
@@ -76,6 +86,15 @@ export function OAuthKeyScopeBar({ onScopeChange }: { onScopeChange?: () => void
       <span style={{ color: '#34d399' }}>
         {scope.storage === 'campaign' ? 'Saved per-campaign keys (isolated)' : 'Using shared keys until this campaign saves its own'}
       </span>
+      {vaultCount !== null && (
+        <span style={{ color: vaultCount ? '#34d399' : '#94a3b8' }}>
+          {vaultCount ? vaultCount + ' encrypted campaign BYO key set(s)' : 'Campaign BYO vault empty'}
+        </span>
+      )}
+      <button type="button" className="btn" style={{ padding: '2px 8px', fontSize: '0.75rem' }} onClick={() => setWizardOpen(true)}>
+        Console Setup Wizard
+      </button>
+      <OAuthConsoleWizardModal open={wizardOpen} onClose={() => setWizardOpen(false)} campaignId={scope.campaignId || undefined} />
       <span style={{ marginLeft: 'auto' }}>
         OAuth redirect URI in use: <code style={{ color: '#fbbf24' }}>{scope.redirectUri || 'https://www.socialimperialism.com/oauth/callback'}</code>
       </span>

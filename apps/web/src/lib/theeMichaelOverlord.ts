@@ -450,6 +450,62 @@ export function buildInterventionsForContext(ctx: {
   return out.sort((a, b) => b.priority - a.priority);
 }
 
+/**
+ * Contextual THEE_MICHAEL interventions for OAuth blockers on Account Hub, Settings and Schedule.
+ * Offers the guided console checklist or a 1-click remediation path. Never includes secrets.
+ */
+export function buildOauthInterventions(ctx: {
+  pathname: string;
+  redirectMismatch?: boolean;
+  igPageUnlinked?: boolean;
+  tokenExpiring?: boolean;
+}): OverlordIntervention[] {
+  const relevant = ['/account-hub', '/settings', '/schedule', '/scheduler', '/integrations'].some((p) => ctx.pathname.startsWith(p));
+  if (!relevant) return [];
+  const out: OverlordIntervention[] = [];
+  const now = new Date().toISOString();
+  if (ctx.redirectMismatch) {
+    out.push({
+      id: 'int_oauth_redirect_mismatch',
+      dismissKey: 'oauth_redirect_mismatch',
+      kind: 'health',
+      title: 'OAuth redirect URI mismatch detected',
+      body: 'The callback URL in use does not match what the developer console expects (www vs apex vs desktop protocol). Open the Console Setup Wizard to copy the exact registered redirect URIs.',
+      actionLabel: 'Open Account Hub',
+      href: '/account-hub',
+      priority: 88,
+      createdAt: now,
+    });
+  }
+  if (ctx.igPageUnlinked) {
+    out.push({
+      id: 'int_oauth_ig_unlinked',
+      dismissKey: 'oauth_ig_page_unlinked',
+      kind: 'health',
+      title: 'Instagram account is not linked to a Facebook Page',
+      body: 'Publishing to Instagram requires a Business/Creator account linked to its Facebook Page. Link it in Meta Business settings, then re-run Deep Discovery.',
+      actionLabel: 'Open Account Hub',
+      href: '/account-hub',
+      priority: 80,
+      createdAt: now,
+    });
+  }
+  if (ctx.tokenExpiring) {
+    out.push({
+      id: 'int_oauth_token_expiring',
+      dismissKey: 'oauth_token_expiring',
+      kind: 'health',
+      title: 'Some connected accounts have expiring tokens',
+      body: 'Run the safe refresh wave from Account Hub, or re-authorize accounts without a refresh token before scheduled posts fail.',
+      actionLabel: 'Open Account Hub',
+      href: '/account-hub',
+      priority: 76,
+      createdAt: now,
+    });
+  }
+  return out.sort((a, b) => b.priority - a.priority);
+}
+
 /** Fetch page health and dispatch the highest-priority non-dismissed intervention. */
 export async function pollOverlordInterventions(ctx: {
   pathname: string;

@@ -11,19 +11,20 @@ const LOW_ACTIONS = new Set([
   'audit', 'research', 'diagnose', 'seo_brief', 'draft_post', 'script_outline',
   'storyboard', 'doc_search', 'context_compile', 'summarize', 'analyze',
   'inspect', 'brief', 'keyword_research', 'outlier_scan', 'health_check',
-  'read_context', 'search_knowledge',
+  'read_context', 'search_knowledge', 'oauth_audit', 'oauth_preflight', 'oauth_discover',
+  'oauth_smoke_test', 'oauth_setup_guide',
 ]);
 
 const MEDIUM_ACTIONS = new Set([
   'save_draft', 'create_draft', 'update_note', 'tag_media', 'save_recipe',
   'promote_rule', 'queue_storyboard', 'pause_queue_draft', 'create_brief',
-  'draft_reply', 'index_docs',
+  'draft_reply', 'index_docs', 'oauth_refresh',
 ]);
 
 const HIGH_ACTIONS = new Set([
   'publish', 'schedule_publish', 'send_reply', 'send_dm', 'trigger_webhook',
   'spend_credits', 'bulk_outreach', 'retry_failed_posts', 'revalidate_oauth',
-  'switch_storage_fallback', 'run_automation_playbook',
+  'switch_storage_fallback', 'run_automation_playbook', 'oauth_smoke_publish', 'oauth_smoke_draft',
 ]);
 
 const CRITICAL_ACTIONS = new Set([

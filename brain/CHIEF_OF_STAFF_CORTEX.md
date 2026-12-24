@@ -21,3 +21,7 @@ The **Chief of Staff Cortex** (`packages/core/src/chiefOfStaff/`) unifies **Impe
 - REST API: `/api/chief-of-staff/context`, `/api/chief-of-staff/command`, `/api/chief-of-staff/live-support/diagnose`, `/api/chief-of-staff/routines`, `/api/chief-of-staff/knowledge/search`
 - Universal Invoke Channels: `cos-command`, `cos-approve`, `cos-reject`, `cos-rollback`, `cos-context-snapshot`, `cos-live-diagnose`, `cos-routines`
 - Sovereign CLI: `cos_command`, `cos_morning_brief`, `cos_live_diagnose`, `cos_routines`
+
+## OAuth Intelligence
+
+The Chief of Staff Cortex registers the OAuth Intelligence adapter (alias oauth -> account-hub) and routes natural-language OAuth directives (audit, discover, setup guide, smoke test, refresh) to packages/core/src/oauthIntelligence/. Tenant-scoped oauth.* events travel on the Quantum Bus, oauth.connected triggers a post-connect Deep Discovery preview, and OAuth routine templates (daily token freshness sweep, weekly scope/smoke check) can be seeded per tenant. See brain/OAUTH_INTELLIGENCE.md.
