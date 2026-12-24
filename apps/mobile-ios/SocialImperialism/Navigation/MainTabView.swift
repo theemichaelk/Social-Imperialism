@@ -2,7 +2,6 @@ import SwiftUI
 
 struct MainTabView: View {
     @StateObject private var billing = BillingGate()
-    @State private var checkoutURL: URL?
 
     var body: some View {
         TabView {
@@ -19,16 +18,6 @@ struct MainTabView: View {
                 .tabItem { Label("More", systemImage: "square.grid.2x2") }
         }
         .tint(SITheme.accent)
-        .onReceive(NotificationCenter.default.publisher(for: .siOpenCheckout)) { note in
-            if let url = note.object as? URL {
-                checkoutURL = url
-            } else if let str = note.object as? String, let url = URL(string: str) {
-                checkoutURL = url
-            }
-        }
-        .sheet(item: $checkoutURL) { url in
-            SafariCheckoutView(url: url)
-        }
         .task { await billing.refresh() }
     }
 }

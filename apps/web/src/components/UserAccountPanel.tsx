@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { auth, invoke } from '@/lib/api';
+import { auth, invoke, clearSession } from '@/lib/api';
 import { MetricTile } from '@/components/DashboardViz';
 import { getPublicDiscoveryStats, getSiteBaseUrl } from '@/lib/publicSiteFeed';
 
@@ -20,6 +20,25 @@ export function UserAccountPanel({ compact = false }: { compact?: boolean }) {
   const [billing, setBilling] = useState<BillingPlan>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  async function deleteAccount() {
+    const confirmed = window.confirm(
+      'Delete your account permanently? This cannot be undone. Your login, sessions, campaigns, and stored workspace data will be removed. Limited billing records required by law may be kept.',
+    );
+    if (!confirmed) return;
+    setDeleteBusy(true);
+    setError('');
+    try {
+      await auth.deleteAccount();
+      clearSession();
+      window.location.replace('/login');
+    } catch (e) {
+      setError((e as Error).message || 'Could not delete account. Please try again or email support.');
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   const base = getSiteBaseUrl();
   const discovery = getPublicDiscoveryStats();
@@ -105,6 +124,9 @@ export function UserAccountPanel({ compact = false }: { compact?: boolean }) {
             <Link href="/settings" className="btn">Settings</Link>
             <Link href="/account-hub" className="btn">Account Hub</Link>
             {user?.isAdmin && <Link href="/dashboard/admin" className="btn primary">Admin Directory</Link>}
+            <button type="button" className="btn" onClick={() => deleteAccount()} disabled={deleteBusy} style={{ color: '#f87171' }}>
+              {deleteBusy ? 'Deleting…' : 'Delete Account'}
+            </button>
           </div>
         </div>
 

@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import * as api from '@/lib/api';
 import type { MeResponse } from '@/lib/api';
 import { setUnauthorizedHandler } from '@/lib/api';
+import { cacheClear } from '@/lib/cache';
 
 type AuthContextType = {
   ready: boolean;
@@ -9,6 +10,7 @@ type AuthContextType = {
   me: MeResponse | null;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   refreshMe: () => Promise<MeResponse | null>;
 };
 
@@ -92,9 +94,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setMe(null);
   }, []);
 
+  const deleteAccount = useCallback(async () => {
+    await api.auth.deleteAccount();
+    try {
+      await cacheClear();
+    } catch {
+      /* local cache clear is best-effort */
+    }
+    await api.clearSession();
+    setToken(null);
+    setMe(null);
+  }, []);
+
   const value = useMemo(
-    () => ({ ready, token, me, signIn, signOut, refreshMe }),
-    [ready, token, me, signIn, signOut, refreshMe],
+    () => ({ ready, token, me, signIn, signOut, deleteAccount, refreshMe }),
+    [ready, token, me, signIn, signOut, deleteAccount, refreshMe],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

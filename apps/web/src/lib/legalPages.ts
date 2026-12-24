@@ -120,14 +120,70 @@ export function getPrivacyPageContent(): StaticPageContent {
       {
         title: 'Data retention & security',
         paragraphs: [
-          'Campaign data is retained while your account is active. You may delete campaigns from Campaign Manager; account deletion requests can be sent to our contact email.',
+          'Campaign data is retained while your account is active. You may delete campaigns from Campaign Manager. You can permanently delete your account in Settings → Delete Account, or follow the instructions at /account-deletion. If you cannot sign in, email deletion requests to our contact email.',
           'We use industry-standard transport encryption (HTTPS) and access controls. You are responsible for safeguarding API keys and team login credentials.',
         ],
       },
       {
         title: 'Your rights & contact',
         paragraphs: [
-          `You may request access, correction, or deletion of personal data by emailing ${FOUNDER.email}. California and GDPR rights apply where applicable.`,
+          `You may request access, correction, or deletion of personal data in the app or by emailing ${FOUNDER.email}. Account deletion steps are published at /account-deletion. California and GDPR rights apply where applicable.`,
+        ],
+      },
+    ],
+  };
+}
+
+export function getAccountDeletionPageContent(): StaticPageContent {
+  return {
+    eyebrow: 'Legal',
+    title: 'Delete your account',
+    subtitle: 'How to permanently delete a Social Imperialism account, what is removed immediately, and which billing records we must keep.',
+    sections: [
+      {
+        title: 'Delete your account in the app',
+        paragraphs: [
+          'If you can sign in, you can delete your account yourself. Open Settings, choose Delete Account, and confirm. This permanently removes the account and cannot be undone.',
+        ],
+        bullets: [
+          'Web: sign in, open Settings, then choose Delete Account',
+          'Mobile apps: open Settings or Account, tap Delete Account, and confirm the warning',
+          'After deletion you are signed out on that device and the login screen is shown',
+        ],
+      },
+      {
+        title: 'If you cannot sign in',
+        paragraphs: [
+          `Email ${FOUNDER.email} from the address on the account, or include that address in your message. Ask us to delete the account. We will verify ownership and complete the deletion.`,
+        ],
+      },
+      {
+        title: 'Deleted immediately',
+        paragraphs: [
+          'When deletion completes, we remove the personal account data needed to run the product.',
+        ],
+        bullets: [
+          'Login identity, password, sessions, and password-reset tokens',
+          'Profile details such as name and account email',
+          'Campaigns, keywords, drafts, schedules, linked social accounts, and stored API credentials for workspaces you solely own',
+          'On-device sign-in tokens after a successful in-app deletion',
+        ],
+      },
+      {
+        title: 'Kept only as required by law',
+        paragraphs: [
+          'Tax, accounting, and payment-dispute rules can require us to keep a limited billing record after the account is gone. Those records are stripped of the account email and other profile details.',
+        ],
+        bullets: [
+          'Plan name, amounts, payment dates, and payment-provider transaction IDs',
+          'Records needed for tax, chargebacks, or legal claims',
+          'We do not keep campaign content, social tokens, or login access in those billing records',
+        ],
+      },
+      {
+        title: 'Questions',
+        paragraphs: [
+          `For deletion help, email ${FOUNDER.email}. You can also read the Privacy Policy for how we handle personal data.`,
         ],
       },
     ],

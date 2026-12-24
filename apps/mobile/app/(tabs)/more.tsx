@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
@@ -8,12 +8,14 @@ import { AppHeader } from '@/components/LogoMark';
 import { MenuSection } from '@/components/MenuList';
 import { Btn, Card, Field, Muted, Screen, SectionLabel } from '@/components/ui';
 import { theme } from '@/lib/theme';
-import { invoke, webUrl } from '@/lib/api';
+import { invoke, IOS_SUBSCRIPTION_NOTICE, webUrl } from '@/lib/api';
 import { cacheClear, getCacheStatus } from '@/lib/cache';
 import type { BillingPlan } from '@/lib/types';
 
 export default function MoreScreen() {
-  const { me, signOut, refreshMe } = useAuth();
+  const { me, signOut, deleteAccount, refreshMe } = useAuth();
+  const iosStore = Platform.OS === 'ios';
+  const [deleteError, setDeleteError] = useState('');
   const { activeBrand, brands, refresh: refreshBrands } = useBrand();
   const push = usePush();
   const [billing, setBilling] = useState<BillingPlan | null>(null);
@@ -51,7 +53,40 @@ export default function MoreScreen() {
     }, [loadBilling, refreshMe, refreshBrands, refreshCacheInfo]),
   );
 
+  function confirmDelete() {
+    Alert.alert(
+      'Delete Account',
+      'This permanently deletes your Social Imperialism account, sessions, and workspace data. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Account',
+          style: 'destructive',
+          onPress: () => {
+            void runDelete();
+          },
+        },
+      ],
+    );
+  }
+
+  async function runDelete() {
+    setBusy(true);
+    setDeleteError('');
+    try {
+      await deleteAccount();
+    } catch (e) {
+      setDeleteError((e as Error).message || 'Could not delete account. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function checkout(planId: string) {
+    if (iosStore) {
+      setMessage(IOS_SUBSCRIPTION_NOTICE);
+      return;
+    }
     setBusy(true);
     setMessage('Opening checkout…');
     try {
@@ -144,25 +179,32 @@ export default function MoreScreen() {
       </Card>
 
       {needsUpgrade ? (
-        <>
-          <SectionLabel>Upgrade</SectionLabel>
-          <Field value={email} onChangeText={setEmail} placeholder="Billing email" />
-          <View style={styles.upgradeRow}>
-            <Btn
-              title={busy ? '…' : 'Starter $49'}
-              onPress={() => checkout('starter')}
-              disabled={busy}
-              style={{ flex: 1 }}
-            />
-            <Btn
-              title={busy ? '…' : 'Growth $149'}
-              variant="purple"
-              onPress={() => checkout('growth')}
-              disabled={busy}
-              style={{ flex: 1 }}
-            />
-          </View>
-        </>
+        iosStore ? (
+          <>
+            <SectionLabel>Subscription</SectionLabel>
+            <Muted>{IOS_SUBSCRIPTION_NOTICE}</Muted>
+          </>
+        ) : (
+          <>
+            <SectionLabel>Upgrade</SectionLabel>
+            <Field value={email} onChangeText={setEmail} placeholder="Billing email" />
+            <View style={styles.upgradeRow}>
+              <Btn
+                title={busy ? '…' : 'Starter $49'}
+                onPress={() => checkout('starter')}
+                disabled={busy}
+                style={{ flex: 1 }}
+              />
+              <Btn
+                title={busy ? '…' : 'Growth $149'}
+                variant="purple"
+                onPress={() => checkout('growth')}
+                disabled={busy}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </>
+        )
       ) : null}
 
       {message ? <Muted style={{ marginBottom: 10 }}>{message}</Muted> : null}
@@ -196,12 +238,14 @@ export default function MoreScreen() {
             icon: 'extension-puzzle-outline',
             onPress: () => Linking.openURL(webUrl('/integrations')),
           },
-          {
-            key: 'billing',
-            label: 'Billing & Plan',
-            icon: 'card-outline',
-            onPress: () => Linking.openURL(webUrl('/subscribe')),
-          },
+          ...(iosStore
+            ? []
+            : [{
+              key: 'billing',
+              label: 'Billing & Plan',
+              icon: 'card-outline' as const,
+              onPress: () => Linking.openURL(webUrl('/subscribe')),
+            }]),
           {
             key: 'support',
             label: 'Support',
@@ -211,7 +255,16 @@ export default function MoreScreen() {
         ]}
       />
 
+      {iosStore ? <Muted style={{ marginBottom: 10 }}>{IOS_SUBSCRIPTION_NOTICE}</Muted> : null}
       <Btn title="Sign out" variant="danger" onPress={() => signOut()} />
+      <Btn
+        title={busy ? 'Deleting…' : 'Delete Account'}
+        variant="danger"
+        onPress={confirmDelete}
+        disabled={busy}
+        style={{ marginTop: 8 }}
+      />
+      {deleteError ? <Muted style={{ marginTop: 8 }}>{deleteError}</Muted> : null}
       <Text style={styles.version}>Social Imperialism Mobile · Command Center v2.2</Text>
       <View style={{ height: 12 }} />
     </Screen>

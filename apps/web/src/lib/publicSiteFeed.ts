@@ -16,6 +16,7 @@ const PUBLIC_MARKETING_PATHS = [
   '/contact',
   '/privacy',
   '/terms',
+  '/account-deletion',
   '/login',
   '/subscribe',
   '/sitemap.html',

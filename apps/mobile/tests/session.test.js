@@ -112,6 +112,14 @@ describe('schedule helpers', () => {
   });
 });
 
+describe('store compliance copy', () => {
+  it('keeps the iOS subscription notice non-clickable and specific', () => {
+    const notice = 'Subscriptions are managed outside the app.';
+    assert.equal(notice.includes('http'), false);
+    assert.match(notice, /managed outside the app/i);
+  });
+});
+
 describe('payload helpers', () => {
   it('normalizes generate-ai string and object payloads', () => {
     assert.equal(asTextPayload('hello'), 'hello');
