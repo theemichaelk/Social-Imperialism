@@ -1,0 +1,202 @@
+'use strict';
+
+/**
+ * Proactive LIVE SUPPORT Diagnostic Engine.
+ * Runs read-only health probes across OAuth tokens, Verified Platform Nodes,
+ * ScheduledPost/Job queues, PlatformIssue ledgers, BYO-storage connectivity,
+ * and CreditLedger balance — emitting structured root causes & 1-click Decision Cards.
+ */
+const crypto = require('crypto');
+const { MEMORY_TIERS, RISK_TIERS } = require('./types');
+const { assertTenantCampaignScope, redactSecrets } = require('./security');
+const { defaultContextGraph } = require('./contextGraph');
+
+class LiveSupportOperator {
+  constructor(options = {}) {
+    this.contextGraph = options.contextGraph || defaultContextGraph;
+    this.bus = options.bus || null;
+  }
+
+  async diagnose(scope, snapshot = {}) {
+    const valid = assertTenantCampaignScope(scope);
+    const now = Date.now();
+    const checks = [];
+    const decisionCards = [];
+
+    // 1. OAuth token freshness probe
+    const accounts = Array.isArray(snapshot.socialAccounts) ? snapshot.socialAccounts : [];
+    const expiredAccounts = accounts.filter((a) => {
+      if (a.status === 'expired' || a.status === 'revoked' || a.oauthError) return true;
+      if (a.expiresAt) {
+        const expMs = new Date(a.expiresAt).getTime();
+        return Number.isFinite(expMs) && expMs < now + 24 * 60 * 60 * 1000;
+      }
+      return false;
+    });
+    checks.push({
+      id: 'oauth_health',
+      label: 'OAuth & Connected Accounts',
+      status: expiredAccounts.length > 0 ? 'degraded' : 'healthy',
+      total: accounts.length,
+      issues: expiredAccounts.length,
+      details: expiredAccounts.length > 0
+        ? `${expiredAccounts.length} account(s) expired or expiring within 24h: ${expiredAccounts.map((a) => a.platform || a.handle || a.id).join(', ')}`
+        : `All ${accounts.length} connected account(s) healthy`,
+    });
+    if (expiredAccounts.length > 0) {
+      decisionCards.push({
+        cardId: `ls_card_${crypto.randomBytes(4).toString('hex')}`,
+        action: 'revalidate_oauth',
+        moduleId: 'account-hub',
+        riskTier: RISK_TIERS.HIGH,
+        title: 'Re-validate OAuth Token(s)',
+        description: `Refresh or re-authorize ${expiredAccounts.length} expiring/broken account(s)`,
+        suggestedHref: '/account-hub',
+        status: 'pending',
+      });
+    }
+
+    // 2. Verified Platform Nodes probe
+    const nodes = Array.isArray(snapshot.verifiedNodes) ? snapshot.verifiedNodes : [];
+    const failedNodes = nodes.filter((n) => n.status === 'failed' || n.status === 'unverified' || n.healthy === false);
+    checks.push({
+      id: 'verified_nodes',
+      label: 'Verified Platform Nodes',
+      status: failedNodes.length > 0 ? 'degraded' : 'healthy',
+      total: nodes.length,
+      issues: failedNodes.length,
+      details: failedNodes.length > 0
+        ? `${failedNodes.length} verified node(s) need attention`
+        : `All ${nodes.length} verified node(s) operational`,
+    });
+
+    // 3. Stuck Jobs & ScheduledPost queue probe
+    const jobs = Array.isArray(snapshot.jobs) ? snapshot.jobs : [];
+    const posts = Array.isArray(snapshot.scheduledPosts) ? snapshot.scheduledPosts : [];
+    const stuckJobs = jobs.filter((j) => j.status === 'failed' || j.status === 'stuck');
+    const failedPosts = posts.filter((p) => p.status === 'failed' || p.status === 'missed');
+    const queueIssues = stuckJobs.length + failedPosts.length;
+    checks.push({
+      id: 'queue_health',
+      label: 'Jobs & Scheduled Post Queue',
+      status: queueIssues > 0 ? 'degraded' : 'healthy',
+      total: jobs.length + posts.length,
+      issues: queueIssues,
+      details: queueIssues > 0
+        ? `${stuckJobs.length} stuck job(s), ${failedPosts.length} failed/missed scheduled post(s)`
+        : 'All queued jobs and scheduled posts on track',
+    });
+    if (failedPosts.length > 0) {
+      decisionCards.push({
+        cardId: `ls_card_${crypto.randomBytes(4).toString('hex')}`,
+        action: 'retry_failed_posts',
+        moduleId: 'scheduler',
+        riskTier: RISK_TIERS.HIGH,
+        title: 'Retry Failed Scheduled Posts',
+        description: `Re-queue ${failedPosts.length} failed/missed scheduled post(s) after verifying account health`,
+        suggestedHref: '/scheduler',
+        status: 'pending',
+      });
+    }
+
+    // 4. PlatformIssue ledger probe
+    const issues = Array.isArray(snapshot.platformIssues) ? snapshot.platformIssues : [];
+    const openIssues = issues.filter((i) => i.status !== 'resolved' && i.status !== 'closed');
+    checks.push({
+      id: 'platform_issues',
+      label: 'Platform Issue Ledger',
+      status: openIssues.length > 0 ? 'warning' : 'healthy',
+      total: issues.length,
+      issues: openIssues.length,
+      details: openIssues.length > 0
+        ? `${openIssues.length} open platform issue(s) tracked`
+        : 'Zero open platform issues',
+    });
+
+    // 5. BYO-Storage connectivity probe
+    const storage = snapshot.storage || { provider: 'default', healthy: true };
+    const storageHealthy = storage.healthy !== false && !storage.error;
+    checks.push({
+      id: 'byo_storage',
+      label: 'BYO-Storage Connectivity',
+      status: storageHealthy ? 'healthy' : 'degraded',
+      provider: storage.provider || 'default',
+      issues: storageHealthy ? 0 : 1,
+      details: storageHealthy
+        ? `Storage provider (${storage.provider || 'default'}) connected`
+        : `Storage error: ${redactSecrets(String(storage.error || 'connectivity check failed'))}`,
+    });
+    if (!storageHealthy) {
+      decisionCards.push({
+        cardId: `ls_card_${crypto.randomBytes(4).toString('hex')}`,
+        action: 'switch_storage_fallback',
+        moduleId: 'settings',
+        riskTier: RISK_TIERS.HIGH,
+        title: 'Switch Storage Fallback',
+        description: 'Temporarily fall back to default cloud storage while BYO-storage credentials are repaired',
+        suggestedHref: '/settings',
+        status: 'pending',
+      });
+    }
+
+    // 6. Credit ledger balance probe
+    const credits = snapshot.credits || { balance: 100, lowThreshold: 10 };
+    const balance = Number(credits.balance ?? 100);
+    const lowThreshold = Number(credits.lowThreshold ?? 10);
+    const creditsLow = Number.isFinite(balance) && balance <= lowThreshold;
+    checks.push({
+      id: 'credit_ledger',
+      label: 'Credit Ledger Balance',
+      status: creditsLow ? 'warning' : 'healthy',
+      balance,
+      issues: creditsLow ? 1 : 0,
+      details: creditsLow
+        ? `Low credit balance (${balance} remaining; threshold ${lowThreshold})`
+        : `Credit balance healthy (${balance} available)`,
+    });
+
+    const degradedCount = checks.filter((c) => c.status === 'degraded').length;
+    const warningCount = checks.filter((c) => c.status === 'warning').length;
+    const healthScore = Math.max(0, 100 - degradedCount * 22 - warningCount * 10);
+    const overallStatus = degradedCount > 0 ? 'degraded' : warningCount > 0 ? 'warning' : 'healthy';
+
+    const report = redactSecrets({
+      diagnosticId: `diag_${crypto.randomBytes(5).toString('hex')}`,
+      scope: {
+        organizationId: valid.organizationId,
+        projectId: valid.projectId,
+        campaignId: valid.campaignId,
+      },
+      overallStatus,
+      healthScore,
+      checks,
+      decisionCards,
+      diagnosedAt: new Date(now).toISOString(),
+    });
+
+    this.contextGraph.remember(valid, MEMORY_TIERS.EPISODIC, {
+      category: 'live_support_diagnostic',
+      title: `Live Support Diagnostic: ${overallStatus} (${healthScore}/100)`,
+      content: { diagnosticId: report.diagnosticId, overallStatus, healthScore, decisionCardCount: decisionCards.length },
+      source: 'live_support_operator',
+    });
+
+    if (this.bus) {
+      this.bus.publish(valid, 'live_support.diagnostic_completed', {
+        diagnosticId: report.diagnosticId,
+        overallStatus,
+        healthScore,
+        decisionCards: decisionCards.length,
+      });
+    }
+
+    return report;
+  }
+}
+
+const defaultLiveSupportOperator = new LiveSupportOperator();
+
+module.exports = {
+  LiveSupportOperator,
+  defaultLiveSupportOperator,
+};

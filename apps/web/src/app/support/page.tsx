@@ -1,6 +1,7 @@
 'use client';
 
 import { LiveSupportPanel } from '@/components/LiveSupportPanel';
+import { ChiefOfStaffMissionControl } from '@/components/ChiefOfStaffMissionControl';
 import { PageShell } from '@/components/PageShell';
 import { ModuleVectorIcon } from '@/components/ModuleVectorIcon';
 import { NAV_SECTIONS } from '@/lib/nav';
@@ -86,6 +87,7 @@ export default function SupportPage() {
           <LiveSupportPanel embedded initContext="support" />
         </div>
       </div>
+      <ChiefOfStaffMissionControl />
     </div>
   );
 }

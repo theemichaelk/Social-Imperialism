@@ -34,6 +34,10 @@ const VideoAnalyticsPanel = dynamic(
   () => import('@/components/studio/VideoAnalyticsPanel'),
   { ssr: false, loading: () => <PanelSlot label="Opening video analytics…" /> },
 );
+const ChiefOfStaffMissionControl = dynamic(
+  () => import('@/components/ChiefOfStaffMissionControl').then((m) => m.ChiefOfStaffMissionControl),
+  { ssr: false, loading: () => <PanelSlot label="Opening Chief of Staff Mission Control…" /> },
+);
 const QaSettingsPanel = dynamic(
   () => import('@/components/QaSettingsPanel').then((m) => m.QaSettingsPanel),
   { ssr: false, loading: () => <PanelSlot label="Opening quality checks…" /> },
@@ -607,6 +611,7 @@ function DashboardPageInner() {
       />
 
       {tab === 'overview' && <CommandHomeStrip />}
+      {tab === 'worker' && <ChiefOfStaffMissionControl />}
       <StudioHomeSection campaignName={campaign.brandName} />
 
       <StudioAnalyticsBand />

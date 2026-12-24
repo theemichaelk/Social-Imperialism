@@ -280,6 +280,33 @@ async function tickTrendingSheetFeeds() {
   }
 }
 
+
+async function tickChiefOfStaffRoutines() {
+  const { chiefOfStaff } = require('@si/core');
+  if (!chiefOfStaff?.defaultCortex) return { skipped: true };
+  const freeze = chiefOfStaff.security.isAutomationFrozen();
+  if (freeze.frozen) {
+    return { skipped: true, reason: 'automation_frozen' };
+  }
+  const projects = await prisma.project.findMany({ take: 200, select: { id: true, organizationId: true } }).catch(() => []);
+  const results = [];
+  for (const p of projects) {
+    if (!p.id || !p.organizationId) continue;
+    try {
+      const out = await chiefOfStaff.defaultCortex.routinesEngine.runDueRoutines({
+        organizationId: p.organizationId,
+        projectId: p.id,
+        campaignId: 'default',
+      });
+      if (out.executedCount > 0) results.push(out);
+    } catch (err) {
+      if (err?.code === 'AUTOMATION_FROZEN') continue;
+      console.warn('[scheduler] tickChiefOfStaffRoutines error:', err?.message || err);
+    }
+  }
+  return { checkedProjects: projects.length, results };
+}
+
 function startScheduler() {
   if (process.env.DISABLE_SCHEDULER === '1') return;
   timers.forEach(clearInterval);
@@ -304,6 +331,10 @@ function startScheduler() {
     timers.push(setInterval(() => tickTrendingSheetFeeds().catch(console.error), Math.max(30000, trendingFeedInterval || 60000)));
   }
   timers.push(setInterval(() => tickDailySelfHeal().catch(console.error), selfHealInterval));
+  const cosRoutinesInterval = parseInt(process.env.SCHEDULER_COS_ROUTINES_MS || '900000', 10);
+  if (process.env.DISABLE_COS_ROUTINES !== '1') {
+    timers.push(setInterval(() => tickChiefOfStaffRoutines().catch(console.error), Math.max(60000, cosRoutinesInterval)));
+  }
   const brandBrainInterval = parseInt(process.env.SCHEDULER_BRAND_BRAIN_MS || '900000', 10);
   if (process.env.DISABLE_BRAND_BRAIN_POLLING !== '1') {
     timers.push(setInterval(() => tickBrandBrainAutomations().catch(console.error), brandBrainInterval));
@@ -324,4 +355,4 @@ function stopScheduler() {
   timers = [];
 }
 
-module.exports = { startScheduler, stopScheduler, tickWorkerAndSearch, tickDuePosts, tickAutoContent, parseFreq, tickBrandBrainAutomations, tickSheetAndPodcastAutomations, tickTrendingSheetFeeds };
+module.exports = { startScheduler, stopScheduler, tickWorkerAndSearch, tickDuePosts, tickAutoContent, parseFreq, tickBrandBrainAutomations, tickSheetAndPodcastAutomations, tickTrendingSheetFeeds, tickChiefOfStaffRoutines };

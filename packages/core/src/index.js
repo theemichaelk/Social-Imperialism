@@ -332,4 +332,5 @@ module.exports = {
   ...require('./brandContextCompiler'),
   ...require('./mediaRoutingEngine'),
   ...require('./brandGroups'),
+  chiefOfStaff: require('./chiefOfStaff'),
 };

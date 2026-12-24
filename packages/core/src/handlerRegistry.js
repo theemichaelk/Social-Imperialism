@@ -405,6 +405,9 @@ async function registerAllHandlers(store, deps = {}) {
     publishPost: (postData) => calendarApi.executePublishPost(postData),
   });
 
+  const { registerChiefOfStaffHandlers } = require('./chiefOfStaff/handlers');
+  registerChiefOfStaffHandlers({ ipcMain, store });
+
   return { handlers, calendarApi, integrations, pendingOAuth: () => deps.pendingOAuthUrl };
 }
 

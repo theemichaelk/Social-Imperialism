@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { runLiveSupportDiagnostics, type CosDiagnosticReport } from '@/lib/chiefOfStaffApi';
 import {
   getInitMessage,
   INIT_MESSAGE_VERSION,
@@ -136,6 +137,26 @@ export function LiveSupportPanel({
   const [messages, setMessages] = useState<SupportMessage[]>(() => loadInitialMessages(initContext));
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [cosDiag, setCosDiag] = useState<CosDiagnosticReport | null>(null);
+  const [cosDiagBusy, setCosDiagBusy] = useState(false);
+  const [cosDiagErr, setCosDiagErr] = useState<string | null>(null);
+  const cosDiagMountedRef = useRef(true);
+  useEffect(() => {
+    cosDiagMountedRef.current = true;
+    return () => { cosDiagMountedRef.current = false; };
+  }, []);
+  const runProactiveDiag = useCallback(async () => {
+    setCosDiagBusy(true);
+    setCosDiagErr(null);
+    try {
+      const res = await runLiveSupportDiagnostics();
+      if (cosDiagMountedRef.current) setCosDiag(res.report);
+    } catch (e: unknown) {
+      if (cosDiagMountedRef.current) setCosDiagErr(e instanceof Error ? e.message : 'Diagnostics failed');
+    } finally {
+      if (cosDiagMountedRef.current) setCosDiagBusy(false);
+    }
+  }, []);
   const [pendingCount, setPendingCount] = useState(0);
   const [dragOver, setDragOver] = useState(false);
   const [showTrace, setShowTrace] = useState(false);
@@ -791,6 +812,17 @@ export function LiveSupportPanel({
         </div>
       )}
 
+      <div style={{ padding: "8px 12px", borderBottom: "1px solid rgba(148,163,184,0.18)", display: "flex", flexDirection: "column", gap: 6, background: "rgba(15,23,42,0.55)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <span style={{ fontSize: 11, color: "#94a3b8" }}>
+            {cosDiag ? ("Health: " + cosDiag.healthScore + "/100 (" + cosDiag.overallStatus + ") · " + cosDiag.decisionCards.length + " fix card(s)") : "Proactive Chief of Staff Diagnostics"}
+          </span>
+          <button type="button" onClick={runProactiveDiag} disabled={cosDiagBusy} style={{ fontSize: 11, padding: "4px 8px", borderRadius: 6, border: "1px solid rgba(99,102,241,0.45)", background: "rgba(99,102,241,0.18)", color: "#e0e7ff", cursor: cosDiagBusy ? "not-allowed" : "pointer" }}>
+            {cosDiagBusy ? "Scanning…" : "Run Diagnostics"}
+          </button>
+        </div>
+        {cosDiagErr && <div role="alert" style={{ fontSize: 11, color: "#fecaca" }}>{cosDiagErr}</div>}
+      </div>
       <div className="live-support-messages" ref={scrollRef}>
         {messages.map((m, i) => (
           <div key={i} className={`live-support-bubble ${m.role}`}>

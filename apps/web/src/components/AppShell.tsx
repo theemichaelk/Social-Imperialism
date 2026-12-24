@@ -48,6 +48,11 @@ const LiveSupportPanel = dynamic(
   () => import('./LiveSupportPanel').then((m) => m.LiveSupportPanel),
   { ssr: false },
 );
+const ChiefOfStaffCommandModal = dynamic(
+  () => import('./ChiefOfStaffCommandModal').then((m) => m.ChiefOfStaffCommandModal),
+  { ssr: false },
+);
+
 const LeadCaptureModal = dynamic(
   () => import('./LeadCaptureModal').then((m) => m.LeadCaptureModal),
   { ssr: false },
@@ -184,6 +189,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <BrainNavigatorHost />
         <OverlordProtocolHost />
         <GuideExecutorHost />
+        <ChiefOfStaffCommandModal />
         <div className="build-stamp" title={`Deployed build ${BUILD_STAMP}`}>v{BUILD_STAMP.slice(0, 7)}</div>
       </main>
     </div>

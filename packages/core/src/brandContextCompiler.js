@@ -161,6 +161,15 @@ async function loadBrandContext(prisma, { projectId, campaignId = null, topicIds
   return compileBrandContext({ project, brandDna, memoryRules, topics, documents, untrusted, maxChars });
 }
 
+
+function compileChiefOfStaffContext({ organizationId, projectId, campaignId = 'default', query = '' } = {}) {
+  const { defaultCortex } = require('./chiefOfStaff');
+  return defaultCortex.contextGraph.compileContextBundle(
+    { organizationId: organizationId || 'default-org', projectId: projectId || 'default-project', campaignId },
+    { query }
+  );
+}
+
 module.exports = {
   DEFAULT_MAX_CHARS,
   DATA_OPEN,
@@ -169,4 +178,5 @@ module.exports = {
   loadBrandContext,
   delimitUntrusted,
   neutralizeDelimiters,
+  compileChiefOfStaffContext,
 };

@@ -282,6 +282,26 @@ const CLI_COMMANDS = [
     description: 'Run the Compliance Gate and format blueprint checks for a Video Studio project.',
     argsSchema: { projectId: 'string (required)' },
   },
+  {
+    name: 'cos_command',
+    description: 'Run a Chief of Staff executive directive (plan_only, execute, approve, reject, rollback)',
+    argsSchema: { prompt: 'string (<= 4000 chars)', mode: 'plan_only|execute|approve|reject|rollback', runId: 'string (optional)', campaignId: 'string (optional)' },
+  },
+  {
+    name: 'cos_morning_brief',
+    description: 'Run the Chief of Staff Morning Command Brief proactive routine',
+    argsSchema: { campaignId: 'string (optional)' },
+  },
+  {
+    name: 'cos_live_diagnose',
+    description: 'Run proactive LIVE SUPPORT diagnostics across OAuth, Verified Nodes, queues, and storage',
+    argsSchema: { campaignId: 'string (optional)' },
+  },
+  {
+    name: 'cos_routines',
+    description: 'List, create, or run proactive Chief of Staff routines',
+    argsSchema: { op: 'list|create|run', routineId: 'string (optional)', name: 'string (optional)', schedule: 'manual|hourly|6h|12h|daily|weekly', commandPrompt: 'string (<= 4000 chars)' },
+  },
 ];
 
 async function executeCliCommand(name, args = {}, apiCall) {
@@ -366,6 +386,53 @@ async function executeCliCommand(name, args = {}, apiCall) {
       return apiCall('/api/suite/planner/cmo-generate', 'POST', args);
     case 'check_video_compliance':
       return apiCall('/api/studio/video/projects/' + encodeURIComponent(args.projectId || '') + '/evaluate', 'POST', { persist: args.persist !== false });
+    case 'cos_command': {
+      const prompt = String(args.prompt || '').trim();
+      if (prompt.length > 4000) throw new Error('prompt exceeds 4000 character limit');
+      if (process.env.SI_AUTOMATION_FREEZE === '1' && args.mode !== 'plan_only') {
+        throw new Error('Automation freeze active: cos_command execution blocked');
+      }
+      return apiCall('/api/chief-of-staff/command', 'POST', {
+        prompt,
+        mode: args.mode || 'execute',
+        runId: args.runId,
+        reason: args.reason,
+        campaignId: args.campaignId || 'default',
+      });
+    }
+    case 'cos_morning_brief':
+      if (process.env.SI_AUTOMATION_FREEZE === '1') {
+        throw new Error('Automation freeze active: cos_morning_brief blocked');
+      }
+      return apiCall('/api/chief-of-staff/routines/morning_command_brief/run', 'POST', {
+        campaignId: args.campaignId || 'default',
+      });
+    case 'cos_live_diagnose':
+      return apiCall('/api/chief-of-staff/live-support/diagnose', 'POST', {
+        campaignId: args.campaignId || 'default',
+      });
+    case 'cos_routines': {
+      const op = String(args.op || 'list').toLowerCase();
+      const validSchedules = ['manual', 'hourly', '6h', '12h', 'daily', 'weekly'];
+      if (op === 'create') {
+        const schedule = String(args.schedule || 'daily').toLowerCase();
+        if (!validSchedules.includes(schedule)) throw new Error('Invalid schedule: ' + schedule);
+        if (String(args.commandPrompt || '').length > 4000) throw new Error('commandPrompt exceeds 4000 character limit');
+        return apiCall('/api/chief-of-staff/routines', 'POST', {
+          name: args.name,
+          schedule,
+          commandPrompt: args.commandPrompt,
+          campaignId: args.campaignId || 'default',
+        });
+      }
+      if (op === 'run') {
+        if (process.env.SI_AUTOMATION_FREEZE === '1') throw new Error('Automation freeze active: routine run blocked');
+        return apiCall('/api/chief-of-staff/routines/' + encodeURIComponent(args.routineId || '') + '/run', 'POST', {
+          campaignId: args.campaignId || 'default',
+        });
+      }
+      return apiCall('/api/chief-of-staff/routines?campaignId=' + encodeURIComponent(args.campaignId || 'default'), 'GET');
+    }
     default:
       throw new Error(`Unknown CLI command: ${name}`);
   }

@@ -386,6 +386,15 @@ async function runDailySelfHealForAllProjects() {
   return results;
 }
 
+function recordSelfHealOutcomeToChiefOfStaff(projectId, organizationId, pattern, resolution, verified = true) {
+  try {
+    const { chiefOfStaff } = require('@si/core');
+    chiefOfStaff?.defaultCortex?.wisdomLoop?.recordOutcome(
+      { organizationId: String(organizationId || 'default-org'), projectId: String(projectId || 'default-project'), campaignId: 'default' },
+      { type: 'self_heal_verified', pattern, resolution, verified }
+    );
+  } catch (_) {}
+}
 async function getSelfHealStatus(projectId, organizationId) {
   const store = await getStore(projectId, organizationId);
   const journal = getJournal(store);
@@ -414,4 +423,5 @@ module.exports = {
   buildRecommendationsFromAudit,
   SAFE_AUTO_FIXES,
   AUDIT_CHECKS,
+  recordSelfHealOutcomeToChiefOfStaff,
 };

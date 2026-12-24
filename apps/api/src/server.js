@@ -148,11 +148,22 @@ app.post(
 // (must be registered before the JSON body parser).
 app.use(require('./routes/brandBrainAutomation').createSignedBridgeRouter());
 
-// Route-scoped JSON body caps (4 MB default globally; 16 MB for OCR/Studio/Media upload endpoints)
+// Route-scoped JSON body caps (4 MB default; 16 MB for OCR/Studio/Suite; 60 MB for 40 MB base64 video/audio uploads)
+const mediaUploadJsonParser = express.json({ limit: '60mb' });
 const largeJsonParser = express.json({ limit: '16mb' });
 const defaultJsonParser = express.json({ limit: '4mb' });
+const STUDIO_MEDIA_UPLOAD_PATHS = new Set([
+  '/api/studio/video/silence',
+  '/api/studio/video/clip-shorts',
+  '/api/studio/video/audiogram',
+  '/api/studio/video/talking-photo',
+  '/api/studio/video/avatars',
+]);
 app.use((req, res, next) => {
   const p = req.path || '';
+  if (STUDIO_MEDIA_UPLOAD_PATHS.has(p)) {
+    return mediaUploadJsonParser(req, res, next);
+  }
   if (
     p.startsWith('/api/invoke/ocr-') ||
     p.startsWith('/api/studio') ||
@@ -394,6 +405,7 @@ app.use('/api/admin', requireAuth, require('./routes/admin'));
 app.use('/api/guide', requireAuth, require('./routes/guide'));
 app.use('/api/seo', requireAuth, require('./routes/seoIntel'));
 app.use('/api/self-heal', requireAuth, require('./routes/selfHeal'));
+app.use('/api/chief-of-staff', requireAuth, require('./routes/chiefOfStaff'));
 app.use('/api/onboarding', requireAuth, require('./routes/onboardingIntel'));
 app.use('/api/suite', requireAuth, require('./routes/imperialSuite'));
 app.use('/api/brand-groups', requireAuth, require('./routes/brandGroups'));
@@ -465,6 +477,17 @@ app.post('/api/invoke/:channel', requireAuth, requireActiveSubscriptionForInvoke
 });
 
 const sseClients = new Map();
+try {
+  const { chiefOfStaff } = require('@si/core');
+  chiefOfStaff?.defaultCortex?.quantumBus?.setSseBroadcaster((orgId, projectId, envelope) => {
+    const payload = 'data: ' + JSON.stringify({ type: 'chief_of_staff', event: envelope }) + '\n\n';
+    for (const [, client] of sseClients.entries()) {
+      if (client.orgId === orgId && (!projectId || client.projectId === projectId)) {
+        try { client.res.write(payload); } catch (_) {}
+      }
+    }
+  });
+} catch (_) {}
 
 eventBus.on('*', (event) => {
   const payload = `data: ${JSON.stringify(event)}\n\n`;

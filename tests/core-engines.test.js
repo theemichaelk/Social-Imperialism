@@ -233,8 +233,8 @@ test('Live Data Gateway: Own-Key First ($0), Hard Plan Caps, COGS Metering & Whi
   assert.equal(blocked.capExceeded, true);
 });
 
-test('39-Command CLI Registry & 100% White-Label Brand Cleanliness', () => {
-  assert.equal(CLI_COMMANDS.length, 39);
+test('43-Command CLI Registry & 100% White-Label Brand Cleanliness', () => {
+  assert.equal(CLI_COMMANDS.length, 43);
 
   const forbidden = /\b(paddlepaddle|paddleocr|pp-ocr|pp-structure|muse\b|doorlessai|jarveepro|obra|wshobson)\b/i;
   const criticalFiles = [

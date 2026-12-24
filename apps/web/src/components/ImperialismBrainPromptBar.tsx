@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { runChiefOfStaffCommand } from '@/lib/chiefOfStaffApi';
 import { approvalAcknowledgement, requiresAdminApproval, shouldAutoExecuteRoute } from '@/lib/liveSupportAgent';
 import {
   executeLiveSupportAction,
@@ -38,6 +39,11 @@ import { ImperialismBrainAvatar } from '@/components/ImperialismBrainAvatar';
 export function ImperialismBrainPromptBar() {
   const router = useRouter();
   const pathname = usePathname();
+  const isCompoundDirective = useCallback((text: string) => /;|\bthen\b/i.test(text), []);
+  const dispatchChiefOfStaffDirective = useCallback(async (directive: string) => {
+    if (!isCompoundDirective(directive)) return null;
+    return runChiefOfStaffCommand({ prompt: directive, mode: 'execute', route: pathname || '/dashboard' });
+  }, [isCompoundDirective, pathname]);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -147,6 +153,31 @@ export function ImperialismBrainPromptBar() {
         setQuery('');
         setLoading(false);
         return;
+      }
+    }
+
+    // CHIEF_OF_STAFF_COMPOUND_ROUTE: multi-step directives (";", "then") run through the server-side Cortex DAG.
+    // Instant navigation shortcuts above stay local and fast. On Cortex failure, fall back to the existing planner.
+    if (isCompoundDirective(trimmed) && trimmed.length <= 4000) {
+      try {
+        const cosRun = await dispatchChiefOfStaffDirective(trimmed);
+        if (cosRun) {
+          const steps = (cosRun.nodes || []).map((n, i) => (i + 1) + '. ' + n.title + ' [' + n.moduleId + ' | ' + n.risk.tier + ' | ' + n.status + ']');
+          const pending = (cosRun.pendingDecisionCards || []).length;
+          const lines = [
+            'Chief of Staff run ' + cosRun.runId + ' - ' + String(cosRun.status).replace(/_/g, ' '),
+            cosRun.summary || '',
+            ...steps,
+            pending > 0 ? pending + ' Decision Card(s) awaiting your approval in Chief of Staff Mission Control.' : '',
+          ].filter(Boolean);
+          setBlueprint(null);
+          setMsg(lines.join('\n'));
+          setQuery('');
+          setLoading(false);
+          return;
+        }
+      } catch {
+        /* fall through to the existing planner */
       }
     }
 
