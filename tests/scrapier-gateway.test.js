@@ -183,3 +183,109 @@ test('Task 1: runScrapierEndpoint sets confirm_credits for >=100cr, flags empty 
   assert.equal(timedOut.timedOut, true);
   assert.equal(fetchCalls, 1, 'Timed-out Scrapier calls must NEVER auto-retry');
 });
+
+// ============================================================================
+// Task 2: Privacy-Scoped L1+L2 Smart Cache & Single-Flight Coalescer
+// ============================================================================
+
+test('Task 2: buildCacheKey canonicalizes global params and isolates org-private keys across tenants', () => {
+  const cacheMod = require(path.join(ROOT, 'packages/core/src/scrapierCache'));
+
+  const k1 = cacheMod.buildCacheKey({
+    endpoint: 'google-search',
+    params: { query: '  AI Video Studio  ', country: 'US', limit: 10 },
+    cacheScope: 'global',
+    organizationId: 'org_alpha',
+  });
+  const k2 = cacheMod.buildCacheKey({
+    endpoint: 'google-search',
+    params: { limit: 10, country: 'us', query: 'ai video studio' },
+    cacheScope: 'global',
+    organizationId: 'org_beta',
+  });
+  assert.equal(k1, k2, 'Global public scrapes with equivalent params must share 1 cache key');
+
+  const orgAKey = cacheMod.buildCacheKey({
+    endpoint: 'industry-email',
+    params: { domain: 'acme.com' },
+    cacheScope: 'org',
+    organizationId: 'org_alpha',
+  });
+  const orgBKey = cacheMod.buildCacheKey({
+    endpoint: 'industry-email',
+    params: { domain: 'acme.com' },
+    cacheScope: 'org',
+    organizationId: 'org_beta',
+  });
+  assert.notEqual(orgAKey, orgBKey, 'Org-private lead scrapes must NEVER collide across organizations');
+});
+
+test('Task 2: cache enforces 30m TTL on empty results, restores from L2 DB after L1 clear, and coalesces 5 concurrent calls', async () => {
+  const cacheMod = require(path.join(ROOT, 'packages/core/src/scrapierCache'));
+
+  // Mock Prisma orgSetting backing store for L2
+  const dbRows = new Map();
+  const mockPrisma = {
+    orgSetting: {
+      findFirst: async ({ where }) => dbRows.get(where.key) || null,
+      upsert: async ({ where, create, update }) => {
+        const k = where.organizationId_key.key;
+        const row = dbRows.has(k) ? { ...dbRows.get(k), value: update.value } : { ...create };
+        dbRows.set(k, row);
+        return row;
+      },
+    },
+  };
+
+  const cache = cacheMod.createScrapierCache({ maxEntries: 50, platformOrgId: 'org_platform' });
+
+  // 1. Empty result TTL capped at 30 minutes
+  const emptyKey = cacheMod.buildCacheKey({ endpoint: 'quora-search', params: { query: 'obscure' }, cacheScope: 'global' });
+  const before = Date.now();
+  await cache.set(
+    emptyKey,
+    { data: [], endpoint: 'quora-search', cacheScope: 'global', ttlMs: 12 * 3600 * 1000, isEmpty: true, costCredit: 10 },
+    { prisma: mockPrisma }
+  );
+  const emptyHit = await cache.get(emptyKey, { prisma: mockPrisma });
+  assert.equal(emptyHit.hit, true);
+  assert.equal(emptyHit.layer, 'L1');
+  assert.equal(emptyHit.isEmpty, true);
+  assert.ok(emptyHit.expiresAt - before <= cacheMod.EMPTY_RESULT_TTL_MS + 2000, 'Empty result must expire in <= 30 min');
+
+  // 2. Populated entry persists to L2 and survives L1 clear
+  const popKey = cacheMod.buildCacheKey({ endpoint: 'google-search', params: { query: 'saas' }, cacheScope: 'global' });
+  await cache.set(
+    popKey,
+    { data: { results: [{ title: 'Winner' }] }, endpoint: 'google-search', cacheScope: 'global', ttlMs: 24 * 3600 * 1000, isEmpty: false, costCredit: 10 },
+    { prisma: mockPrisma }
+  );
+  cache.clearL1Only();
+  const l2Hit = await cache.get(popKey, { prisma: mockPrisma });
+  assert.equal(l2Hit.hit, true);
+  assert.equal(l2Hit.layer, 'L2');
+  assert.equal(l2Hit.data.results[0].title, 'Winner');
+  assert.equal(l2Hit.savedCredits, 10);
+
+  // 3. Single-flight coalescing turns 5 parallel calls into 1 upstream invocation
+  let executions = 0;
+  const work = async () => {
+    executions += 1;
+    await new Promise((r) => setTimeout(r, 25));
+    return { items: ['a', 'b'] };
+  };
+  const sharedKey = cacheMod.buildCacheKey({ endpoint: 'tiktok-trending-videos', params: {}, cacheScope: 'global' });
+  const results = await Promise.all([
+    cache.coalesce(sharedKey, work),
+    cache.coalesce(sharedKey, work),
+    cache.coalesce(sharedKey, work),
+    cache.coalesce(sharedKey, work),
+    cache.coalesce(sharedKey, work),
+  ]);
+  assert.equal(executions, 1, '5 concurrent identical calls must coalesce into 1 execution');
+  assert.equal(results.length, 5);
+  assert.deepEqual(results[0].result, { items: ['a', 'b'] });
+  const stats = cache.getStats();
+  assert.ok(stats.savedCredits >= 20);
+  assert.equal(stats.coalescedHits, 4);
+});
