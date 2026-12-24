@@ -105,6 +105,8 @@ test('All 6 video modes wire realFootageResolver and Start-from-a-Format renders
   assert.ok(explainerSrc.includes('./realFootageResolver'), 'Motion Explainer must wire realFootageResolver');
   assert.ok(homeSrc.includes('Rendering real HD footage video for'), 'Start from a format keywords must render real video via /video/produce-mode');
   assert.ok(homeSrc.includes('v.outputUrl ? ('), 'Recent Videos must render real <video> previews when outputUrl exists');
+  assert.ok(homeSrc.includes('function resolveStudioMediaUrl('), 'StudioHomeSection must resolve relative /api/studio-media URLs across origins');
+  assert.ok(homeSrc.includes('.slice(0, 8)'), 'Recent Videos should display up to 8 videos so all 6 tab renders appear');
 });
 
 test('codeMotionExplainerEngine deduplicates repeated leading words like Why Why in headlines', async () => {

@@ -13,9 +13,17 @@ import {
   Zap,
 } from '@/components/ui/app-dashboard-shell-utils/icons';
 import { studioFetch } from '@/lib/studioApi';
-import { buildLoginRedirectUrl, clearSession, isAuthError } from '@/lib/api';
+import { buildLoginRedirectUrl, clearSession, getApiBase, isAuthError } from '@/lib/api';
 import { SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 import './studio-home.css';
+
+function resolveStudioMediaUrl(url?: string | null): string {
+  const raw = String(url || '').trim();
+  if (!raw) return '';
+  if (/^(https?:|blob:|data:)/i.test(raw)) return raw;
+  const base = getApiBase();
+  return raw.startsWith('/') ? `${base}${raw}` : `${base}/${raw}`;
+}
 
 type HeroTabId = 'script' | 'animated-doc' | 'auto-edit' | 'clip' | 'audio' | 'explainer';
 
@@ -250,7 +258,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       const data = await studioFetch<{ projects?: StudioVideoProject[] }>('/video/projects');
       setAuthExpired(false);
       if (Array.isArray(data?.projects)) {
-        setRecentVideos(data.projects.slice(0, 4));
+        setRecentVideos(data.projects.slice(0, 8));
       }
     } catch (err) {
       if (isAuthError(err)) {
@@ -1184,7 +1192,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
               {producedResult.outputUrl && (
                 <video
                   key={producedResult.outputUrl}
-                  src={producedResult.outputUrl}
+                  src={resolveStudioMediaUrl(producedResult.outputUrl)}
                   controls
                   playsInline
                   style={{
@@ -1237,7 +1245,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                 )}
                 {producedResult.outputUrl && (
                   <a
-                    href={producedResult.outputUrl}
+                    href={resolveStudioMediaUrl(producedResult.outputUrl)}
                     download
                     className="si-sh-cta-secondary"
                   >
@@ -1347,7 +1355,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   <div className="si-sh-video-thumb" style={{ position: 'relative', overflow: 'hidden' }}>
                     {v.outputUrl ? (
                       <video
-                        src={v.outputUrl}
+                        src={resolveStudioMediaUrl(v.outputUrl)}
                         muted
                         playsInline
                         preload="metadata"
