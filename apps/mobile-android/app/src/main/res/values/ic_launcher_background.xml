@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Adaptive icon background: brand bg #020408 (apps/mobile/lib/theme.ts) -->
+    <color name="ic_launcher_background">#020408</color>
+</resources>

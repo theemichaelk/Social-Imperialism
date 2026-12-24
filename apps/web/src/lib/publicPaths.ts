@@ -1,6 +1,6 @@
 const PUBLIC_PATHS = new Set([
   '/', '/login', '/subscribe', '/setup-account', '/forgot-password', '/reset-password',
-  '/founder', '/about', '/contact', '/privacy', '/terms', '/download', '/blog',
+  '/founder', '/about', '/contact', '/privacy', '/terms', '/account-deletion', '/delete-account', '/download', '/blog',
   '/oauth/callback', '/billing/success', '/billing/cancel',
   '/sitemap.html', '/sitemap.xml', '/feed.xml',
 ]);

@@ -328,7 +328,8 @@ export async function invoke<T = unknown>(channel: string, ...args: unknown[]): 
   const oauthUrl = (res.pendingOAuthUrl as string | undefined)
     || (data as { pendingOAuthUrl?: string } | null | undefined)?.pendingOAuthUrl;
 
-  const openUrl = checkoutUrl || oauthUrl;
+  const openCheckout = checkoutUrl && Platform.OS !== 'ios' ? checkoutUrl : undefined;
+  const openUrl = openCheckout || oauthUrl;
   if (openUrl && typeof openUrl === 'string') {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.open(openUrl, '_blank');
@@ -357,8 +358,11 @@ export const auth = {
     return res as { token: string; project?: { id: string }; user?: MeResponse['user'] };
   },
   logout: () => apiFetch('/api/auth/logout', { method: 'POST' }),
+  deleteAccount: () => apiFetch('/api/auth/account', { method: 'DELETE' }),
   me: fetchMe,
 };
+
+export const IOS_SUBSCRIPTION_NOTICE = 'Subscriptions are managed outside the app.';
 
 export function webUrl(path = '/'): string {
   const base = (process.env.EXPO_PUBLIC_WEB_URL || 'https://www.socialimperialism.com').replace(/\/$/, '');

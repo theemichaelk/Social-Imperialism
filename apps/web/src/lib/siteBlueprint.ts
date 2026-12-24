@@ -98,6 +98,7 @@ export const FOOTER_LEGAL_LINKS = [
   { href: '/contact', label: 'Contact' },
   { href: '/privacy', label: 'Privacy' },
   { href: '/terms', label: 'Terms' },
+  { href: '/account-deletion', label: 'Delete Account' },
 ] as const;
 
 export const FOOTER_LINKS = [

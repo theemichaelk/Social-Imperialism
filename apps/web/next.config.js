@@ -14,6 +14,7 @@ const nextConfig = {
         async redirects() {
           return [
             { source: '/mobile', destination: '/mobile/index.html', permanent: false },
+            { source: '/delete-account', destination: '/account-deletion', permanent: false },
           ];
         },
         async rewrites() {

@@ -7,12 +7,13 @@ import {
   View,
   ActivityIndicator,
   Linking,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useBrand } from '@/context/BrandContext';
 import { theme } from '@/lib/theme';
 import { Btn, Field } from '@/components/ui';
-import { webUrl } from '@/lib/api';
+import { IOS_SUBSCRIPTION_NOTICE, webUrl } from '@/lib/api';
 
 export function BrandSwitcherCard() {
   const {
@@ -129,12 +130,16 @@ export function BrandSwitcherCard() {
                 <Text style={styles.limitBody}>
                   {createError || 'Free plan allows 1 brand. Upgrade to create more.'}
                 </Text>
-                <Btn
-                  title="Upgrade plan"
-                  variant="purple"
-                  onPress={() => Linking.openURL(webUrl('/subscribe'))}
-                  style={{ marginTop: 10 }}
-                />
+                {Platform.OS === 'ios' ? (
+                  <Text style={[styles.limitBody, { marginTop: 10 }]}>{IOS_SUBSCRIPTION_NOTICE}</Text>
+                ) : (
+                  <Btn
+                    title="Upgrade plan"
+                    variant="purple"
+                    onPress={() => Linking.openURL(webUrl('/subscribe'))}
+                    style={{ marginTop: 10 }}
+                  />
+                )}
               </View>
             ) : null}
 

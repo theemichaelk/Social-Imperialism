@@ -61,6 +61,11 @@ final class AuthStore: ObservableObject {
         clearSession()
     }
 
+    func deleteAccount() async throws {
+        try await APIClient.shared.deleteAccount()
+        clearSession()
+    }
+
     func bootstrap() async {
         defer { isBootstrapped = true }
         guard token != nil else { return }

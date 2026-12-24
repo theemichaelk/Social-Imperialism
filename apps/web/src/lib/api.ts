@@ -245,6 +245,7 @@ export const auth = {
     meInFlight = null;
     return apiFetch('/api/auth/logout', { method: 'POST' });
   },
+  deleteAccount: () => apiFetch('/api/auth/account', { method: 'DELETE' }) as Promise<{ ok: boolean; deleted: boolean }>,
   me: (force = false): Promise<MeResponse> => {
     if (!force && meCache && Date.now() - meCache.at < ME_CACHE_TTL_MS) {
       return Promise.resolve(meCache.data);

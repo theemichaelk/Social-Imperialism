@@ -30,8 +30,8 @@ struct LoginView: View {
                 }
                 .disabled(loading || email.isEmpty || password.isEmpty)
 
-                Link("No account yet? Subscribe", destination: URL(string: "\(APIClient.webBase)/subscribe")!)
-                    .foregroundStyle(SITheme.accent2)
+                Text("Subscriptions are managed outside the app.")
+                    .foregroundStyle(SITheme.muted)
                     .font(.footnote)
                 Link("Set up password after checkout", destination: URL(string: "\(APIClient.webBase)/setup-account")!)
                     .foregroundStyle(SITheme.muted)

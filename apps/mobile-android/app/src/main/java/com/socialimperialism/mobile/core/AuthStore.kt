@@ -48,6 +48,11 @@ class AuthStore(context: Context) {
         clearSession()
     }
 
+    suspend fun deleteAccount(api: ApiClient) {
+        api.deleteAccount()
+        clearSession()
+    }
+
     fun setProjectId(id: String?) {
         val clean = sanitize(id)
         if (clean == null) {

@@ -37,6 +37,10 @@ final class APIClient {
         _ = try? await request(path: "/api/auth/logout", method: "POST", body: [:], auth: true, allowRetry: false)
     }
 
+    func deleteAccount() async throws {
+        _ = try await request(path: "/api/auth/account", method: "DELETE", body: nil, auth: true, allowRetry: false)
+    }
+
     func me() async throws -> MeResponse {
         try await getJSON("/api/auth/me")
     }
@@ -79,11 +83,6 @@ final class APIClient {
         let data = try await invokeData(channel, args: args)
         let json = try JSONSerialization.jsonObject(with: data)
         if let dict = json as? [String: Any] {
-            if let checkout = dict["checkoutUrl"] as? String ?? (dict["data"] as? [String: Any])?["checkoutUrl"] as? String {
-                await MainActor.run {
-                    NotificationCenter.default.post(name: .siOpenCheckout, object: checkout)
-                }
-            }
             if let oauth = dict["pendingOAuthUrl"] as? String {
                 await MainActor.run {
                     NotificationCenter.default.post(name: .siOpenCheckout, object: oauth)
@@ -103,11 +102,6 @@ final class APIClient {
         let data = try await invokeData(channel, args: args)
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw APIError.server("Invalid JSON")
-        }
-        if let checkout = json["checkoutUrl"] as? String ?? (json["data"] as? [String: Any])?["checkoutUrl"] as? String {
-            await MainActor.run {
-                NotificationCenter.default.post(name: .siOpenCheckout, object: checkout)
-            }
         }
         return json
     }

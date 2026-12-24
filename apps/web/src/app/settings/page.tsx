@@ -6,7 +6,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { NavAnchor } from '@/components/NavAnchor';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { auth, invoke, logout } from '@/lib/api';
+import { auth, invoke, logout, clearSession } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { dispatchCampaignChanged, setStoredActiveCampaignId, SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
@@ -137,6 +137,24 @@ function SettingsContent() {
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
+
+  async function deleteAccount() {
+    const confirmed = window.confirm(
+      'Delete your account permanently? This cannot be undone. Your login, sessions, campaigns, and stored workspace data will be removed. Limited billing records required by law may be kept.',
+    );
+    if (!confirmed) return;
+    setLoading(true);
+    setMsg('Deleting account…');
+    try {
+      await auth.deleteAccount();
+      clearSession();
+      window.location.replace('/login');
+    } catch (e) {
+      setMsg((e as Error).message || 'Could not delete account. Please try again or email support.');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   const setTabAndUrl = (t: string) => {
     if (t === 'health' || t === 'tutorials') {
@@ -461,6 +479,9 @@ function SettingsContent() {
                 a.click();
               }}>Export Data Snapshot</button>
               <button className="btn" onClick={() => logout()}>Sign Out</button>
+              <button className="btn" onClick={() => deleteAccount()} disabled={loading} style={{ color: '#f87171' }}>
+                Delete Account
+              </button>
             </div>
           </DataPanel>
         </div>
@@ -687,6 +708,9 @@ function SettingsContent() {
               a.click();
             }}>Export Data</button>
             <button className="btn" style={{ marginTop: 8 }} onClick={() => logout()}>Sign Out</button>
+            <button className="btn" style={{ marginTop: 8, color: '#f87171' }} onClick={() => deleteAccount()} disabled={loading}>
+              Delete Account
+            </button>
           </DataPanel>
         </div>
           )}
