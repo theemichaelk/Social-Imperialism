@@ -1,0 +1,58 @@
+{
+  "name": "Social Imperialism Partner Connector",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": { "hook": "{{SI_MAKE_HOOK}}", "maxResults": 1 },
+      "mapper": {},
+      "metadata": { "designer": { "x": 0, "y": 0 }, "label": "Incoming webhook" }
+    },
+    {
+      "id": 2,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "parameters": { "handleErrors": true },
+      "mapper": {
+        "url": "https://socialimperialism.com/api/v1/invoke/check-api-status",
+        "method": "post",
+        "headers": [
+          { "name": "X-SI-API-Key", "value": "{{SI_API_KEY}}" },
+          { "name": "Content-Type", "value": "application/json" }
+        ],
+        "contentType": "json",
+        "data": "{ \"args\": [] }"
+      },
+      "metadata": { "designer": { "x": 300, "y": 0 }, "label": "SI Partner invoke" }
+    },
+    {
+      "id": 3,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "parameters": { "handleErrors": true },
+      "mapper": {
+        "url": "{{SI_INBOUND_WEBHOOK_URL}}",
+        "method": "post",
+        "headers": [
+          { "name": "X-SI-Webhook-Secret", "value": "{{SI_WEBHOOK_SECRET}}" },
+          { "name": "Content-Type", "value": "application/json" }
+        ],
+        "contentType": "json",
+        "data": "{ \"event\": \"make.forward\", \"source\": \"make\", \"data\": {{1}} }"
+      },
+      "metadata": { "designer": { "x": 600, "y": 0 }, "label": "Forward to SI inbound hook" }
+    }
+  ],
+  "metadata": {
+    "instant": true,
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "sequential": false
+    },
+    "notes": "Replace SI_API_KEY, SI_INBOUND_WEBHOOK_URL, and SI_WEBHOOK_SECRET after import. Works with Zapier/Make/n8n/HubSpot/Notion/Airtable/Custom Apps via the same Partner API."
+  }
+}

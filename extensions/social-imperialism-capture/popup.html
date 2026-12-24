@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Social Imperialism Capture</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="si-head">
+    <img src="icons/icon48.png" alt="Social Imperialism" width="36" height="36" />
+    <div>
+      <strong>Social Imperialism</strong>
+      <span>Capture</span>
+    </div>
+  </header>
+  <main>
+    <p id="status" class="si-status">Open a social post, then capture it.</p>
+    <section id="preview" class="si-card" hidden>
+      <div class="si-meta"><span id="platform"></span> · <span id="author"></span></div>
+      <p id="caption"></p>
+      <code id="url"></code>
+    </section>
+    <div class="si-actions">
+      <button id="captureBtn" type="button">Capture this tab</button>
+      <button id="sendBtn" type="button" class="primary" disabled>Send to Library</button>
+    </div>
+    <section class="si-card">
+      <h2>Recent captures</h2>
+      <ul id="history"></ul>
+    </section>
+  </main>
+  <footer>
+    <a href="options.html" target="_blank">Options</a>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>

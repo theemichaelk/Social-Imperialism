@@ -58,6 +58,7 @@
     "test:qa-all-sections": "node apps/api/_test-qa-all-sections.js",
     "test:qa-full": "node apps/api/_test-qa-full-audit.js",
     "test:lead-capture": "node apps/api/_test-lead-capture.js",
+    "test:plugins": "node apps/api/_test-plugins.js",
     "si-serp:setup": "node apps/desktop/scripts/setup-si-serp-desktop.mjs",
     "si-serp:start": "powershell -ExecutionPolicy Bypass -File apps/desktop/scripts/start-si-serp-desktop.ps1",
     "si-serp:watch": "powershell -ExecutionPolicy Bypass -File apps/desktop/scripts/si-serp-watchdog.ps1",
