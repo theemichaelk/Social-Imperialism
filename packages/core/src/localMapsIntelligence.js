@@ -789,6 +789,47 @@ async function executeLocalMapsJob({ store, job, resolveKeys, adminConfig }) {
       collected.push(...serpLeads);
     }
 
+    // 1.5. Cached, credit-governed Live Intelligence Google Maps lookup (7d global cache)
+    if (collected.length < job.limit && !ctrl.signal.aborted) {
+      try {
+        const liveGw = require('./imperialLiveDataGateway');
+        if (liveGw.getGatewayConfigSnapshot().configured) {
+          saveProgress({ phase: 'Scanning Live Maps Intelligence…', progress: 30 });
+          const mapsRes = await liveGw.runLocalMapsDiscovery(store, {
+            query: job.query,
+            location: job.location,
+            limit: job.limit,
+            source: 'interactive',
+          });
+          if (mapsRes?.success && Array.isArray(mapsRes.places) && mapsRes.places.length) {
+            for (const p of mapsRes.places) {
+              collected.push({
+                placeId: p.placeId,
+                title: p.title,
+                category: p.category || job.query,
+                categories: [p.category || job.query],
+                address: p.address,
+                phone: p.phone,
+                website: p.website,
+                emails: [],
+                rating: p.rating,
+                reviewCount: p.reviewCount,
+                priceRange: '',
+                openHours: '',
+                latitude: null,
+                longitude: null,
+                mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.title} ${p.address}`.trim())}`,
+                reviews: [],
+                sourceMode: 'live-intelligence-maps',
+              });
+            }
+          }
+        }
+      } catch {
+        /* non-fatal fallback to Overpass/Nominatim */
+      }
+    }
+
     // 2. Geo-Grid or Centered Live Directory Sweep (Zero API Key Required!)
     if (collected.length < job.limit && !ctrl.signal.aborted) {
       if (geo) {

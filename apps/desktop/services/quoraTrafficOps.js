@@ -624,6 +624,32 @@ async function scrapeQuestions(keyword, keys, options = {}) {
     }
   }
 
+  // Layer 2.5: Cached, credit-governed Live Intelligence Quora search before slow headless scraping
+  if (results.length < limit) {
+    try {
+      const liveGw = require('../../../packages/core/src/imperialLiveDataGateway');
+      if (liveGw.getGatewayConfigSnapshot().configured) {
+        const qRes = await liveGw.runQuoraDiscovery(options.store || null, {
+          keyword,
+          limit: limit - results.length,
+          source: options.source || 'interactive',
+        });
+        if (qRes?.success && Array.isArray(qRes.questions) && qRes.questions.length) {
+          mergeSearchHits(
+            results,
+            qRes.questions.map((q) => ({ url: q.url, title: q.question, snippet: q.snippet })),
+            keyword,
+            enrich,
+            keys,
+            seen
+          );
+        }
+      }
+    } catch {
+      /* fall through cleanly to native search */
+    }
+  }
+
   if (results.length < limit) {
     const webHits = await searchQuoraQuestions(keyword, limit - results.length);
     mergeSearchHits(results, webHits, keyword, enrich, keys, seen);

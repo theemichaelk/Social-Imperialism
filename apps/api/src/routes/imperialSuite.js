@@ -1010,7 +1010,10 @@ router.get('/discovery/search', async (req, res) => {
     const items = await searchDiscoveryContent({
       query: req.query.q || 'social media growth',
       sourceType: req.query.sourceType || 'news',
+      platform: req.query.platform || '',
       rssUrl: req.query.rssUrl || '',
+      store: { _invokeContext: { orgId: req.user?.orgId, email: req.user?.email, isPlatformAdmin: req.user?.isPlatformAdmin } },
+      isBackground: false,
     });
     res.json({ ok: true, items });
   } catch (e) {
@@ -1060,7 +1063,13 @@ router.post('/discovery/feeds/:id/refresh', async (req, res) => {
     const project = await getProject(req);
     const feed = await prisma.discoveryFeed.findFirst({ where: { id: req.params.id, projectId: project.id } });
     if (!feed) return res.status(404).json({ error: 'Feed not found' });
-    const items = await searchDiscoveryContent({ query: feed.query, sourceType: feed.sourceType, rssUrl: feed.rssUrl || '' });
+    const items = await searchDiscoveryContent({
+      query: feed.query,
+      sourceType: feed.sourceType,
+      rssUrl: feed.rssUrl || '',
+      store: { _invokeContext: { orgId: req.user?.orgId, email: req.user?.email, isPlatformAdmin: req.user?.isPlatformAdmin } },
+      isBackground: Boolean(req.body?.isBackground),
+    });
     const updated = await prisma.discoveryFeed.update({
       where: { id: feed.id },
       data: { itemsJson: JSON.stringify(items), lastFetchedAt: new Date() },

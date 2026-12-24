@@ -218,11 +218,51 @@ async function fetchRssItems(url) {
   }
 }
 
-async function searchDiscoveryContent({ query = 'social media marketing', sourceType = 'news', rssUrl = '' }) {
+async function searchDiscoveryContent({
+  query = 'social media marketing',
+  sourceType = 'news',
+  rssUrl = '',
+  store = null,
+  platform = '',
+  isBackground = false,
+}) {
   const q = String(query || 'marketing').trim();
   if (sourceType === 'rss' && rssUrl) {
     const items = await fetchRssItems(rssUrl);
     return items.map((it, idx) => ({ id: `rss_${idx}`, source: 'RSS Feed', ...it }));
+  }
+
+  // Live social discovery platforms (TikTok, Reddit, YouTube, X) route through cached Live Intelligence
+  const socialTypes = ['tiktok', 'reddit', 'youtube', 'twitter', 'x', 'social'];
+  if (socialTypes.includes(String(sourceType).toLowerCase()) || socialTypes.includes(String(platform).toLowerCase())) {
+    try {
+      const liveGw = require('./imperialLiveDataGateway');
+      if (liveGw.getGatewayConfigSnapshot().configured) {
+        const targetPlat = socialTypes.includes(String(platform).toLowerCase())
+          ? String(platform).toLowerCase()
+          : (String(sourceType).toLowerCase() === 'social' ? 'reddit' : String(sourceType).toLowerCase());
+        const gwRes = await liveGw.runSocialBrowseDiscovery(store, {
+          query: q,
+          platform: targetPlat,
+          limit: 12,
+          source: isBackground ? 'automation' : 'interactive',
+        });
+        if (gwRes?.success && gwRes.items?.length) {
+          return gwRes.items.map((it) => ({
+            id: it.id,
+            source: `Live ${targetPlat.toUpperCase()}`,
+            title: it.title,
+            link: it.url || 'https://socialimperialism.com',
+            summary: it.snippet || it.title,
+            engagement: it.engagement,
+            publishedAt: new Date().toISOString(),
+            imageUrl: null,
+          }));
+        }
+      }
+    } catch {
+      /* fall through cleanly to free RSS */
+    }
   }
 
   if (sourceType === 'video') {
@@ -245,6 +285,31 @@ async function searchDiscoveryContent({ query = 'social media marketing', source
   const items = await fetchRssItems(newsUrl);
   if (items.length) {
     return items.slice(0, 18).map((it, idx) => ({ id: `news_${idx}`, source: 'Trending News', ...it }));
+  }
+
+  // Fallback to cached Google SERP via Live Intelligence before static brief
+  try {
+    const liveGw = require('./imperialLiveDataGateway');
+    if (liveGw.getGatewayConfigSnapshot().configured) {
+      const gwRes = await liveGw.runLiveSeoPulse(store, {
+        keyword: q,
+        limit: 10,
+        source: isBackground ? 'automation' : 'interactive',
+      });
+      if (gwRes?.success && gwRes.organicResults?.length) {
+        return gwRes.organicResults.map((r, idx) => ({
+          id: `live_serp_${idx}`,
+          source: 'Live Intelligence',
+          title: r.title,
+          link: r.url || 'https://socialimperialism.com',
+          summary: r.snippet || r.title,
+          publishedAt: new Date().toISOString(),
+          imageUrl: null,
+        }));
+      }
+    }
+  } catch {
+    /* fall through to deterministic offline brief */
   }
 
   // Deterministic offline fallback so Discovery UI never breaks without outbound DNS

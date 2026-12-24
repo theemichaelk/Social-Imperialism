@@ -739,6 +739,29 @@ async function researchBrandFromDomain(projectId, organizationId, input = {}) {
     steps.push({ step: 'seo-intelligence', ok: false, error: e.message });
   }
 
+  // Live Intelligence plan-scaled domain enrichment (Starter: 2 calls <=20cr, Growth+/Admin: full 6 calls, cached 7d/24h)
+  let liveDomainEnrichment = null;
+  try {
+    const liveGw = require('@si/core/src/imperialLiveDataGateway');
+    if (liveGw.getGatewayConfigSnapshot().configured) {
+      liveDomainEnrichment = await liveGw.runBrandDomainEnrichment(store, {
+        domain,
+        brandName: brand.brandName,
+        organizationId,
+        projectId,
+      });
+      steps.push({
+        step: 'live-domain-enrichment',
+        ok: Boolean(liveDomainEnrichment?.success),
+        mode: liveDomainEnrichment?.mode,
+        creditsUsed: liveDomainEnrichment?.creditsUsed || 0,
+        savedCredits: liveDomainEnrichment?.savedCredits || 0,
+      });
+    }
+  } catch (e) {
+    steps.push({ step: 'live-domain-enrichment', ok: false, error: e.message });
+  }
+
   try {
     const kw = await invoke({
       projectId,
@@ -748,7 +771,10 @@ async function researchBrandFromDomain(projectId, organizationId, input = {}) {
     });
     const rawKw = Array.isArray(kw) ? kw : (kw?.keywords || []);
     const { normalizeKeywordTerms } = require('../../../desktop/services/keywordResearch');
-    keywordTerms = normalizeKeywordTerms(rawKw);
+    keywordTerms = normalizeKeywordTerms([
+      ...rawKw,
+      ...(liveDomainEnrichment?.suggestedKeywords || []),
+    ]);
     steps.push({ step: 'generate-keywords', ok: keywordTerms.length > 0, count: keywordTerms.length });
   } catch (e) {
     steps.push({ step: 'generate-keywords', ok: false, error: e.message });

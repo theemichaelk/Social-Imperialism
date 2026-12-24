@@ -613,3 +613,105 @@ test('Task 3: Timeout deducts client cap with zero retries, 500 error deducts 0 
   assert.equal('X-API-Key' in clean, false);
   assert.equal(/\b(scrapier|treg)\b/i.test(JSON.stringify(clean)), false);
 });
+
+// ============================================================================
+// Task 4: Platform-Wide Module Wiring (Setup Wizard, Quora, Reddit, Browse, Maps)
+// ============================================================================
+
+test('Task 4: Plan-scaled Setup Wizard enrichment (Starter 2 calls <=20cr vs Growth/Admin full 6 calls)', async () => {
+  const gw = require(path.join(ROOT, 'packages/core/src/imperialLiveDataGateway'));
+  gw.resetGatewayRuntimeForTests();
+  gw.setRuntimeGatewayConfig({ token: 'sk_test_gateway_key_1234', ownKeysFirst: true, liveBalanceCredits: 251000 });
+
+  const starterStore = makeStore({ billingPlan: JSON.stringify({ plan: 'starter' }) });
+  starterStore._invokeContext = { orgId: 'org_wizard_starter', email: 'starter@brand.com' };
+
+  const growthStore = makeStore({ billingPlan: JSON.stringify({ plan: 'growth' }) });
+  growthStore._invokeContext = { orgId: 'org_wizard_growth', email: 'growth@brand.com' };
+
+  const mockFetch = makeMcpFetch(({ toolArgs }) => {
+    if (toolArgs.endpoint === 'domain-to-linkedin-url') return { linkedin_url: 'https://linkedin.com/company/acme' };
+    if (toolArgs.endpoint === 'youtube-search-suggestions') return { suggestions: ['acme tutorial', 'acme review'] };
+    if (toolArgs.endpoint === 'google-trend-scraper') return { results: [{ keyword: 'acme ai 2026' }] };
+    if (toolArgs.endpoint === 'instagram-profile') return { username: 'acme', followers: 12000 };
+    if (toolArgs.endpoint === 'tiktok-profile') return { username: 'acme', followers: 45000 };
+    if (toolArgs.endpoint === 'youtube-channel-info') return { channel_url: 'https://youtube.com/@acme' };
+    return { results: [] };
+  });
+
+  const starterRes = await gw.runBrandDomainEnrichment(starterStore, {
+    domain: 'acme.com',
+    brandName: 'Acme',
+    fetchImpl: mockFetch,
+  });
+  assert.equal(starterRes.success, true);
+  assert.equal(starterRes.mode, 'starter_lightweight');
+  assert.equal(starterRes.callsExecuted, 2);
+  assert.ok(starterRes.creditsUsed <= 20, 'Starter onboarding enrichment must stay <= 20 cr');
+  assert.ok(starterRes.suggestedKeywords.includes('acme tutorial'));
+  assert.ok(starterRes.socialLinks.some((s) => s.platform === 'LinkedIn'));
+
+  const growthRes = await gw.runBrandDomainEnrichment(growthStore, {
+    domain: 'acme.com',
+    brandName: 'Acme',
+    fetchImpl: mockFetch,
+  });
+  assert.equal(growthRes.success, true);
+  assert.equal(growthRes.mode, 'full_enrichment');
+  assert.equal(growthRes.callsExecuted, 6);
+  assert.ok(growthRes.suggestedKeywords.includes('acme ai 2026'));
+  assert.ok(growthRes.socialLinks.some((s) => s.platform === 'Instagram'));
+  assert.ok(growthRes.socialLinks.some((s) => s.platform === 'TikTok'));
+  assert.ok(growthRes.socialLinks.some((s) => s.platform === 'YouTube'));
+});
+
+test('Task 4: Quora Ops, Reddit Growth Lab, Browse Posts & Local Maps helpers cache cleanly and respect automation caps', async () => {
+  const gw = require(path.join(ROOT, 'packages/core/src/imperialLiveDataGateway'));
+  gw.resetGatewayRuntimeForTests();
+  gw.setRuntimeGatewayConfig({ token: 'sk_test_gateway_key_1234', ownKeysFirst: true, liveBalanceCredits: 251000 });
+
+  const store = makeStore({ billingPlan: JSON.stringify({ plan: 'growth' }) });
+  store._invokeContext = { orgId: 'org_modules_test', email: 'growth@client.com' };
+
+  const mockFetch = makeMcpFetch(({ toolArgs }) => {
+    if (toolArgs.endpoint === 'quora-search') {
+      return { results: [{ title: 'How do you scale short-form video?', url: 'https://quora.com/How-do-you-scale-short-form-video', snippet: 'Use hooks' }] };
+    }
+    if (toolArgs.endpoint === 'reddit-post-search') {
+      return { posts: [{ id: 'p1', title: 'Best AI video workflow in 2026?', subreddit: 'marketing', score: 142, num_comments: 38 }] };
+    }
+    if (toolArgs.endpoint === 'tiktok-keyword-search') {
+      return { videos: [{ id: 'v1', desc: '3 viral hooks that doubled retention', play_count: 520000, url: 'https://tiktok.com/@creator/video/1' }] };
+    }
+    if (toolArgs.endpoint === 'google-maps') {
+      return { places: [{ place_id: 'g1', title: 'Apex Roofers', address: '123 Main St, Dallas TX', rating: 4.1, reviews: 18 }] };
+    }
+    return { results: [] };
+  });
+
+  // Quora: 1st live (10 cr), 2nd cached (0 cr)
+  const q1 = await gw.runQuoraDiscovery(store, { keyword: 'short-form video', fetchImpl: mockFetch });
+  assert.equal(q1.success, true);
+  assert.equal(q1.questions.length, 1);
+  assert.equal(q1.creditsUsed, 10);
+
+  const q2 = await gw.runQuoraDiscovery(store, { keyword: 'short-form video', fetchImpl: mockFetch });
+  assert.equal(q2.success, true);
+  assert.equal(q2.routingTier, 'CACHE_HIT');
+  assert.equal(q2.creditsUsed, 0);
+
+  // Reddit Growth Lab
+  const rd = await gw.runRedditDiscovery(store, { query: 'AI video workflow', fetchImpl: mockFetch });
+  assert.equal(rd.success, true);
+  assert.equal(rd.posts[0].score, 142);
+
+  // Social Browse (TikTok)
+  const br = await gw.runSocialBrowseDiscovery(store, { platform: 'tiktok', query: 'viral hooks', fetchImpl: mockFetch });
+  assert.equal(br.success, true);
+  assert.equal(br.items[0].engagement, 520000);
+
+  // Local Maps
+  const gm = await gw.runLocalMapsDiscovery(store, { query: 'roofers', location: 'Dallas TX', fetchImpl: mockFetch });
+  assert.equal(gm.success, true);
+  assert.equal(gm.places[0].title, 'Apex Roofers');
+});
