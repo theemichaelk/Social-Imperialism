@@ -148,6 +148,12 @@ ln -sf "`$SHARED_ENV" "`$APP_DIR/packages/db/.env"
 ln -sf "`$SHARED_ENV" "`$APP_DIR/apps/api/.env"
 ln -sf "`$SHARED_ENV" "`$APP_DIR/apps/desktop/.env"
 
+# Persist studio-renders across deploys so generated MP4s never disappear
+mkdir -p /opt/social-imperialism/shared/studio-renders
+mkdir -p "`$APP_DIR/apps/api/tmp"
+rm -rf "`$APP_DIR/apps/api/tmp/studio-renders"
+ln -sfn /opt/social-imperialism/shared/studio-renders "`$APP_DIR/apps/api/tmp/studio-renders"
+
 cd "`$APP_DIR"
 echo '--- Syncing Node dependencies ---'
 NODE_OPTIONS="--max-old-space-size=768" npm install --omit=dev --no-audit --no-fund --legacy-peer-deps
@@ -175,6 +181,7 @@ After=network.target
 Type=simple
 WorkingDirectory=/opt/social-imperialism/current/apps/api
 EnvironmentFile=/opt/social-imperialism/shared/api.env
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=NODE_OPTIONS=--max-old-space-size=384
 ExecStart=/usr/bin/node src/server.js
 Restart=always
