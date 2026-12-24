@@ -10,8 +10,14 @@ interface GatewayStatus {
   ownKeysFirst: boolean;
   routingPolicy: string;
   planTier: string;
+  isAdmin?: boolean;
+  unlimited?: boolean;
   usage: {
     callsThisMonth: number;
+    creditsUsed?: number;
+    savedCredits?: number;
+    monthlyCredits?: number | null;
+    remainingCredits?: number | null;
     spentUsd: number;
     monthlyBudgetUsd: number;
     maxPerCallUsd: number;
@@ -21,12 +27,17 @@ interface GatewayStatus {
 
 export function LiveDataGatewayWorkbench({ mode }: { mode: Mode }) {
   const [status, setStatus] = useState<GatewayStatus | null>(null);
-  const [activeTab, setActiveTab] = useState<'seo' | 'enrich'>('seo');
+  const [activeTab, setActiveTab] = useState<'seo' | 'enrich' | 'deep'>('seo');
+  const [forceRefresh, setForceRefresh] = useState(false);
 
   // SEO Pulse state
   const [keyword, setKeyword] = useState('');
   const [domain, setDomain] = useState('');
   const [seoResult, setSeoResult] = useState<any>(null);
+
+  // Deep Domain Authority Audit state (Enterprise / Admin)
+  const [deepDomain, setDeepDomain] = useState('');
+  const [deepResult, setDeepResult] = useState<any>(null);
 
   // Verified Lead Enrichment state
   const [leadName, setLeadName] = useState('');
@@ -69,9 +80,34 @@ export function LiveDataGatewayWorkbench({ mode }: { mode: Mode }) {
         keyword: keyword.trim(),
         domain: domain.trim(),
         limit: 10,
+        ...(status?.isAdmin && forceRefresh ? { forceRefresh: true } : {}),
       });
       if (res?.success === false) setErr(res.error || 'Live SEO lookup failed.');
       else setSeoResult(res);
+      refreshStatus();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runDeepAudit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deepDomain.trim()) {
+      setErr('Enter a domain to run a Deep Authority & Traffic Audit.');
+      return;
+    }
+    setBusy(true);
+    setErr('');
+    try {
+      const res = await invoke<any>('live-data-seo-pulse', {
+        mode: 'deep_audit',
+        domain: deepDomain.trim(),
+        ...(status?.isAdmin && forceRefresh ? { forceRefresh: true } : {}),
+      });
+      if (res?.success === false) setErr(res.error || 'Deep SEO audit unavailable on your current plan.');
+      else setDeepResult(res);
       refreshStatus();
     } catch (e) {
       setErr((e as Error).message);
@@ -93,6 +129,7 @@ export function LiveDataGatewayWorkbench({ mode }: { mode: Mode }) {
         fullName: leadName.trim() || undefined,
         domain: leadDomain.trim() || undefined,
         email: leadEmail.trim() || undefined,
+        ...(status?.isAdmin && forceRefresh ? { forceRefresh: true } : {}),
       });
       if (res?.success === false) setErr(res.error || 'Verified enrichment failed.');
       else setEnrichResult(res);
@@ -117,6 +154,7 @@ export function LiveDataGatewayWorkbench({ mode }: { mode: Mode }) {
         query: viralQuery.trim(),
         platform: viralPlatform,
         limit: 8,
+        ...(status?.isAdmin && forceRefresh ? { forceRefresh: true } : {}),
       });
       if (res?.success === false) setErr(res.error || 'Live viral & ad pull failed.');
       else setViralResult(res);
@@ -158,25 +196,59 @@ export function LiveDataGatewayWorkbench({ mode }: { mode: Mode }) {
               color: '#38bdf8',
             }}
           >
-            Social Imperialism Live Data Gateway · Own-Key First ($0) → Metered Fallback
+            Social Imperialism Live Intelligence · Smart Cache (0 cr) → Own Keys (0 cr) → Live Pool
           </span>
           <h3 style={{ margin: '4px 0 0', fontSize: 17 }}>
             {mode === 'seo'
-              ? 'Live SERP Telemetry & Tier-2 Verified B2B Lead Enrichment'
+              ? 'Live SERP Telemetry, Deep Authority Audit & Verified Lead Enrichment'
               : 'Live Viral Outlier & Competitor Ad Library Feed'}
           </h3>
         </div>
         {status && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12, alignItems: 'center' }}>
             <span className="badge status-ok">
-              {status.configured ? 'Live Gateway: Ready' : 'Local Fallback'}
+              {status.configured ? 'Live Intelligence: Ready' : 'Local Fallback'}
             </span>
-            <span className="badge" style={{ fontVariantNumeric: 'tabular-nums' }}>
-              Plan Budget: ${status.usage.remainingUsd.toFixed(2)} / ${status.usage.monthlyBudgetUsd.toFixed(2)} left
-            </span>
+            {status.isAdmin || status.unlimited ? (
+              <span
+                className="badge"
+                style={{
+                  background: 'rgba(16,185,129,0.18)',
+                  color: '#34d399',
+                  borderColor: 'rgba(16,185,129,0.4)',
+                }}
+              >
+                Admin: Unlimited Credits
+              </span>
+            ) : (
+              <span className="badge" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                Allowance: {(status.usage.remainingCredits ?? 0).toLocaleString()} / {(status.usage.monthlyCredits ?? 300).toLocaleString()} cr left
+              </span>
+            )}
           </div>
         )}
       </div>
+
+      {status?.isAdmin && (
+        <label
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 12,
+            color: '#94a3b8',
+            marginBottom: 10,
+            cursor: 'pointer',
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={forceRefresh}
+            onChange={(e) => setForceRefresh(e.target.checked)}
+          />
+          Force Fresh Live Scan (Admin-only cache bypass)
+        </label>
+      )}
 
       {mode === 'seo' && (
         <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
@@ -194,7 +266,15 @@ export function LiveDataGatewayWorkbench({ mode }: { mode: Mode }) {
             style={{ minHeight: 44 }}
             onClick={() => { setActiveTab('enrich'); setErr(''); }}
           >
-            Tier-2 Verified B2B Email Enrichment
+            Private Verified Lead Enrichment
+          </button>
+          <button
+            type="button"
+            className={`btn ${activeTab === 'deep' ? 'primary' : ''}`}
+            style={{ minHeight: 44 }}
+            onClick={() => { setActiveTab('deep'); setErr(''); }}
+          >
+            Deep Domain Authority Audit
           </button>
         </div>
       )}
@@ -242,7 +322,11 @@ export function LiveDataGatewayWorkbench({ mode }: { mode: Mode }) {
             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
                 <span className="badge status-ok">Route: {seoResult.routingTier}</span>
-                <span className="badge">Cost: ${(seoResult.costUsd ?? 0).toFixed(5)}</span>
+                <span className="badge">
+                  {seoResult.routingTier === 'CACHE_HIT'
+                    ? `0 cr (Smart Cache · saved ${seoResult.savedCredits || 10} cr)`
+                    : `${seoResult.creditsUsed ?? 0} cr`}
+                </span>
                 {seoResult.domain && (
                   <span className="badge">
                     {seoResult.domain} Rank: {seoResult.domainRank ? `#${seoResult.domainRank}` : 'Outside Top 10'}
@@ -317,7 +401,11 @@ export function LiveDataGatewayWorkbench({ mode }: { mode: Mode }) {
                 <span className="badge status-ok">
                   Status: {enrichResult.contact.emailStatus || 'checked'}
                 </span>
-                <span className="badge">Cost: ${(enrichResult.costUsd ?? 0).toFixed(5)}</span>
+                <span className="badge">
+                  {enrichResult.routingTier === 'CACHE_HIT'
+                    ? '0 cr (Org-Private Cache)'
+                    : `${enrichResult.creditsUsed ?? 0} cr`}
+                </span>
               </div>
               <div style={{ fontSize: 14, fontWeight: 700, color: '#f8fafc' }}>
                 {enrichResult.contact.email || 'No verified email found for this target'}
@@ -329,6 +417,44 @@ export function LiveDataGatewayWorkbench({ mode }: { mode: Mode }) {
                     .join(' · ')}
                 </div>
               )}
+            </div>
+          )}
+        </form>
+      )}
+
+      {mode === 'seo' && activeTab === 'deep' && (
+        <form onSubmit={runDeepAudit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10 }}>
+            <input
+              className="input"
+              placeholder="Competitor or brand domain (e.g. hubspot.com) — Enterprise / Admin"
+              value={deepDomain}
+              onChange={(e) => setDeepDomain(e.target.value)}
+            />
+            <button type="submit" className="btn primary" disabled={busy} style={{ minHeight: 44 }}>
+              {busy ? 'Running Deep Audit…' : 'Run Deep Authority Audit'}
+            </button>
+          </div>
+          {deepResult?.audit && (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 10,
+                border: '1px solid rgba(56,189,248,0.28)',
+                background: 'rgba(4,9,20,0.8)',
+                fontSize: 12.5,
+                color: '#cbd5e1',
+              }}
+            >
+              <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                <span className="badge status-ok">Route: {deepResult.routingTier}</span>
+                <span className="badge">
+                  {deepResult.routingTier === 'CACHE_HIT' ? '0 cr (14-Day Smart Cache)' : `${deepResult.creditsUsed ?? 150} cr`}
+                </span>
+              </div>
+              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 12, color: '#e2e8f0' }}>
+                {JSON.stringify(deepResult.audit, null, 2).slice(0, 1400)}
+              </pre>
             </div>
           )}
         </form>
@@ -367,7 +493,11 @@ export function LiveDataGatewayWorkbench({ mode }: { mode: Mode }) {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
                 <span className="badge status-ok">Route: {viralResult.routingTier}</span>
                 <span className="badge">{viralResult.count ?? 0} live signals</span>
-                <span className="badge">Cost: ${(viralResult.costUsd ?? 0).toFixed(5)}</span>
+                <span className="badge">
+                  {viralResult.routingTier === 'CACHE_HIT'
+                    ? `0 cr (Smart Cache · saved ${viralResult.savedCredits || 10} cr)`
+                    : `${viralResult.creditsUsed ?? 0} cr`}
+                </span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
                 {(viralResult.items || []).map((item: any) => (

@@ -554,6 +554,9 @@ router.put('/live-data-gateway', async (req, res) => {
         ...(typeof b.token === 'string' && b.token.trim() ? { token: b.token.trim() } : {}),
         ...(typeof b.ownKeysFirst === 'boolean' ? { ownKeysFirst: b.ownKeysFirst } : {}),
         ...(b.planCaps && typeof b.planCaps === 'object' ? { planCaps: b.planCaps } : {}),
+        ...(b.globalReserveCredits !== undefined ? { globalReserveCredits: Number(b.globalReserveCredits) } : {}),
+        ...(b.monthlyRenewalCredits !== undefined ? { monthlyRenewalCredits: Number(b.monthlyRenewalCredits) } : {}),
+        ...(b.backgroundCapRatio !== undefined ? { backgroundCapRatio: Number(b.backgroundCapRatio) } : {}),
       },
       envPath
     );
@@ -578,6 +581,53 @@ router.post('/live-data-gateway/test', async (_req, res) => {
     });
   } catch (e) {
     res.status(500).json({ error: e.message || 'Gateway connectivity test failed' });
+  }
+});
+
+router.post('/live-data-gateway/client-bonus', async (req, res) => {
+  try {
+    const { organizationId, bonusCredits } = req.body || {};
+    if (!organizationId || !Number.isFinite(Number(bonusCredits)) || Number(bonusCredits) <= 0) {
+      return res.status(400).json({ error: 'Provide organizationId and a positive bonusCredits amount.' });
+    }
+    const {
+      grantClientBonusCredits,
+      getAdminGatewayLedgerSummary,
+    } = require('@si/core/src/imperialLiveDataGateway');
+    await grantClientBonusCredits(prisma, String(organizationId), Number(bonusCredits));
+    const summary = await getAdminGatewayLedgerSummary(prisma, { forceRefresh: false });
+    res.json(summary);
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Failed to grant client bonus credits' });
+  }
+});
+
+router.post('/live-data-gateway/client-reset', async (req, res) => {
+  try {
+    const { organizationId } = req.body || {};
+    if (!organizationId) {
+      return res.status(400).json({ error: 'Provide organizationId to reset monthly usage.' });
+    }
+    const {
+      resetClientMonthlyUsage,
+      getAdminGatewayLedgerSummary,
+    } = require('@si/core/src/imperialLiveDataGateway');
+    await resetClientMonthlyUsage(prisma, String(organizationId));
+    const summary = await getAdminGatewayLedgerSummary(prisma, { forceRefresh: false });
+    res.json(summary);
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Failed to reset client monthly usage' });
+  }
+});
+
+router.get('/live-data-gateway/jobs/:jobId', async (req, res) => {
+  try {
+    const { getAsyncCapabilityJob } = require('@si/core/src/imperialLiveDataGateway');
+    const job = getAsyncCapabilityJob(req.params.jobId);
+    if (!job) return res.status(404).json({ error: 'Async intelligence job not found' });
+    res.json({ success: true, job });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Failed to inspect async job' });
   }
 });
 

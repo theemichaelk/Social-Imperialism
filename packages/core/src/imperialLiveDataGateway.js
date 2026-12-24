@@ -27,6 +27,7 @@ const {
   getEndpointSpec,
   getScrapierApiKey,
   getScrapierMcpUrl,
+  normalizeEndpointParams,
   fetchScrapierAccount,
   runScrapierEndpoint,
 } = require('./scrapierClient');
@@ -361,6 +362,7 @@ function sanitizeWhiteLabelData(input) {
         k === 'treg' ||
         k === '_scrapier' ||
         k === 'scrapier' ||
+        k === '_warning' ||
         /^x-treg-/i.test(k) ||
         /^x-api-key$/i.test(k)
       ) {
@@ -946,9 +948,10 @@ async function executeCapability(store, options = {}) {
   }
 
   const prisma = options.prisma || getPrismaSafe();
+  const normalizedParams = normalizeEndpointParams(endpoint, params);
   const cacheKey = buildCacheKey({
     endpoint,
-    params,
+    params: normalizedParams,
     cacheScope,
     organizationId: tenant.organizationId,
   });
@@ -1176,6 +1179,10 @@ async function executeCapability(store, options = {}) {
 
   const cleanData = sanitizeWhiteLabelData(upstream.data);
 
+  const effectiveCredits = Number.isFinite(Number(upstream.costCredit))
+    ? Number(upstream.costCredit)
+    : costCredit;
+
   // Cache both populated and empty results (empty cached 30 min so dead queries don't re-bill)
   if (!coalesced) {
     await sharedCache.set(
@@ -1186,17 +1193,17 @@ async function executeCapability(store, options = {}) {
         cacheScope,
         ttlMs,
         isEmpty: upstream.isEmpty,
-        costCredit,
+        costCredit: effectiveCredits,
       },
       { prisma, organizationId: tenant.organizationId }
     );
     if (runtimeState.liveBalanceCredits !== null) {
-      runtimeState.liveBalanceCredits = Math.max(0, runtimeState.liveBalanceCredits - costCredit);
+      runtimeState.liveBalanceCredits = Math.max(0, runtimeState.liveBalanceCredits - effectiveCredits);
     }
   }
 
-  const chargedCredits = coalesced ? 0 : costCredit;
-  const savedCredits = coalesced ? costCredit : 0;
+  const chargedCredits = coalesced ? 0 : effectiveCredits;
+  const savedCredits = coalesced ? effectiveCredits : 0;
   const routingTier = coalesced ? 'CACHE_HIT' : 'METERED_GATEWAY';
   const callId = `si_live_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -1346,7 +1353,7 @@ async function fetchGatewayBalance(forceRefresh = false, fetchImpl) {
 function extractList(data) {
   if (!data) return [];
   if (Array.isArray(data)) return data;
-  for (const key of ['results', 'organic', 'organic_results', 'items', 'data', 'posts', 'videos', 'ads', 'questions', 'places', 'tweets', 'emails', 'suggestions']) {
+  for (const key of ['results', 'organic', 'organic_results', 'items', 'data', 'posts', 'videos', 'reels', 'records', 'timeline', 'ads', 'questions', 'places', 'tweets', 'emails', 'suggestions']) {
     if (Array.isArray(data[key])) return data[key];
   }
   return [];
@@ -1566,7 +1573,8 @@ async function runVerifiedLeadEnrichment(store, options = {}) {
     const d = res.data || {};
     const list = extractList(d);
     const first = list[0] || d;
-    const email = first.email || first.work_email || d.email || existingEmail || null;
+    const leadObj = first.lead && typeof first.lead === 'object' ? first.lead : first;
+    const email = leadObj.email || first.email || first.work_email || d.email || existingEmail || null;
     const emailStatus = first.email_status || first.status || (email ? 'verified' : 'not_found');
     return {
       success: true,
@@ -1583,9 +1591,9 @@ async function runVerifiedLeadEnrichment(store, options = {}) {
         email,
         emailStatus,
         verified: /valid|verified|deliverable/i.test(String(emailStatus)) || Boolean(email),
-        role: first.title || first.role || null,
-        company: first.company || first.organization || null,
-        linkedinUrl: first.linkedin_url || linkedinUrl || null,
+        role: first.title || first.role || leadObj.title || null,
+        company: first.company || first.organization || first.name || null,
+        linkedinUrl: first.linkedin_url || leadObj.social_media?.linkedin || linkedinUrl || null,
       },
       contacts: list.slice(0, 20),
     };

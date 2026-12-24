@@ -239,7 +239,7 @@ function isEmptyScrapePayload(payload) {
   if (typeof payload !== 'object') return !String(payload).trim();
 
   // Check common list wrappers returned by scraping endpoints
-  const listKeys = ['data', 'results', 'items', 'organic', 'organic_results', 'posts', 'videos', 'ads', 'emails', 'questions', 'places', 'reviews', 'suggestions', 'tweets'];
+  const listKeys = ['data', 'results', 'items', 'organic', 'organic_results', 'posts', 'videos', 'reels', 'records', 'timeline', 'ads', 'emails', 'questions', 'places', 'reviews', 'suggestions', 'tweets'];
   let sawListKey = false;
   for (const k of listKeys) {
     if (Array.isArray(payload[k])) {
@@ -366,6 +366,192 @@ async function fetchScrapierAccount({ apiKey, mcpUrl, fetchImpl, timeoutMs = 12_
 }
 
 /**
+ * Translate friendly platform arguments into the exact strict JSON Schema expected
+ * by each upstream endpoint (stripping unknown properties and preventing accidental
+ * cost-multiplier flags like include_body / fetch_metadata / include_traffic).
+ */
+function normalizeEndpointParams(endpoint, rawParams = {}) {
+  const slug = String(endpoint || '').trim().toLowerCase();
+  const p = rawParams && typeof rawParams === 'object' ? rawParams : {};
+  const str = (v) => (v !== undefined && v !== null && String(v).trim() ? String(v).trim() : undefined);
+  const pickQuery = () => str(p.queries || p.query || p.keyword || p.keywords || p.q || p.term);
+
+  switch (slug) {
+    case 'google-search': {
+      const queries = pickQuery() || str(p.domain ? `site:${p.domain}` : undefined);
+      return {
+        ...(queries ? { queries } : {}),
+        ...(Number(p.page) > 0 ? { page: Number(p.page) } : {}),
+        ...(str(p.countryCode || p.country) ? { countryCode: str(p.countryCode || p.country).toLowerCase() } : {}),
+        ...(str(p.languageCode || p.language) ? { languageCode: str(p.languageCode || p.language).toLowerCase() } : {}),
+        ...(str(p.site) ? { site: str(p.site) } : {}),
+        ...(str(p.dateRange) ? { dateRange: str(p.dateRange) } : {}),
+        ...(typeof p.include_related === 'boolean' ? { include_related: p.include_related } : {}),
+      };
+    }
+    case 'ahrefs': {
+      const urls = p.urls || str(p.domain || p.url);
+      return {
+        ...(urls ? { urls } : {}),
+        ...(str(p.keyword) ? { keyword: str(p.keyword) } : {}),
+        ...(str(p.country) ? { country: str(p.country).toLowerCase() } : {}),
+        ...(str(p.mode) && ['subdomains', 'exact'].includes(str(p.mode)) ? { mode: str(p.mode) } : {}),
+        // Never silently flip include_traffic/include_web_authority (+150 cr extra each) unless explicitly requested
+        ...(p.include_traffic === true ? { include_traffic: true } : {}),
+        ...(p.include_web_authority === true ? { include_web_authority: true } : {}),
+      };
+    }
+    case 'industry-email': {
+      const queries = pickQuery() || str(p.domain || p.company || p.email);
+      const location = str(p.location) || 'United States';
+      return {
+        ...(queries ? { queries } : {}),
+        location,
+        ...(typeof p.scrape_leads === 'boolean' ? { scrape_leads: p.scrape_leads } : {}),
+        ...(typeof p.only_with_email === 'boolean' ? { only_with_email: p.only_with_email } : {}),
+      };
+    }
+    case 'social-media-platform-email': {
+      const keywords = pickQuery() || str(p.domain);
+      return {
+        ...(keywords ? { keywords } : {}),
+        ...(str(p.platform) ? { platform: str(p.platform) } : {}),
+        ...(str(p.location) ? { location: str(p.location) } : {}),
+        ...(str(p.country) ? { country: str(p.country).toLowerCase() } : {}),
+      };
+    }
+    case 'tiktok-keyword-search': {
+      const queries = pickQuery();
+      return {
+        ...(queries ? { queries } : {}),
+        ...(str(p.sort_by) ? { sort_by: str(p.sort_by) } : {}),
+        ...(str(p.date_posted) ? { date_posted: str(p.date_posted) } : {}),
+        ...(str(p.region) ? { region: str(p.region).toUpperCase() } : {}),
+      };
+    }
+    case 'instagram-trending-reels': {
+      return {
+        ...(str(p.cursor) ? { cursor: str(p.cursor) } : {}),
+      };
+    }
+    case 'youtube-search-full': {
+      const queries = pickQuery();
+      const lim = Number(p.max_results_video || p.limit);
+      return {
+        ...(queries ? { queries } : {}),
+        ...(Number.isFinite(lim) && lim > 0 ? { max_results_video: Math.min(20, Math.round(lim)) } : {}),
+        ...(Number(p.max_results_shorts) >= 0 ? { max_results_shorts: Math.min(20, Math.round(Number(p.max_results_shorts))) } : {}),
+        ...(str(p.sort_by) ? { sort_by: str(p.sort_by) } : {}),
+        ...(typeof p.download_subtitles === 'boolean' ? { download_subtitles: p.download_subtitles } : {}),
+        // Guard against accidental +20 cr multiplier
+        fetch_metadata: false,
+      };
+    }
+    case 'facebook-ad-library': {
+      const rawUrl = str(p.urls || p.url);
+      const q = pickQuery();
+      const country = str(p.country || p.ad_country || 'US').toUpperCase();
+      const urls =
+        rawUrl ||
+        (q
+          ? `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=${encodeURIComponent(country)}&q=${encodeURIComponent(q)}&search_type=keyword_unordered`
+          : undefined);
+      return {
+        ...(urls ? { urls } : {}),
+        country,
+        ad_type: 'all',
+        active_status: str(p.active_status) || 'active',
+      };
+    }
+    case 'quora-search': {
+      const queries = pickQuery();
+      return {
+        ...(queries ? { queries } : {}),
+        ...(str(p.cursor) ? { cursor: str(p.cursor) } : {}),
+      };
+    }
+    case 'reddit-post-search': {
+      const queries = pickQuery();
+      const pageSize = Number(p.page_size || p.limit);
+      return {
+        ...(queries ? { queries } : {}),
+        ...(str(p.subreddit) ? { subreddit: str(p.subreddit) } : {}),
+        ...(str(p.sort_by) ? { sort_by: str(p.sort_by) } : {}),
+        ...(str(p.time_filter) ? { time_filter: str(p.time_filter) } : {}),
+        ...(Number.isFinite(pageSize) && pageSize > 0 ? { page_size: Math.min(100, Math.round(pageSize)) } : {}),
+        // Guard against +250 cr body-enrichment multiplier!
+        include_body: false,
+      };
+    }
+    case 'reddit-subreddit-posts': {
+      const subreddits = str(p.subreddits || p.subreddit);
+      const limit = Number(p.limit);
+      return {
+        ...(subreddits ? { subreddits } : {}),
+        ...(str(p.sort) ? { sort: str(p.sort) } : {}),
+        ...(str(p.timeframe) ? { timeframe: str(p.timeframe) } : {}),
+        ...(Number.isFinite(limit) && limit > 0 ? { limit: Math.min(100, Math.round(limit)) } : {}),
+        include_subreddit_info: false,
+      };
+    }
+    case 'twitter-post-search': {
+      const queries = pickQuery();
+      return {
+        ...(queries ? { queries } : {}),
+        ...(str(p.search_type) && ['top', 'latest'].includes(str(p.search_type)) ? { search_type: str(p.search_type) } : {}),
+      };
+    }
+    case 'google-maps': {
+      const queries = pickQuery();
+      return {
+        ...(queries ? { queries } : {}),
+        ...(str(p.location) ? { location: str(p.location) } : {}),
+        ...(str(p.category) ? { category: str(p.category) } : {}),
+        ...(str(p.has_website) ? { has_website: str(p.has_website) } : {}),
+      };
+    }
+    case 'domain-to-linkedin-url': {
+      const domains = str(p.domains || p.domain);
+      return {
+        ...(domains ? { domains } : {}),
+      };
+    }
+    case 'youtube-search-suggestions': {
+      const queries = pickQuery();
+      return {
+        ...(queries ? { queries } : {}),
+        ...(str(p.country) ? { country: str(p.country).toUpperCase() } : {}),
+        ...(str(p.language) ? { language: str(p.language) } : {}),
+      };
+    }
+    case 'google-trend-scraper': {
+      const searchTerms = str(p.search_terms || p.keyword || p.query);
+      return {
+        ...(searchTerms ? { search_terms: searchTerms } : {}),
+        ...(str(p.geo) ? { geo: str(p.geo) } : {}),
+        ...(str(p.time_range) ? { time_range: str(p.time_range) } : {}),
+      };
+    }
+    case 'instagram-profile':
+    case 'tiktok-profile': {
+      const usernames = str(p.usernames || p.username || p.handle);
+      return {
+        ...(usernames ? { usernames: usernames.replace(/^@/, '') } : {}),
+      };
+    }
+    case 'youtube-channel-info': {
+      const urls = str(p.urls || p.channel || p.url || p.handle);
+      return {
+        ...(urls ? { urls } : {}),
+        ...(str(p.include) ? { include: str(p.include) } : { include: 'videos,shorts' }),
+      };
+    }
+    default:
+      return p;
+  }
+}
+
+/**
  * Execute a curated scraping endpoint via MCP run_scrape.
  * Strictly NEVER retries on timeout.
  */
@@ -387,11 +573,12 @@ async function runScrapierEndpoint({
   const costCredit = specObj ? specObj.costCredit : 10;
   const effectiveTimeout = Number(timeoutMs) > 0 ? Number(timeoutMs) : (specObj ? specObj.timeoutMs : STANDARD_TIMEOUT_MS);
   const shouldConfirm = Boolean(confirmCredits) || costCredit >= 100 || Boolean(specObj?.confirmCredits);
+  const strictParams = normalizeEndpointParams(slug, params);
 
   const toolArgs = {
     endpoint: slug,
-    params: params && typeof params === 'object' ? params : {},
-    ...(shouldConfirm ? { confirm_credits: true } : {}),
+    params: strictParams,
+    ...(shouldConfirm ? { confirm_credits: costCredit } : {}),
   };
 
   const res = await callMcpTool({
@@ -417,15 +604,29 @@ async function runScrapierEndpoint({
     };
   }
 
-  const payload = res.data?.result ?? res.data?.data ?? res.data;
+  // Unwrap Scrapier MCP run_scrape envelope: { status, endpoint, credits_charged, _warning, results: <payload> }
+  const outer = res.data && typeof res.data === 'object' ? res.data : {};
+  const isEnvelope =
+    outer &&
+    typeof outer === 'object' &&
+    ('credits_charged' in outer || ('status' in outer && 'results' in outer && !Array.isArray(outer.results)));
+  const payload = isEnvelope
+    ? (outer.results !== undefined ? outer.results : outer.data ?? outer)
+    : (outer.result ?? outer.data ?? res.data);
+  const actualCreditsCharged =
+    Number.isFinite(Number(outer.credits_charged)) && Number(outer.credits_charged) >= 0
+      ? Number(outer.credits_charged)
+      : costCredit;
   const isEmpty = isEmptyScrapePayload(payload);
   return {
     ok: true,
     timedOut: false,
     upstreamFailed: false,
     isEmpty,
-    costCredit,
+    costCredit: actualCreditsCharged,
     endpoint: slug,
+    nextCursor: outer.next_cursor ?? payload?.next_cursor ?? null,
+    hasMore: Boolean(outer.has_more ?? payload?.has_more),
     data: payload,
     raw: res.data,
     latencyMs: res.latencyMs || 0,
@@ -442,6 +643,7 @@ module.exports = {
   getScrapierApiKey,
   getScrapierMcpUrl,
   parseMcpResponse,
+  normalizeEndpointParams,
   isEmptyScrapePayload,
   fetchScrapierAccount,
   runScrapierEndpoint,

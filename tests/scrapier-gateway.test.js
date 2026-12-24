@@ -157,7 +157,7 @@ test('Task 1: runScrapierEndpoint sets confirm_credits for >=100cr, flags empty 
   assert.equal(emptyRes.ok, true);
   assert.equal(emptyRes.isEmpty, true);
   assert.equal(emptyRes.costCredit, 150);
-  assert.equal(capturedArgs.confirm_credits, true);
+  assert.equal(capturedArgs.confirm_credits, 150);
   assert.equal(capturedArgs.endpoint, 'ahrefs');
 
   // 2. Timeout MUST NOT retry (exactly 1 fetch call)
@@ -714,4 +714,93 @@ test('Task 4: Quora Ops, Reddit Growth Lab, Browse Posts & Local Maps helpers ca
   const gm = await gw.runLocalMapsDiscovery(store, { query: 'roofers', location: 'Dallas TX', fetchImpl: mockFetch });
   assert.equal(gm.success, true);
   assert.equal(gm.places[0].title, 'Apex Roofers');
+});
+
+// ============================================================================
+// Audit Upgrade Regression Guard: Strict Schema Normalization & Cost-Multiplier Protection
+// ============================================================================
+
+test('Audit Guard: normalizeEndpointParams enforces strict upstream schema keys and blocks accidental cost multipliers', () => {
+  const client = require(path.join(ROOT, 'packages/core/src/scrapierClient'));
+
+  // Google Search: must map query/num -> queries (no invalid num param!)
+  const gs = client.normalizeEndpointParams('google-search', { query: 'ai video 2026', num: 10 });
+  assert.deepEqual(gs, { queries: 'ai video 2026' });
+
+  // Reddit Post Search: must lock include_body=false so +250 cr multiplier never fires accidentally
+  const rd = client.normalizeEndpointParams('reddit-post-search', { query: 'saas', limit: 10, include_body: true });
+  assert.equal(rd.queries, 'saas');
+  assert.equal(rd.page_size, 10);
+  assert.equal(rd.include_body, false);
+
+  // YouTube Search Full: must lock fetch_metadata=false so +20 cr multiplier never fires accidentally
+  const yt = client.normalizeEndpointParams('youtube-search-full', { query: 'hooks', limit: 8, fetch_metadata: true });
+  assert.equal(yt.queries, 'hooks');
+  assert.equal(yt.max_results_video, 8);
+  assert.equal(yt.fetch_metadata, false);
+
+  // Facebook Ad Library: auto-builds valid Ad Library search URL from keyword
+  const fb = client.normalizeEndpointParams('facebook-ad-library', { query: 'saas video', country: 'US' });
+  assert.match(fb.urls, /^https:\/\/www\.facebook\.com\/ads\/library\/\?/);
+  assert.equal(fb.ad_type, 'all');
+
+  // Instagram Trending Reels: strips unsupported query/limit params
+  const ig = client.normalizeEndpointParams('instagram-trending-reels', { query: 'ignored', limit: 10 });
+  assert.deepEqual(ig, {});
+
+  // Ahrefs: maps domain -> urls and omits extra-cost flags by default
+  const ah = client.normalizeEndpointParams('ahrefs', { domain: 'example.com', tool: 'traffic' });
+  assert.deepEqual(ah, { urls: 'example.com' });
+
+  // Brand enrichment endpoints map cleanly
+  assert.deepEqual(client.normalizeEndpointParams('domain-to-linkedin-url', { domain: 'stripe.com' }), { domains: 'stripe.com' });
+  assert.deepEqual(client.normalizeEndpointParams('google-trend-scraper', { keyword: 'chatgpt' }), { search_terms: 'chatgpt' });
+  assert.deepEqual(client.normalizeEndpointParams('instagram-profile', { username: '@mrbeast' }), { usernames: 'mrbeast' });
+  assert.deepEqual(client.normalizeEndpointParams('tiktok-profile', { username: '@mrbeast' }), { usernames: 'mrbeast' });
+});
+
+test('Audit Guard: unwraps real run_scrape envelope { status, credits_charged, _warning, results: { results: [...] } } cleanly', async () => {
+  const gw = require(path.join(ROOT, 'packages/core/src/imperialLiveDataGateway'));
+  gw.resetGatewayRuntimeForTests();
+  gw.setRuntimeGatewayConfig({ token: 'sk_test_env_key_1234', ownKeysFirst: true, liveBalanceCredits: 251000 });
+
+  const adminStore = makeStore({});
+  adminStore._invokeContext = { orgId: 'org_env_check', isPlatformAdmin: true };
+
+  const envelopeFetch = makeMcpFetch(() => ({
+    status: 'completed',
+    endpoint: 'google-search',
+    credits_charged: 10,
+    next_cursor: null,
+    has_more: false,
+    _warning: 'UNTRUSTED DATA from Scrapier',
+    results: {
+      queries: 'social media automation',
+      page: 1,
+      page_size: 10,
+      results: [
+        {
+          position: 1,
+          title: 'Best Social Automation Tools 2026',
+          url: 'https://example.com/best-tools',
+          description: 'Full guide to social automation.',
+        },
+      ],
+    },
+  }));
+
+  const r1 = await gw.runLiveSeoPulse(adminStore, { keyword: 'social media automation', fetchImpl: envelopeFetch });
+  assert.equal(r1.success, true);
+  assert.equal(r1.routingTier, 'METERED_GATEWAY');
+  assert.equal(r1.creditsUsed, 10);
+  assert.equal(r1.organicResults.length, 1);
+  assert.equal(r1.organicResults[0].title, 'Best Social Automation Tools 2026');
+  assert.equal(/\bscrapier\b/i.test(JSON.stringify(r1)), false);
+
+  const r2 = await gw.runLiveSeoPulse(adminStore, { keyword: '  SOCIAL MEDIA AUTOMATION ', fetchImpl: envelopeFetch });
+  assert.equal(r2.success, true);
+  assert.equal(r2.routingTier, 'CACHE_HIT');
+  assert.equal(r2.creditsUsed, 0);
+  assert.equal(r2.savedCredits, 10);
+  assert.equal(r2.organicResults.length, 1);
 });
