@@ -192,17 +192,27 @@ test('Live Data Gateway: Own-Key First ($0), Hard Plan Caps, COGS Metering & Whi
   assert.equal(seoOwn.costUsd, 0);
   assert.equal(seoOwn.domainRank, 1);
 
-  // 3. Metered Gateway records exact micro-USD cost and enforces Starter monthly cap
+  // 3. Metered Gateway records exact credits and enforces Starter monthly cap
+  liveData.resetGatewayRuntimeForTests();
   liveData.setRuntimeGatewayConfig({ token: 'test_token_1234567890', ownKeysFirst: true });
   const meteredFetch = async () => ({
     ok: true,
     status: 200,
     headers: {
-      get: (h) => (h === 'x-treg-cost-micro' ? '25000' : h === 'x-treg-call-id' ? 'call_abc_1' : null),
+      get: () => 'application/json',
     },
     text: async () => JSON.stringify({
-      output: { email: 'founder@acme.io', email_status: 'verified', full_name: 'Jane Doe' },
-      _treg: { served_by: 'internal', charged_micro: 25000 },
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            emails: [{ email: 'founder@acme.io', email_status: 'verified', full_name: 'Jane Doe' }],
+            _treg: { served_by: 'internal', charged_micro: 20000 },
+          }),
+        }],
+      },
     }),
   });
   const enriched = await liveData.runVerifiedLeadEnrichment(store, {
@@ -212,17 +222,17 @@ test('Live Data Gateway: Own-Key First ($0), Hard Plan Caps, COGS Metering & Whi
   });
   assert.equal(enriched.success, true);
   assert.equal(enriched.routingTier, 'METERED_GATEWAY');
-  assert.equal(enriched.costMicroUsd, 25000);
+  assert.equal(enriched.creditsUsed, 20);
   assert.equal(enriched.contact.verified, true);
-  assert.equal(/\btreg\b/i.test(JSON.stringify(enriched)), false);
+  assert.equal(/\b(treg|scrapier)\b/i.test(JSON.stringify(enriched)), false);
 
-  // 4. Hard monthly budget block when Starter tenant reaches cap
+  // 4. Hard monthly allowance block when Starter tenant reaches 300-cr cap
   await liveData.recordUsageEntry({
     organizationId: 'org_starter_test',
     planTier: 'starter',
     capability: 'seo_pulse',
     routingTier: 'METERED_GATEWAY',
-    costMicroUsd: 2_000_000,
+    creditsUsed: 300,
     status: 'ok',
   }, store);
   const blocked = await liveData.runViralAndAdIntelligence(store, {
@@ -234,7 +244,7 @@ test('Live Data Gateway: Own-Key First ($0), Hard Plan Caps, COGS Metering & Whi
 });
 
 test('43-Command CLI Registry & 100% White-Label Brand Cleanliness', () => {
-  assert.equal(CLI_COMMANDS.length, 43);
+  assert.equal(CLI_COMMANDS.length, 48); // +5: oauth_audit, oauth_discover, oauth_test, oauth_setup_guide, oauth_refresh
 
   const forbidden = /\b(paddlepaddle|paddleocr|pp-ocr|pp-structure|muse\b|doorlessai|jarveepro|obra|wshobson)\b/i;
   const criticalFiles = [
@@ -265,6 +275,6 @@ test('43-Command CLI Registry & 100% White-Label Brand Cleanliness', () => {
   ];
   for (const rel of userFacingGatewayFiles) {
     const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    assert.equal(/\btreg\b/i.test(txt), false, `Unexpected vendor name in user-facing file ${rel}`);
+    assert.equal(/\b(treg|scrapier)\b/i.test(txt), false, `Unexpected vendor name in user-facing file ${rel}`);
   }
 });

@@ -289,3 +289,327 @@ test('Task 2: cache enforces 30m TTL on empty results, restores from L2 DB after
   assert.ok(stats.savedCredits >= 20);
   assert.equal(stats.coalescedHits, 4);
 });
+
+// ============================================================================
+// Task 3: Credit-Governed Gateway, Unlimited Admin, Tier Gate & Async Jobs
+// ============================================================================
+
+function makeMcpFetch(responder) {
+  let calls = 0;
+  const fn = async (url, init) => {
+    calls += 1;
+    const body = JSON.parse(init.body || '{}');
+    const toolName = body?.params?.name;
+    const toolArgs = body?.params?.arguments || {};
+    const reply = await responder({ url, toolName, toolArgs, calls, signal: init.signal });
+    if (reply && reply.__rawResponse) return reply.__rawResponse;
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({
+        jsonrpc: '2.0',
+        id: body.id || 1,
+        result: { content: [{ type: 'text', text: JSON.stringify(reply) }] },
+      }),
+    };
+  };
+  fn.getCalls = () => calls;
+  return fn;
+}
+
+test('Task 3: Tier Eligibility Gate runs BEFORE cache, global cache serves 0 cr, and org-private cache isolates contacts', async () => {
+  const gw = require(path.join(ROOT, 'packages/core/src/imperialLiveDataGateway'));
+  gw.resetGatewayRuntimeForTests();
+  gw.setRuntimeGatewayConfig({ token: 'sk_test_gateway_key_1234', ownKeysFirst: true });
+
+  const adminStore = makeStore({ billingPlan: JSON.stringify({ plan: 'starter' }) });
+  adminStore._invokeContext = { orgId: 'org_admin_1', isPlatformAdmin: true, theeMichael: true };
+
+  const starterStoreA = makeStore({ billingPlan: JSON.stringify({ plan: 'starter' }) });
+  starterStoreA._invokeContext = { orgId: 'org_starter_a', email: 'a@client.com' };
+
+  const starterStoreB = makeStore({ billingPlan: JSON.stringify({ plan: 'starter' }) });
+  starterStoreB._invokeContext = { orgId: 'org_starter_b', email: 'b@client.com' };
+
+  const mockFetch = makeMcpFetch(({ toolName, toolArgs }) => {
+    if (toolName === 'get_account') return { email: 'owner@si.com', plan: 'Lifetime', credit_balance: 251000 };
+    if (toolArgs.endpoint === 'ahrefs') return { results: [{ domain: 'example.com', traffic: 99000 }] };
+    if (toolArgs.endpoint === 'google-search') return { results: [{ position: 1, title: 'Top Hit', url: 'https://example.com' }] };
+    if (toolArgs.endpoint === 'industry-email') return { emails: [{ email: 'ceo@private.io', status: 'verified', company: 'PrivateCo' }] };
+    return { results: [] };
+  });
+
+  // 1. Admin runs 150-cr ahrefs (populates global cache)
+  const adminAhrefs = await gw.executeCapability(adminStore, {
+    endpoint: 'ahrefs',
+    params: { domain: 'example.com', tool: 'traffic' },
+    fetchImpl: mockFetch,
+  });
+  assert.equal(adminAhrefs.ok, true);
+  assert.equal(adminAhrefs.isAdminBypass, true);
+  assert.equal(adminAhrefs.creditsUsed, 150);
+
+  // 2. Starter requests the EXACT same cached ahrefs domain -> MUST be blocked BEFORE cache!
+  const starterAhrefs = await gw.executeCapability(starterStoreA, {
+    endpoint: 'ahrefs',
+    params: { domain: 'example.com', tool: 'traffic' },
+    fetchImpl: mockFetch,
+  });
+  assert.equal(starterAhrefs.ok, false);
+  assert.equal(starterAhrefs.blockedCode, 'upgrade_required');
+
+  // 3. Global cache hit on google-search: Call 1 spends 10 cr, Call 2 from different org spends 0 cr
+  const callsBeforeSearch = mockFetch.getCalls();
+  const s1 = await gw.executeCapability(starterStoreA, {
+    endpoint: 'google-search',
+    params: { query: 'best ai video studio' },
+    fetchImpl: mockFetch,
+  });
+  assert.equal(s1.ok, true);
+  assert.equal(s1.routingTier, 'METERED_GATEWAY');
+  assert.equal(s1.creditsUsed, 10);
+
+  const s2 = await gw.executeCapability(starterStoreB, {
+    endpoint: 'google-search',
+    params: { query: '  Best AI Video Studio ' },
+    forceRefresh: true, // non-admin forceRefresh MUST be ignored!
+    fetchImpl: mockFetch,
+  });
+  assert.equal(s2.ok, true);
+  assert.equal(s2.routingTier, 'CACHE_HIT');
+  assert.equal(s2.creditsUsed, 0);
+  assert.equal(s2.savedCredits, 10);
+  assert.equal(mockFetch.getCalls(), callsBeforeSearch + 1, 'Second search must NOT call upstream even if non-admin sets forceRefresh');
+
+  // 4. Admin forceRefresh DOES bypass cache
+  const s3Admin = await gw.executeCapability(adminStore, {
+    endpoint: 'google-search',
+    params: { query: 'best ai video studio' },
+    forceRefresh: true,
+    fetchImpl: mockFetch,
+  });
+  assert.equal(s3Admin.ok, true);
+  assert.equal(s3Admin.routingTier, 'METERED_GATEWAY');
+  assert.equal(mockFetch.getCalls(), callsBeforeSearch + 2);
+
+  // 5. Org-private cache isolation: Org A vs Org B on industry-email
+  const callsBeforeEmail = mockFetch.getCalls();
+  const eA = await gw.executeCapability(starterStoreA, {
+    endpoint: 'industry-email',
+    params: { domain: 'private.io' },
+    fetchImpl: mockFetch,
+  });
+  assert.equal(eA.ok, true);
+  assert.equal(eA.routingTier, 'METERED_GATEWAY');
+
+  const eB = await gw.executeCapability(starterStoreB, {
+    endpoint: 'industry-email',
+    params: { domain: 'private.io' },
+    fetchImpl: mockFetch,
+  });
+  assert.equal(eB.ok, true);
+  assert.equal(eB.routingTier, 'METERED_GATEWAY', 'Org B must NEVER receive Org A private cached contact email');
+  assert.equal(mockFetch.getCalls(), callsBeforeEmail + 2);
+});
+
+test('Task 3: Starter 300cr cap, 40% background automation cap, Admin bonus/reset, 15k reserve floor & Unlimited Admin bypass', async () => {
+  const gw = require(path.join(ROOT, 'packages/core/src/imperialLiveDataGateway'));
+  gw.resetGatewayRuntimeForTests();
+  gw.setRuntimeGatewayConfig({ token: 'sk_test_gateway_key_1234', ownKeysFirst: true });
+
+  const starterStore = makeStore({ billingPlan: JSON.stringify({ plan: 'starter' }) });
+  starterStore._invokeContext = { orgId: 'org_cap_test', email: 'user@starter.com' };
+
+  const adminStore = makeStore({ billingPlan: JSON.stringify({ plan: 'starter' }) });
+  adminStore._invokeContext = { orgId: 'org_admin_unlimited', isPlatformAdmin: true };
+
+  let mockBalance = 251000;
+  const mockFetch = makeMcpFetch(({ toolName, toolArgs }) => {
+    if (toolName === 'get_account') return { email: 'owner@si.com', plan: 'Lifetime', credit_balance: mockBalance };
+    return { results: [{ title: `Hit for ${JSON.stringify(toolArgs.params)}` }] };
+  });
+
+  // 1. Seed 120 cr of background automation spend (40% of Starter's 300 cr cap)
+  await gw.recordUsageEntry({
+    organizationId: 'org_cap_test',
+    planTier: 'starter',
+    capability: 'browse_reddit',
+    routingTier: 'METERED_GATEWAY',
+    creditsUsed: 120,
+    source: 'automation',
+    status: 'ok',
+  }, starterStore);
+
+  // Background automation call MUST now be blocked at 40% cap
+  const bgBlocked = await gw.executeCapability(starterStore, {
+    endpoint: 'reddit-post-search',
+    params: { query: 'bg-check-1' },
+    source: 'automation',
+    fetchImpl: mockFetch,
+  });
+  assert.equal(bgBlocked.ok, false);
+  assert.equal(bgBlocked.blockedCode, 'background_cap_reached');
+
+  // Interactive user click MUST still succeed (120 < 300)
+  const interactiveOk = await gw.executeCapability(starterStore, {
+    endpoint: 'reddit-post-search',
+    params: { query: 'interactive-check-1' },
+    source: 'interactive',
+    fetchImpl: mockFetch,
+  });
+  assert.equal(interactiveOk.ok, true);
+  assert.equal(interactiveOk.creditsUsed, 10);
+
+  // 2. Push client to 300 cr cap -> blocked
+  await gw.recordUsageEntry({
+    organizationId: 'org_cap_test',
+    planTier: 'starter',
+    capability: 'seo_serp_trends',
+    routingTier: 'METERED_GATEWAY',
+    creditsUsed: 170,
+    source: 'interactive',
+    status: 'ok',
+  }, starterStore);
+
+  const monthlyBlocked = await gw.executeCapability(starterStore, {
+    endpoint: 'google-search',
+    params: { query: 'over-monthly-cap' },
+    fetchImpl: mockFetch,
+  });
+  assert.equal(monthlyBlocked.ok, false);
+  assert.equal(monthlyBlocked.capExceeded, true);
+  assert.equal(monthlyBlocked.blockedCode, 'monthly_cap_reached');
+
+  // 3. Admin grants +100 bonus credits -> immediately unlocks client
+  await gw.grantClientBonusCredits(null, 'org_cap_test', 100, starterStore);
+  const unlocked = await gw.executeCapability(starterStore, {
+    endpoint: 'google-search',
+    params: { query: 'after-bonus-grant' },
+    fetchImpl: mockFetch,
+  });
+  assert.equal(unlocked.ok, true);
+  assert.equal(unlocked.creditsUsed, 10);
+
+  // 4. Admin resets client monthly usage -> spent resets to 0
+  await gw.resetClientMonthlyUsage(null, 'org_cap_test', starterStore);
+  const afterResetBudget = await gw.evaluateCreditBudget({
+    organizationId: 'org_cap_test',
+    planTier: 'starter',
+    isAdmin: false,
+    costCredit: 10,
+    store: starterStore,
+  });
+  assert.equal(afterResetBudget.allowed, true);
+  assert.equal(afterResetBudget.spentCredits, 0);
+
+  // 5. Global Reserve Floor (15,000 cr): balance drops to 14,500 -> client blocked, Admin UNLIMITED
+  mockBalance = 14500;
+  gw.setRuntimeGatewayConfig({ liveBalanceCredits: 14500 });
+  const reserveBlocked = await gw.executeCapability(starterStore, {
+    endpoint: 'google-search',
+    params: { query: 'under-reserve-client' },
+    fetchImpl: mockFetch,
+  });
+  assert.equal(reserveBlocked.ok, false);
+  assert.equal(reserveBlocked.blockedCode, 'reserve_floor');
+
+  const adminDuringReserve = await gw.executeCapability(adminStore, {
+    endpoint: 'ahrefs',
+    params: { domain: 'admin-reserve-bypass.com', tool: 'traffic' },
+    fetchImpl: mockFetch,
+  });
+  assert.equal(adminDuringReserve.ok, true);
+  assert.equal(adminDuringReserve.isAdminBypass, true);
+});
+
+test('Task 3: Timeout deducts client cap with zero retries, 500 error deducts 0 cr, async Job executes cleanly & white-label strips scrapier/treg', async () => {
+  const gw = require(path.join(ROOT, 'packages/core/src/imperialLiveDataGateway'));
+  gw.resetGatewayRuntimeForTests();
+  gw.setRuntimeGatewayConfig({ token: 'sk_test_gateway_key_1234', ownKeysFirst: true, liveBalanceCredits: 251000 });
+
+  const starterStore = makeStore({ billingPlan: JSON.stringify({ plan: 'starter' }) });
+  starterStore._invokeContext = { orgId: 'org_timeout_test', email: 't@client.com' };
+
+  // 1. Timeout deducts 10 cr with zero retries
+  let timeoutCalls = 0;
+  const timeoutFetch = async (_url, init) => {
+    timeoutCalls += 1;
+    return new Promise((_res, reject) => {
+      init.signal.addEventListener('abort', () => {
+        const e = new Error('aborted');
+        e.name = 'AbortError';
+        reject(e);
+      });
+    });
+  };
+  const tOut = await gw.executeCapability(starterStore, {
+    endpoint: 'twitter-post-search',
+    params: { query: 'timeout-check' },
+    timeoutMs: 30,
+    fetchImpl: timeoutFetch,
+  });
+  assert.equal(tOut.ok, false);
+  assert.equal(tOut.timedOut, true);
+  assert.equal(timeoutCalls, 1);
+  const budgetAfterTimeout = await gw.evaluateCreditBudget({
+    organizationId: 'org_timeout_test',
+    planTier: 'starter',
+    isAdmin: false,
+    costCredit: 10,
+    store: starterStore,
+  });
+  assert.equal(budgetAfterTimeout.spentCredits, 10, 'Timed-out long_running call must deduct client cap');
+
+  // 2. Upstream 500 error deducts 0 cr (Scrapier does not bill failed calls)
+  const failFetch = async () => ({
+    ok: false,
+    status: 500,
+    headers: { get: () => 'application/json' },
+    text: async () => JSON.stringify({ error: 'scrapier.io temporary 500' }),
+  });
+  const failed = await gw.executeCapability(starterStore, {
+    endpoint: 'google-search',
+    params: { query: 'fail-check' },
+    fetchImpl: failFetch,
+  });
+  assert.equal(failed.ok, false);
+  assert.equal(/\bscrapier\b/i.test(failed.error || ''), false, 'Error message must strip vendor branding');
+  const budgetAfterFail = await gw.evaluateCreditBudget({
+    organizationId: 'org_timeout_test',
+    planTier: 'starter',
+    isAdmin: false,
+    costCredit: 10,
+    store: starterStore,
+  });
+  assert.equal(budgetAfterFail.spentCredits, 10, 'Failed 500 call must NOT add credits to client cap');
+
+  // 3. Async job dispatch for Enterprise/Admin ahrefs
+  const adminStore = makeStore({});
+  adminStore._invokeContext = { orgId: 'org_admin_job', isPlatformAdmin: true };
+  const okFetch = makeMcpFetch(() => ({ results: [{ domain: 'async.io', dr: 78 }] }));
+  const accepted = await gw.executeCapability(adminStore, {
+    endpoint: 'ahrefs',
+    params: { domain: 'async.io', tool: 'authority' },
+    asyncMode: true,
+    fetchImpl: okFetch,
+  });
+  assert.equal(accepted.accepted, true);
+  assert.ok(accepted.jobId);
+  await new Promise((r) => setTimeout(r, 40));
+  const job = gw.getAsyncCapabilityJob(accepted.jobId);
+  assert.equal(job.status, 'completed');
+  assert.equal(job.result.ok, true);
+
+  // 4. White-label sanitization strips scrapier, scrapier.io, treg, treg.to
+  const clean = gw.sanitizeWhiteLabelData({
+    note: 'Fetched from scrapier.io via scrapier and treg.to',
+    _treg: { a: 1 },
+    _scrapier: { b: 2 },
+    'X-API-Key': 'should-strip',
+  });
+  assert.equal('_treg' in clean, false);
+  assert.equal('_scrapier' in clean, false);
+  assert.equal('X-API-Key' in clean, false);
+  assert.equal(/\b(scrapier|treg)\b/i.test(JSON.stringify(clean)), false);
+});
