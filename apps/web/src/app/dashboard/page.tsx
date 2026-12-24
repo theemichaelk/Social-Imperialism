@@ -8,7 +8,6 @@ import { checkPlatformAdmin } from '@/lib/adminAccess';
 
 import { PageShell } from '@/components/PageShell';
 import { InvokePanel } from '@/components/InvokePanel';
-import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { StudioHomeSection } from '@/components/dashboard/StudioHomeSection';
 import StudioAnalyticsBand from '@/components/dashboard/StudioAnalyticsBand';
 import CommandHomeStrip from '@/components/dashboard/CommandHomeStrip';
@@ -29,10 +28,6 @@ function PanelSlot({ label }: { label: string }) {
 const CompetitorReportsPanel = dynamic(
   () => import('@/components/suite/CompetitorReportsPanel'),
   { ssr: false, loading: () => <PanelSlot label="Opening competitor reports…" /> },
-);
-const VideoAnalyticsPanel = dynamic(
-  () => import('@/components/studio/VideoAnalyticsPanel'),
-  { ssr: false, loading: () => <PanelSlot label="Opening video analytics…" /> },
 );
 const ChiefOfStaffMissionControl = dynamic(
   () => import('@/components/ChiefOfStaffMissionControl').then((m) => m.ChiefOfStaffMissionControl),
@@ -565,9 +560,6 @@ function DashboardPageInner() {
     || (domain as { data?: { mozDA?: number } }).data?.mozDA != null
     || (domain as { success?: boolean }).success === true;
 
-  /** Prefer keyword/API trending; fall back to daily social so the 2×4 grid stays populated. */
-  const trendingLiveItems = (trending.length ? trending : socialTrends).slice(0, 8);
-
   return (
     <div>
       {/* Top: Today's outcome + Imperialism Center */}
@@ -578,7 +570,6 @@ function DashboardPageInner() {
         useFocusSubtitle={false}
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <CampaignSwitcher onSwitch={() => refresh(false)} />
             <Link
               href="/download"
               className="btn"
@@ -617,25 +608,180 @@ function DashboardPageInner() {
       <StudioAnalyticsBand />
 
       {/* Imperial Unified Suite Quick-Launch Strip */}
-      <div className="rounded-2xl border border-sky-500/30 bg-[#071124]/95 p-4 shadow-xl" style={{ marginBottom: 16 }}>
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+      <div
+        className="card"
+        style={{
+          marginBottom: 16,
+          borderRadius: 16,
+          border: '1px solid rgba(56, 189, 248, 0.32)',
+          background: 'rgba(7, 17, 36, 0.95)',
+          padding: 16,
+          boxShadow: '0 10px 28px rgba(2, 6, 23, 0.45)',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            marginBottom: 12,
+          }}
+        >
           <div>
-            <span className="text-[10px] uppercase tracking-widest text-amber-400 font-bold">Social Imperialism Unified Suite</span>
-            <div className="text-sm font-bold text-white">AI Video Lab, 27 Brand-Token Layouts, 30-Day Website Campaigns & Compliance</div>
+            <span
+              style={{
+                display: 'block',
+                fontSize: 10.5,
+                textTransform: 'uppercase',
+                letterSpacing: '0.1em',
+                color: '#fbbf24',
+                fontWeight: 700,
+              }}
+            >
+              Social Imperialism Unified Suite
+            </span>
+            <div style={{ fontSize: 14, fontWeight: 700, color: '#f8fafc', marginTop: 2 }}>
+              AI Video Lab, 27 Brand-Token Layouts, 30-Day Website Campaigns &amp; Compliance
+            </div>
           </div>
-          <a href="#imperial-analytics-suite" className="px-3 py-1 rounded-lg bg-amber-400 text-slate-950 text-xs font-bold">
-            Jump to Video & Competitor Reports ↓
+          <a
+            href="#imperial-analytics-suite"
+            style={{
+              padding: '7px 13px',
+              borderRadius: 8,
+              background: '#fbbf24',
+              color: '#020617',
+              fontSize: 12,
+              fontWeight: 700,
+              textDecoration: 'none',
+            }}
+          >
+            Jump to Competitor Reports ↓
           </a>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/content-hub" className="px-3 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-semibold">30-Day Website Campaign &amp; Composer</Link>
-          <Link href="/design-studio" className="px-3 py-1.5 rounded-lg bg-amber-400/20 border border-amber-400/40 text-amber-200 text-xs font-semibold">Talking-Head, Avatar &amp; URL-to-Video Lab</Link>
-          <Link href="/brand" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">Brand Command &amp; Document OCR</Link>
-          <Link href="/calendar" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">Drag-and-Drop Planner &amp; Client Approvals</Link>
-          <Link href="/scheduler" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">AI Video Disclosure Scheduler</Link>
-          <Link href="/engagement" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">Unified Social Inbox</Link>
-          <Link href="/automations" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">RSS &amp; Evergreen Recipes</Link>
-          <Link href="/settings" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-semibold">Sovereign CLI, OpenAPI &amp; Webhooks</Link>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <Link
+            href="/content-hub"
+            style={{
+              padding: '7px 12px',
+              borderRadius: 8,
+              background: 'rgba(14, 165, 233, 0.18)',
+              border: '1px solid rgba(56, 189, 248, 0.42)',
+              color: '#e0f2fe',
+              fontSize: 12,
+              fontWeight: 600,
+              textDecoration: 'none',
+            }}
+          >
+            30-Day Website Campaign &amp; Composer
+          </Link>
+          <Link
+            href="/design-studio"
+            style={{
+              padding: '7px 12px',
+              borderRadius: 8,
+              background: 'rgba(251, 191, 36, 0.16)',
+              border: '1px solid rgba(251, 191, 36, 0.42)',
+              color: '#fef3c7',
+              fontSize: 12,
+              fontWeight: 600,
+              textDecoration: 'none',
+            }}
+          >
+            Talking-Head, Avatar &amp; URL-to-Video Lab
+          </Link>
+          <Link
+            href="/brand"
+            style={{
+              padding: '7px 12px',
+              borderRadius: 8,
+              background: 'rgba(15, 23, 42, 0.9)',
+              border: '1px solid rgba(148, 163, 184, 0.3)',
+              color: '#e2e8f0',
+              fontSize: 12,
+              fontWeight: 600,
+              textDecoration: 'none',
+            }}
+          >
+            Brand Command &amp; Document OCR
+          </Link>
+          <Link
+            href="/calendar"
+            style={{
+              padding: '7px 12px',
+              borderRadius: 8,
+              background: 'rgba(15, 23, 42, 0.9)',
+              border: '1px solid rgba(148, 163, 184, 0.3)',
+              color: '#e2e8f0',
+              fontSize: 12,
+              fontWeight: 600,
+              textDecoration: 'none',
+            }}
+          >
+            Drag-and-Drop Planner &amp; Client Approvals
+          </Link>
+          <Link
+            href="/scheduler"
+            style={{
+              padding: '7px 12px',
+              borderRadius: 8,
+              background: 'rgba(15, 23, 42, 0.9)',
+              border: '1px solid rgba(148, 163, 184, 0.3)',
+              color: '#e2e8f0',
+              fontSize: 12,
+              fontWeight: 600,
+              textDecoration: 'none',
+            }}
+          >
+            AI Video Disclosure Scheduler
+          </Link>
+          <Link
+            href="/engagement"
+            style={{
+              padding: '7px 12px',
+              borderRadius: 8,
+              background: 'rgba(15, 23, 42, 0.9)',
+              border: '1px solid rgba(148, 163, 184, 0.3)',
+              color: '#e2e8f0',
+              fontSize: 12,
+              fontWeight: 600,
+              textDecoration: 'none',
+            }}
+          >
+            Unified Social Inbox
+          </Link>
+          <Link
+            href="/automations"
+            style={{
+              padding: '7px 12px',
+              borderRadius: 8,
+              background: 'rgba(15, 23, 42, 0.9)',
+              border: '1px solid rgba(148, 163, 184, 0.3)',
+              color: '#e2e8f0',
+              fontSize: 12,
+              fontWeight: 600,
+              textDecoration: 'none',
+            }}
+          >
+            RSS &amp; Evergreen Recipes
+          </Link>
+          <Link
+            href="/settings"
+            style={{
+              padding: '7px 12px',
+              borderRadius: 8,
+              background: 'rgba(15, 23, 42, 0.9)',
+              border: '1px solid rgba(148, 163, 184, 0.3)',
+              color: '#e2e8f0',
+              fontSize: 12,
+              fontWeight: 600,
+              textDecoration: 'none',
+            }}
+          >
+            Sovereign CLI, OpenAPI &amp; Webhooks
+          </Link>
         </div>
       </div>
 
@@ -686,7 +832,14 @@ function DashboardPageInner() {
           </div>
         )}
 
-        <div className="grid grid-2" style={{ marginBottom: 12 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+            gap: 12,
+            marginBottom: 12,
+          }}
+        >
           <DataPanel title="Campaign Pulse" live>
             <p style={{ color: '#e2e8f0', fontSize: '0.95rem', margin: '0 0 8px' }}>
               <strong>{campaign.brandName || 'Campaign'}</strong> · {campaign.domain || 'no domain'}
@@ -791,46 +944,6 @@ function DashboardPageInner() {
             {!socialTrends.length && !socialTrendsLoading && (
               <p className="settings-panel-desc" style={{ marginBottom: 0, marginTop: 8 }}>
                 X and LinkedIn use live browser scraping. TikTok uses Creative Center (login once). Other platforms use SerpAPI or web search when keys are configured.
-              </p>
-            )}
-          </DataPanel>
-        </div>
-
-        <div style={{ marginBottom: 12 }}>
-          <DataPanel
-            title="Trending LIVE"
-            live
-            action={
-              <button type="button" className="btn btn-sm" onClick={() => refreshSocialTrends(false)} disabled={socialTrendsLoading}>
-                {socialTrendsLoading ? '…' : 'Sync'}
-              </button>
-            }
-          >
-            {trendingLiveItems.length ? (
-              <div className="dash-trending-live-grid">
-                {trendingLiveItems.map((t, i) => (
-                  <div key={`${t.platform || 't'}-${t.topic}-${i}`} className="dash-trending-live-cell">
-                    <span className="dash-trending-live-topic">
-                      {t.platform && <span className="badge" style={{ marginRight: 6 }}>{t.platform}</span>}
-                      {t.topic}
-                    </span>
-                    <span className="dash-trending-live-meta">
-                      {t.momentum || t.searchVolume || 'Live'}
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        style={{ marginLeft: 6, padding: '2px 6px', fontSize: '0.65rem' }}
-                        onClick={() => analyzeTopic(t.topic || '', t.platform || 'Twitter')}
-                      >
-                        Analyze
-                      </button>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="settings-panel-desc" style={{ margin: 0 }}>
-                Live from keywords + APIs — refresh Daily Social Trends above or run Full Scan.
               </p>
             )}
           </DataPanel>
@@ -1136,7 +1249,6 @@ function DashboardPageInner() {
       />
 
       <div id="imperial-analytics-suite" style={{ marginTop: 22, display: 'flex', flexDirection: 'column', gap: 20 }}>
-        <VideoAnalyticsPanel />
         <CompetitorReportsPanel />
       </div>
     </div>

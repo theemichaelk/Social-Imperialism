@@ -30,7 +30,10 @@ export function BrandFlowStrip() {
     if (live) setSnapshot(live);
   }, []);
 
+  const isHiddenRoute = pathname === '/onboarding' || pathname === '/support' || pathname === '/dashboard';
+
   useEffect(() => {
+    if (isHiddenRoute) return;
     if (typeof window !== 'undefined') {
       setCollapsed(window.localStorage.getItem(COLLAPSE_KEY) === '1');
     }
@@ -49,10 +52,10 @@ export function BrandFlowStrip() {
       window.removeEventListener(SI_BRAND_FLOW_UPDATED, onFlowUpdate);
       window.removeEventListener(SI_CAMPAIGN_CHANGED, onCampaignSwitch);
     };
-  }, [sync]);
+  }, [sync, isHiddenRoute]);
 
-  // Hide on Setup Wizard (which shows the full intelligence dashboard) and live support
-  if (pathname === '/onboarding' || pathname === '/support') return null;
+  // Hide on Dashboard (kept clean per user preference), Setup Wizard, and live support
+  if (isHiddenRoute) return null;
 
   const brandName = snapshot?.brand?.brandName?.trim() || '';
   const domain = snapshot?.brand?.domain?.trim() || '';

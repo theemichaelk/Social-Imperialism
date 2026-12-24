@@ -3,7 +3,7 @@ import { useLayoutEffect, useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import { FooterCredit } from './FooterCredit';
-import { bootstrapSession, enforceAccessGate, getToken, clearSession } from '@/lib/api';
+import { bootstrapSession, buildLoginRedirectUrl, enforceAccessGate, getToken, clearSession } from '@/lib/api';
 import { CampaignSwitcher } from './CampaignSwitcher';
 import { SiteTrackingInjector } from './SiteTrackingInjector';
 import { isPublicPath } from '@/lib/publicPaths';
@@ -69,6 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const isPublic = isPublicPath(pathname);
   const isSupportWorkspace = pathname === '/support';
+  const isDashboardHome = pathname === '/dashboard';
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -88,7 +89,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         .catch((err) => {
           if ((err as { status?: number })?.status === 401) {
             clearSession();
-            window.location.replace('/login');
+            window.location.replace(buildLoginRedirectUrl('session_expired'));
           }
         });
     }
@@ -175,10 +176,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
           <span className="mobile-top-title">Social Imperialism</span>
         </div>
-        <div className="app-campaign-bar">
-          <CampaignSwitcher onSwitch={() => router.refresh()} />
-        </div>
-        {!isSupportWorkspace && pathname !== '/onboarding' && <BrandFlowStrip />}
+        {!isDashboardHome && (
+          <div className="app-campaign-bar">
+            <CampaignSwitcher onSwitch={() => router.refresh()} />
+          </div>
+        )}
+        {!isSupportWorkspace && !isDashboardHome && pathname !== '/onboarding' && <BrandFlowStrip />}
         {!isSupportWorkspace && <ImperialismBrainPromptBar />}
         <CampaignMasteryBanner />
         <SovereignThreatBanner />
