@@ -13,6 +13,7 @@ import {
   Zap,
 } from '@/components/ui/app-dashboard-shell-utils/icons';
 import { studioFetch } from '@/lib/studioApi';
+import { buildLoginRedirectUrl, clearSession, isAuthError } from '@/lib/api';
 import { SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 import './studio-home.css';
 
@@ -30,6 +31,7 @@ type StudioVideoProject = {
   id: string;
   title: string;
   status?: string;
+  outputUrl?: string | null;
   formatTemplate?: string;
   aspectRatio?: string;
   updatedAt?: string;
@@ -169,6 +171,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [authExpired, setAuthExpired] = useState(false);
 
   // Script-to-video state
   const [scriptDuration, setScriptDuration] = useState(85);
@@ -223,15 +226,37 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
   const [recentVideos, setRecentVideos] = useState<StudioVideoProject[]>([]);
   const [recentLoading, setRecentLoading] = useState(true);
 
+  const handleStudioError = useCallback((err: unknown, fallback: string) => {
+    if (isAuthError(err)) {
+      setAuthExpired(true);
+      setErrorMsg('Your session expired or is no longer valid. Sign in again to continue producing videos.');
+      return;
+    }
+    setAuthExpired(false);
+    const msg = err instanceof Error ? err.message : '';
+    setErrorMsg(msg || fallback);
+  }, []);
+
+  const handleSignInAgain = useCallback(() => {
+    clearSession();
+    if (typeof window !== 'undefined') {
+      window.location.replace(buildLoginRedirectUrl('session_expired'));
+    }
+  }, []);
+
   const loadRecentVideos = useCallback(async () => {
     setRecentLoading(true);
     try {
       const data = await studioFetch<{ projects?: StudioVideoProject[] }>('/video/projects');
+      setAuthExpired(false);
       if (Array.isArray(data?.projects)) {
         setRecentVideos(data.projects.slice(0, 4));
       }
-    } catch {
-      // Offline or unauthenticated — keep empty state clean
+    } catch (err) {
+      if (isAuthError(err)) {
+        setAuthExpired(true);
+        setErrorMsg('Your session expired or is no longer valid. Sign in again to continue producing videos.');
+      }
       setRecentVideos([]);
     } finally {
       setRecentLoading(false);
@@ -304,7 +329,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       if (payload.templateId) { qs.set('templateId', payload.templateId); qs.set('tab', 'templates'); }
       router.push(`/video-studio?${qs.toString()}`);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not create the video project. Please check your sign-in and try again.');
+      handleStudioError(err, 'Could not create the video project. Please try again.');
     } finally {
       setBusy(false);
       setStatusMsg('');
@@ -314,6 +339,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
   const handleScriptToVideo = async () => {
     const topic = scriptTopic.trim();
     if (!topic) {
+      setAuthExpired(false);
       setErrorMsg('Enter a topic or hook first to generate your studio video.');
       return;
     }
@@ -351,7 +377,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         note: `Rendered with ${res?.rendered?.audio || 'voice'} audio, synced captions, and soft music bed.`,
       });
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not render Imperial Video Studio video.');
+      handleStudioError(err, 'Could not render Imperial Video Studio video.');
     } finally {
       setBusy(false);
       setStatusMsg('');
@@ -361,6 +387,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
   const handleAnimatedDoc = async () => {
     const topic = docTopic.trim();
     if (!topic) {
+      setAuthExpired(false);
       setErrorMsg('Enter a documentary topic to start 3D storyboard production.');
       return;
     }
@@ -397,7 +424,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         note: `${res?.rendered?.slides || 4} narrated scenes rendered in ${docAspect} with slide crossfades.`,
       });
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not render Animated Doc video.');
+      handleStudioError(err, 'Could not render Animated Doc video.');
     } finally {
       setBusy(false);
       setStatusMsg('');
@@ -407,6 +434,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
   const handleMotionExplainer = async () => {
     const topic = explainerTopic.trim();
     if (!topic) {
+      setAuthExpired(false);
       setErrorMsg('Enter a topic for your code-motion explainer.');
       return;
     }
@@ -443,7 +471,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         note: res?.rendered?.note || `Rendered at ${res?.rendered?.resolution || '1080p'} mastered to -14 LUFS.`,
       });
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not render Motion Explainer video.');
+      handleStudioError(err, 'Could not render Motion Explainer video.');
     } finally {
       setBusy(false);
       setStatusMsg('');
@@ -485,7 +513,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         note: 'Converted uploaded audio into a 9:16 reactive waveform video with synced captions.',
       });
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not convert audio to video.');
+      handleStudioError(err, 'Could not convert audio to video.');
     } finally {
       setBusy(false);
       setStatusMsg('');
@@ -538,7 +566,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         })),
       });
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not clip viral shorts from that video.');
+      handleStudioError(err, 'Could not clip viral shorts from that video.');
     } finally {
       setBusy(false);
       setStatusMsg('');
@@ -592,7 +620,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         note: res?.cut?.note || (rem > 0 ? `Trimmed ${rem}s of dead-air silence (${orig}s → ${fin}s).` : `Ready at ${fin}s (no long pauses detected).`),
       });
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not auto-edit the uploaded video.');
+      handleStudioError(err, 'Could not auto-edit the uploaded video.');
     } finally {
       setBusy(false);
       setStatusMsg('');
@@ -609,17 +637,47 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         return;
       }
       const fmt = selectedFormat.name;
-      const tplId = selectedFormat.templateId;
       const kw = formatKeywords.trim();
+      const isDocFormat = /documentary|doc/i.test(fmt);
+      const docStyle = /painterly/i.test(fmt) ? 'painterly' : 'stylized_3d';
       setSelectedFormat(null);
       setFormatKeywords('');
-      await createProjectAndOpen({
-        title: kw,
-        mode: 'format-keywords',
-        formatTemplate: fmt,
-        templateId: tplId,
-        aspectRatio: '9:16',
-      });
+      setBusy(true);
+      setErrorMsg('');
+      setProducedResult(null);
+      setStatusMsg(`Rendering real HD footage video for "${kw}" (${fmt})…`);
+      try {
+        const res = await studioFetch<{
+          ok?: boolean;
+          error?: string;
+          outputUrl?: string | null;
+          project?: { id?: string; title?: string; outputUrl?: string | null };
+          rendered?: { durationSec?: number; sizeBytes?: number; footageClipsCount?: number };
+        }>('/video/produce-mode', {
+          method: 'POST',
+          body: JSON.stringify(
+            isDocFormat
+              ? { mode: 'animated-doc', topic: kw, styleMode: docStyle, aspectRatio: '9:16', durationSec: 60 }
+              : { mode: 'script', topic: kw, formatId: fmt, durationSec: 45, aspectRatio: '9:16' }
+          ),
+        });
+        if (res?.ok === false) throw new Error(res.error || `Could not render ${fmt} video.`);
+        await loadRecentVideos();
+        setProducedResult({
+          modeLabel: `${fmt} · Real HD Footage`,
+          title: res?.project?.title || kw,
+          outputUrl: res?.outputUrl || res?.project?.outputUrl || null,
+          projectId: res?.project?.id || null,
+          durationSec: res?.rendered?.durationSec ?? null,
+          sizeBytes: res?.rendered?.sizeBytes ?? null,
+          note: `Rendered with real HD video scenes, synced captions, and voiced narration (${fmt}).`,
+        });
+      } catch (err: any) {
+        handleStudioError(err, `Could not render ${fmt} video. Please try again.`);
+      } finally {
+        setBusy(false);
+        setStatusMsg('');
+      }
       return;
     }
 
@@ -649,7 +707,11 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         });
         await loadRecentVideos();
         router.push('/video-studio?tab=templates&mode=url&format=' + encodeURIComponent(fmt) + '&templateId=' + encodeURIComponent(tplId));
-      } catch {
+      } catch (err) {
+        if (isAuthError(err)) {
+          handleStudioError(err, 'Your session expired. Sign in again to continue.');
+          return;
+        }
         await createProjectAndOpen({
           title: `${fmt} from URL`,
           mode: 'url',
@@ -692,7 +754,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                 aria-selected={active}
                 onClick={() => {
                   setHeroTab(t.id);
-                  setErrorMsg('');
+                  if (!authExpired) setErrorMsg('');
                 }}
                 className={`si-sh-tab-btn ${active ? 'is-active' : ''}`}
               >
@@ -717,14 +779,28 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           {errorMsg && (
             <div className="si-sh-error-bar" role="alert">
               <span>{errorMsg}</span>
-              <button
-                type="button"
-                className="si-sh-error-close"
-                aria-label="Dismiss error"
-                onClick={() => setErrorMsg('')}
-              >
-                <X size={14} aria-hidden="true" />
-              </button>
+              <div className="si-sh-error-actions">
+                {authExpired && (
+                  <button
+                    type="button"
+                    className="si-sh-error-signin"
+                    onClick={handleSignInAgain}
+                  >
+                    Sign in again →
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="si-sh-error-close"
+                  aria-label="Dismiss error"
+                  onClick={() => {
+                    setErrorMsg('');
+                    setAuthExpired(false);
+                  }}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
             </div>
           )}
 
@@ -1268,9 +1344,25 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   href={`/video-studio?projectId=${encodeURIComponent(v.id)}`}
                   className="si-sh-video-card"
                 >
-                  <div className="si-sh-video-thumb">
-                    <Video size={26} aria-hidden="true" />
-                    <span className={`si-sh-video-status ${isReady ? 'ready' : ''}`}>
+                  <div className="si-sh-video-thumb" style={{ position: 'relative', overflow: 'hidden' }}>
+                    {v.outputUrl ? (
+                      <video
+                        src={v.outputUrl}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                        }}
+                      />
+                    ) : (
+                      <Video size={26} aria-hidden="true" />
+                    )}
+                    <span className={`si-sh-video-status ${isReady ? 'ready' : ''}`} style={{ position: 'relative', zIndex: 2 }}>
                       {isReady ? 'Ready to Post' : 'Editing'}
                     </span>
                   </div>

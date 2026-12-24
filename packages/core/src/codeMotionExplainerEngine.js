@@ -697,7 +697,8 @@ function fillMotionTokens(text, topic, brandName, styleName) {
   return String(text || '')
     .split('{topic}').join(topic)
     .split('{brand}').join(brandName)
-    .split('{style}').join(styleName);
+    .split('{style}').join(styleName)
+    .replace(/\b(why|how|what|when|where|stop|the)\s+\1\b/gi, '$1');
 }
 
 function isPlaceholderTopic(topic) {

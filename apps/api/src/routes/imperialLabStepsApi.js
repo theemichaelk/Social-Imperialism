@@ -20,6 +20,7 @@ const { generateComposerAssist } = require('@si/core/src/imperialSuiteEngine');
 const { dispatchWebhookEvent } = require('@si/core/src/imperialWebhooksEngine');
 const {
   copyRenderToOrgStorage,
+  extensionForMime,
   sendStorageUnavailableIfApplicable,
 } = require('../storage/renderCopy');
 const { refreshMediaUrl } = require('../storage/links');
@@ -61,14 +62,22 @@ function projectView(row) {
 }
 
 function saveDataUrl(dataUrl, filename) {
-  const match = String(dataUrl || '').match(/^data:([^;,]+);base64,([A-Za-z0-9+/=\s]+)$/);
+  const match = String(dataUrl || '').match(/^data:([^;,]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/);
   if (!match) return null;
+  const mime = String(match[1] || '').trim().toLowerCase();
   const buf = Buffer.from(match[2].replace(/\s/g, ''), 'base64');
   if (!buf.length || buf.length > 40 * 1024 * 1024) {
-    throw new Error('That file is empty or larger than 40 MB.');
+    const err = new Error('That file is empty or larger than 40 MB.');
+    err.status = 413;
+    throw err;
   }
   fs.mkdirSync(MEDIA_OUT_DIR, { recursive: true });
-  const safe = String(filename || 'upload.bin').replace(/[^a-zA-Z0-9._-]/g, '_');
+  let safe = String(filename || 'upload.bin').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const inferredExt = extensionForMime(mime);
+  if (inferredExt && inferredExt !== '.bin') {
+    const parsed = path.parse(safe);
+    safe = `${parsed.name}${inferredExt}`;
+  }
   const full = path.join(MEDIA_OUT_DIR, safe);
   fs.writeFileSync(full, buf);
   return full;
@@ -92,6 +101,7 @@ async function completeLabRender(project, existing) {
     outputDir: MEDIA_OUT_DIR,
     filename,
     title: existing.title,
+    topic: meta.topic || existing.title,
     aspectRatio: existing.aspectRatio,
     transcript,
     scriptText: existing.scriptText,
@@ -167,7 +177,7 @@ router.post('/video/silence', async (req, res) => {
     if (!source) return res.status(400).json({ error: 'Upload a talking-head video first.' });
     const output = path.join(MEDIA_OUT_DIR, `silence-${pace}-${Date.now()}.mp4`);
     const cut = await steps.cutSilence({ inputPath: source, outputPath: output, pace });
-    if (!cut.ok) return res.status(500).json({ ok: false, error: cut.note, cut, sourceKept: true });
+    if (!cut.ok) return res.status(cut.ffmpegMissing ? 503 : 500).json({ ok: false, error: cut.note, cut, sourceKept: true });
     const copied = await copyRenderToOrgStorage({
       orgId: project.organizationId,
       projectName: project.brandName || project.name,
@@ -184,7 +194,7 @@ router.post('/video/silence', async (req, res) => {
         assetType: 'video',
         mimeType: 'video/mp4',
         tags: JSON.stringify(['auto-edit', 'silence', pace]),
-        sizeBytes: fs.statSync(output).size,
+        sizeBytes: fs.existsSync(output) ? fs.statSync(output).size : null,
       },
     });
     const scriptText = String(req.body?.scriptText || `Auto-edited talking-head video (${pace} silence cut, ${cut.originalSec}s → ${cut.finalSec}s).`).trim();
@@ -212,7 +222,7 @@ router.post('/video/silence', async (req, res) => {
     res.json({ ok: true, cut, asset, project: projectView(createdProject), outputUrl: copied.url, sourceKept: fs.existsSync(source) });
   } catch (e) {
     if (sendStorageUnavailableIfApplicable(res, e)) return;
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ ok: false, error: e.message });
   }
 });
 
@@ -261,6 +271,7 @@ router.post('/video/audiogram', async (req, res) => {
       audioPath: audio,
       outputPath: output,
       title: req.body?.title || 'Weekly growth story',
+      topic: req.body?.topic || req.body?.title || 'podcast studio audio',
       scriptText: req.body?.scriptText || '',
     });
     if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
@@ -307,7 +318,7 @@ router.post('/video/audiogram', async (req, res) => {
     res.json({ ok: true, rendered, asset, project: projectView(createdProject), outputUrl: copied.url });
   } catch (e) {
     if (sendStorageUnavailableIfApplicable(res, e)) return;
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ ok: false, error: e.message });
   }
 });
 
@@ -332,10 +343,12 @@ router.post('/video/clip-shorts', async (req, res) => {
         endSec: clip.end,
       });
       if (!cut.ok) {
-        made.push({ ok: false, error: cut.note, index: i });
+        made.push({ ok: false, error: cut.note, ffmpegMissing: !!cut.ffmpegMissing, index: i });
         continue;
       }
       const script = `Clip from ${clip.start}s to ${clip.end}s.`;
+      const clipTitle = String(clip.title || `Short ${i + 1}`).slice(0, 120);
+      const sizeBytes = fs.existsSync(output) ? fs.statSync(output).size : null;
       const copiedShort = await copyRenderToOrgStorage({
         orgId: project.organizationId,
         projectName: project.brandName || project.name,
@@ -344,25 +357,48 @@ router.post('/video/clip-shorts', async (req, res) => {
         url: mediaUrl(output),
         outputDir: MEDIA_OUT_DIR,
       });
+      await prisma.mediaAsset.create({
+        data: {
+          projectId: project.id,
+          name: clipTitle,
+          url: copiedShort.url,
+          assetType: 'video',
+          mimeType: 'video/mp4',
+          tags: JSON.stringify(['clip-shorts', 'viral-short']),
+          sizeBytes,
+        },
+      });
       const created = await prisma.videoStudioProject.create({
         data: {
           projectId: project.id,
-          title: String(clip.title || `Short ${i + 1}`),
+          title: clipTitle,
           mode: 'talking_head',
+          formatTemplate: 'Viral Short',
+          aspectRatio: ['9:16', '16:9', '1:1'].includes(String(req.body?.aspectRatio)) ? String(req.body.aspectRatio) : '9:16',
           scriptText: script,
           transcriptJson: JSON.stringify(buildTranscriptFromScript(script)),
           brollJson: '[]',
           status: 'ready',
           outputUrl: copiedShort.url,
-          metadataJson: JSON.stringify({ clip: { start: clip.start, end: clip.end }, sourceKept: true }),
+          metadataJson: JSON.stringify({
+            videoPipeline: { pipelineStatus: 'ready', setupMode: 'clip-shorts', version: 1 },
+            clip: { start: clip.start, end: clip.end },
+            sourceKept: true,
+          }),
         },
       });
-      made.push({ ok: true, project: projectView(created), durationSec: cut.durationSec });
+      made.push({ ok: true, project: projectView(created), durationSec: cut.durationSec, sizeBytes });
+    }
+    const succeeded = made.filter((c) => c.ok);
+    if (!succeeded.length) {
+      const anyFfmpegMissing = made.some((c) => c.ffmpegMissing);
+      const firstErr = made[0]?.error || 'No viral clips could be sliced from that file.';
+      return res.status(anyFfmpegMissing ? 503 : 500).json({ ok: false, error: firstErr, clips: made, sourceKept: fs.existsSync(source) });
     }
     res.json({ ok: true, clips: made, sourceKept: fs.existsSync(source) });
   } catch (e) {
     if (sendStorageUnavailableIfApplicable(res, e)) return;
-    res.status(500).json({ error: e.message });
+    res.status(e.status || 500).json({ ok: false, error: e.message });
   }
 });
 
@@ -1142,7 +1178,7 @@ router.post('/video/produce-mode', async (req, res) => {
       const slides = buildAnimatedDocSlides({ topic, brandName, styleMode, durationSec });
       const filename = `animated-doc-${Date.now()}.mp4`;
       const outputPath = path.join(MEDIA_OUT_DIR, filename);
-      const rendered = await steps.renderSlides({ outputPath, slides, aspectRatio });
+      const rendered = await steps.renderSlides({ outputPath, slides, aspectRatio, topic });
       if (!rendered.ok) {
         return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note || 'Animated Doc render failed.', rendered });
       }
@@ -1211,7 +1247,7 @@ router.post('/video/produce-mode', async (req, res) => {
       });
       const mp4Path = rendered?.outputs?.mp4Path;
       if (!rendered?.success || !mp4Path || !fs.existsSync(mp4Path)) {
-        return res.status(500).json({ ok: false, error: rendered?.note || 'Motion Explainer MP4 render failed.', rendered });
+        return res.status(rendered?.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered?.note || 'Motion Explainer MP4 render failed.', rendered });
       }
       const copied = await copyRenderToOrgStorage({
         orgId: project.organizationId,

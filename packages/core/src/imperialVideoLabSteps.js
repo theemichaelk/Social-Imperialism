@@ -30,8 +30,8 @@ function binOrFail() {
 }
 
 function probeDuration(ffmpeg, file) {
-  const probe = path.join(path.dirname(ffmpeg), process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe');
-  if (fs.existsSync(probe)) {
+  const probe = engine.resolveLabFfprobe(ffmpeg);
+  if (probe) {
     const run = spawnSync(probe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file], {
       encoding: 'utf8', windowsHide: true, timeout: 15000,
     });
@@ -110,7 +110,13 @@ async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32
   const silences = parseSilences(detected.stderr, originalSec);
   const keep = keepRanges(originalSec, silences, cfg.padSec);
   if (!silences.length || keep.length === 0) {
-    await engine.runFfmpeg(bin.path, ['-y', '-i', inputPath, '-c', 'copy', outputPath]);
+    const copied = await engine.runFfmpeg(bin.path, ['-y', '-i', inputPath, '-c', 'copy', '-movflags', '+faststart', outputPath]);
+    if (copied.code !== 0 || !fs.existsSync(outputPath)) {
+      const again = await engine.runFfmpeg(bin.path, ['-y', '-i', inputPath, '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', outputPath]);
+      if (again.code !== 0 || !fs.existsSync(outputPath)) {
+        return { ok: false, originalSec: round2(originalSec), finalSec: 0, note: (again.stderr || 'Silence pass-through export failed.').slice(-400) };
+      }
+    }
     return {
       ok: true,
       pace: choice,
@@ -144,7 +150,7 @@ async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32
   const cut = await engine.runFfmpeg(bin.path, [
     '-y', '-i', inputPath, '-filter_complex', graph, '-map', '[outv]', '-map', '[outa]',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
-    '-c:a', 'aac', '-b:a', '160k', outputPath,
+    '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outputPath,
   ]);
   if (cut.code !== 0 || !fs.existsSync(outputPath)) {
     return { ok: false, originalSec: round2(originalSec), finalSec: 0, note: (cut.stderr || 'Silence cut failed. The upload was not replaced.').slice(-400) };
@@ -301,8 +307,8 @@ function panCrop(durationSec, width = 720, height = 1280, travel = 300, y = 160)
 }
 
 function probeVideoSize(ffmpeg, file) {
-  const probe = path.join(path.dirname(ffmpeg), process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe');
-  if (!fs.existsSync(probe)) return { width: 720, height: 1280 };
+  const probe = engine.resolveLabFfprobe(ffmpeg);
+  if (!probe) return { width: 720, height: 1280 };
   const run = spawnSync(probe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', file], {
     encoding: 'utf8', windowsHide: true, timeout: 15000,
   });
@@ -311,7 +317,7 @@ function probeVideoSize(ffmpeg, file) {
   return { width: 720, height: 1280 };
 }
 
-async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = null, lines = [], imagePath = null, width = 720, height = 1280 }) {
+async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = null, lines = [], imagePath = null, videoPath = null, width = 720, height = 1280 }) {
   const d = Math.max(1.2, Number(duration) || 2.4);
   const bgW = width + 380;
   const bgH = height + 320;
@@ -319,23 +325,38 @@ async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = n
   const cropY = Math.round((bgH - height) / 2);
   const barW = Math.max(240, width - 160);
   const barY = height > width ? 230 : 165;
-  const draws = [`drawbox=x=64:y=${barY}:w='min(${barW}\\,t/0.5*${barW})':h=6:color=0xF5C04A@1:t=fill`];
+  const hasRealMedia = Boolean((videoPath && fs.existsSync(videoPath)) || (imagePath && fs.existsSync(imagePath)));
+  const draws = [
+    ...(hasRealMedia
+      ? [
+          `drawbox=x=0:y=0:w=${width}:h=${height > width ? 340 : 250}:color=black@0.48:t=fill`,
+          `drawbox=x=0:y=${height > width ? height - 360 : height - 240}:w=${width}:h=${height > width ? 360 : 240}:color=black@0.54:t=fill`,
+        ]
+      : []),
+    `drawbox=x=64:y=${barY}:w='min(${barW}\\,t/0.5*${barW})':h=6:color=0xF5C04A@1:t=fill`,
+  ];
   lines.forEach((line) => {
     const filter = drawLine(font, line);
     if (filter) draws.push(filter);
   });
-  const chain = imagePath
-    ? `[0:v]scale=${bgW}:${bgH}:force_original_aspect_ratio=increase,crop=${bgW}:${bgH},${panCrop(d, width, height, travel, cropY)},${draws.join(',')}[v]`
-    : `[0:v]${panCrop(d, width, height, travel, cropY)},${draws.join(',')}[v]`;
+  let chain;
   const args = ['-y'];
-  if (imagePath) args.push('-loop', '1', '-framerate', '30', '-i', imagePath);
-  else args.push('-f', 'lavfi', '-i', movingBackdrop(d, bgW, bgH));
+  if (videoPath && fs.existsSync(videoPath)) {
+    args.push('-stream_loop', '-1', '-i', videoPath);
+    chain = `[0:v]trim=0:${d.toFixed(3)},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=30,format=yuv420p,eq=brightness=-0.06:contrast=1.08:saturation=1.14,${draws.join(',')}[v]`;
+  } else if (imagePath && fs.existsSync(imagePath)) {
+    args.push('-loop', '1', '-framerate', '30', '-i', imagePath);
+    chain = `[0:v]scale=${bgW}:${bgH}:force_original_aspect_ratio=increase,crop=${bgW}:${bgH},${panCrop(d, width, height, travel, cropY)},eq=brightness=-0.05:contrast=1.08,${draws.join(',')}[v]`;
+  } else {
+    args.push('-f', 'lavfi', '-i', movingBackdrop(d, bgW, bgH));
+    chain = `[0:v]${panCrop(d, width, height, travel, cropY)},${draws.join(',')}[v]`;
+  }
   if (audioPath && fs.existsSync(audioPath)) args.push('-i', audioPath);
   else args.push('-f', 'lavfi', '-i', `anullsrc=r=48000:cl=stereo:d=${d.toFixed(3)}`);
   args.push(
     '-filter_complex', chain, '-map', '[v]', '-map', '1:a',
     '-t', d.toFixed(3), '-r', '30',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
     '-c:a', 'aac', '-ac', '2', '-ar', '48000', '-shortest', outputPath,
   );
   const run = await engine.runFfmpeg(bin.path, args);
@@ -393,7 +414,7 @@ async function joinSlides(bin, parts, outputPath, { width = 720, height = 1280 }
   };
 }
 
-async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth story', scriptText = '' }) {
+async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth story', topic = '', scriptText = '', skipStockFetch = false }) {
   const { bin, error } = binOrFail();
   if (error) return error;
   if (!audioPath || !fs.existsSync(audioPath)) return { ok: false, note: 'Audio upload was not found.' };
@@ -403,7 +424,24 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
   const font = engine.resolveFontFile();
   const spoken = String(scriptText || '').replace(/\s+/g, ' ').trim();
   const caption = spoken || 'The bars follow this upload. Words appear when a script is open.';
-  const wrappedCaption = engine.wrapTextLines(caption, 34, 3);
+  const wrappedCaption = engine.wrapTextLines(caption, 36, 4);
+
+  // Fetch real moving HD studio/topic backdrop so Audio to Video is never a flat navy blanket!
+  let realBackdropPath = null;
+  if (!skipStockFetch) {
+    try {
+      const { fetchRealVideoClips } = require('./realFootageResolver');
+      const clips = await fetchRealVideoClips({
+        topic: topic || `${title} podcast studio audio`,
+        aspectRatio: '9:16',
+        count: 1,
+      });
+      if (clips[0]?.path && fs.existsSync(clips[0].path)) {
+        realBackdropPath = clips[0].path;
+      }
+    } catch { /* fallback if offline */ }
+  }
+
   const draws = [
     drawLine(font, {
       text: title || 'Weekly growth story',
@@ -422,38 +460,46 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
     }),
     ...wrappedCaption.map((seg, idx) => drawLine(font, {
       text: seg,
-      size: 23,
+      size: 22,
       color: '0xF5C04A',
-      y: String(1010 + idx * 42),
+      y: String(995 + idx * 38),
       box: true,
       alpha: 'min(1,t/0.4)',
-      max: 40,
+      max: 44,
     })),
   ].filter(Boolean);
   const tail = draws.length ? `,${draws.join(',')}` : '';
+  const basePrep = realBackdropPath
+    ? '[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps=30,format=yuv420p,eq=brightness=-0.22:contrast=1.10:saturation=1.12,drawbox=x=0:y=420:w=720:h=520:color=black@0.42:t=fill[bg]'
+    : '[0:v]format=yuv420p[bg]';
   const graphs = [
     [
+      basePrep,
       '[1:a]asplit=2[aw][ap]',
       '[aw]showwaves=s=720x280:mode=cline:colors=0xF5C04A:rate=30[wave]',
       '[ap]showwaves=s=720x150:mode=point:colors=0x7DE6F5:rate=30[pts]',
-      '[0:v][wave]overlay=x=0:y=470:shortest=1[v1]',
+      '[bg][wave]overlay=x=0:y=470:shortest=1[v1]',
       '[v1][pts]overlay=x=0:y=780:shortest=1[v2]',
       `[v2]drawbox=x='mod(t*220\\,680)':y=440:w=42:h=6:color=0xF5C04A@1:t=fill${tail}[v]`,
     ].join(';'),
     [
+      basePrep,
       '[1:a]showwaves=s=720x280:mode=cline:colors=0xF5C04A:rate=30[wave]',
-      `[0:v][wave]overlay=x=0:y=520:shortest=1,drawbox=x='mod(t*220\\,680)':y=490:w=42:h=6:color=0xF5C04A@1:t=fill${tail}[v]`,
+      `[bg][wave]overlay=x=0:y=520:shortest=1,drawbox=x='mod(t*220\\,680)':y=490:w=42:h=6:color=0xF5C04A@1:t=fill${tail}[v]`,
     ].join(';'),
   ];
   let run = { code: 1, stderr: '' };
   for (const graph of graphs) {
+    const bgArgs = realBackdropPath
+      ? ['-stream_loop', '-1', '-t', (duration + 0.2).toFixed(3), '-i', realBackdropPath]
+      : ['-f', 'lavfi', '-i', `color=c=0x071124:s=720x1280:r=30:d=${(duration + 0.2).toFixed(3)}`];
     run = await engine.runFfmpeg(bin.path, [
-      '-y', '-f', 'lavfi', '-i', `color=c=0x071124:s=720x1280:r=30:d=${(duration + 0.2).toFixed(3)}`,
+      '-y', ...bgArgs,
       '-i', audioPath,
       '-filter_complex', graph,
       '-map', '[v]', '-map', '1:a',
       '-t', duration.toFixed(3),
-      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
       '-movflags', '+faststart', outputPath,
     ]);
     if (run.code === 0 && fs.existsSync(outputPath)) break;
@@ -469,6 +515,7 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
     sizeBytes: fs.statSync(outputPath).size,
     audio: 'uploaded',
     motion: 'waveform',
+    footageSource: realBackdropPath ? 'real_stock_video' : 'studio_backdrop',
     caption: spoken ? 'script' : 'topic',
   };
 }
@@ -506,7 +553,7 @@ async function clipRange({ inputPath, outputPath, startSec, endSec }) {
   const run = await engine.runFfmpeg(bin.path, [
     '-y', '-i', inputPath, '-ss', start.toFixed(3), '-to', end.toFixed(3),
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
-    '-c:a', 'aac', '-b:a', '160k', outputPath,
+    '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outputPath,
   ]);
   if (run.code !== 0 || !fs.existsSync(outputPath)) {
     return { ok: false, note: (run.stderr || 'This clip failed. The upload is still there.').slice(-400) };
@@ -792,7 +839,7 @@ async function downloadFile(url, dest) {
   }
 }
 
-async function renderSlides({ outputPath, slides, aspectRatio = '9:16' }) {
+async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = '', skipStockFetch = false }) {
   const { bin, error } = binOrFail();
   if (error) return error;
   const items = (Array.isArray(slides) ? slides : []).slice(0, 8);
@@ -804,6 +851,23 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16' }) {
   const parts = [];
   const notes = [];
   const font = engine.resolveFontFile();
+
+  // Pre-fetch zero-repeat real HD video scenes (and stills fallback) so Animated Doc NEVER shows a flat blanket!
+  let stockVideos = [];
+  let stockStills = [];
+  const needsMedia = items.some((s) => !s?.videoPath && !s?.imagePath && !s?.imageUrl);
+  if (needsMedia && !skipStockFetch) {
+    try {
+      const { fetchRealVideoClips, fetchRealVisualStills } = require('./realFootageResolver');
+      const baseTopic = topic || items[0]?.title || items[0]?.line || 'cinematic documentary';
+      stockVideos = await fetchRealVideoClips({ topic: baseTopic, aspectRatio, count: items.length });
+      if (stockVideos.length < items.length) {
+        stockStills = await fetchRealVisualStills({ topic: baseTopic, aspectRatio, count: items.length });
+      }
+    } catch { /* fallback if offline */ }
+  }
+
+  let realVisualsCount = 0;
   for (let i = 0; i < items.length; i += 1) {
     const slide = items[i] || {};
     const line = String(slide.line || slide.title || `Slide ${i + 1}`).trim();
@@ -817,17 +881,26 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16' }) {
       duration = Math.min(30, Math.max(2.8, spoken + 0.45));
       if (engine.fitSpeechToDuration(bin.path, raw, fitted, duration)) audio = fitted;
     }
-    let image = null;
-    if (slide.imageUrl) {
+    let videoPath = slide.videoPath || null;
+    let image = slide.imagePath || null;
+    if (!videoPath && !image && slide.imageUrl) {
       const dest = path.join(work, `img${i}`);
       const got = await downloadFile(slide.imageUrl, dest);
       if (got.ok) image = dest;
-      else notes.push(`Slide ${i + 1} image failed (${got.note}). A title card was used.`);
+      else notes.push(`Slide ${i + 1} image failed (${got.note}).`);
     }
+    if (!videoPath && !image && stockVideos[i]?.path) {
+      videoPath = stockVideos[i].path;
+    }
+    if (!videoPath && !image && stockStills[i]?.path) {
+      image = stockStills[i].path;
+    }
+    if (videoPath || image) realVisualsCount += 1;
+
     const piece = path.join(work, `slide${i}.mp4`);
     const same = line.toLowerCase() === title.toLowerCase();
-    const wrappedSlide = same ? [] : engine.wrapTextLines(line, isWide ? 56 : 32, 3);
-    const baseY = isWide ? height - 190 : height - 300;
+    const wrappedSlide = same ? [] : engine.wrapTextLines(line, isWide ? 56 : 36, 4);
+    const baseY = isWide ? height - 205 : height - 315;
     const made = await encodeMotionCard({
       bin,
       font,
@@ -835,6 +908,7 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16' }) {
       duration,
       audioPath: audio,
       imagePath: image,
+      videoPath,
       width,
       height,
       lines: [
@@ -842,9 +916,9 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16' }) {
         { text: title, size: isWide ? 42 : 34, y: isWide ? 'if(lt(t,0.45),240,190)' : 'if(lt(t,0.45),340,250)', alpha: 'min(1,t/0.4)', max: isWide ? 50 : 32 },
         ...wrappedSlide.map((seg, li) => ({
           text: seg,
-          size: 24,
+          size: 23,
           color: 'white',
-          y: String(baseY + li * 42),
+          y: String(baseY + li * 38),
           box: true,
           alpha: 'if(lt(t,0.35),0,min(1,(t-0.35)/0.4))',
           max: 64,
@@ -863,12 +937,14 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16' }) {
   if (!joined.ok || !fs.existsSync(outputPath)) {
     return { ok: false, note: joined.note || 'Slides export failed.' };
   }
-  if (joined.motion === 'crossfade') notes.push('Each card pushes in and the next card slides over it.');
-  else notes.push('Each card pushes in.');
+  if (joined.motion === 'crossfade') notes.push('Each scene crossfades smoothly with real cinema visuals.');
+  else notes.push('Each scene cuts cleanly with real cinema visuals.');
   return {
     ok: true,
     outputPath,
     slides: parts.length,
+    realVisualsCount,
+    footageSource: realVisualsCount > 0 ? 'real_stock_video' : 'studio_backdrop',
     durationSec: round2(probeDuration(bin.path, outputPath)),
     sizeBytes: fs.statSync(outputPath).size,
     motion: joined.motion,

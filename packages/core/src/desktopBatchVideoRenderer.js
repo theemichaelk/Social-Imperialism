@@ -143,16 +143,16 @@ function synthesizeProceduralWav({ durationSec = 16, events = [], bgm = 'cyber_g
 }
 
 function findFfmpeg() {
-  const candidates = [process.env.SI_FFMPEG_PATH, process.env.FFMPEG_PATH, 'ffmpeg'].filter(Boolean);
-  for (const bin of candidates) {
-    const probe = spawnSync(bin, ['-version'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
-    if (probe.status === 0) return bin;
-  }
   try {
     const { resolveLabFfmpeg } = require('./imperialVideoLabEngine');
     const lab = resolveLabFfmpeg();
     if (lab?.ok && lab.path) return lab.path;
   } catch { /* ignore */ }
+  const candidates = [process.env.SI_FFMPEG_PATH, process.env.FFMPEG_PATH, 'ffmpeg'].filter(Boolean);
+  for (const bin of candidates) {
+    const probe = spawnSync(bin, ['-version'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    if (probe.status === 0) return bin;
+  }
   return null;
 }
 
@@ -226,6 +226,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
 
   let captureMode = 'html_and_audio_package';
   let renderedFrames = 0;
+  let ffmpegErrorNote = null;
 
   // Step 2: Deterministic Headless Chromium Frame Stepping (when Playwright + FFmpeg are available)
   if (pw && ffmpeg) {
@@ -274,24 +275,53 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     }
   }
 
-  // Fallback whenever Chromium is absent or failed: encode rich kinetic scene-card FFmpeg MP4 + -14 LUFS Foley audio
+  // Fallback whenever Chromium is absent or skipped: composite real moving HD B-roll + translucent glass kinetic scene cards + -14 LUFS Foley audio
   if (!fs.existsSync(mp4Path) && ffmpeg) {
     const bgHex = String(storyboard.palette?.bg || '#050b18').replace('#', '0x');
     const surfaceHex = String(storyboard.palette?.surface || '#111827').replace('#', '0x');
     const primaryHex = String(storyboard.palette?.primary || '#38bdf8').replace('#', '0x');
     const accentHex = String(storyboard.palette?.accent || '#f59e0b').replace('#', '0x');
-    const { escapeDrawtext, escapeFontPath, resolveFontFile, wrapTextLines } = require('./imperialVideoLabEngine');
+    const { escapeDrawtext, escapeFontPath, resolveFontFile, wrapTextLines, runFfmpeg } = require('./imperialVideoLabEngine');
     const fontFile = resolveFontFile();
     const scenes = Array.isArray(storyboard.scenes) && storyboard.scenes.length
       ? storyboard.scenes
       : [{ kicker: '01 · MOTION', headline: storyboard.title || 'Motion Explainer', narration: storyboard.style?.name || 'Code-Motion', startSec: 0, endSec: storyboard.durationSec }];
     const dur = Math.max(4, Number(storyboard.durationSec) || 12);
+
+    // Fetch real topic-matched moving HD B-roll backdrop so Motion Explainer is never a flat color blanket!
+    const backdropMp4 = path.join(workDir, 'explainer-backdrop.mp4');
+    let hasRealBackdrop = false;
+    if (!payload.skipStockFetch) {
+      try {
+        const { fetchRealVideoClips, buildMultiClipBackdrop } = require('./realFootageResolver');
+        const clips = await fetchRealVideoClips({
+          topic: payload.topic || storyboard.title || 'futuristic motion graphics tech',
+          aspectRatio: storyboard.aspectRatio || '9:16',
+          count: Math.min(4, Math.max(2, scenes.length)),
+        });
+        if (clips.length) {
+          const composed = await buildMultiClipBackdrop({
+            ffmpegBin: ffmpeg,
+            clips,
+            outputPath: backdropMp4,
+            width,
+            height,
+            durationSec: dur,
+            grade: 'dark_glass',
+            runFfmpeg,
+          });
+          if (composed.ok && fs.existsSync(backdropMp4)) hasRealBackdrop = true;
+        }
+      } catch { /* fallback cleanly if offline */ }
+    }
+
     const padX = isPortrait ? 72 : 110;
     const cardY = Math.round(height * 0.24);
     const cardH = Math.round(height * 0.44);
+    const cardAlpha = hasRealBackdrop ? '0.68' : '0.88';
     const filters = [
       `drawbox=x=0:y=0:w=22:h=${height}:color=${primaryHex}@0.95:t=fill`,
-      `drawbox=x=${padX}:y=${cardY}:w=${width - padX * 2}:h=${cardH}:color=${surfaceHex}@0.88:t=fill`,
+      `drawbox=x=${padX}:y=${cardY}:w=${width - padX * 2}:h=${cardH}:color=${surfaceHex}@${cardAlpha}:t=fill`,
       `drawbox=x=${padX}:y=${cardY}:w=${width - padX * 2}:h=6:color=${primaryHex}@1:t=fill`,
       `drawbox=x=${padX}:y=${height - 130}:w=${width - padX * 2}:h=10:color=0x1e293b@0.85:t=fill`,
       `drawbox=x=${padX}:y=${height - 130}:w='min(${width - padX * 2}\\,max(12\\,(t/${dur.toFixed(2)})*${width - padX * 2}))':h=10:color=${accentHex}@1:t=fill`,
@@ -311,10 +341,10 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
         filters.push(
           `drawtext=fontfile=${fp}:text='${kicker}':fontsize=${isPortrait ? 26 : 24}:fontcolor=${primaryHex}:x=${padX + 36}:y=${cardY + 46}:enable='${en}'`
         );
-        const headLines = wrapTextLines(String(sc.headline || sc.title || storyboard.title || `Scene ${idx + 1}`), isPortrait ? 22 : 34, 2);
+        const headLines = wrapTextLines(String(sc.headline || sc.title || storyboard.title || `Scene ${idx + 1}`), isPortrait ? 24 : 36, 3);
         headLines.forEach((hl, hi) => {
           filters.push(
-            `drawtext=fontfile=${fp}:expansion=none:text='${escapeDrawtext(hl).replace(/\\%/g, '%')}':fontsize=${isPortrait ? 52 : 54}:fontcolor=white:x=${padX + 36}:y=${cardY + 105 + hi * 66}:enable='${en}'`
+            `drawtext=fontfile=${fp}:expansion=none:text='${escapeDrawtext(hl).replace(/\\%/g, '%')}':fontsize=${isPortrait ? 46 : 50}:fontcolor=white:x=${padX + 36}:y=${cardY + 102 + hi * 58}:enable='${en}'`
           );
         });
         const callout = escapeDrawtext(String(sc.callout || '').slice(0, 40)).replace(/\\%/g, '%');
@@ -331,10 +361,12 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
         });
       });
     }
+    const bgArgs = hasRealBackdrop
+      ? ['-i', backdropMp4]
+      : ['-f', 'lavfi', '-i', `color=c=${bgHex}:s=${width}x${height}:r=${fps}:d=${dur}`];
     const ffArgs = [
       '-y',
-      '-f', 'lavfi',
-      '-i', `color=c=${bgHex}:s=${width}x${height}:r=${fps}:d=${dur}`,
+      ...bgArgs,
       '-i', wavPath,
       '-vf', filters.join(','),
       '-c:v', 'libx264',
@@ -351,6 +383,8 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     if (ff.status === 0 && fs.existsSync(mp4Path)) {
       captureMode = 'ffmpeg_kinetic_scene_mastered_mp4';
       spawnSync(ffmpeg, ['-y', '-ss', '1.0', '-i', mp4Path, '-frames:v', '1', posterPath], { windowsHide: true, timeout: 15000 });
+    } else {
+      ffmpegErrorNote = String(ff.stderr || ff.error?.message || 'FFmpeg explainer render failed.').slice(-400);
     }
   }
 
@@ -358,8 +392,11 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
   try { fs.rmSync(framesDir, { recursive: true, force: true }); } catch { /* ignore */ }
 
   const mp4Exists = fs.existsSync(mp4Path);
+  const ffmpegMissing = !ffmpeg;
+  const { FFMPEG_MISSING_NOTE } = require('./imperialVideoLabEngine');
   return {
-    success: true,
+    success: mp4Exists,
+    ffmpegMissing,
     mode: captureMode,
     jobId,
     durationSec: storyboard.durationSec,
@@ -383,7 +420,9 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     elapsedMs: Date.now() - startMs,
     note: mp4Exists
       ? `Rendered 1080p H.264 MP4 mastered to -14 LUFS (${captureMode}).`
-      : 'Exported deterministic HTML5 scene + 48 kHz procedural Foley WAV bundle (install FFmpeg on PATH for local 1080p MP4 muxing, or use 1-click In-Browser HD Export).',
+      : ffmpegMissing
+        ? FFMPEG_MISSING_NOTE
+        : (ffmpegErrorNote || 'Motion Explainer MP4 encode failed.'),
   };
 }
 

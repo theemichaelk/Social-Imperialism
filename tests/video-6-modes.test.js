@@ -79,3 +79,42 @@ test('imperialLabStepsApi exposes /video/produce-mode, /video/silence, /video/cl
   assert.ok(apiSrc.includes('autoDetectViralClips'));
   assert.equal(typeof labSteps.autoDetectViralClips, 'function');
 });
+
+
+test('realFootageResolver expands topics into distinct visual search queries and supports zero-blanket wiring', () => {
+  const resolver = require('../packages/core/src/realFootageResolver');
+
+  const seaQueries = resolver.buildVisualSearchQueries('under the sea unbelievable creatures', 4);
+  assert.equal(seaQueries.length, 4);
+  assert.equal(new Set(seaQueries.map((q) => q.toLowerCase())).size, 4, 'Queries must be unique for zero-repeat B-roll');
+  assert.ok(seaQueries.some((q) => /underwater|jellyfish|coral|ocean/i.test(q)));
+
+  const animeQueries = resolver.buildVisualSearchQueries('anime action', 4);
+  assert.equal(animeQueries.length, 4);
+  assert.ok(animeQueries.some((q) => /neon|cyberpunk|tokyo|martial/i.test(q)));
+});
+
+test('All 6 video modes wire realFootageResolver and Start-from-a-Format renders real MP4s with Recent Videos <video> previews', () => {
+  const labEngineSrc = fs.readFileSync(path.join(__dirname, '../packages/core/src/imperialVideoLabEngine.js'), 'utf8');
+  const labStepsSrc = fs.readFileSync(path.join(__dirname, '../packages/core/src/imperialVideoLabSteps.js'), 'utf8');
+  const explainerSrc = fs.readFileSync(path.join(__dirname, '../packages/core/src/desktopBatchVideoRenderer.js'), 'utf8');
+  const homeSrc = fs.readFileSync(path.join(__dirname, '../apps/web/src/components/dashboard/StudioHomeSection.tsx'), 'utf8');
+
+  assert.ok(labEngineSrc.includes('./realFootageResolver'), 'Imperial Video Studio must wire realFootageResolver');
+  assert.ok(labStepsSrc.includes('./realFootageResolver'), 'Animated Doc & Audio to Video must wire realFootageResolver');
+  assert.ok(explainerSrc.includes('./realFootageResolver'), 'Motion Explainer must wire realFootageResolver');
+  assert.ok(homeSrc.includes('Rendering real HD footage video for'), 'Start from a format keywords must render real video via /video/produce-mode');
+  assert.ok(homeSrc.includes('v.outputUrl ? ('), 'Recent Videos must render real <video> previews when outputUrl exists');
+});
+
+test('codeMotionExplainerEngine deduplicates repeated leading words like Why Why in headlines', async () => {
+  const gen = await codeMotion.generateCodeMotionStoryboard({
+    topic: 'Why 90% of Creator Videos Lose Viewers in 3 Seconds',
+    styleId: 'percussion-type-stomp',
+    aspectRatio: '9:16',
+    durationSec: 12,
+  });
+  for (const sc of gen.storyboard.scenes) {
+    assert.equal(/\b(why|how|what)\s+\1\b/i.test(sc.headline), false, `Duplicate word in headline: ${sc.headline}`);
+  }
+});

@@ -353,22 +353,34 @@ function applyAiEditInstruction(projectState, instruction) {
 const FFMPEG_MISSING_NOTE = 'FFmpeg is not installed. The edit was not exported, and the project was not marked ready.';
 
 let cachedFFmpeg = null;
+let cachedFFprobe = null;
 
 function ffmpegCandidates() {
   const list = [];
   const env = process.env.SI_FFMPEG_PATH || process.env.FFMPEG_PATH;
   if (env) list.push(env);
-  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
-    const pkg = path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Packages');
-    try {
-      for (const name of fs.readdirSync(pkg)) {
-        if (!/ffmpeg/i.test(name)) continue;
-        for (const child of fs.readdirSync(path.join(pkg, name))) {
-          const exe = path.join(pkg, name, child, 'bin', 'ffmpeg.exe');
-          if (fs.existsSync(exe)) list.push(exe);
+  if (process.platform === 'win32') {
+    if (process.env.LOCALAPPDATA) {
+      const linkExe = path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe');
+      if (fs.existsSync(linkExe)) list.push(linkExe);
+      const pkg = path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Packages');
+      try {
+        for (const name of fs.readdirSync(pkg)) {
+          if (!/ffmpeg/i.test(name)) continue;
+          for (const child of fs.readdirSync(path.join(pkg, name))) {
+            const exe = path.join(pkg, name, child, 'bin', 'ffmpeg.exe');
+            if (fs.existsSync(exe)) list.push(exe);
+          }
         }
-      }
-    } catch { /* winget layout missing */ }
+      } catch { /* winget layout missing */ }
+    }
+    for (const p of ['C:\\ffmpeg\\bin\\ffmpeg.exe', 'C:\\ProgramData\\chocolatey\\bin\\ffmpeg.exe']) {
+      if (fs.existsSync(p)) list.push(p);
+    }
+  } else {
+    for (const p of ['/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg', '/opt/homebrew/bin/ffmpeg', '/snap/bin/ffmpeg']) {
+      if (fs.existsSync(p)) list.push(p);
+    }
   }
   try {
     const which = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['ffmpeg'], {
@@ -382,6 +394,10 @@ function ffmpegCandidates() {
     const bundled = require('ffmpeg-static');
     if (bundled) list.push(bundled);
   } catch { /* optional */ }
+  try {
+    const installer = require('@ffmpeg-installer/ffmpeg');
+    if (installer?.path) list.push(installer.path);
+  } catch { /* optional */ }
   return [...new Set(list)];
 }
 
@@ -392,7 +408,7 @@ function ffmpegFilterList(bin) {
 }
 
 function resolveLabFfmpeg() {
-  if (cachedFFmpeg) return cachedFFmpeg;
+  if (cachedFFmpeg && cachedFFmpeg.ok) return cachedFFmpeg;
   let fallback = null;
   for (const bin of ffmpegCandidates()) {
     const filters = ffmpegFilterList(bin);
@@ -409,8 +425,67 @@ function resolveLabFfmpeg() {
     }
     fallback = info;
   }
-  cachedFFmpeg = fallback || { ok: false, path: null, subtitles: false, drawtext: false };
-  return cachedFFmpeg;
+  if (fallback) {
+    cachedFFmpeg = fallback;
+    return fallback;
+  }
+  // Never permanently cache a negative lookup so runtime installs or env changes take effect immediately.
+  return { ok: false, path: null, subtitles: false, drawtext: false };
+}
+
+function resolveLabFfprobe(ffmpegBin) {
+  if (cachedFFprobe && fs.existsSync(cachedFFprobe)) return cachedFFprobe;
+  const exe = process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe';
+  const candidates = [];
+  const env = process.env.SI_FFPROBE_PATH || process.env.FFPROBE_PATH;
+  if (env) candidates.push(env);
+  if (ffmpegBin && path.isAbsolute(ffmpegBin)) {
+    const sibling = path.join(path.dirname(ffmpegBin), exe);
+    if (fs.existsSync(sibling)) candidates.push(sibling);
+  }
+  if (process.platform === 'win32') {
+    if (process.env.LOCALAPPDATA) {
+      const linkExe = path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', 'ffprobe.exe');
+      if (fs.existsSync(linkExe)) candidates.push(linkExe);
+      const pkg = path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Packages');
+      try {
+        for (const name of fs.readdirSync(pkg)) {
+          if (!/ffmpeg/i.test(name)) continue;
+          for (const child of fs.readdirSync(path.join(pkg, name))) {
+            const p = path.join(pkg, name, child, 'bin', 'ffprobe.exe');
+            if (fs.existsSync(p)) candidates.push(p);
+          }
+        }
+      } catch { /* ignore */ }
+    }
+    for (const p of ['C:\\ffmpeg\\bin\\ffprobe.exe', 'C:\\ProgramData\\chocolatey\\bin\\ffprobe.exe']) {
+      if (fs.existsSync(p)) candidates.push(p);
+    }
+  } else {
+    for (const p of ['/usr/local/bin/ffprobe', '/usr/bin/ffprobe', '/opt/homebrew/bin/ffprobe', '/snap/bin/ffprobe']) {
+      if (fs.existsSync(p)) candidates.push(p);
+    }
+  }
+  try {
+    const which = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['ffprobe'], {
+      encoding: 'utf8', windowsHide: true, timeout: 5000,
+    });
+    for (const line of String(which.stdout || '').split(/\r?\n/)) {
+      if (line.trim()) candidates.push(line.trim());
+    }
+  } catch { /* ignore */ }
+  try {
+    const bundled = require('ffprobe-static');
+    if (bundled?.path) candidates.push(bundled.path);
+  } catch { /* optional */ }
+  for (const bin of [...new Set(candidates)]) {
+    const run = spawnSync(bin, ['-version'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    if (!run.error && run.status === 0) {
+      cachedFFprobe = bin;
+      return bin;
+    }
+  }
+  return null;
 }
 
 function labFfmpegStatus() {
@@ -425,6 +500,7 @@ function labFfmpegStatus() {
 
 function resetLabFfmpegCache() {
   cachedFFmpeg = null;
+  cachedFFprobe = null;
 }
 
 function voiceCulture(voiceId) {
@@ -575,25 +651,43 @@ function writeSrtFile(filePath, cues) {
   fs.writeFileSync(filePath, body, 'utf8');
 }
 
-function runFfmpeg(bin, args, cwd) {
+function runFfmpeg(bin, args, cwd, timeoutMs = 90000) {
   return new Promise((resolve) => {
     const proc = spawn(bin, args, { cwd, windowsHide: true });
     let stderr = '';
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { proc.kill('SIGKILL'); } catch { /* ignore */ }
+      resolve({ code: -1, stderr: `${stderr}\nFFmpeg timed out after ${timeoutMs}ms`, missing: false, timedOut: true });
+    }, timeoutMs);
     // Silence detection writes the null muxer to stdout. Leaving that pipe unread can stall FFmpeg.
     proc.stdout?.on('data', () => {});
     proc.stderr?.on('data', (chunk) => {
       stderr += chunk.toString();
       if (stderr.length > 200000) stderr = stderr.slice(-100000);
     });
-    proc.on('error', (err) => resolve({ code: -1, stderr: err.message, missing: err.code === 'ENOENT' }));
-    proc.on('close', (code) => resolve({ code, stderr, missing: false }));
+    proc.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ code: -1, stderr: err.message, missing: err.code === 'ENOENT' });
+    });
+    proc.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ code, stderr, missing: false });
+    });
   });
 }
 
-function renderStudioMp4({
+async function renderStudioMp4({
   outputDir,
   filename,
   title = 'Social Imperialism',
+  topic = '',
   aspectRatio = '9:16',
   durationSec,
   transcript,
@@ -601,15 +695,16 @@ function renderStudioMp4({
   captionStyle = 'imperial_gold',
   voiceId = 'v_imperial_pro',
   burnTitle = true,
+  skipStockFetch = false,
 }) {
   const bin = resolveLabFfmpeg();
   if (!bin.ok) {
-    return Promise.resolve({
+    return {
       ok: false,
       ffmpegMissing: true,
       path: null,
       note: FFMPEG_MISSING_NOTE,
-    });
+    };
   }
 
   const words = activeTranscriptWords(transcript);
@@ -620,7 +715,7 @@ function renderStudioMp4({
   const { size, marginV } = canvasSize(aspectRatio);
   const colors = captionColors(captionStyle);
   const fontFile = resolveFontFile();
-  const safeTitle = escapeDrawtext(String(title || 'Social Imperialism').slice(0, 80));
+  const [cw, ch] = size.split('x').map(Number);
 
   fs.mkdirSync(outputDir, { recursive: true });
   const safeName = String(filename || 'studio.mp4').replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -629,6 +724,7 @@ function renderStudioMp4({
   const rawWav = path.join(work, 'speech.wav');
   const fittedWav = path.join(work, 'fitted.wav');
   const srtPath = path.join(work, 'captions.srt');
+  const backdropMp4 = path.join(work, 'backdrop.mp4');
   const tempMp4 = path.join(work, 'cut.mp4');
   writeSrtFile(srtPath, cues);
 
@@ -640,32 +736,82 @@ function renderStudioMp4({
     audioPath = fittedWav;
   }
 
-  const [cw, ch] = size.split('x').map(Number);
+  // Fetch zero-repeat real HD moving video clips matched to topic/title (NEVER a flat blanket when keys exist!)
+  let hasRealBackdrop = false;
+  let footageClipsCount = 0;
+  let footageProviders = [];
+  if (!skipStockFetch) {
+    try {
+      const { fetchRealVideoClips, buildMultiClipBackdrop } = require('./realFootageResolver');
+      const clipTarget = Math.min(6, Math.max(3, Math.ceil(duration / 5)));
+      const clips = await fetchRealVideoClips({
+        topic: topic || title || scriptText,
+        aspectRatio: aspectRatio || '9:16',
+        count: clipTarget,
+      });
+      if (clips.length) {
+        const composed = await buildMultiClipBackdrop({
+          ffmpegBin: bin.path,
+          clips,
+          outputPath: backdropMp4,
+          width: cw,
+          height: ch,
+          durationSec: duration,
+          grade: 'cinema',
+          runFfmpeg,
+        });
+        if (composed.ok && fs.existsSync(backdropMp4)) {
+          hasRealBackdrop = true;
+          footageClipsCount = composed.clipsUsed;
+          footageProviders = composed.providers || [];
+        }
+      }
+    } catch {
+      /* fallback cleanly if offline */
+    }
+  }
+
   const studioChrome = [
-    `drawbox=x=0:y=0:w=18:h=${ch}:color=0xF5C04A@0.95:t=fill`,
-    `drawbox=x=${cw - 18}:y=0:w=18:h=${ch}:color=0x38BDF8@0.55:t=fill`,
+    ...(hasRealBackdrop
+      ? [
+          `drawbox=x=0:y=0:w=${cw}:h=150:color=black@0.45:t=fill`,
+          `drawbox=x=0:y=${Math.max(0, ch - marginV - 90)}:w=${cw}:h=${marginV + 90}:color=black@0.52:t=fill`,
+        ]
+      : []),
+    `drawbox=x=0:y=0:w=14:h=${ch}:color=0xF5C04A@0.92:t=fill`,
+    `drawbox=x=${cw - 14}:y=0:w=14:h=${ch}:color=0x38BDF8@0.55:t=fill`,
     `drawbox=x=48:y=${ch - 72}:w=${cw - 96}:h=8:color=0x1E293B@0.85:t=fill`,
     `drawbox=x=48:y=${ch - 72}:w='min(${cw - 96}\\,max(12\\,(t/${duration.toFixed(2)})*${cw - 96}))':h=8:color=0xF5C04A@1:t=fill`,
   ].join(',');
-  const titleFilter = burnTitle && safeTitle && fontFile
-    ? `drawtext=fontfile=${escapeFontPath(fontFile)}:text='${safeTitle}':fontsize=28:fontcolor=white:x=(w-text_w)/2:y='if(lt(t\\,0.55)\\,64-36*(1-t/0.55)\\,64)':alpha='min(1\\,t/0.3)'`
-    : '';
+
+  const wrappedTitle = burnTitle && fontFile ? wrapTextLines(String(title || 'Social Imperialism'), cw >= 1000 ? 48 : 30, 2) : [];
+  const titleFilter = wrappedTitle
+    .map((line, idx) => `drawtext=fontfile=${escapeFontPath(fontFile)}:expansion=none:text='${escapeDrawtext(line).replace(/\\%/g, '%')}':fontsize=28:fontcolor=white:x=(w-text_w)/2:y='if(lt(t\\,0.55)\\,${44 + idx * 36}-26*(1-t/0.55)\\,${44 + idx * 36})':alpha='min(1\\,t/0.3)'`)
+    .join(',');
+
   const drawtextCaptions = cues.map((cue) => {
     const font = fontFile ? `fontfile=${escapeFontPath(fontFile)}:` : '';
-    return `drawtext=${font}text='${escapeDrawtext(cue.text)}':fontsize=26:fontcolor=${colors.font}:box=1:boxcolor=${colors.box}:boxborderw=14:x=(w-text_w)/2:y=h-${marginV}:enable='between(t\\,${cue.start.toFixed(2)}\\,${cue.end.toFixed(2)})'`;
-  }).join(',');
+    const lines = wrapTextLines(cue.text, cw >= 1000 ? 52 : 30, 2);
+    return lines
+      .map((ln, li) => `drawtext=${font}expansion=none:text='${escapeDrawtext(ln).replace(/\\%/g, '%')}':fontsize=26:fontcolor=${colors.font}:box=1:boxcolor=${colors.box}:boxborderw=14:x=(w-text_w)/2:y=h-${marginV - li * 42}:enable='between(t\\,${cue.start.toFixed(2)}\\,${cue.end.toFixed(2)})'`)
+      .join(',');
+  }).filter(Boolean).join(',');
+
   const captionFilter = bin.drawtext
     ? drawtextCaptions
     : `subtitles=captions.srt:original_size=${size}:force_style='FontName=Arial\\,FontSize=22\\,PrimaryColour=${colors.ass}\\,OutlineColour=&H00000000\\,BorderStyle=1\\,Outline=2\\,Alignment=2\\,MarginV=${marginV}'`;
   const videoFilter = [studioChrome, titleFilter, captionFilter].filter(Boolean).join(',');
 
-  const args = ['-y', '-f', 'lavfi', '-i', `color=c=0x071124:s=${size}:r=30:d=${duration.toFixed(3)}`];
+  const args = hasRealBackdrop
+    ? ['-y', '-i', backdropMp4]
+    : ['-y', '-f', 'lavfi', '-i', `color=c=0x071124:s=${size}:r=30:d=${duration.toFixed(3)}`];
   if (audioPath) args.push('-i', audioPath);
   else args.push('-f', 'lavfi', '-i', `anullsrc=r=48000:cl=stereo:d=${duration.toFixed(3)}`);
   if (videoFilter) args.push('-vf', videoFilter);
   args.push(
     '-t', duration.toFixed(3),
     '-c:v', 'libx264',
+    '-preset', 'veryfast',
     '-pix_fmt', 'yuv420p',
     '-c:a', 'aac',
     '-b:a', '160k',
@@ -673,40 +819,42 @@ function renderStudioMp4({
     tempMp4,
   );
 
-  return runFfmpeg(bin.path, args, work).then((result) => {
-    const cleanup = () => {
-      for (const file of [rawWav, fittedWav, srtPath, tempMp4]) {
-        try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch { /* ignore */ }
-      }
-      try { fs.rmdirSync(work); } catch { /* ignore */ }
-    };
-    if (result.missing) {
-      cleanup();
-      cachedFFmpeg = { ok: false, path: null, subtitles: false, drawtext: false };
-      return { ok: false, ffmpegMissing: true, path: null, note: FFMPEG_MISSING_NOTE };
+  const result = await runFfmpeg(bin.path, args, work);
+  const cleanup = () => {
+    for (const file of [rawWav, fittedWav, srtPath, backdropMp4, tempMp4]) {
+      try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch { /* ignore */ }
     }
-    if (result.code !== 0 || !fs.existsSync(tempMp4)) {
-      cleanup();
-      return {
-        ok: false,
-        ffmpegMissing: false,
-        path: null,
-        note: (result.stderr || 'Export failed.').slice(-400),
-      };
-    }
-    fs.copyFileSync(tempMp4, outPath);
+    try { fs.rmdirSync(work); } catch { /* ignore */ }
+  };
+  if (result.missing) {
+    cleanup();
+    cachedFFmpeg = null;
+    return { ok: false, ffmpegMissing: true, path: null, note: FFMPEG_MISSING_NOTE };
+  }
+  if (result.code !== 0 || !fs.existsSync(tempMp4)) {
     cleanup();
     return {
-      ok: true,
-      path: outPath,
-      sizeBytes: fs.statSync(outPath).size,
-      title,
-      durationSec: Number(duration.toFixed(2)),
-      captionCues: cues.length,
-      audio: audioKind,
-      aspectRatio: aspectRatio || '9:16',
+      ok: false,
+      ffmpegMissing: false,
+      path: null,
+      note: (result.stderr || 'Export failed.').slice(-400),
     };
-  });
+  }
+  fs.copyFileSync(tempMp4, outPath);
+  cleanup();
+  return {
+    ok: true,
+    path: outPath,
+    sizeBytes: fs.statSync(outPath).size,
+    title,
+    durationSec: Number(duration.toFixed(2)),
+    captionCues: cues.length,
+    audio: audioKind,
+    aspectRatio: aspectRatio || '9:16',
+    footageSource: hasRealBackdrop ? 'real_stock_video' : 'studio_backdrop',
+    footageClipsCount,
+    footageProviders,
+  };
 }
 
 module.exports = {
@@ -723,6 +871,7 @@ module.exports = {
   labFfmpegStatus,
   resetLabFfmpegCache,
   resolveLabFfmpeg,
+  resolveLabFfprobe,
   speakWithSystemVoice,
   mediaDurationSec,
   fitSpeechToDuration,
