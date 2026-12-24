@@ -220,5 +220,6 @@ export const auth = {
   resetPassword: (token: string, password: string) =>
     apiFetch('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, password }) }) as Promise<{ success: boolean; message: string; email?: string }>,
   logout: () => apiFetch('/api/auth/logout', { method: 'POST' }),
+  deleteAccount: () => apiFetch('/api/auth/account', { method: 'DELETE' }) as Promise<{ ok: boolean; deleted: boolean }>,
   me: () => apiFetch('/api/auth/me') as Promise<MeResponse>,
 };

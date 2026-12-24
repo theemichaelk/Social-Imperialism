@@ -24,6 +24,29 @@ const {
   requestPasswordReset,
   completePasswordReset,
 } = require('../services/passwordReset');
+const { deleteUserAccount } = require('../services/accountDeletion');
+
+const AUTH_COOKIE_NAMES = ['si_token', 'token', 'session', 'connect.sid', 'jwt'];
+
+function clearAuthCookies(res) {
+  for (const name of AUTH_COOKIE_NAMES) {
+    res.clearCookie(name, { path: '/' });
+  }
+}
+
+async function deleteAccountHandler(req, res) {
+  try {
+    if (!req.user?.userId) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const result = await deleteUserAccount(req.user.userId);
+    clearAuthCookies(res);
+    return res.json(result);
+  } catch (e) {
+    const status = e.status || 500;
+    return res.status(status).json({ error: e.message || 'Could not delete account.' });
+  }
+}
 
 const router = express.Router();
 
@@ -178,11 +201,15 @@ router.post('/logout', requireAuth, async (req, res) => {
     if (req.authToken) {
       await revokeSession(req.authToken);
     }
+    clearAuthCookies(res);
     res.json({ success: true, message: 'Signed out successfully.' });
   } catch (e) {
     res.status(500).json({ error: e.message || 'Sign out failed.' });
   }
 });
+
+router.delete('/account', requireAuth, deleteAccountHandler);
+router.post('/delete-account', requireAuth, deleteAccountHandler);
 
 router.get('/me', requireAuth, async (req, res) => {
   try {

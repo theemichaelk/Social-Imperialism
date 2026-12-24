@@ -30,6 +30,10 @@ class ApiClient(private val auth: AuthStore) {
         runCatching { post("/api/auth/logout", JSONObject(), auth = true) }
     }
 
+    suspend fun deleteAccount() = withContext(Dispatchers.IO) {
+        delete("/api/auth/account", auth = true)
+    }
+
     suspend fun me(): MeResponse = withContext(Dispatchers.IO) {
         val json = JSONObject(get("/api/auth/me", auth = true))
         MeResponse(
@@ -126,6 +130,13 @@ class ApiClient(private val auth: AuthStore) {
             .post(body.toString().toRequestBody(jsonType))
             .build()
         return execute(req, auth, path, body, allowRetry = true)
+    }
+
+    private fun delete(path: String, auth: Boolean): String {
+        val req = baseRequest(path, auth)
+            .delete()
+            .build()
+        return execute(req, auth, path, null, allowRetry = false)
     }
 
     private fun baseRequest(path: String, auth: Boolean): Request.Builder {

@@ -18,6 +18,9 @@ fun SettingsScreen(auth: AuthStore, api: ApiClient, billing: BillingGate) {
     val plan by billing.plan.collectAsState()
     val projectId by auth.projectId.collectAsState()
     var showPaywall by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var deleteError by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { billing.refresh() }
@@ -28,6 +31,43 @@ fun SettingsScreen(auth: AuthStore, api: ApiClient, billing: BillingGate) {
             Text("← Back to Settings", color = SITheme.Accent)
         }
         return
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { if (!deleting) confirmDelete = false },
+            title = { Text("Delete Account") },
+            text = {
+                Text("This permanently deletes your Social Imperialism account, sessions, and workspace data. This cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = {
+                        scope.launch {
+                            deleting = true
+                            deleteError = ""
+                            try {
+                                auth.deleteAccount(api)
+                                confirmDelete = false
+                            } catch (e: Exception) {
+                                deleteError = e.message ?: "Could not delete account. Please try again."
+                                confirmDelete = false
+                            } finally {
+                                deleting = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (deleting) "Deleting…" else "Delete Account", color = SITheme.Warn)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !deleting, onClick = { confirmDelete = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     SIScreenBg {
@@ -46,6 +86,12 @@ fun SettingsScreen(auth: AuthStore, api: ApiClient, billing: BillingGate) {
             projectId?.let { Text("Campaign: $it", color = SITheme.Muted) }
             TextButton(onClick = { scope.launch { auth.signOut(api) } }) {
                 Text("Sign out", color = SITheme.Warn)
+            }
+            TextButton(onClick = { confirmDelete = true }, enabled = !deleting) {
+                Text(if (deleting) "Deleting…" else "Delete Account", color = SITheme.Warn)
+            }
+            if (deleteError.isNotBlank()) {
+                Text(deleteError, color = SITheme.Warn)
             }
         }
     }

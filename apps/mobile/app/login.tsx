@@ -13,7 +13,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Btn, Field, Screen } from '@/components/ui';
 import { LogoMark } from '@/components/LogoMark';
 import { theme } from '@/lib/theme';
-import { webUrl } from '@/lib/api';
+import { IOS_SUBSCRIPTION_NOTICE, webUrl } from '@/lib/api';
 
 export default function LoginScreen() {
   const { token, signIn } = useAuth();
@@ -40,8 +40,14 @@ export default function LoginScreen() {
         const setup = err.setupUrl.startsWith('http') ? err.setupUrl : webUrl(err.setupUrl);
         Linking.openURL(setup).catch(() => undefined);
       } else if (err.subscribeUrl) {
-        setError(err.message || 'Subscription required');
-        Linking.openURL(webUrl('/subscribe')).catch(() => undefined);
+        setError(
+          Platform.OS === 'ios'
+            ? (err.message || IOS_SUBSCRIPTION_NOTICE)
+            : (err.message || 'Subscription required'),
+        );
+        if (Platform.OS !== 'ios') {
+          Linking.openURL(webUrl('/subscribe')).catch(() => undefined);
+        }
       } else {
         setError(err.message || 'Sign in failed');
       }
@@ -73,9 +79,13 @@ export default function LoginScreen() {
           <Btn title={loading ? 'Signing in…' : 'Sign In'} onPress={submit} disabled={loading} />
         </View>
 
-        <Pressable onPress={() => Linking.openURL(webUrl('/subscribe'))} style={styles.link}>
-          <Text style={styles.linkPurple}>No account yet? Subscribe →</Text>
-        </Pressable>
+        {Platform.OS === 'ios' ? (
+          <Text style={[styles.linkMuted, { marginTop: 14 }]}>{IOS_SUBSCRIPTION_NOTICE}</Text>
+        ) : (
+          <Pressable onPress={() => Linking.openURL(webUrl('/subscribe'))} style={styles.link}>
+            <Text style={styles.linkPurple}>No account yet? Subscribe →</Text>
+          </Pressable>
+        )}
         <Pressable onPress={() => Linking.openURL(webUrl('/setup-account'))} style={styles.link}>
           <Text style={styles.linkMuted}>Set up password after checkout</Text>
         </Pressable>
