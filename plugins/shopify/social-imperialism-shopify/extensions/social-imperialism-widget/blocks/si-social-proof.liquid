@@ -1,0 +1,65 @@
+{% comment %}
+  Social Imperialism — social proof, share, and lead capture widget.
+{% endcomment %}
+{{ 'si-widget.css' | asset_url | stylesheet_tag }}
+<script src="{{ 'si-widget.js' | asset_url }}" defer></script>
+
+<div
+  class="si-widget"
+  data-si-widget
+  data-shop="{{ shop.permanent_domain | escape }}"
+  data-product-title="{{ product.title | default: shop.name | escape }}"
+  data-product-url="{{ canonical_url | escape }}"
+  data-lead-endpoint="{{ block.settings.lead_endpoint | escape }}"
+  data-webhook-secret="{{ block.settings.webhook_secret | escape }}"
+>
+  <div class="si-widget__brand">
+    <img src="{{ 'si-logo.png' | asset_url }}" alt="Social Imperialism" width="32" height="32" />
+    <strong>{{ block.settings.heading | default: 'Social Imperialism' }}</strong>
+  </div>
+
+  {% if block.settings.show_social_proof %}
+    <p class="si-widget__proof">
+      {{ block.settings.proof_text | default: 'Join customers already sharing this product.' }}
+    </p>
+  {% endif %}
+
+  {% if block.settings.show_share %}
+    <div class="si-widget__share">
+      <a class="si-widget__btn" data-si-share="twitter" href="#">Share on X</a>
+      <a class="si-widget__btn" data-si-share="facebook" href="#">Share on Facebook</a>
+      <a class="si-widget__btn" data-si-share="linkedin" href="#">Share on LinkedIn</a>
+    </div>
+  {% endif %}
+
+  {% if block.settings.show_lead_capture %}
+    <form class="si-widget__lead" data-si-lead-form>
+      <label>
+        {{ block.settings.lead_label | default: 'Get updates' }}
+        <input type="email" name="email" required placeholder="you@brand.com" />
+      </label>
+      <button type="submit" class="si-widget__btn si-widget__btn--gold">{{ block.settings.lead_cta | default: 'Notify me' }}</button>
+      <p class="si-widget__status" data-si-lead-status hidden></p>
+    </form>
+  {% endif %}
+</div>
+
+{% schema %}
+{
+  "name": "Social Imperialism",
+  "target": "section",
+  "stylesheet": "si-widget.css",
+  "javascript": "si-widget.js",
+  "settings": [
+    { "type": "text", "id": "heading", "label": "Heading", "default": "Social Imperialism" },
+    { "type": "checkbox", "id": "show_social_proof", "label": "Show social proof", "default": true },
+    { "type": "text", "id": "proof_text", "label": "Social proof text", "default": "Join customers already sharing this product." },
+    { "type": "checkbox", "id": "show_share", "label": "Show share buttons", "default": true },
+    { "type": "checkbox", "id": "show_lead_capture", "label": "Show lead capture", "default": true },
+    { "type": "text", "id": "lead_label", "label": "Lead form label", "default": "Get updates" },
+    { "type": "text", "id": "lead_cta", "label": "Lead button", "default": "Notify me" },
+    { "type": "text", "id": "lead_endpoint", "label": "Social Imperialism lead / inbound URL" },
+    { "type": "text", "id": "webhook_secret", "label": "Inbound webhook secret" }
+  ]
+}
+{% endschema %}

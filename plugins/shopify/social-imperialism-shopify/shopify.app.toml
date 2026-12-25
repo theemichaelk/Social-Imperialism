@@ -1,0 +1,18 @@
+# Social Imperialism Shopify connector
+name = "Social Imperialism"
+client_id = "REPLACE_WITH_SHOPIFY_CLIENT_ID"
+application_url = "https://socialimperialism.com"
+embedded = true
+
+[access_scopes]
+scopes = "read_products,read_orders,write_pixels"
+
+[auth]
+redirect_urls = [ "https://socialimperialism.com/oauth/callback" ]
+
+[webhooks]
+api_version = "2024-10"
+
+  [[webhooks.subscriptions]]
+  topics = [ "products/create", "products/update", "orders/create" ]
+  uri = "/shopify/webhook"

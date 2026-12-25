@@ -7,6 +7,8 @@ COPY package.json package-lock.json ./
 COPY packages ./packages
 COPY apps/api ./apps/api
 COPY apps/desktop/package.json ./apps/desktop/package.json
+COPY extensions ./extensions
+COPY plugins ./plugins
 
 RUN npm install --omit=dev
 

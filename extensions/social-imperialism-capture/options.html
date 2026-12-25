@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Social Imperialism Capture Options</title>
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <header>
+    <img src="icons/icon48.png" alt="Social Imperialism" width="40" height="40" />
+    <div>
+      <h1>Capture Options</h1>
+      <p>Connect this browser to Social Imperialism.</p>
+    </div>
+  </header>
+  <form id="form">
+    <label>API endpoint
+      <select id="preset">
+        <option value="https://socialimperialism.com">Cloud — https://socialimperialism.com</option>
+        <option value="https://api.socialimperialism.com">Cloud API — https://api.socialimperialism.com</option>
+        <option value="http://127.0.0.1:8787">Local — http://127.0.0.1:8787</option>
+        <option value="http://127.0.0.1:4000">Local API — http://127.0.0.1:4000</option>
+        <option value="custom">Custom</option>
+      </select>
+    </label>
+    <label>Custom API base URL
+      <input id="apiBase" type="url" placeholder="https://socialimperialism.com" />
+    </label>
+    <label>Partner API key
+      <input id="apiKey" type="password" placeholder="si_live_…" autocomplete="off" />
+    </label>
+    <label>Inbound webhook URL (optional)
+      <input id="inboundWebhookUrl" type="url" placeholder="https://…/api/v1/hooks/…" />
+    </label>
+    <label>Inbound webhook secret (optional)
+      <input id="inboundWebhookSecret" type="password" autocomplete="off" />
+    </label>
+    <div class="row">
+      <button type="submit" class="primary">Save</button>
+      <button type="button" id="testBtn">Test connection</button>
+    </div>
+    <p id="msg"></p>
+  </form>
+  <script src="options.js"></script>
+</body>
+</html>

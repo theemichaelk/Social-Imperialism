@@ -1,0 +1,28 @@
+{
+  "apiVersion": "2024-10",
+  "topics": [
+    {
+      "topic": "products/create",
+      "addressPath": "/shopify/webhook",
+      "format": "json",
+      "forwardEvent": "shopify.products.create"
+    },
+    {
+      "topic": "products/update",
+      "addressPath": "/shopify/webhook",
+      "format": "json",
+      "forwardEvent": "shopify.products.update"
+    },
+    {
+      "topic": "orders/create",
+      "addressPath": "/shopify/webhook",
+      "format": "json",
+      "forwardEvent": "shopify.orders.create"
+    }
+  ],
+  "headers": {
+    "shopifyHmac": "X-Shopify-Hmac-Sha256",
+    "siSecret": "X-SI-Webhook-Secret",
+    "siSignature": "X-SI-Signature"
+  }
+}

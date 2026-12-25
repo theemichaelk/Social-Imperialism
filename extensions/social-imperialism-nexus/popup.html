@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Social Imperialism Nexus Capture</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="si-head">
+    <img src="icons/icon48.png" alt="Social Imperialism" width="36" height="36" />
+    <div>
+      <strong>Social Imperialism</strong>
+      <span>Nexus Capture</span>
+    </div>
+  </header>
+  <main>
+    <p id="status" class="si-status">Capture a feed, competitor profile, or viral format.</p>
+    <label class="si-dest">Send to
+      <select id="destination">
+        <option value="studio">Studio</option>
+        <option value="campaigns">Campaigns</option>
+        <option value="first-comment">First-Comment queue</option>
+        <option value="commando">Commando queue</option>
+        <option value="library">Library</option>
+      </select>
+    </label>
+    <section id="preview" class="si-card" hidden>
+      <div class="si-meta"><span id="platform"></span> · <span id="author"></span></div>
+      <p id="caption"></p>
+      <p id="format" class="si-format"></p>
+    </section>
+    <div class="si-actions">
+      <button id="captureBtn" type="button">Capture feed</button>
+      <button id="sendBtn" type="button" class="primary" disabled>Quick-send</button>
+    </div>
+    <section class="si-card">
+      <h2>Recent Nexus captures</h2>
+      <ul id="history"></ul>
+    </section>
+  </main>
+  <footer>
+    <a href="options.html" target="_blank">Options · Test connection</a>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>

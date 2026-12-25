@@ -1,0 +1,6 @@
+api_version = "2024-10"
+
+[[extensions]]
+name = "Social Imperialism Widget"
+handle = "social-imperialism-widget"
+type = "theme"

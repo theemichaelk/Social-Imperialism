@@ -9,6 +9,7 @@ const authRoutes = require('./routes/auth');
 const billingRoutes = require('./routes/billing');
 const orgRoutes = require('./routes/orgs');
 const partnerRoutes = require('./routes/partner');
+const pluginRoutes = require('./routes/plugins');
 const { requireAuth } = require('./middleware/auth');
 const { requireActiveSubscription, requireActiveSubscriptionForInvoke } = require('./middleware/subscription');
 const { sovereignThreatShield } = require('./middleware/sovereignThreatShield');
@@ -77,6 +78,9 @@ function getAllowedOrigins() {
 app.use(cors({
   origin(origin, callback) {
     if (!origin) return callback(null, true);
+    if (/^(chrome-extension|moz-extension|safari-web-extension):\/\//i.test(origin)) {
+      return callback(null, true);
+    }
     const allowed = getAllowedOrigins();
     if (allowed.includes('*') || allowed.includes(origin)) return callback(null, true);
     return callback(null, false);
@@ -199,6 +203,9 @@ app.use('/api/desktop', require('./routes/desktop'));
 app.use('/api/orgs', requireAuth, orgRoutes);
 app.use('/api/mobile', requireAuth, require('./routes/mobile'));
 app.use('/api/v1', partnerRoutes);
+app.use('/api/plugins', pluginRoutes.router);
+app.use('/webhooks', pluginRoutes.webhookRouter);
+app.use('/api/webhooks', pluginRoutes.webhookRouter);
 
 app.get('/api/channels', requireAuth, requireActiveSubscription, async (req, res) => {
   try {

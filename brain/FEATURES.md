@@ -180,6 +180,19 @@ Does **not** remove SerpAPI keys or THEE_MICHAEL SEO REST routes — additive pr
 - Global API keys, OAuth account hub, billing, tutorials
 - Setup Academy tutorials include **Grok Imagine + Edge Setup** (`tut_grok`)
 
+## Plugins & Extensions (December 2026)
+
+| Package | Surface | Download |
+|---------|---------|----------|
+| Capture browser extension | `extensions/social-imperialism-capture/` | `GET /api/plugins/download/social-imperialism-capture` |
+| Nexus Capture extension | `extensions/social-imperialism-nexus/` | `GET /api/plugins/download/social-imperialism-nexus` |
+| WordPress plugin | `plugins/wordpress/social-imperialism-wp/` | `GET /api/plugins/download/wordpress-plugin` |
+| Shopify connector | `plugins/shopify/social-imperialism-shopify/` | `GET /api/plugins/download/shopify-plugin` |
+| n8n / Make / OpenAPI templates | `plugins/templates/` | `GET /api/plugins/download/:slug` |
+| Catalog + capture ingest | `apps/api/src/routes/plugins.js` | `GET /api/plugins/catalog`, `POST /api/plugins/capture` |
+| Web hub | Integrations → Plugins & Extensions | `/integrations?tab=plugins` |
+| Desktop hub | `apps/desktop/integrations.html` | Download cards on Integrations |
+
 ## IPC channels (Grok)
 
 ```

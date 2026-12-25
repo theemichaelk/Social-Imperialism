@@ -84,6 +84,7 @@ export const INTEGRATIONS_TABS = [
   { id: 'probes', label: 'Live Probes', group: "Today's Focus" },
   { id: 'email-campaigns', label: 'Email Campaigns', group: 'Outreach' },
   { id: 'partner', label: 'Partner & Webhooks', group: 'Advanced' },
+  { id: 'plugins', label: 'Plugins & Extensions', group: 'Advanced' },
 ] as const;
 
 export type IntegrationsTabId = (typeof INTEGRATIONS_TABS)[number]['id'];
@@ -92,6 +93,8 @@ export const INTEGRATIONS_LEGACY_TAB_MAP: Record<string, IntegrationsTabId> = {
   'partner-api': 'partner',
   webhooks: 'partner',
   connectors: 'partner',
+  plugins: 'plugins',
+  extensions: 'plugins',
 };
 
 export const INTEGRATIONS_FOCUS_TABS = ['connections', 'probes', 'email-campaigns'];
