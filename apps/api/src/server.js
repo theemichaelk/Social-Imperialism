@@ -67,7 +67,12 @@ const PORT = process.env.PORT || process.env.API_PORT || 4000;
 const APP_VERSION = require('../../../package.json').version;
 
 function getAllowedOrigins() {
-  const defaults = ['http://localhost:3000', 'http://127.0.0.1:3000'];
+  const defaults = [
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    'http://localhost:8081',
+    'http://127.0.0.1:8081',
+  ];
   const fromEnv = [
     process.env.WEB_URL,
     ...(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
@@ -201,6 +206,7 @@ app.use('/api/self-heal', requireAuth, require('./routes/selfHeal'));
 app.use('/api/onboarding', requireAuth, require('./routes/onboardingIntel'));
 app.use('/api/desktop', require('./routes/desktop'));
 app.use('/api/orgs', requireAuth, orgRoutes);
+app.use('/api/mobile/voice', requireAuth, require('./routes/voiceCommands'));
 app.use('/api/mobile', requireAuth, require('./routes/mobile'));
 app.use('/api/v1', partnerRoutes);
 app.use('/api/plugins', pluginRoutes.router);

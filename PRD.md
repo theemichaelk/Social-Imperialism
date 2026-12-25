@@ -96,7 +96,13 @@
 #### 2.9 Dashboard Widgets
 *   **[x] Trending News:** Displays exactly 4 random but highly relevant titles. Clicking a title opens a new research page utilizing AI. Fix "globalKeys is not defined" error.
 
-#### 2.10 Grok Engine (Browser Session — No API)
+#### 2.10 Voice Commands (Mobile Admin + Client)
+*   **[x] Persistent Voice Command button:** Floating mic available across the signed-in mobile app.
+*   **[x] Speak or type:** Device speech recognition / audio capture, live transcript, and transcript editing with instant re-run.
+*   **[x] Role-aware execution:** Clients and admins can create drafts, campaigns, video ideas, schedules, leads, brands, Content Hub copy, and analytics summaries. Admin-only workspace, health, and broadcast commands are blocked for clients.
+*   **[x] Preview then create:** High-impact commands support dry-run preview, confirmation, created-item ID, and in-app deep link.
+
+#### 2.11 Grok Engine (Browser Session — No API)
 *   **[x] Native browser automation:** Real Chrome, Edge, Opera, Firefox with persistent cookies (`nativeBrowserLauncher.js`). Default: Microsoft Edge dedicated profile.
 *   **[x] Grok session login:** x.ai credentials stored locally; auto-fill on Connect (see `brain/GROK.md` — never commit credentials).
 *   **[x] Grok Text:** New-chat prompts with keyword-aware campaign context (`grok-ask-text`).
