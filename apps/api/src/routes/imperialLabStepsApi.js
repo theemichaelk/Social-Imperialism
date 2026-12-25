@@ -25,6 +25,7 @@ const {
   sendStorageUnavailableIfApplicable,
 } = require('../storage/renderCopy');
 const { refreshMediaUrl } = require('../storage/links');
+const videoContract = require('@si/core/src/videoProjectContract');
 const {
   planTab1StudioProduction,
   planAnimatedDocProduction,
@@ -106,22 +107,36 @@ async function ownVideo(req) {
 
 async function completeLabRender(project, existing) {
   const filename = `imperial_${existing.id}.mp4`;
-  const transcript = safeJsonParse(existing.transcriptJson, []);
+  const rawTranscript = safeJsonParse(existing.transcriptJson, []);
   const meta = readMeta(existing);
-  const genrePreset = meta.genrePreset || resolveGenrePreset(meta.studioSpec?.genreId || '');
+  const pipelineSettings = meta?.videoPipeline?.settings || {};
+  const cutRanges = Array.isArray(pipelineSettings.cutRanges) ? pipelineSettings.cutRanges : [];
+  // Apply timeline cutRanges non-destructively during render so marked cuts are omitted from the output MP4
+  const transcript = cutRanges.length
+    ? rawTranscript.map((w) => {
+        if (!w || w.deleted) return w;
+        const mid = ((Number(w.start) || 0) + (Number(w.end) || Number(w.start) || 0)) / 2;
+        const inCut = cutRanges.some((r) => mid >= Number(r.start) && mid <= Number(r.end));
+        return inCut ? { ...w, deleted: true } : w;
+      })
+    : rawTranscript;
+  const effectiveAspect = pipelineSettings.aspectRatio || existing.aspectRatio || '9:16';
+  const effectiveCaptionStyle = pipelineSettings.captionStyle || existing.captionStyle || 'imperial_gold';
+  const effectiveTitle = String(pipelineSettings.textOverlay || existing.title || '').trim();
+  const genrePreset = meta.genrePreset || resolveGenrePreset(pipelineSettings.genre || meta.studioSpec?.genreId || '');
   const formatPreset = meta.formatPreset || resolveFormatPreset(meta.studioSpec?.formatId || existing.formatTemplate || '');
   const rendered = await renderStudioMp4({
     outputDir: MEDIA_OUT_DIR,
     filename,
-    title: existing.title,
+    title: effectiveTitle || existing.title,
     topic: meta.topic || existing.title,
-    aspectRatio: existing.aspectRatio,
+    aspectRatio: effectiveAspect,
     durationSec: meta.studioSpec?.targetDurationSec,
     transcript,
     scriptText: existing.scriptText,
-    captionStyle: existing.captionStyle || genrePreset?.captionStyle || 'imperial_gold',
+    captionStyle: effectiveCaptionStyle || genrePreset?.captionStyle || 'imperial_gold',
     voiceId: existing.voiceId || genrePreset?.voiceId || 'v_imperial_pro',
-    burnTitle: meta.burnTitle !== false && String(existing.title || '').trim().length > 0,
+    burnTitle: meta.burnTitle !== false && effectiveTitle.length > 0,
     queries: Array.isArray(meta.visualQueries) && meta.visualQueries.length ? meta.visualQueries : null,
     formatPreset,
     genrePreset,
@@ -137,9 +152,13 @@ async function completeLabRender(project, existing) {
       },
     };
   }
+  const effectiveMeta = {
+    ...meta,
+    musicId: meta.musicId || (pipelineSettings.musicBed && pipelineSettings.musicBed !== 'none' ? 'soft-pad' : undefined),
+  };
   const finished = await steps.applyExportExtras({
     videoPath: rendered.path,
-    meta,
+    meta: effectiveMeta,
     bedsDir: BEDS_DIR,
   });
   rendered.finishNotes = finished.notes || [];
@@ -155,9 +174,25 @@ async function completeLabRender(project, existing) {
     outputDir: MEDIA_OUT_DIR,
   });
   const publicUrl = copied.url;
+  const nextMeta = videoContract.mergeProjectMetadata(
+    existing.metadataJson,
+    {
+      pipelineStatus: 'ready',
+      renderTarget: 'cloud',
+      mediaRefs: copied.ref ? { renderedMediaRef: copied.ref } : undefined,
+      lastEditedBySurface: 'web',
+    },
+    { bumpVersion: true, legacyStatus: 'ready' },
+  );
   const updated = await prisma.videoStudioProject.update({
     where: { id: existing.id },
-    data: { status: 'ready', outputUrl: publicUrl },
+    data: {
+      status: 'ready',
+      outputUrl: publicUrl,
+      aspectRatio: effectiveAspect,
+      captionStyle: effectiveCaptionStyle,
+      metadataJson: JSON.stringify(nextMeta),
+    },
   });
   await prisma.mediaAsset.create({
     data: {

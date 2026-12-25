@@ -596,6 +596,13 @@ function plannerGrounding(request = '') {
     lines.push('Platform ' + p.name + ': ' + p.optimalRatio + ', duration ' + p.minDurationSec + '-' + p.maxDurationSec + 's, raw clips <= ' + p.maxRawClipPct + '%, uncut <= ' + p.maxUncutClipSec + 's, voice-over >= ' + p.minVoiceoverPct + '%.');
   }
   lines.push('Completion targets: ' + COMPLETION_BANDS.map((b) => b.label + ' ' + b.targetPct + '%').join(', ') + '.');
+  try {
+    const playbooks = require('./platformFeaturePlaybooks');
+    const matched = playbooks.findBestPlaybook(request);
+    if (matched) {
+      lines.push('Matched Feature Playbook — ' + matched.title + ' (' + matched.route + '): ' + matched.stepByStepHowTo.slice(0, 3).join(' -> '));
+    }
+  } catch (_) {}
   return lines.join('\n').slice(0, 2400);
 }
 
@@ -775,6 +782,12 @@ function answerSupportQuestion(question) {
     const s = knowledgeSummary();
     return { ...base, topic: 'knowledge', answer: 'Video engineering knowledge version ' + s.version + ' has ' + s.counts.packs + ' packs: ' + s.packs.map((p) => p.name).join(', ') + '. Import .xlsx, .docx or .csv files from Sheet Automation as a dry-run diff; changes apply only after admin approval.', openIn: { label: 'Sheet Automation', href: '/sheet-automation' } };
   }
+
+  try {
+    const playbooks = require('./platformFeaturePlaybooks');
+    const howTo = playbooks.answerFeatureHowTo(q);
+    if (howTo) return { ...base, ...howTo };
+  } catch (_) {}
 
   return null;
 }

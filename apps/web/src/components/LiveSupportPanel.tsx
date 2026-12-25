@@ -269,7 +269,11 @@ export function LiveSupportPanel({
     });
     const userMsg: SupportMessage = { role: 'user', content: trimmed, ts: new Date().toISOString() };
 
-    // Video engineering knowledge: deterministic rule lookup, retention diagnosis, guided onboarding, guardrails.
+    setMessages((prev) => [...prev, userMsg]);
+    setInput('');
+    setLoading(true);
+
+    // Unified knowledge & platform how-to playbooks: deterministic rule lookup, retention diagnosis, feature guides, guardrails.
     try {
       const knowledge = await apiFetch('/api/knowledge/support-answer', { method: 'POST', body: JSON.stringify({ question: trimmed.slice(0, 1000) }) }) as { matched?: boolean; answer?: string; openIn?: { label: string; href: string } | null };
       if (knowledge?.matched && knowledge.answer) {
@@ -279,10 +283,6 @@ export function LiveSupportPanel({
         return;
       }
     } catch { /* fall through to the regular support flow */ }
-
-    setMessages((prev) => [...prev, userMsg]);
-    setInput('');
-    setLoading(true);
 
     const dailyPick = /^[123]$/.test(trimmed) ? Number(trimmed) - 1 : -1;
     if (dailyPick >= 0 && dailyRecs?.items[dailyPick]) {
@@ -739,6 +739,21 @@ export function LiveSupportPanel({
       }
       return next;
     });
+  }, [embedded]);
+
+  const sendRef = useRef(send);
+  sendRef.current = send;
+
+  useEffect(() => {
+    const onAsk = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ prompt?: string }>).detail;
+      const q = String(detail?.prompt || '').trim();
+      if (!q) return;
+      if (!embedded) setOpen(true);
+      void sendRef.current(q);
+    };
+    window.addEventListener('si-live-support-ask', onAsk);
+    return () => window.removeEventListener('si-live-support-ask', onAsk);
   }, [embedded]);
 
   if (!embedded && !open) {

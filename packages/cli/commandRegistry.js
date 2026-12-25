@@ -1102,6 +1102,22 @@ function runKnowledgeCliCommand(name, args) {
     case 'knowledge': {
       const op = String(args.op || 'list').toLowerCase();
       if (op === 'list') return { ok: true, ...k.knowledgeSummary() };
+      if (op === 'howto' || op === 'how-to' || op === 'playbook' || op === 'playbooks') {
+        const pb = require('../core/src/knowledge/platformFeaturePlaybooks');
+        const q = String(args.target || args.topic || args.q || '').trim();
+        if (!q) {
+          return {
+            ok: true,
+            version: pb.PLAYBOOK_VERSION,
+            count: pb.PLATFORM_FEATURE_PLAYBOOKS.length,
+            playbooks: pb.PLATFORM_FEATURE_PLAYBOOKS.map((p) => ({ id: p.id, title: p.title, category: p.category, route: p.route, badge: p.badge })),
+          };
+        }
+        const byId = pb.getPlaybookById(q);
+        const match = byId || pb.findBestPlaybook(q);
+        if (!match) return { ok: true, matched: false, playbooks: pb.listPlaybooks({ q }) };
+        return { ok: true, matched: true, ...pb.formatPlaybookAnswer(match) };
+      }
       if (op === 'show') {
         const pack = k.getPack(args.target || args.pack);
         if (!pack) throw new Error('Unknown pack. Use one of: ' + k.listPacks().map((p) => p.name).join(', '));

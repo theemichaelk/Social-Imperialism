@@ -52,6 +52,9 @@ function summarizeCapabilities(manifest = loadCapabilityManifest()) {
   }
   if (manifest.oauthIntelligence && manifest.oauthIntelligence.present) lines.push('- Social OAuth Intelligence: ' + manifest.oauthIntelligence.modules.length + ' modules' + (manifest.oauthIntelligence.mount ? ' at ' + manifest.oauthIntelligence.mount : ''));
   if (manifest.chiefOfStaff && manifest.chiefOfStaff.present) lines.push('- Chief of Staff: ' + manifest.chiefOfStaff.modules.length + ' modules, ' + manifest.chiefOfStaff.endpoints.length + ' endpoints');
+  if (manifest.platformFeaturePlaybooks && manifest.platformFeaturePlaybooks.present) {
+    lines.push('- Platform Feature Playbooks & How-To Guides (' + manifest.platformFeaturePlaybooks.count + '): ' + (manifest.platformFeaturePlaybooks.playbooks || []).map((p) => p.title + ' (' + p.route + ')').join('; ') + ' · CLI: ' + manifest.platformFeaturePlaybooks.cliCommand);
+  }
   lines.push('- CLI: ' + (manifest.cliCommands || []).join(', '));
   if (manifest.orchestration) lines.push('- Guardrails: ' + Object.values(manifest.orchestration).join('. '));
   return lines.join('\n');

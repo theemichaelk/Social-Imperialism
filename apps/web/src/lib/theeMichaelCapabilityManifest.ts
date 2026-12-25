@@ -23,6 +23,7 @@ export interface TheeMichaelCapabilityManifest {
   };
   oauthIntelligence?: { present: boolean; modules: string[]; mount: string | null };
   chiefOfStaff?: { present: boolean; modules: string[]; endpoints: string[] };
+  platformFeaturePlaybooks?: { present: boolean; version?: string; count: number; playbooks?: { id: string; title: string; category: string; route: string; badge: string }[]; cliCommand?: string };
   orchestration?: Record<string, string>;
 }
 
@@ -45,6 +46,9 @@ export function summarizeTheeMichaelCapabilities(m: TheeMichaelCapabilityManifes
   }
   if (m.oauthIntelligence && m.oauthIntelligence.present) lines.push('- Social OAuth Intelligence: ' + m.oauthIntelligence.modules.length + ' modules' + (m.oauthIntelligence.mount ? ' at ' + m.oauthIntelligence.mount : ''));
   if (m.chiefOfStaff && m.chiefOfStaff.present) lines.push('- Chief of Staff: ' + m.chiefOfStaff.modules.length + ' modules, ' + m.chiefOfStaff.endpoints.length + ' endpoints');
+  if (m.platformFeaturePlaybooks && m.platformFeaturePlaybooks.present) {
+    lines.push('- Platform Feature Playbooks & How-To Guides (' + m.platformFeaturePlaybooks.count + '): ' + (m.platformFeaturePlaybooks.playbooks || []).map((p) => p.title + ' (' + p.route + ')').join('; ') + ' · CLI: ' + (m.platformFeaturePlaybooks.cliCommand || 'si knowledge howto'));
+  }
   lines.push('- CLI: ' + (m.cliCommands || []).join(', '));
   if (m.orchestration) lines.push('- Guardrails: ' + Object.values(m.orchestration).join('. '));
   return lines.join('\n');

@@ -268,3 +268,10 @@ grok-close-browser, grok-build-prompt-preview
 - Video Studio director tab hosts the pacing, scoring, pass-everywhere, triage and shot-sheet panel. Campaign Manager hosts the brief-to-matrix panel. The dashboard shows a knowledge summary card.
 - Every module page shows a collapsed knowledge hint through the shared page shell; the sidebar still has 32 modules.
 - Docs: `docs/knowledge/`.
+
+<!-- PLATFORM_HOW_TO_PLAYBOOKS:2026_12 -->
+## Platform Feature Docs & Intelligent How-To Playbooks (December 2026)
+
+- **Single Source of Truth:** `packages/core/src/knowledge/platformFeaturePlaybooks.js` (12 white-labeled, step-by-step How-To playbooks covering 6-Mode Edit Your Video Studio, Setup Wizard 30-Day Brand Flow, Live Data Gateway & 251k Shared Credit Pool, Viral Format Deconstructor & 24 Character Vaults, Commando 23-Platform Engagement, Video Engineering Knowledge Hub, Multi-Account OAuth & Calendar, Cloud S3 + Offline Local Sandbox, Design Studio & Notebook Infographics, 10-Specialist SEO War Room & Local Maps, Chief of Staff Command Prompt `Ctrl+K`, and Imperialism Brain + Live Support).
+- **Synced Surfaces:** Live Support (`POST /api/knowledge/support-answer`, `GET /api/knowledge/playbooks`, `POST /api/knowledge/how-to`, `FeatureHowToPlaybookHub` on `/support`), Imperialism Brain (`plannerGrounding`, `omniBrainPlanner.ts`), THEE_MICHAEL (`brain/thee-michael-capabilities.json`, `brain/THEE_MICHAEL_OVERLORD.md`), and Command Prompt (`Ctrl+K` `knowledge.how_to_playbook` DAG node + CLI `si knowledge howto [topic]`).
+- **Generated Doc:** `docs/knowledge/PLATFORM_HOW_TO_PLAYBOOK.md` (synced via `node scripts/sync-knowledge-docs.js`).

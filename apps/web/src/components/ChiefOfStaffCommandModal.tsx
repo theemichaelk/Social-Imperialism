@@ -7,7 +7,18 @@ import {
   type CosCommandMode,
   type CosCommandResponse,
 } from '@/lib/chiefOfStaffApi';
+import { apiFetch } from '@/lib/api';
 import { CommandoQuickPrompts } from '@/components/CommandoQuickPrompts';
+
+interface QuickPlaybookItem {
+  id: string;
+  title: string;
+  category: string;
+  route: string;
+  summary: string;
+  quickPrompts?: string[];
+  cliCommands?: string[];
+}
 
 interface ChiefOfStaffCommandModalProps {
   embedded?: boolean;
@@ -31,6 +42,29 @@ export function ChiefOfStaffCommandModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeRun, setActiveRun] = useState<CosCommandResponse | null>(null);
+  const [showPlaybooks, setShowPlaybooks] = useState(false);
+  const [playbooks, setPlaybooks] = useState<QuickPlaybookItem[]>([]);
+  const [playbooksLoading, setPlaybooksLoading] = useState(false);
+
+  const togglePlaybooks = useCallback(() => {
+    setShowPlaybooks((prev) => {
+      const next = !prev;
+      if (next && !playbooks.length && !playbooksLoading) {
+        setPlaybooksLoading(true);
+        (apiFetch('/api/knowledge/playbooks') as Promise<{ playbooks?: QuickPlaybookItem[] }>)
+          .then((res) => {
+            if (mountedRef.current && Array.isArray(res?.playbooks)) {
+              setPlaybooks(res.playbooks);
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            if (mountedRef.current) setPlaybooksLoading(false);
+          });
+      }
+      return next;
+    });
+  }, [playbooks.length, playbooksLoading]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -131,40 +165,128 @@ export function ChiefOfStaffCommandModal({
         boxShadow: embedded ? 'none' : '0 24px 60px rgba(0,0,0,0.65)',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
         <div>
           <strong style={{ fontSize: 15, color: '#f8fafc' }}>Chief of Staff · Executive Command</strong>
           <div style={{ fontSize: 12, color: '#94a3b8' }}>
             THEE_MICHAEL Cortex · Parallel-Wave DAG Planner &amp; Decision Cards
           </div>
         </div>
-        {!embedded && (
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <button
             type="button"
-            onClick={() => setOpen(false)}
-            aria-label="Close Chief of Staff Command Modal"
+            onClick={togglePlaybooks}
+            aria-expanded={showPlaybooks}
             style={{
-              background: 'transparent',
-              border: '1px solid rgba(148,163,184,0.3)',
-              color: '#cbd5e1',
+              background: showPlaybooks ? 'rgba(56,189,248,0.18)' : 'transparent',
+              border: '1px solid rgba(56,189,248,0.45)',
+              color: '#bae6fd',
               borderRadius: 8,
               padding: '4px 10px',
+              fontSize: 11.5,
+              fontWeight: 600,
               cursor: 'pointer',
             }}
           >
-            Esc
+            {showPlaybooks ? 'Hide Playbooks' : 'How-To & CLI (12)'}
           </button>
-        )}
+          {!embedded && (
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Close Chief of Staff Command Modal"
+              style={{
+                background: 'transparent',
+                border: '1px solid rgba(148,163,184,0.3)',
+                color: '#cbd5e1',
+                borderRadius: 8,
+                padding: '4px 10px',
+                cursor: 'pointer',
+              }}
+            >
+              Esc
+            </button>
+          )}
+        </div>
       </div>
 
+      {showPlaybooks && (
+        <div
+          aria-label="Command Prompt Feature How-To Playbooks"
+          style={{
+            marginBottom: 12,
+            padding: 10,
+            borderRadius: 10,
+            background: 'rgba(15, 23, 42, 0.92)',
+            border: '1px solid rgba(56, 189, 248, 0.3)',
+            maxHeight: 220,
+            overflowY: 'auto',
+            display: 'grid',
+            gap: 6,
+          }}
+        >
+          <div style={{ fontSize: 11, color: '#7dd3fc', fontWeight: 700 }}>
+            CLICK ANY FEATURE TO LOAD ITS HOW-TO PROMPT · CLI: <code>si knowledge howto &lt;topic&gt;</code>
+          </div>
+          {playbooksLoading && <div style={{ fontSize: 12, color: '#94a3b8' }}>Loading playbooks…</div>}
+          {!playbooksLoading && playbooks.map((pb) => (
+            <div
+              key={pb.id}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                padding: '6px 8px',
+                borderRadius: 8,
+                background: 'rgba(30, 41, 59, 0.65)',
+                fontSize: 11.5,
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <strong style={{ color: '#f8fafc' }}>{pb.title}</strong>{' '}
+                <span style={{ color: '#94a3b8' }}>({pb.route})</span>
+                {pb.cliCommands?.[0] && (
+                  <div style={{ fontSize: 10.5, color: '#a5b4fc', marginTop: 2 }}>
+                    <code>{pb.cliCommands[0]}</code>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPrompt(pb.quickPrompts?.[0] || `How do I use ${pb.title}?`);
+                  setShowPlaybooks(false);
+                }}
+                style={{
+                  padding: '3px 8px',
+                  borderRadius: 6,
+                  border: '1px solid rgba(99,102,241,0.5)',
+                  background: 'rgba(99,102,241,0.18)',
+                  color: '#e0e7ff',
+                  fontSize: 11,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                Use Prompt
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 10 }}>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }} aria-label="OAuth quick commands">
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }} aria-label="Executive quick commands">
           {[
+            'How do I use all 6 tabs in Edit Your Video?',
+            'How do I use the Live Data Gateway and credit caps?',
+            'Plan video pacing for a 75s educational short then check pass-everywhere',
+            'Show me the affiliate-45 shot sheet',
+            'Deconstruct this viral post for my brand',
             'Audit OAuth health for this campaign',
             'Discover all Facebook Pages, Instagram accounts, and YouTube channels and match Brand Groups',
-            'Generate Meta and LinkedIn developer console setup guide for this campaign',
             'Test live API connectivity for all connected channels',
-            'Refresh all expiring tokens',
           ].map((q) => (
             <button
               key={q}

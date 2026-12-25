@@ -92,22 +92,27 @@ function buildTranscriptFromScript(scriptText, wordsPerSec = 2.6) {
   }));
 }
 
-function autoMatchBrollFromTranscript(transcript) {
+function autoMatchBrollFromTranscript(transcript, fallbackTopic = '') {
   const active = (transcript || []).filter((w) => !w.deleted);
   const broll = [];
-  const stop = new Set(['the', 'and', 'for', 'that', 'this', 'with', 'your', 'from', 'have', 'will', 'about', 'into', 'they', 'their', 'what', 'when', 'where', 'here', 'there']);
+  const stop = new Set([
+    'the', 'and', 'for', 'that', 'this', 'with', 'your', 'from', 'have', 'will', 'about', 'into',
+    'they', 'their', 'what', 'when', 'where', 'here', 'there', 'already', 'still', 'single',
+    'every', 'would', 'could', 'should', 'being', 'which', 'while', 'after', 'before', 'other',
+    'first', 'these', 'those', 'really', 'returns', 'carries', 'under', 'never', 'always',
+    'maybe', 'thing', 'things', 'because', 'through', 'between', 'around', 'without', 'within',
+  ]);
+  const topicWords = String(fallbackTopic || '').split(/[^a-zA-Z0-9]+/).map((w) => w.trim()).filter((w) => w.length > 3 && !stop.has(w.toLowerCase()));
+  const used = new Set();
   for (let i = 0; i < active.length; i += 9) {
     const chunk = active.slice(i, i + 9);
-    const keyword = chunk.find((c) => c.word.replace(/[^a-zA-Z]/g, '').length > 4 && !stop.has(c.word.toLowerCase()))?.word.replace(/[^a-zA-Z0-9]/g, '') || 'business';
+    const candidates = chunk.map((c) => String(c.word || '').replace(/[^a-zA-Z0-9]/g, '')).filter((w) => w.length > 4 && !stop.has(w.toLowerCase()));
+    let keyword = candidates.find((w) => !used.has(w.toLowerCase())) || candidates[0];
+    if (!keyword && topicWords.length) keyword = topicWords[broll.length % topicWords.length];
+    if (!keyword) keyword = 'cinematic';
+    used.add(keyword.toLowerCase());
     const media = searchStockMedia({ query: keyword, type: 'image' })[0];
-    broll.push({
-      id: `br_${broll.length + 1}`,
-      keyword,
-      start: chunk[0].start,
-      end: chunk[chunk.length - 1].end,
-      mediaUrl: media.url,
-      thumbnailUrl: media.thumbnailUrl,
-    });
+    broll.push({ id: 'br_' + (broll.length + 1), keyword, start: chunk[0].start, end: chunk[chunk.length - 1].end, mediaUrl: media.url, thumbnailUrl: media.thumbnailUrl });
   }
   return broll;
 }

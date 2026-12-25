@@ -92,9 +92,11 @@ function sopDocs() {
 
 function expectedOutputs() {
   const k = load();
+  const playbooks = require(path.join(ROOT, 'packages/core/src/knowledge/platformFeaturePlaybooks.js'));
   const out = {
     'docs/knowledge/VIDEO_ENGINEERING_KNOWLEDGE.md': renderKnowledgeDoc(k),
     'docs/knowledge/SOURCE_RECONCILIATION.md': renderReconciliationDoc(k),
+    'docs/knowledge/PLATFORM_HOW_TO_PLAYBOOK.md': playbooks.renderPlaybooksMarkdown(),
     ...sopDocs(),
   };
   for (const [rel, text] of Object.entries(out)) {

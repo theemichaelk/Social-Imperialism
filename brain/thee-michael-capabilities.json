@@ -7,15 +7,15 @@
     "cliCommands": 73,
     "ipcHandlers": 714,
     "apiMounts": 34,
-    "apiEndpoints": 464,
+    "apiEndpoints": 467,
     "commandoRestEndpoints": 187,
     "commandoIpcChannels": 157,
     "commandoCliCommands": 16,
     "sidebarModules": 32,
     "sidebarCommandoEntries": 33,
     "expectedSidebarModules": 32,
-    "skills": 26,
-    "brainDocs": 60,
+    "skills": 27,
+    "brainDocs": 61,
     "viralTemplates": 30,
     "viralTemplateCategories": 14
   },
@@ -1246,10 +1246,13 @@
         "GET /api/knowledge/modules/resolve",
         "GET /api/knowledge/packs",
         "GET /api/knowledge/packs/:name",
+        "GET /api/knowledge/playbooks",
+        "GET /api/knowledge/playbooks/:id",
         "GET /api/knowledge/reconciliation",
         "GET /api/knowledge/shot-sheets",
         "GET /api/knowledge/summary",
         "POST /api/knowledge/campaign-matrix",
+        "POST /api/knowledge/how-to",
         "POST /api/knowledge/import",
         "POST /api/knowledge/import/:id/approve",
         "POST /api/knowledge/import/:id/reject",
@@ -2285,6 +2288,7 @@
     ".agents/skills/si-viral-video-engineering",
     ".agents/skills/social-imperialism-superpowers",
     "brain/skills/local-maps-intelligence",
+    "brain/skills/oauth-first-browser-backup-posting",
     "brain/skills/reddit-to-personal-brand-viral-post-pipeline",
     "brain/skills/sovereign-imagine",
     "brain/skills/ui-ux-pro-max",
@@ -2345,6 +2349,7 @@
     "brain/rules/MULTI_ACCOUNT_ISOLATION_AND_APPROVAL_RULES.md",
     "brain/rules/VIDEO_ORIGINALITY_AND_NLE_RULES.md",
     "brain/skills/local-maps-intelligence/SKILL.md",
+    "brain/skills/oauth-first-browser-backup-posting/SKILL.md",
     "brain/skills/reddit-to-personal-brand-viral-post-pipeline/SKILL.md",
     "brain/skills/sovereign-imagine/SKILL.md",
     "brain/skills/ui-ux-pro-max/SKILL.md",
@@ -3270,6 +3275,7 @@
     },
     "intents": [
       "campaign.brief_to_matrix",
+      "knowledge.how_to_playbook",
       "knowledge.import_pack",
       "video.build_cue_sheet",
       "video.pass_everywhere_check",
@@ -3301,10 +3307,13 @@
       "GET /api/knowledge/modules/resolve",
       "GET /api/knowledge/packs",
       "GET /api/knowledge/packs/:name",
+      "GET /api/knowledge/playbooks",
+      "GET /api/knowledge/playbooks/:id",
       "GET /api/knowledge/reconciliation",
       "GET /api/knowledge/shot-sheets",
       "GET /api/knowledge/summary",
       "POST /api/knowledge/campaign-matrix",
+      "POST /api/knowledge/how-to",
       "POST /api/knowledge/import",
       "POST /api/knowledge/import/:id/approve",
       "POST /api/knowledge/import/:id/reject",
@@ -3324,6 +3333,7 @@
       "THEE_MICHAEL"
     ],
     "docs": [
+      "docs/knowledge/PLATFORM_HOW_TO_PLAYBOOK.md",
       "docs/knowledge/SOP_IMPORT_KNOWLEDGE_SHEET.md",
       "docs/knowledge/SOP_PLAN_PLATFORM_PASSING_VIDEO.md",
       "docs/knowledge/SOP_TRIAGE_RETENTION_CURVE.md",
@@ -3334,6 +3344,114 @@
     "docsDrift": [],
     "guardrails": "Official connections and user-initiated capture only; no proxies, warm-up or account farming, bulk likes/follows/unsolicited messages, lead scraping, or unofficial phone/remote automation. Knowledge import accepts .xlsx/.docx/.csv only, rejects macros, and applies only after admin approval."
   },
+  "platformFeaturePlaybooks": {
+    "present": true,
+    "version": "2026.12.25",
+    "count": 12,
+    "categories": [
+      "Accounts & Publishing",
+      "Engagement & Growth",
+      "Infrastructure & Storage",
+      "Intelligence & SEO",
+      "Knowledge & QA",
+      "Onboarding & Strategy",
+      "Orchestration & CLI",
+      "Video & Creative"
+    ],
+    "playbooks": [
+      {
+        "id": "chief-of-staff-command-prompt",
+        "title": "Chief of Staff Command Prompt (Ctrl+K) & THEE_MICHAEL Orchestrator",
+        "category": "Orchestration & CLI",
+        "route": "/support",
+        "badge": "NEW"
+      },
+      {
+        "id": "commando-engagement-engine",
+        "title": "Commando Engagement Engine, Content Sourcing & Companion Extension",
+        "category": "Engagement & Growth",
+        "route": "/engagement",
+        "badge": "NEW"
+      },
+      {
+        "id": "design-studio-notebook",
+        "title": "Design Studio, 27 Brand-Token Layouts & Notebook Audio/Infographics",
+        "category": "Video & Creative",
+        "route": "/design-studio",
+        "badge": "CORE"
+      },
+      {
+        "id": "imperialism-brain-live-support",
+        "title": "Imperialism Brain & Live Support Copilot",
+        "category": "Orchestration & CLI",
+        "route": "/support",
+        "badge": "CORE"
+      },
+      {
+        "id": "live-data-gateway",
+        "title": "Platform-Wide Live Data Gateway & Credit Pool Governance",
+        "category": "Intelligence & SEO",
+        "route": "/dashboard/admin",
+        "badge": "NEW"
+      },
+      {
+        "id": "multi-account-operations",
+        "title": "Multi-Account Operations, OAuth Intelligence & Calendar Scheduling",
+        "category": "Accounts & Publishing",
+        "route": "/account-hub",
+        "badge": "CORE"
+      },
+      {
+        "id": "seo-war-room-local-maps",
+        "title": "10-Specialist SEO War Room, AEO/GEO & Local Maps Lead Engine",
+        "category": "Intelligence & SEO",
+        "route": "/seo-tools",
+        "badge": "CORE"
+      },
+      {
+        "id": "setup-wizard-brand-flow",
+        "title": "Setup Wizard Domain Intelligence & 30-Day Brand Flow",
+        "category": "Onboarding & Strategy",
+        "route": "/onboarding",
+        "badge": "CORE"
+      },
+      {
+        "id": "six-mode-video-studio",
+        "title": "6-Mode Real-Footage Video Studio & Preset Director",
+        "category": "Video & Creative",
+        "route": "/dashboard",
+        "badge": "NEW"
+      },
+      {
+        "id": "storage-s3-sandbox",
+        "title": "Cloud Object Storage (BYO S3) & Isolated Local Sandbox",
+        "category": "Infrastructure & Storage",
+        "route": "/settings",
+        "badge": "CORE"
+      },
+      {
+        "id": "video-engineering-knowledge-hub",
+        "title": "Video Engineering Knowledge Hub, Pacing, Retention Triage & Sheet Import",
+        "category": "Knowledge & QA",
+        "route": "/sheet-automation",
+        "badge": "NEW"
+      },
+      {
+        "id": "viral-format-deconstructor",
+        "title": "Viral Format Deconstructor, 30-Template Library & Character Vault",
+        "category": "Video & Creative",
+        "route": "/video-studio",
+        "badge": "NEW"
+      }
+    ],
+    "doc": "docs/knowledge/PLATFORM_HOW_TO_PLAYBOOK.md",
+    "apiEndpoints": [
+      "GET /api/knowledge/playbooks",
+      "GET /api/knowledge/playbooks/:id",
+      "POST /api/knowledge/how-to"
+    ],
+    "cliCommand": "si knowledge howto [topic]"
+  },
   "redditPersonalBrandPipeline": {
     "present": true,
     "skillId": "reddit-to-personal-brand-viral-post-pipeline",
@@ -3342,11 +3460,60 @@
     "standingRules": [
       "Informative Multi-Paragraph Captions: Replace short 2–3 line captions with a substantive, engaging, informative multi-paragraph structure: scroll-stopping opening hook → 2–3 informative body paragraphs unpacking real facts/context from the studied link/article → sharp personal-brand takeaway & debate-worthy closing question.",
       "Mandatory 7-Dot Spacer + Hashtag Footer: End every caption with the exact 7-dot vertical spacer and #fyp #reels #trendingpost #michaelk #tsbrenterprises.",
-      "Mandatory Deep Source Study: Before designing the visual or writing any caption, fetch and study each selected Reddit post's full body, linked external article/URL, and top comments so every caption is grounded in verified facts, numbers, context, and takeaways — never a headline alone."
+      "Mandatory Deep Source Study: Before designing the visual or writing any caption, fetch and study each selected Reddit post's full body, linked external article/URL, and top comments so every caption is grounded in verified facts, numbers, context, and takeaways — never a headline alone.",
+      "OAuth-First with Automatic Signed-In Browser Backup Fallback: Always attempt official OAuth / connector posting first on every channel (X uses the connected X OAuth connector). Whenever a channel's OAuth token is missing, expired (401 EXPIRED_ACCESS_TOKEN), lacks a user/Page consent token, or is pending platform app approval (e.g., Facebook personal profile, Instagram @Tsbrenterprises, LinkedIn linkedin.com/in/tsbrenterprises, Pinterest pinterest.com/thestonebuilderejected), automatically activate and fall back to the signed-in browser backup method so publishing/scheduling never stalls. Zero cross-channel blocking: complete every ready channel, report exact per-channel delivery mode (OAuth vs. Browser Backup), and flag only channels that hit a real sign-in/2FA wall."
     ],
     "hashtagFooter": "#fyp #reels #trendingpost #michaelk #tsbrenterprises",
     "spacerLines": 7,
     "docParity": true,
+    "crossPostChannels": [
+      {
+        "platform": "Facebook",
+        "account": "Michael S Kaswatuka"
+      },
+      {
+        "platform": "Instagram",
+        "account": "@Tsbrenterprises"
+      },
+      {
+        "platform": "X",
+        "account": "@Tsbrenterprise"
+      },
+      {
+        "platform": "LinkedIn",
+        "account": "https://www.linkedin.com/in/tsbrenterprises"
+      },
+      {
+        "platform": "Pinterest",
+        "account": "https://www.pinterest.com/thestonebuilderejected/"
+      }
+    ],
+    "platformCaptionAdaptation": {
+      "fullCaptionWithFooter": [
+        "facebook",
+        "instagram",
+        "linkedin"
+      ],
+      "x": "long-form, tightened <= 280 characters, or thread (each post <= 280 characters)",
+      "pinterest": "Pin Title <= 100 characters + description <= 800 characters"
+    },
+    "dailySchedule": {
+      "timezone": "America/Chicago",
+      "slots": "8:00 AM, 12:00 PM, 4:00 PM, 8:30 PM, 11:00 PM"
+    },
+    "deliveryModePolicy": {
+      "rule": "standing-rule-6",
+      "name": "OAuth-First with Automatic Signed-In Browser Backup Fallback",
+      "browserBackupActivated": true,
+      "oauthFirst": true,
+      "fallbackTriggers": "oauth token missing; oauth token expired (401 EXPIRED_ACCESS_TOKEN); missing user/Page consent token; pending platform app approval",
+      "deliveryModes": "OAuth vs. Browser Backup",
+      "zeroCrossChannelBlocking": true,
+      "flagOnly": "real sign-in/2FA wall",
+      "helpers": "resolveChannelDeliveryMode(channelState), planCrossChannelDelivery(channelStates) (planning only; drafts stay approval-gated)"
+    },
+    "standingRule6DocParity": true,
+    "crossPostDocParity": true,
     "draftFirst": true,
     "consumers": [
       "Categorized Viral Template Library",

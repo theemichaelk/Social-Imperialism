@@ -183,10 +183,28 @@ export const SEARCH_ROUTES: Array<{ patterns: RegExp[]; route: SearchRoute }> = 
   {
     patterns: [
       /video\s+studio/i, /make\s+(a\s+)?video/i, /agentic\s+video/i, /video\s+pipeline/i,
+      /animated\s+doc/i, /motion\s+explainer/i, /auto[- ]edit\s+video/i, /clip\s+viral\s+shorts/i,
+      /audio\s+to\s+video/i, /6[- ]?mode/i, /six[- ]?mode/i, /tier\s+list/i,
       /animated\s+explainer/i, /cinematic\s+teaser/i, /clip\s+repurpose/i, /stock\s+montage/i,
       /like\s+this\s+(short|reel|video)/i, /reference\s+video/i,
     ],
     route: { label: 'Video Studio', href: '/video-studio', action: 'video-studio' },
+  },
+  {
+    patterns: [/live\s+data\s+gateway/i, /credit\s+(pool|caps?|control|balance)/i, /251,?000/i, /scrapier/i],
+    route: { label: 'Admin · Live Data & Credits', href: '/dashboard/admin' },
+  },
+  {
+    patterns: [/viral\s+(format\s+)?deconstructor/i, /character\s+vault/i, /viral\s+template/i],
+    route: { label: 'Video Studio · Viral Deconstructor', href: '/video-studio' },
+  },
+  {
+    patterns: [/how[- ]?to\s+playbook/i, /feature\s+(docs|guide|playbook)/i, /all\s+new\s+features/i, /command\s+prompt|ctrl\+k/i],
+    route: { label: 'Feature Playbooks & Live Support', href: '/support' },
+  },
+  {
+    patterns: [/sheet\s+automation/i, /knowledge\s+pack\s+import/i],
+    route: { label: 'Sheet Automation · Knowledge Import', href: '/sheet-automation' },
   },
   {
     patterns: [/\bkgr\b/i, /keyword\s+research/i, /serp\s+research/i, /national\s+seo/i],
@@ -231,14 +249,16 @@ export const SEARCH_ROUTES: Array<{ patterns: RegExp[]; route: SearchRoute }> = 
 ];
 
 export const QUICK_PROMPTS = [
+  'What are all the newest features and how do I use them?',
+  'How do I use all 6 tabs in Edit Your Video?',
+  'Walk me through Setup Wizard from domain to 30-day calendar',
+  'How do Live Data credits, caching, and client caps work?',
+  'How do I use the Viral Format Deconstructor & Character Vault?',
+  'How do I use the Ctrl+K Command Prompt & CLI?',
   MASTERY_QUICK_PROMPTS[0],
-  'Take me to Integrations',
   'Connect a platform',
   'Posts not scheduling',
   SEO_QUICK_PROMPTS[0],
-  SEO_QUICK_PROMPTS[1],
-  'What should I improve today?',
-  'Research my brand in Setup Wizard',
 ];
 
 export function buildConnectPlatformReply(): string {

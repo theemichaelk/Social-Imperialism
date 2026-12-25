@@ -15,6 +15,7 @@ const { prisma } = require('@si/db');
 const { resolveActiveProject } = require('../projectEnsure');
 const security = require('@si/core/src/chiefOfStaff/security');
 const knowledge = require('@si/core/src/knowledge/videoEngineeringKnowledge');
+const playbooks = require('@si/core/src/knowledge/platformFeaturePlaybooks');
 const importer = require('@si/core/src/knowledge/knowledgePackImporter');
 
 const router = express.Router();
@@ -141,6 +142,28 @@ router.post('/support-answer', handler(async (scope) => {
   if (q.length > 1000) throw createHttpError(400, 'QUESTION_TOO_LONG', 'Question exceeds 1000 characters');
   const answer = knowledge.answerSupportQuestion(q);
   return { matched: Boolean(answer), ...(answer || {}) };
+}));
+
+router.get('/playbooks', handler(async (scope) => {
+  const items = playbooks.listPlaybooks({ q: scope.query.q || '', category: scope.query.category || '' });
+  const categories = [...new Set(playbooks.PLATFORM_FEATURE_PLAYBOOKS.map((p) => p.category))];
+  return { version: playbooks.PLAYBOOK_VERSION, count: items.length, categories, playbooks: items };
+}));
+
+router.get('/playbooks/:id', handler(async (_scope, req) => {
+  const item = playbooks.getPlaybookById(req.params.id);
+  if (!item) throw createHttpError(404, 'PLAYBOOK_NOT_FOUND', 'Unknown feature playbook');
+  return { version: playbooks.PLAYBOOK_VERSION, playbook: item };
+}));
+
+router.post('/how-to', handler(async (scope) => {
+  const q = String(scope.body.question || scope.body.q || scope.body.topic || '').trim();
+  if (q.length > 1000) throw createHttpError(400, 'QUESTION_TOO_LONG', 'Question exceeds 1000 characters');
+  const direct = playbooks.answerFeatureHowTo(q);
+  if (direct) return { matched: true, ...direct };
+  const best = playbooks.findBestPlaybook(q);
+  if (best) return { matched: true, ...playbooks.formatPlaybookAnswer(best) };
+  return { matched: false, playbooks: playbooks.listPlaybooks() };
 }));
 
 router.post('/campaign-matrix', handler(async (scope) => ({ matrix: knowledge.campaignMatrix(scope.body || {}) })));

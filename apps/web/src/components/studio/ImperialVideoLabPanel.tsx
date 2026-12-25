@@ -83,6 +83,9 @@ export default function ImperialVideoLabPanel({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [subtitles, setSubtitles] = useState<{ srt: string; vtt: string } | null>(null);
+  const [editingScript, setEditingScript] = useState(false);
+  const [scriptDraft, setScriptDraft] = useState('');
+  const [brokenThumbs, setBrokenThumbs] = useState<Record<string, boolean>>({});
 
   // URL-to-Video & AI Avatar state
   const [productUrl, setProductUrl] = useState('https://socialimperialism.com');
@@ -373,7 +376,6 @@ export default function ImperialVideoLabPanel({
           />
         </div>
       )}
-      <LabStepsPanel active={active} onProject={(project) => setActive(project)} onMessage={setMsg} />
 
       {/* TAB 1: Talking-Head Editor + Auto B-Roll + Transcript Editing + Viral Formats */}
       {tab === 'editor' && (
@@ -477,34 +479,77 @@ export default function ImperialVideoLabPanel({
 
                 {/* Transcript-Based Text Editing */}
                 <div className="rounded-xl border border-slate-800 bg-[#050a14] p-3.5 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-white">Transcript Editor (Click any word to cut from video)</span>
-                    <label className="flex items-center gap-1.5 text-[11px] text-amber-300 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={active.isAiGenerated}
-                        onChange={(e) => void patchActive({ isAiGenerated: e.target.checked })}
-                      />
-                      Tag as AI-Generated Video
-                    </label>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 leading-relaxed">
-                    {(active.transcript || []).map((w) => (
+                    <div className="flex items-center gap-3">
                       <button
-                        key={w.id}
                         type="button"
-                        onClick={() => toggleTranscriptWord(w.id)}
-                        title={`${w.start}s–${w.end}s (click to cut/restore)`}
-                        className={`px-1.5 py-0.5 rounded text-xs transition ${
-                          w.deleted
-                            ? 'bg-rose-500/20 text-rose-400 line-through opacity-60'
-                            : 'bg-slate-900 text-slate-100 hover:bg-sky-500/20 hover:text-sky-200'
-                        }`}
+                        onClick={() => {
+                          if (!editingScript) setScriptDraft(active.scriptText || '');
+                          setEditingScript((v) => !v);
+                        }}
+                        className="rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/20"
                       >
-                        {w.word}
+                        {editingScript ? 'Cancel Script Edit' : '✎ Edit Full Script'}
                       </button>
-                    ))}
+                      <label className="flex items-center gap-1.5 text-[11px] text-amber-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={active.isAiGenerated}
+                          onChange={(e) => void patchActive({ isAiGenerated: e.target.checked })}
+                        />
+                        Tag as AI-Generated Video
+                      </label>
+                    </div>
                   </div>
+                  {editingScript ? (
+                    <div className="space-y-2">
+                      <textarea
+                        rows={4}
+                        value={scriptDraft}
+                        onChange={(e) => setScriptDraft(e.target.value)}
+                        placeholder="Write or paste your narration script for this video…"
+                        className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 text-xs text-white"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={busy || !scriptDraft.trim()}
+                          onClick={async () => {
+                            setBusy(true);
+                            try {
+                              await patchActive({ scriptText: scriptDraft.trim() });
+                              setEditingScript(false);
+                              setMsg('Script updated and B-roll re-matched! Click Render on Cloud to update the MP4.');
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                          className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 disabled:opacity-50"
+                        >
+                          Save Script &amp; Re-Match B-Roll
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 leading-relaxed">
+                      {(active.transcript || []).map((w) => (
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() => toggleTranscriptWord(w.id)}
+                          title={`${w.start}s–${w.end}s (click to cut/restore)`}
+                          className={`px-1.5 py-0.5 rounded text-xs transition ${
+                            w.deleted
+                              ? 'bg-rose-500/20 text-rose-400 line-through opacity-60'
+                              : 'bg-slate-900 text-slate-100 hover:bg-sky-500/20 hover:text-sky-200'
+                          }`}
+                        >
+                          {w.word}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Auto B-Roll Lane */}
@@ -513,10 +558,21 @@ export default function ImperialVideoLabPanel({
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {(active.broll || []).map((br) => (
                       <div key={br.id} className="rounded-lg border border-slate-800 bg-slate-900 overflow-hidden">
-                        <img src={br.thumbnailUrl} alt={br.keyword} className="w-full h-16 object-cover" />
-                        <div className="p-1.5 text-[10px] flex items-center justify-between">
+                        {br.thumbnailUrl && !brokenThumbs[br.id] ? (
+                          <img
+                            src={br.thumbnailUrl}
+                            alt=""
+                            onError={() => setBrokenThumbs((prev) => ({ ...prev, [br.id]: true }))}
+                            className="w-full h-16 object-cover bg-slate-950"
+                          />
+                        ) : (
+                          <div className="w-full h-16 bg-gradient-to-br from-sky-950 via-slate-900 to-indigo-950 flex items-center justify-center px-2 text-center text-[10px] font-bold uppercase tracking-wide text-sky-300">
+                            {br.keyword}
+                          </div>
+                        )}
+                        <div className="p-1.5 text-[10px] flex items-center justify-between gap-1">
                           <span className="text-white font-semibold truncate">{br.keyword}</span>
-                          <span className="text-slate-400">{br.start}s</span>
+                          <span className="text-slate-400 shrink-0">{br.start}s</span>
                         </div>
                       </div>
                     ))}
@@ -570,15 +626,14 @@ export default function ImperialVideoLabPanel({
                   transcript={active.transcript}
                   broll={active.broll}
                 />
-
-                {active.outputUrl && (
-                  <video src={active.outputUrl} controls className="w-full max-w-[260px] rounded-xl border border-slate-700" />
-                )}
               </div>
             </div>
           )}
         </div>
       )}
+
+      {/* Minimized Collapsible Lab Tools Drawer (tucked cleanly below main editor) */}
+      <LabStepsPanel active={active} onProject={(project) => setActive(project)} onMessage={setMsg} />
 
       {/* TAB 2: URL-to-Video & Lifelike AI Avatars */}
       {tab === 'avatar' && (

@@ -29,16 +29,19 @@ function phrase(words: string[], start: number, count: number, fallback: string)
 
 function CaptionBar({ captionStyle, words }: { captionStyle: string; words: string[] }) {
   const look = captionStyle === 'imperial_gold'
-    ? 'bg-black/75 text-amber-300'
+    ? 'bg-black/80 text-amber-300'
     : captionStyle === 'cyber_cyan'
-      ? 'bg-black/75 text-sky-300'
-      : 'bg-white/90 text-slate-950';
-  const shown = words.slice(0, 8);
+      ? 'bg-black/80 text-sky-300'
+      : 'bg-white/95 text-slate-950';
+  const shown = words.slice(0, 10);
   return (
-    <div className={`rounded-lg px-2.5 py-1.5 text-center text-xs font-extrabold ${look}`}>
+    <div className={`rounded-lg px-2.5 py-1.5 text-center text-xs font-extrabold leading-snug ${look}`}>
       {shown.length ? shown.map((word, i) => (
-        <span key={`${word}-${i}`} className="fmt-word" style={{ ['--i' as string]: i }}>{word}</span>
-      )) : 'The brief names the offer and the proof and the ask.'}
+        <React.Fragment key={`${word}-${i}`}>
+          <span className="fmt-word" style={{ ['--i' as string]: i }}>{word}</span>
+          {i < shown.length - 1 ? ' ' : ''}
+        </React.Fragment>
+      )) : 'Add a script or render to preview live captions.'}
     </div>
   );
 }
@@ -56,8 +59,9 @@ export function FormatStage({
   const hook = phrase(words, 0, 6, title || 'The brief names the offer');
   const proof = phrase(words, 6, 6, 'Show the proof you kept');
   const ask = phrase(words, 12, 6, 'Open Video Studio for the next cut');
-  const chips = (broll || []).map((b) => String(b.keyword || '').trim()).filter(Boolean);
-  const strip = (chips.length ? chips : words.slice(0, 5)).concat(chips.length ? chips : words.slice(0, 5));
+  const chips = Array.from(new Set((broll || []).map((b) => String(b.keyword || '').trim()).filter(Boolean)));
+  const stripBase = chips.length ? chips : Array.from(new Set(words.slice(0, 6)));
+  const strip = stripBase.length > 1 ? stripBase : [title || 'Studio Preview'];
   const aspect = aspectRatio === '16:9'
     ? 'aspect-video'
     : aspectRatio === '1:1'

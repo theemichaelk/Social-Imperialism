@@ -194,6 +194,59 @@ export function ImperialismBrainPromptBar() {
         return;
       }
 
+      // Fast path: deterministic Platform Feature How-To Playbooks (<100ms, grounded in live platformFeaturePlaybooks)
+      if (/\b(how\s+(?:do\s+i|to)|walkthrough|playbook|guide|explain|tutorial|step[\s-]*by[\s-]*step|credit\s+(?:pool|cap)|6\s*tabs?|six[\s-]*mode|deconstructor|command\s+prompt|ctrl\+k)\b/i.test(trimmed)) {
+        try {
+          const howTo = await apiFetch('/api/knowledge/how-to', {
+            method: 'POST',
+            body: JSON.stringify({ question: trimmed.slice(0, 500) }),
+          }) as {
+            matched?: boolean;
+            playbook?: {
+              id: string;
+              title: string;
+              summary: string;
+              route: string;
+              stepByStepHowTo?: string[];
+              proTips?: string[];
+            };
+          };
+          if (howTo?.matched && howTo.playbook) {
+            const pb = howTo.playbook;
+            const steps = (pb.stepByStepHowTo || []).slice(0, 6).map((stepText, idx) => ({
+              order: idx + 1,
+              module: pb.title,
+              href: pb.route,
+              action: stepText,
+              successCheck: pb.proTips?.[idx] || `Verified inside ${pb.route}`,
+              approvalRequired: false,
+            }));
+            const pbBlueprint: WorkflowBlueprint = {
+              id: `playbook_${pb.id}_${Date.now()}`,
+              request: trimmed,
+              intent: 'workflow',
+              summary: `${pb.title} — ${pb.summary}`,
+              primaryHref: pb.route,
+              requiredInputs: [],
+              successChecks: (pb.proTips || []).slice(0, 3),
+              steps,
+              nextStep: {
+                module: pb.title,
+                href: pb.route,
+                action: `Open ${pb.title} (${pb.route}) and follow Step 1.`,
+              },
+              requiresApproval: false,
+              createdAt: new Date().toISOString(),
+            };
+            setBlueprint(pbBlueprint);
+            setCitations(['docs/knowledge/PLATFORM_HOW_TO_PLAYBOOK.md']);
+            saveBlueprint(pbBlueprint);
+            setMsg(`Instant Playbook loaded: ${pb.title}`);
+            return;
+          }
+        } catch { /* fall through to AI planner */ }
+      }
+
       // Parallel enrichment from Imperial Blueprint Brain (.md docs) + Brand Smart Memory
       const [brainRes, memoryRes] = await Promise.all([
         Promise.race([

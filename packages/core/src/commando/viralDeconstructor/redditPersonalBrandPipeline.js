@@ -6,6 +6,9 @@
  *  - Standing Rule 1: Mandatory Deep Source Study before visual design or caption writing.
  *  - Standing Rule 5: Informative multi-paragraph captions (hook -> 2-3 body paragraphs -> takeaway + debate question).
  *  - Mandatory 7-dot spacer + hashtag footer at the end of every caption.
+ *  - Cross-posting to 5 personal-brand channels with platform-specific caption adaptation.
+ *  - Standing Rule 6: OAuth-first with automatic signed-in browser backup fallback.
+ *  - Staggered daily schedule: 8:00 AM, 12:00 PM, 4:00 PM, 8:30 PM, 11:00 PM America/Chicago.
  * Draft/review first: this module only builds and validates caption text; it never posts or schedules.
  */
 
@@ -37,6 +40,11 @@ const STANDING_RULES = Object.freeze({
     rule: 'End every caption with the exact 7-dot vertical spacer and #fyp #reels #trendingpost #michaelk #tsbrenterprises.',
     spacerLines: SPACER_LINES,
     hashtags: HASHTAG_FOOTER,
+  }),
+  oauthFirstBrowserBackup: Object.freeze({
+    id: 'standing-rule-6',
+    name: 'OAuth-First with Automatic Signed-In Browser Backup Fallback',
+    rule: 'Always attempt official OAuth / connector posting first on every channel (X uses the connected X OAuth connector). Whenever a channel\'s OAuth token is missing, expired (401 EXPIRED_ACCESS_TOKEN), lacks a user/Page consent token, or is pending platform app approval (e.g., Facebook personal profile, Instagram @Tsbrenterprises, LinkedIn linkedin.com/in/tsbrenterprises, Pinterest pinterest.com/thestonebuilderejected), automatically activate and fall back to the signed-in browser backup method so publishing/scheduling never stalls. Zero cross-channel blocking: complete every ready channel, report exact per-channel delivery mode (OAuth vs. Browser Backup), and flag only channels that hit a real sign-in/2FA wall.',
   }),
 });
 
@@ -124,6 +132,247 @@ function validateRedditPersonalBrandCaption(caption) {
   return { valid: issues.length === 0, issues, paragraphs: paras.length, endsWithFooter: footerOk };
 }
 
+// ---------------------------------------------------------------------------
+// Follow-up sync: multi-platform cross-posting, platform caption adaptation,
+// and the staggered daily schedule. Draft/review first: nothing is posted.
+// ---------------------------------------------------------------------------
+
+const CROSS_POST_CHANNELS = Object.freeze([
+  Object.freeze({ id: 'facebook', platform: 'Facebook', account: 'Michael S Kaswatuka', captionStyle: 'full-multi-paragraph-footer' }),
+  Object.freeze({ id: 'instagram', platform: 'Instagram', account: '@Tsbrenterprises', captionStyle: 'full-multi-paragraph-footer' }),
+  Object.freeze({ id: 'x', platform: 'X', account: '@Tsbrenterprise', captionStyle: 'long-form-or-tightened-280-or-thread' }),
+  Object.freeze({ id: 'linkedin', platform: 'LinkedIn', account: 'https://www.linkedin.com/in/tsbrenterprises', captionStyle: 'full-multi-paragraph-footer' }),
+  Object.freeze({ id: 'pinterest', platform: 'Pinterest', account: 'https://www.pinterest.com/thestonebuilderejected/', captionStyle: 'pin-title-100-and-description' }),
+]);
+const FULL_CAPTION_CHANNELS = Object.freeze(['facebook', 'instagram', 'linkedin']);
+const X_MAX_CHARS = 280;
+const PINTEREST_TITLE_MAX_CHARS = 100;
+// Pinterest Pin description limit (Pinterest product specs: up to 800 characters).
+const PINTEREST_DESCRIPTION_MAX_CHARS = 800;
+const DAILY_SCHEDULE = Object.freeze({
+  timezone: 'America/Chicago',
+  slots: Object.freeze(['8:00 AM', '12:00 PM', '4:00 PM', '8:30 PM', '11:00 PM']),
+  slots24h: Object.freeze(['08:00', '12:00', '16:00', '20:30', '23:00']),
+});
+
+function charLen(s) {
+  return Array.from(String(s == null ? '' : s)).length;
+}
+
+function normalizeChannel(platform) {
+  const p = String(platform == null ? '' : platform).trim().toLowerCase();
+  const hit = CROSS_POST_CHANNELS.find((c) => c.id === p || c.platform.toLowerCase() === p);
+  return hit ? hit.id : null;
+}
+
+function truncateAtWord(text, max) {
+  const chars = Array.from(String(text || '').trim());
+  if (chars.length <= max) return chars.join('');
+  const cut = chars.slice(0, Math.max(0, max - 1)).join('');
+  const sp = cut.lastIndexOf(' ');
+  return (sp > max * 0.5 ? cut.slice(0, sp) : cut).replace(/[\s,;:.!?-]+$/, '') + '…';
+}
+
+function splitThread(text, max) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const posts = [];
+  let cur = '';
+  for (const w of words) {
+    const candidate = cur ? cur + ' ' + w : w;
+    if (charLen(candidate) <= max) { cur = candidate; continue; }
+    if (cur) posts.push(cur);
+    cur = charLen(w) <= max ? w : truncateAtWord(w, max);
+  }
+  if (cur) posts.push(cur);
+  return posts;
+}
+
+/**
+ * Adapt a validated full caption (Standing Rule 5 + footer) for one channel.
+ * opts.xMode: 'long-form' (default) | 'tightened' | 'thread'.
+ * opts.pinTitle: optional explicit Pin title (defaults to the opening hook).
+ */
+function adaptCaptionForPlatform(platform, caption, opts = {}) {
+  const id = normalizeChannel(platform);
+  if (!id) {
+    const err = new Error('Unknown cross-post channel: ' + platform);
+    err.code = 'UNKNOWN_CHANNEL';
+    throw err;
+  }
+  const channel = CROSS_POST_CHANNELS.find((c) => c.id === id);
+  const base = validateRedditPersonalBrandCaption(caption);
+  if (!base.valid) {
+    const err = new Error('Source caption fails the pipeline rules: ' + base.issues.join('; '));
+    err.code = 'SOURCE_CAPTION_INVALID';
+    throw err;
+  }
+  const full = clean(caption);
+  const body = stripFooter(full);
+  const paras = body.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+  const hook = paras[0] || '';
+  const question = paras[paras.length - 1] || '';
+  let out;
+  if (FULL_CAPTION_CHANNELS.includes(id)) {
+    out = { format: 'full-multi-paragraph-footer', text: full };
+  } else if (id === 'x') {
+    const mode = opts.xMode || 'long-form';
+    if (mode === 'long-form') {
+      out = { format: 'x-long-form', text: full };
+    } else if (mode === 'tightened') {
+      let text = hook + '\n\n' + question;
+      if (charLen(text) > X_MAX_CHARS) text = truncateAtWord(hook, X_MAX_CHARS - charLen(question) - 2) + '\n\n' + question;
+      if (charLen(text) > X_MAX_CHARS) text = truncateAtWord(charLen(question) < X_MAX_CHARS - 2 ? text : hook, X_MAX_CHARS);
+      out = { format: 'x-tightened', text, maxChars: X_MAX_CHARS };
+    } else if (mode === 'thread') {
+      out = { format: 'x-thread', posts: splitThread(body, X_MAX_CHARS), maxChars: X_MAX_CHARS };
+    } else {
+      const err = new Error('Unknown X mode: ' + mode);
+      err.code = 'UNKNOWN_X_MODE';
+      throw err;
+    }
+  } else {
+    const title = truncateAtWord(clean(opts.pinTitle) || hook, PINTEREST_TITLE_MAX_CHARS);
+    let description = paras.join('\n\n');
+    if (charLen(description) > PINTEREST_DESCRIPTION_MAX_CHARS) description = truncateAtWord(description, PINTEREST_DESCRIPTION_MAX_CHARS);
+    out = { format: 'pinterest-pin', title, description, titleMaxChars: PINTEREST_TITLE_MAX_CHARS, descriptionMaxChars: PINTEREST_DESCRIPTION_MAX_CHARS };
+  }
+  const result = { channel: id, platform: channel.platform, account: channel.account, ...out, draftFirst: true };
+  const check = validatePlatformCaption(id, result);
+  result.valid = check.valid;
+  result.issues = check.issues;
+  return result;
+}
+
+/** Validate an adapted caption object for a channel. */
+function validatePlatformCaption(platform, adapted) {
+  const id = normalizeChannel(platform);
+  const a = adapted || {};
+  const issues = [];
+  if (!id) return { valid: false, issues: ['Unknown cross-post channel: ' + platform] };
+  if (FULL_CAPTION_CHANNELS.includes(id)) {
+    const v = validateRedditPersonalBrandCaption(a.text);
+    issues.push(...v.issues);
+  } else if (id === 'x') {
+    if (a.format === 'x-long-form') {
+      issues.push(...validateRedditPersonalBrandCaption(a.text).issues);
+    } else if (a.format === 'x-tightened') {
+      if (!clean(a.text)) issues.push('X tightened post is empty');
+      if (charLen(a.text) > X_MAX_CHARS) issues.push('X tightened post exceeds 280 characters (' + charLen(a.text) + ')');
+    } else if (a.format === 'x-thread') {
+      const posts = Array.isArray(a.posts) ? a.posts : [];
+      if (!posts.length) issues.push('X thread has no posts');
+      posts.forEach((t, n) => { if (charLen(t) > X_MAX_CHARS) issues.push('X thread post ' + (n + 1) + ' exceeds 280 characters'); });
+    } else {
+      issues.push('X caption must be long-form, tightened, or a thread');
+    }
+  } else {
+    if (!clean(a.title)) issues.push('Pinterest Pin Title is empty');
+    if (charLen(a.title) > PINTEREST_TITLE_MAX_CHARS) issues.push('Pinterest Pin Title exceeds 100 characters (' + charLen(a.title) + ')');
+    if (!clean(a.description)) issues.push('Pinterest description is empty');
+    if (charLen(a.description) > PINTEREST_DESCRIPTION_MAX_CHARS) issues.push('Pinterest description exceeds ' + PINTEREST_DESCRIPTION_MAX_CHARS + ' characters');
+  }
+  return { valid: issues.length === 0, issues };
+}
+
+/** Build draft adaptations for all 5 channels from one validated caption. */
+function buildCrossPostPack(caption, opts = {}) {
+  return {
+    skillId: SKILL_ID,
+    draftFirst: true,
+    schedule: DAILY_SCHEDULE,
+    channels: CROSS_POST_CHANNELS.map((c) => adaptCaptionForPlatform(c.id, caption, opts)),
+  };
+}
+
+/** Map up to 5 daily posts onto the staggered America/Chicago slots. */
+function assignDailySlots(posts) {
+  const list = Array.isArray(posts) ? posts : [];
+  return list.map((post, n) => ({
+    post,
+    slot: DAILY_SCHEDULE.slots[n % DAILY_SCHEDULE.slots.length],
+    dayOffset: Math.floor(n / DAILY_SCHEDULE.slots.length),
+    timezone: DAILY_SCHEDULE.timezone,
+    status: 'draft_pending_review',
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Standing Rule 6: OAuth-First with Automatic Signed-In Browser Backup Fallback.
+// Planning helpers only: they resolve and report the per-channel delivery mode
+// for drafts; they never publish, schedule, or drive a browser themselves.
+// ---------------------------------------------------------------------------
+
+const DELIVERY_MODES = Object.freeze({ oauth: 'OAuth', browserBackup: 'Browser Backup', blocked: 'Blocked' });
+
+const DELIVERY_MODE_POLICY = Object.freeze({
+  id: 'standing-rule-6',
+  name: 'OAuth-First with Automatic Signed-In Browser Backup Fallback',
+  rule: 'Always attempt official OAuth / connector posting first on every channel (X uses the connected X OAuth connector). Whenever a channel\'s OAuth token is missing, expired (401 EXPIRED_ACCESS_TOKEN), lacks a user/Page consent token, or is pending platform app approval (e.g., Facebook personal profile, Instagram @Tsbrenterprises, LinkedIn linkedin.com/in/tsbrenterprises, Pinterest pinterest.com/thestonebuilderejected), automatically activate and fall back to the signed-in browser backup method so publishing/scheduling never stalls. Zero cross-channel blocking: complete every ready channel, report exact per-channel delivery mode (OAuth vs. Browser Backup), and flag only channels that hit a real sign-in/2FA wall.',
+  browserBackupActivated: true,
+  oauthFirst: true,
+  fallbackTriggers: Object.freeze(['oauth token missing', 'oauth token expired (401 EXPIRED_ACCESS_TOKEN)', 'missing user/Page consent token', 'pending platform app approval']),
+  zeroCrossChannelBlocking: true,
+  flagOnly: 'real sign-in/2FA wall',
+  draftFirst: true,
+});
+const browserBackupFallback = DELIVERY_MODE_POLICY;
+
+function oauthFallbackReason(state) {
+  const o = state || {};
+  const status = Number(o.status || o.statusCode || 0);
+  const code = String(o.errorCode || o.error || '').toUpperCase();
+  if (o.connected === false || o.tokenPresent === false || (!o.accessToken && o.tokenPresent !== true && o.connected !== true)) return 'oauth token missing';
+  if (o.expired === true || status === 401 || code.includes('EXPIRED_ACCESS_TOKEN')) return 'oauth token expired (401 EXPIRED_ACCESS_TOKEN)';
+  if (o.consentToken === false || o.hasConsent === false) return 'missing user/Page consent token';
+  if (o.appApprovalPending === true || String(o.appReview || '').toLowerCase() === 'pending') return 'pending platform app approval';
+  return null;
+}
+
+/**
+ * Resolve one channel's delivery mode.
+ * channelState: { channel, oauth: {...}, browser: { signedIn, signInWall, twoFactorWall } }
+ */
+function resolveChannelDeliveryMode(channelState) {
+  const st = channelState || {};
+  const id = normalizeChannel(st.channel);
+  if (!id) {
+    const err = new Error('Unknown cross-post channel: ' + st.channel);
+    err.code = 'UNKNOWN_CHANNEL';
+    throw err;
+  }
+  const channel = CROSS_POST_CHANNELS.find((c) => c.id === id);
+  const reason = oauthFallbackReason(st.oauth);
+  const base = { channel: id, platform: channel.platform, account: channel.account, draftFirst: true };
+  if (!reason) return { ...base, deliveryMode: DELIVERY_MODES.oauth, fallbackReason: null, flagged: false, flag: null };
+  const b = st.browser || {};
+  if (b.twoFactorWall === true) return { ...base, deliveryMode: DELIVERY_MODES.blocked, fallbackReason: reason, flagged: true, flag: '2FA wall' };
+  if (b.signInWall === true || b.signedIn === false) return { ...base, deliveryMode: DELIVERY_MODES.blocked, fallbackReason: reason, flagged: true, flag: 'sign-in wall' };
+  return { ...base, deliveryMode: DELIVERY_MODES.browserBackup, fallbackReason: reason, flagged: false, flag: null };
+}
+
+/**
+ * Plan delivery for every channel. One blocked channel never stops the others.
+ * Missing channel states are treated as OAuth token missing.
+ */
+function planCrossChannelDelivery(channelStates) {
+  const list = Array.isArray(channelStates) ? channelStates : [];
+  const byId = new Map();
+  for (const st of list) {
+    const id = normalizeChannel(st && st.channel);
+    if (id) byId.set(id, st);
+  }
+  const channels = CROSS_POST_CHANNELS.map((c) => resolveChannelDeliveryMode(byId.get(c.id) || { channel: c.id, oauth: { tokenPresent: false } }));
+  return {
+    skillId: SKILL_ID,
+    policy: DELIVERY_MODE_POLICY.id,
+    draftFirst: true,
+    channels,
+    ready: channels.filter((c) => c.deliveryMode !== DELIVERY_MODES.blocked).map((c) => c.channel),
+    flagged: channels.filter((c) => c.flagged).map((c) => ({ channel: c.channel, flag: c.flag })),
+    report: channels.map((c) => c.platform + ': ' + c.deliveryMode + (c.flagged ? ' (' + c.flag + ')' : '') + (c.fallbackReason ? ' — ' + c.fallbackReason : '')),
+  };
+}
+
 function describePipeline() {
   return {
     skillId: SKILL_ID,
@@ -131,6 +380,10 @@ function describePipeline() {
     standingRules: STANDING_RULES,
     captionFooter: CAPTION_FOOTER,
     captionPrompt: CAPTION_PROMPT,
+    crossPostChannels: CROSS_POST_CHANNELS,
+    dailySchedule: DAILY_SCHEDULE,
+    deliveryModePolicy: DELIVERY_MODE_POLICY,
+    deliveryModes: DELIVERY_MODES,
     draftFirst: true,
   };
 }
@@ -148,4 +401,20 @@ module.exports = {
   buildRedditPersonalBrandCaption,
   validateRedditPersonalBrandCaption,
   describePipeline,
+  CROSS_POST_CHANNELS,
+  FULL_CAPTION_CHANNELS,
+  X_MAX_CHARS,
+  PINTEREST_TITLE_MAX_CHARS,
+  PINTEREST_DESCRIPTION_MAX_CHARS,
+  DAILY_SCHEDULE,
+  adaptCaptionForPlatform,
+  validatePlatformCaption,
+  buildCrossPostPack,
+  assignDailySlots,
+  DELIVERY_MODES,
+  DELIVERY_MODE_POLICY,
+  browserBackupFallback,
+  oauthFallbackReason,
+  resolveChannelDeliveryMode,
+  planCrossChannelDelivery,
 };

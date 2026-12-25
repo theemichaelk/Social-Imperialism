@@ -328,10 +328,31 @@ function scanRedditPersonalBrandPipeline() {
       rules.deepSourceStudy.name + ': ' + rules.deepSourceStudy.rule,
       rules.multiParagraphCaptions.name + ': ' + rules.multiParagraphCaptions.rule,
       rules.footer.name + ': ' + rules.footer.rule,
+      ...(rules.oauthFirstBrowserBackup ? [rules.oauthFirstBrowserBackup.name + ': ' + rules.oauthFirstBrowserBackup.rule] : []),
     ],
     hashtagFooter: mod.HASHTAG_FOOTER,
     spacerLines: mod.SPACER_LINES,
     docParity,
+    crossPostChannels: Array.isArray(mod.CROSS_POST_CHANNELS) ? mod.CROSS_POST_CHANNELS.map((c) => ({ platform: c.platform, account: c.account })) : [],
+    platformCaptionAdaptation: {
+      fullCaptionWithFooter: Array.isArray(mod.FULL_CAPTION_CHANNELS) ? mod.FULL_CAPTION_CHANNELS.slice() : [],
+      x: 'long-form, tightened <= ' + mod.X_MAX_CHARS + ' characters, or thread (each post <= ' + mod.X_MAX_CHARS + ' characters)',
+      pinterest: 'Pin Title <= ' + mod.PINTEREST_TITLE_MAX_CHARS + ' characters + description <= ' + mod.PINTEREST_DESCRIPTION_MAX_CHARS + ' characters',
+    },
+    dailySchedule: mod.DAILY_SCHEDULE ? { timezone: mod.DAILY_SCHEDULE.timezone, slots: mod.DAILY_SCHEDULE.slots.join(', ') } : null,
+    deliveryModePolicy: mod.DELIVERY_MODE_POLICY ? {
+      rule: mod.DELIVERY_MODE_POLICY.id,
+      name: mod.DELIVERY_MODE_POLICY.name,
+      browserBackupActivated: mod.DELIVERY_MODE_POLICY.browserBackupActivated === true,
+      oauthFirst: mod.DELIVERY_MODE_POLICY.oauthFirst === true,
+      fallbackTriggers: mod.DELIVERY_MODE_POLICY.fallbackTriggers.join('; '),
+      deliveryModes: mod.DELIVERY_MODES ? [mod.DELIVERY_MODES.oauth, mod.DELIVERY_MODES.browserBackup].join(' vs. ') : null,
+      zeroCrossChannelBlocking: mod.DELIVERY_MODE_POLICY.zeroCrossChannelBlocking === true,
+      flagOnly: mod.DELIVERY_MODE_POLICY.flagOnly,
+      helpers: 'resolveChannelDeliveryMode(channelState), planCrossChannelDelivery(channelStates) (planning only; drafts stay approval-gated)',
+    } : null,
+    standingRule6DocParity: !!(rules.oauthFirstBrowserBackup && doc.includes(rules.oauthFirstBrowserBackup.rule)),
+    crossPostDocParity: ['Michael S Kaswatuka', '@Tsbrenterprises', '@Tsbrenterprise', 'https://www.linkedin.com/in/tsbrenterprises', 'https://www.pinterest.com/thestonebuilderejected/', '8:00 AM, 12:00 PM, 4:00 PM, 8:30 PM, 11:00 PM'].every((x) => doc.includes(x)),
     draftFirst: true,
     consumers: ['THEE_MICHAEL', 'Imperialism Brain (Chief of Staff orchestrator)', 'Live Support', 'Categorized Viral Template Library'],
   };
@@ -463,7 +484,7 @@ function scanKnowledge() {
     cliCommands: cli,
     endpoints,
     consumers: ['Imperialism Brain planner', 'Live Support', 'THEE_MICHAEL', 'CLI', 'Docs sync', 'Module panels (32 modules via PageShell)'],
-    docs: ['docs/knowledge/VIDEO_ENGINEERING_KNOWLEDGE.md', 'docs/knowledge/SOURCE_RECONCILIATION.md', 'docs/knowledge/SOP_PLAN_PLATFORM_PASSING_VIDEO.md', 'docs/knowledge/SOP_TRIAGE_RETENTION_CURVE.md', 'docs/knowledge/SOP_IMPORT_KNOWLEDGE_SHEET.md'],
+    docs: ['docs/knowledge/VIDEO_ENGINEERING_KNOWLEDGE.md', 'docs/knowledge/SOURCE_RECONCILIATION.md', 'docs/knowledge/PLATFORM_HOW_TO_PLAYBOOK.md', 'docs/knowledge/SOP_PLAN_PLATFORM_PASSING_VIDEO.md', 'docs/knowledge/SOP_TRIAGE_RETENTION_CURVE.md', 'docs/knowledge/SOP_IMPORT_KNOWLEDGE_SHEET.md'],
     docsInSync: docsDrift.length === 0,
     docsDrift,
     guardrails: 'Official connections and user-initiated capture only; no proxies, warm-up or account farming, bulk likes/follows/unsolicited messages, lead scraping, or unofficial phone/remote automation. Knowledge import accepts .xlsx/.docx/.csv only, rejects macros, and applies only after admin approval.',
@@ -590,6 +611,23 @@ async function buildManifest() {
     researchLibrary: scanResearchLibrary(commando),
     multiAccountOperations: scanOperations(commando),
     videoEngineeringKnowledge: scanKnowledge(),
+    platformFeaturePlaybooks: (() => {
+      try {
+        const pb = require(path.join(ROOT, 'packages/core/src/knowledge/platformFeaturePlaybooks.js'));
+        return {
+          present: true,
+          version: pb.PLAYBOOK_VERSION,
+          count: pb.PLATFORM_FEATURE_PLAYBOOKS.length,
+          categories: uniqSort(pb.PLATFORM_FEATURE_PLAYBOOKS.map((p) => p.category)),
+          playbooks: pb.PLATFORM_FEATURE_PLAYBOOKS.map((p) => ({ id: p.id, title: neutralLabel(p.title), category: p.category, route: p.route, badge: p.badge })).sort((a, b) => a.id.localeCompare(b.id)),
+          doc: 'docs/knowledge/PLATFORM_HOW_TO_PLAYBOOK.md',
+          apiEndpoints: ['GET /api/knowledge/playbooks', 'GET /api/knowledge/playbooks/:id', 'POST /api/knowledge/how-to'],
+          cliCommand: 'si knowledge howto [topic]',
+        };
+      } catch (_) {
+        return { present: false, count: 0, playbooks: [] };
+      }
+    })(),
     redditPersonalBrandPipeline: scanRedditPersonalBrandPipeline(),
     orchestration: {
       confirmationGates: 'Critical actions require confirmCritical === true (428 otherwise)',
@@ -670,7 +708,7 @@ function renderDocBlock(m) {
   }
   if (m.redditPersonalBrandPipeline && m.redditPersonalBrandPipeline.present) {
     const rp = m.redditPersonalBrandPipeline;
-    L.push('**Reddit-to-Personal-Brand Viral Post Pipeline:** skill ' + code(rp.skillId) + ' (' + code(rp.skillDoc) + '), runtime ' + code(rp.module) + '. ' + rp.standingRules.join(' ') + ' Footer: ' + rp.spacerLines + ' single-dot spacer lines + ' + code(rp.hashtagFooter) + '. Skill doc parity: ' + rp.docParity + '. Draft/review first; nothing is posted without explicit approval. Consumers: ' + rp.consumers.join(', ') + '.', '');
+    L.push('**Reddit-to-Personal-Brand Viral Post Pipeline:** skill ' + code(rp.skillId) + ' (' + code(rp.skillDoc) + '), runtime ' + code(rp.module) + '. ' + rp.standingRules.join(' ') + ' Footer: ' + rp.spacerLines + ' single-dot spacer lines + ' + code(rp.hashtagFooter) + '. Skill doc parity: ' + rp.docParity + '. Cross-post channels: ' + (rp.crossPostChannels || []).map((c) => c.platform + ': ' + c.account).join('; ') + '. Platform caption adaptation: Facebook/Instagram/LinkedIn full multi-paragraph + 7-dot footer; X ' + ((rp.platformCaptionAdaptation && rp.platformCaptionAdaptation.x) || 'n/a') + '; Pinterest ' + ((rp.platformCaptionAdaptation && rp.platformCaptionAdaptation.pinterest) || 'n/a') + '. Staggered daily schedule: ' + (rp.dailySchedule ? rp.dailySchedule.slots + ' ' + rp.dailySchedule.timezone : 'n/a') + '. Cross-post doc parity: ' + rp.crossPostDocParity + '.' + (rp.deliveryModePolicy ? ' Delivery-mode policy (' + rp.deliveryModePolicy.rule + ', ' + rp.deliveryModePolicy.name + '): browser backup activated: ' + rp.deliveryModePolicy.browserBackupActivated + '; OAuth first: ' + rp.deliveryModePolicy.oauthFirst + '; fallback triggers: ' + rp.deliveryModePolicy.fallbackTriggers + '; delivery modes: ' + rp.deliveryModePolicy.deliveryModes + '; zero cross-channel blocking: ' + rp.deliveryModePolicy.zeroCrossChannelBlocking + '; flag only: ' + rp.deliveryModePolicy.flagOnly + '. Standing Rule 6 doc parity: ' + rp.standingRule6DocParity + '.' : '') + ' Draft/review first; nothing is posted without explicit approval. Consumers: ' + rp.consumers.join(', ') + '.', '');
   }
   L.push('**Guardrails:** ' + Object.values(m.orchestration).join('. ') + '.', '');
   L.push(END);

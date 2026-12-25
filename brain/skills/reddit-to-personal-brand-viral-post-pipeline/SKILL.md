@@ -4,7 +4,7 @@ title: Reddit-to-Personal-Brand Viral Post Pipeline
 stage: execute
 triggers: reddit to personal brand, reddit viral post pipeline, personal brand viral post, reddit personal facebook post, r/technology viral post, personal brand caption
 routes: /design-studio, /content-library, /scheduler
-gates: deep-source-study-complete, unique-scene-visual-approved, multi-paragraph-caption-verified, seven-dot-hashtag-footer-verified, review-before-posting
+gates: deep-source-study-complete, unique-scene-visual-approved, multi-paragraph-caption-verified, seven-dot-hashtag-footer-verified, platform-captions-adapted, delivery-mode-resolved, review-before-posting
 ---
 # Reddit-to-Personal-Brand Viral Post Pipeline
 
@@ -80,6 +80,30 @@ Full-bleed cinema-grade editorial scenes with in-frame props (no stock paste-ins
 
 ## Caption Prompt
 > Study the selected Reddit post's full body, its linked external article/URL, and its top comments before designing the visual or writing the caption. Write a substantive, engaging, informative multi-paragraph caption: a scroll-stopping opening hook, then 2–3 informative body paragraphs unpacking real facts and context from the studied link/article, then a sharp personal-brand takeaway and a debate-worthy closing question. End the caption with the exact 7-dot vertical spacer (seven lines containing a single dot) followed by `#fyp #reels #trendingpost #michaelk #tsbrenterprises`. Never write a caption from a headline alone, and never use a short 2–3 line caption.
+
+### Standing Rule 6 — OAuth-First with Automatic Signed-In Browser Backup Fallback
+Always attempt official OAuth / connector posting first on every channel (X uses the connected X OAuth connector). Whenever a channel's OAuth token is missing, expired (401 EXPIRED_ACCESS_TOKEN), lacks a user/Page consent token, or is pending platform app approval (e.g., Facebook personal profile, Instagram @Tsbrenterprises, LinkedIn linkedin.com/in/tsbrenterprises, Pinterest pinterest.com/thestonebuilderejected), automatically activate and fall back to the signed-in browser backup method so publishing/scheduling never stalls. Zero cross-channel blocking: complete every ready channel, report exact per-channel delivery mode (OAuth vs. Browser Backup), and flag only channels that hit a real sign-in/2FA wall.
+
+The Browser Backup Method is permanently activated for this pipeline. Delivery stays approval-gated: nothing is published or scheduled without explicit approval, and browser backup uses the owner's own signed-in browser session only (never stored passwords).
+
+## Multi-Platform Cross-Posting (5 Personal-Brand Channels)
+Each approved post is adapted and cross-posted to all 5 personal-brand channels:
+
+| Channel | Account |
+| --- | --- |
+| Facebook | Michael S Kaswatuka |
+| Instagram | @Tsbrenterprises |
+| X | @Tsbrenterprise |
+| LinkedIn | https://www.linkedin.com/in/tsbrenterprises |
+| Pinterest | https://www.pinterest.com/thestonebuilderejected/ |
+
+## Platform-Specific Caption Adaptation
+- **Facebook / Instagram / LinkedIn:** full multi-paragraph caption (Standing Rule 5) + exact 7-dot vertical spacer + `#fyp #reels #trendingpost #michaelk #tsbrenterprises` footer.
+- **X:** long-form post, or a tightened version of `<=280` characters, or a thread option (each thread post `<=280` characters).
+- **Pinterest:** Pin Title of `<=100` characters + description within Pinterest's limit.
+
+## Staggered Daily Schedule
+Daily posting slots (America/Chicago): 8:00 AM, 12:00 PM, 4:00 PM, 8:30 PM, 11:00 PM. Each slot stays draft/review-first; nothing is published or scheduled without explicit approval.
 
 ## Guardrails
 - Draft/review first: nothing is published or scheduled without explicit approval.

@@ -22,6 +22,14 @@ export interface VideoEditorTimelineProps {
   canUndo?: boolean;
   canRedo?: boolean;
   readOnly?: boolean;
+  /** Controlled playhead (seconds) when synced with the Studio Video Monitor. */
+  playhead?: number;
+  /** Controlled playback state when synced with the Studio Video Monitor. */
+  playing?: boolean;
+  /** Actual media duration (seconds) reported by the loaded video element. */
+  mediaDuration?: number | null;
+  onSeek?: (sec: number) => void;
+  onTogglePlay?: () => void;
 }
 
 const QUICK_PICKS: Array<{ type: VisualElementType; hint: string }> = [
@@ -44,25 +52,60 @@ function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
 }
 
-export function VideoEditorTimeline({ project, settings, onChange, onUndo, onRedo, canUndo, canRedo, readOnly }: VideoEditorTimelineProps) {
-  const duration = useMemo(() => estimateProjectDuration(project), [project]);
-  const [playhead, setPlayhead] = useState(0);
-  const [playing, setPlaying] = useState(false);
+export function VideoEditorTimeline({
+  project,
+  settings,
+  onChange,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
+  readOnly,
+  playhead: controlledPlayhead,
+  playing: controlledPlaying,
+  mediaDuration,
+  onSeek,
+  onTogglePlay,
+}: VideoEditorTimelineProps) {
+  const estimatedDuration = useMemo(() => estimateProjectDuration(project), [project]);
+  const duration = useMemo(
+    () => (mediaDuration && Number.isFinite(mediaDuration) && mediaDuration > 0.5 ? mediaDuration : estimatedDuration),
+    [mediaDuration, estimatedDuration],
+  );
+  const [internalPlayhead, setInternalPlayhead] = useState(0);
+  const [internalPlaying, setInternalPlaying] = useState(false);
+  const isControlled = typeof controlledPlayhead === 'number' && typeof onSeek === 'function';
+  const playhead = isControlled ? controlledPlayhead : internalPlayhead;
+  const playing = typeof controlledPlaying === 'boolean' ? controlledPlaying : internalPlaying;
+
+  const setPlayhead = (next: number | ((prev: number) => number)) => {
+    const resolved = typeof next === 'function' ? next(playhead) : next;
+    const clamped = clamp(resolved, 0, duration);
+    if (isControlled) onSeek!(clamped);
+    else setInternalPlayhead(clamped);
+  };
+
+  const togglePlay = () => {
+    if (onTogglePlay) onTogglePlay();
+    else setInternalPlaying((p) => !p);
+  };
+
   const [zoom, setZoom] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const laneRef = useRef<HTMLDivElement | null>(null);
 
+  // Only drive playhead via requestAnimationFrame when NOT controlled by an external video monitor
   useEffect(() => {
-    if (!playing) return;
+    if (isControlled || !playing) return;
     let raf = 0;
     let last = performance.now();
     const step = (now: number) => {
       const dt = (now - last) / 1000;
       last = now;
-      setPlayhead((p) => {
+      setInternalPlayhead((p) => {
         const next = p + dt;
         if (next >= duration) {
-          setPlaying(false);
+          setInternalPlaying(false);
           return 0;
         }
         return next;
@@ -71,7 +114,7 @@ export function VideoEditorTimeline({ project, settings, onChange, onUndo, onRed
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [playing, duration]);
+  }, [isControlled, playing, duration]);
 
   const elements: VisualElement[] = useMemo(() => {
     const fromSettings = Array.isArray(settings?.visualElements) ? settings.visualElements : [];
@@ -218,7 +261,7 @@ export function VideoEditorTimeline({ project, settings, onChange, onUndo, onRed
         <span className="text-[11px] font-bold text-sky-300">Timeline</span>
         <button
           type="button"
-          onClick={() => setPlaying((p) => !p)}
+          onClick={togglePlay}
           className="rounded-lg bg-sky-500 hover:bg-sky-400 px-2.5 py-0.5 text-[11px] font-bold text-slate-950"
           aria-label={playing ? 'Pause preview' : 'Play preview'}
         >

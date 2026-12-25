@@ -59,3 +59,14 @@ This folder is the **internal intelligence layer** for Social Imperialism deskto
 - Edge profile: `%APPDATA%\Social Imperialism\native-browser-profiles\edge\grok`
 - Generated assets: `%APPDATA%\Social Imperialism\grok-assets\`
 - Desktop script: `apps/desktop/scripts/run-grok-imagine-edge.js`
+
+## Universal Standing Rule — OAuth-First with Automatic Signed-In Browser Backup
+
+Standalone skill: `oauth-first-browser-backup-posting` ("OAuth-First with Automatic Signed-In Browser Backup").
+
+This is a universal standing rule for every multi-platform social posting and scheduling workflow, including `reddit-to-personal-brand-viral-post-pipeline` Standing Rule 6.
+
+1. **OAuth / Official Connector First**: On every target social platform, always check and use the official OAuth access token or connected platform plugin first. X uses the connected X OAuth plugin.
+2. **Automatic Signed-In Browser Backup Fallback**: Whenever a platform's OAuth token is missing, expired (e.g., `401 EXPIRED_ACCESS_TOKEN`), lacks a saved user/Page consent token, or is pending platform app review/approval, automatically fall back to the signed-in browser backup method without waiting or aborting the batch.
+3. **Zero Cross-Channel Blocking**: Never let one platform's OAuth expiry, rate limit, or browser sign-in/2FA wall block any other platform. Complete every ready platform, then report the exact per-channel delivery mode (`OAuth` vs. `Browser Backup`) and flag only a channel that hit a real sign-in, 2FA, or draft-confirmation wall.
+4. **Security Hygiene**: Never print raw OAuth tokens, client secrets, API keys, or passwords. Browser backup uses the owner's own signed-in browser session. Delivery stays approval-gated: nothing is published or scheduled without explicit approval.

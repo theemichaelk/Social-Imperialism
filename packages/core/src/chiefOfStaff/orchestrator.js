@@ -91,6 +91,7 @@ const KNOWLEDGE_NODE_ACTIONS = new Set([
   'video.triage_retention',
   'video.pass_everywhere_check',
   'knowledge.import_pack',
+  'knowledge.how_to_playbook',
   'campaign.brief_to_matrix',
 ]);
 
@@ -104,6 +105,7 @@ function classifyKnowledgeIntent(lower) {
   if (/\b(cue[- ]sheet|shot[- ]sheet|shot list)\b/.test(l) && /\b(build|make|create|generate|plan|show|video)\b/.test(l)) return { action: 'video.build_cue_sheet', moduleId: 'video-studio' };
   if (/\b(originality score|score (the |this |my )?(video|originality)|universal score)\b/.test(l)) return { action: 'video.score_originality', moduleId: 'video-studio' };
   if (/\bpacing\b/.test(l) && /\b(plan|video|genre|cuts?|asl)\b/.test(l)) return { action: 'video.plan_pacing', moduleId: 'video-studio' };
+  if (/\b(how to use|how do i use|playbook|step[- ]by[- ]step guide|show.*playbooks?|all new features)\b/.test(l)) return { action: 'knowledge.how_to_playbook', moduleId: 'support' };
   return null;
 }
 
@@ -146,6 +148,21 @@ async function executeKnowledgeNode(scope, node) {
     }
     case 'knowledge.import_pack':
       return { ...base, summary: 'Knowledge import plan prepared. Upload the .xlsx/.docx/.csv in Sheet Automation for a dry-run diff; an organization admin must approve before anything is applied.', endpoint: 'POST /api/knowledge/import' };
+    case 'knowledge.how_to_playbook': {
+      const pb = require('../knowledge/platformFeaturePlaybooks');
+      const hit = pb.answerFeatureHowTo(text) || pb.formatPlaybookAnswer(pb.findBestPlaybook(text));
+      if (hit) {
+        return { ...base, executed: true, requiresApproval: false, playbook: hit.playbook || null, summary: hit.answer, openIn: hit.openIn || { label: 'Feature Playbooks', href: '/support' }, endpoint: 'POST /api/knowledge/how-to' };
+      }
+      return {
+        ...base,
+        executed: true,
+        requiresApproval: false,
+        playbooks: pb.listPlaybooks().map((p) => ({ id: p.id, title: p.title, route: p.route })),
+        summary: 'Available Feature Playbooks (' + pb.PLATFORM_FEATURE_PLAYBOOKS.length + '): ' + pb.PLATFORM_FEATURE_PLAYBOOKS.map((p) => p.title + ' (' + p.route + ')').join('; '),
+        endpoint: 'GET /api/knowledge/playbooks',
+      };
+    }
     case 'campaign.brief_to_matrix': {
       const brief = text.replace(/^.*?\bbrief\b[:\s-]*/i, '').trim() || text;
       const matrix = k.campaignMatrix({ brief });

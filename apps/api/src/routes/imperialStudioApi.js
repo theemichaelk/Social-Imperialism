@@ -451,7 +451,7 @@ router.post('/video/projects', async (req, res) => {
     const b = req.body || {};
     const scriptText = String(b.scriptText || 'Stop scrolling! Here is how Social Imperialism automates your talking-head and AI avatar videos with auto B-roll, dynamic captions, and full platform AI disclosure.').trim();
     const transcript = Array.isArray(b.transcript) ? b.transcript : buildTranscriptFromScript(scriptText);
-    const broll = Array.isArray(b.broll) ? b.broll : autoMatchBrollFromTranscript(transcript);
+    const broll = Array.isArray(b.broll) ? b.broll : autoMatchBrollFromTranscript(transcript, b.title || '');
 
     const createMeta = videoContract.mergeProjectMetadata(b.metadata || {}, {
       pipelineStatus: b.pipelineStatus || 'editing',
@@ -509,7 +509,7 @@ router.patch('/video/projects/:id', async (req, res) => {
       data.scriptText = String(b.scriptText);
       const t = buildTranscriptFromScript(data.scriptText);
       data.transcriptJson = JSON.stringify(t);
-      data.brollJson = JSON.stringify(autoMatchBrollFromTranscript(t));
+      data.brollJson = JSON.stringify(autoMatchBrollFromTranscript(t, b.title || existing.title || ''));
     }
     if (Array.isArray(b.transcript)) data.transcriptJson = JSON.stringify(b.transcript);
     if (Array.isArray(b.broll)) data.brollJson = JSON.stringify(b.broll);

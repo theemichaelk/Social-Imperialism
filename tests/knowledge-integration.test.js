@@ -197,9 +197,9 @@ test('importer: csv, xlsx, docx parsing, diff, approval and rejections', () => {
   assert.equal(knowledge.genrePack().find((g) => g.id === 'cinema_narrative').minAsl, 3.5);
 });
 
-test('THEE_MICHAEL: seven draft-first knowledge intents and unrelated prompts untouched', () => {
+test('THEE_MICHAEL: eight draft-first knowledge intents and unrelated prompts untouched', () => {
   const orch = require(path.join(ROOT, 'packages/core/src/chiefOfStaff/orchestrator.js'));
-  assert.equal(orch.KNOWLEDGE_NODE_ACTIONS.size, 7);
+  assert.equal(orch.KNOWLEDGE_NODE_ACTIONS.size, 8);
   const cases = {
     'plan the pacing for a 45s affiliate video': 'video.plan_pacing',
     'score the originality of this video': 'video.score_originality',
@@ -208,6 +208,7 @@ test('THEE_MICHAEL: seven draft-first knowledge intents and unrelated prompts un
     'run a pass everywhere check on this video': 'video.pass_everywhere_check',
     'import the knowledge pack from this xlsx sheet': 'knowledge.import_pack',
     'turn this campaign brief into a matrix': 'campaign.brief_to_matrix',
+    'how do i use all 6 tabs in edit your video': 'knowledge.how_to_playbook',
   };
   for (const [text, action] of Object.entries(cases)) {
     const hit = orch.classifyKnowledgeIntent(text.toLowerCase());
@@ -318,7 +319,7 @@ test('docs sync, THEE_MICHAEL knowledge section, white-label and compliance scan
   const manifest = JSON.parse(read('brain/thee-michael-capabilities.json'));
   const vk = manifest.videoEngineeringKnowledge;
   assert.equal(vk.present, true);
-  assert.equal(vk.intents.length, 7);
+  assert.equal(vk.intents.length, 8);
   assert.equal(vk.workflows.length, 3);
   assert.equal(vk.cliCommands.length, 9);
   assert.equal(vk.docsInSync, true);
