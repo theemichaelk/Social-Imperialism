@@ -41,6 +41,15 @@ function probeDuration(ffmpeg, file) {
   return engine.mediaDurationSec(ffmpeg, file);
 }
 
+function hasAudioStream(ffmpeg, file) {
+  try {
+    const out = spawnSync(ffmpeg, ['-i', file], { encoding: 'utf8', windowsHide: true, timeout: 15000 });
+    return /Stream #\d+:\d+[^\n]*Audio:/i.test(String(out.stderr || ''));
+  } catch {
+    return true;
+  }
+}
+
 function parseSilences(stderr, total) {
   const silences = [];
   let cur = null;
@@ -92,6 +101,35 @@ async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32
     ? `,scale=${tw}:${th}:force_original_aspect_ratio=increase,crop=${tw}:${th},setsar=1,format=yuv420p${badgeFilter}`
     : '';
 
+  const inputHasAudio = hasAudioStream(bin.path, inputPath);
+  if (!inputHasAudio) {
+    const silentArgs = [
+      '-y', '-i', inputPath,
+      '-f', 'lavfi', '-t', originalSec.toFixed(3), '-i', 'anullsrc=r=48000:cl=stereo',
+      ...(tw > 0 ? ['-vf', scaleSuffix.slice(1)] : []),
+      '-map', '0:v:0', '-map', '1:a:0', '-shortest',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outputPath,
+    ];
+    const silentRun = await engine.runFfmpeg(bin.path, silentArgs);
+    if (silentRun.code !== 0 || !fs.existsSync(outputPath)) {
+      return { ok: false, originalSec: round2(originalSec), finalSec: 0, note: (silentRun.stderr || 'Video-only export failed.').slice(-400) };
+    }
+    const finalSec = probeDuration(bin.path, outputPath) || originalSec;
+    return {
+      ok: true,
+      pace: choice,
+      aspectRatio: targetRatio || 'original',
+      lufsTarget: -14,
+      originalSec: round2(originalSec),
+      finalSec: round2(finalSec),
+      removedSec: 0,
+      segmentsKept: 1,
+      outputPath,
+      note: 'Source had no audio track; exported clean studio MP4 with silent stereo track.',
+    };
+  }
+
   if (choice === 'off' || !SILENCE_PACES[choice]) {
     const args = tw > 0
       ? ['-y', '-i', inputPath, '-vf', scaleSuffix.slice(1), '-af', 'loudnorm=I=-14:TP=-1:LRA=11', '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outputPath]
@@ -118,13 +156,25 @@ async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32
     };
   }
 
-  const cfg = SILENCE_PACES[choice];
-  const detected = await engine.runFfmpeg(bin.path, [
+  let activePace = choice;
+  let cfg = SILENCE_PACES[activePace];
+  let detected = await engine.runFfmpeg(bin.path, [
     '-i', inputPath, '-af', `silencedetect=noise=${noiseDb}dB:d=${cfg.minSilenceSec}`, '-vn', '-f', 'null', '-',
   ]);
-  const silences = parseSilences(detected.stderr, originalSec);
-  const keep = keepRanges(originalSec, silences, cfg.padSec);
-  if (!silences.length || keep.length === 0) {
+  let silences = parseSilences(detected.stderr, originalSec);
+  let keep = keepRanges(originalSec, silences, cfg.padSec);
+  let keptSecCheck = keep.reduce((sum, k) => sum + (k.end - k.start), 0);
+  if (silences.length && keptSecCheck < originalSec * 0.4 && activePace !== 'natural' && SILENCE_PACES.natural) {
+    activePace = 'natural';
+    cfg = SILENCE_PACES.natural;
+    detected = await engine.runFfmpeg(bin.path, [
+      '-i', inputPath, '-af', `silencedetect=noise=${noiseDb}dB:d=${cfg.minSilenceSec}`, '-vn', '-f', 'null', '-',
+    ]);
+    silences = parseSilences(detected.stderr, originalSec);
+    keep = keepRanges(originalSec, silences, cfg.padSec);
+    keptSecCheck = keep.reduce((sum, k) => sum + (k.end - k.start), 0);
+  }
+  if (!silences.length || keep.length === 0 || keptSecCheck < originalSec * 0.35) {
     const args = tw > 0
       ? ['-y', '-i', inputPath, '-vf', scaleSuffix.slice(1), '-af', 'loudnorm=I=-14:TP=-1:LRA=11', '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outputPath]
       : ['-y', '-i', inputPath, '-c', 'copy', '-movflags', '+faststart', outputPath];
@@ -137,7 +187,7 @@ async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32
     }
     return {
       ok: true,
-      pace: choice,
+      pace: activePace,
       aspectRatio: targetRatio || 'original',
       lufsTarget: -14,
       originalSec: round2(originalSec),
@@ -181,7 +231,7 @@ async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32
   const finalSec = probeDuration(bin.path, outputPath);
   return {
     ok: true,
-    pace: choice,
+    pace: activePace,
     aspectRatio: targetRatio || 'original',
     lufsTarget: -14,
     originalSec: round2(originalSec),
@@ -440,17 +490,20 @@ async function joinSlides(bin, parts, outputPath, { width = 720, height = 1280 }
   };
 }
 
-async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth story', topic = '', scriptText = '', skipStockFetch = false }) {
+async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth story', topic = '', scriptText = '', aspectRatio = '9:16', skipStockFetch = false }) {
   const { bin, error } = binOrFail();
   if (error) return error;
   if (!audioPath || !fs.existsSync(audioPath)) return { ok: false, note: 'Audio upload was not found.' };
   const duration = probeDuration(bin.path, audioPath);
   if (!(duration > 0.2)) return { ok: false, note: 'Could not read the audio length.' };
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  const isWide = aspectRatio === '16:9';
+  const cw = isWide ? 1280 : 720;
+  const ch = isWide ? 720 : 1280;
   const font = engine.resolveFontFile();
   const spoken = String(scriptText || '').replace(/\s+/g, ' ').trim();
   const caption = spoken || 'The bars follow this upload. Words appear when a script is open.';
-  const wrappedCaption = engine.wrapTextLines(caption, 36, 4);
+  const wrappedCaption = engine.wrapTextLines(caption, isWide ? 56 : 36, isWide ? 3 : 4);
 
   // Fetch real moving HD studio/topic backdrop so Audio to Video is never a flat navy blanket!
   let realBackdropPath = null;
@@ -459,7 +512,7 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
       const { fetchRealVideoClips } = require('./realFootageResolver');
       const clips = await fetchRealVideoClips({
         topic: topic || `${title} podcast studio audio`,
-        aspectRatio: '9:16',
+        aspectRatio: isWide ? '16:9' : '9:16',
         count: 1,
       });
       if (clips[0]?.path && fs.existsSync(clips[0].path)) {
@@ -471,59 +524,67 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
   const draws = [
     drawLine(font, {
       text: title || 'Weekly growth story',
-      size: 32,
-      y: 'if(lt(t,0.45),20,84)',
+      size: isWide ? 36 : 32,
+      y: isWide ? 'if(lt(t,0.45),20,56)' : 'if(lt(t,0.45),20,84)',
       alpha: 'min(1,t/0.35)',
-      max: 42,
+      max: isWide ? 54 : 42,
     }),
     drawLine(font, {
       text: 'Audio to Video · Studio Edition',
       size: 18,
       color: '0xF5C04A',
-      y: '140',
+      y: isWide ? '108' : '140',
       alpha: 'if(lt(t,0.2),0,min(1,(t-0.2)/0.35))',
-      max: 40,
+      max: 44,
     }),
     ...wrappedCaption.map((seg, idx) => drawLine(font, {
       text: seg,
       size: 22,
       color: '0xF5C04A',
-      y: String(995 + idx * 38),
+      y: String((isWide ? 545 : 995) + idx * 38),
       box: true,
       alpha: 'min(1,t/0.4)',
-      max: 44,
+      max: isWide ? 60 : 44,
     })),
   ].filter(Boolean);
   const tail = draws.length ? `,${draws.join(',')}` : '';
+  const bandY = isWide ? 185 : 420;
+  const bandH = isWide ? 320 : 520;
+  const waveH = isWide ? 190 : 280;
+  const ptsH = isWide ? 96 : 150;
+  const waveY = isWide ? 210 : 470;
+  const ptsY = isWide ? 406 : 780;
+  const barY = isWide ? 195 : 440;
+  const barSpan = cw - 40;
   const basePrep = realBackdropPath
-    ? '[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps=30,format=yuv420p,eq=brightness=-0.22:contrast=1.10:saturation=1.12,drawbox=x=0:y=420:w=720:h=520:color=black@0.42:t=fill[bg]'
+    ? `[0:v]scale=${cw}:${ch}:force_original_aspect_ratio=increase,crop=${cw}:${ch},setsar=1,fps=30,format=yuv420p,eq=brightness=-0.22:contrast=1.10:saturation=1.12,drawbox=x=0:y=${bandY}:w=${cw}:h=${bandH}:color=black@0.42:t=fill[bg]`
     : '[0:v]format=yuv420p[bg]';
   const graphs = [
     [
       basePrep,
-      '[1:a]asplit=2[aw][ap]',
-      '[aw]showwaves=s=720x280:mode=cline:colors=0xF5C04A:rate=30[wave]',
-      '[ap]showwaves=s=720x150:mode=point:colors=0x7DE6F5:rate=30[pts]',
-      '[bg][wave]overlay=x=0:y=470:shortest=1[v1]',
-      '[v1][pts]overlay=x=0:y=780:shortest=1[v2]',
-      `[v2]drawbox=x='mod(t*220\\,680)':y=440:w=42:h=6:color=0xF5C04A@1:t=fill${tail}[v]`,
+      '[1:a:0]asplit=2[aw][ap]',
+      `[aw]showwaves=s=${cw}x${waveH}:mode=cline:colors=0xF5C04A:rate=30[wave]`,
+      `[ap]showwaves=s=${cw}x${ptsH}:mode=point:colors=0x7DE6F5:rate=30[pts]`,
+      `[bg][wave]overlay=x=0:y=${waveY}:shortest=1[v1]`,
+      `[v1][pts]overlay=x=0:y=${ptsY}:shortest=1[v2]`,
+      `[v2]drawbox=x='mod(t*220\\,${barSpan})':y=${barY}:w=42:h=6:color=0xF5C04A@1:t=fill${tail}[v]`,
     ].join(';'),
     [
       basePrep,
-      '[1:a]showwaves=s=720x280:mode=cline:colors=0xF5C04A:rate=30[wave]',
-      `[bg][wave]overlay=x=0:y=520:shortest=1,drawbox=x='mod(t*220\\,680)':y=490:w=42:h=6:color=0xF5C04A@1:t=fill${tail}[v]`,
+      `[1:a:0]showwaves=s=${cw}x${waveH}:mode=cline:colors=0xF5C04A:rate=30[wave]`,
+      `[bg][wave]overlay=x=0:y=${waveY + 30}:shortest=1,drawbox=x='mod(t*220\\,${barSpan})':y=${barY + 30}:w=42:h=6:color=0xF5C04A@1:t=fill${tail}[v]`,
     ].join(';'),
   ];
   let run = { code: 1, stderr: '' };
   for (const graph of graphs) {
     const bgArgs = realBackdropPath
       ? ['-stream_loop', '-1', '-t', (duration + 0.2).toFixed(3), '-i', realBackdropPath]
-      : ['-f', 'lavfi', '-i', `color=c=0x071124:s=720x1280:r=30:d=${(duration + 0.2).toFixed(3)}`];
+      : ['-f', 'lavfi', '-i', `color=c=0x071124:s=${cw}x${ch}:r=30:d=${(duration + 0.2).toFixed(3)}`];
     run = await engine.runFfmpeg(bin.path, [
       '-y', ...bgArgs,
       '-i', audioPath,
       '-filter_complex', graph,
-      '-map', '[v]', '-map', '1:a',
+      '-map', '[v]', '-map', '1:a:0',
       '-t', duration.toFixed(3),
       '-af', 'loudnorm=I=-14:TP=-1:LRA=11',
       '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
@@ -558,10 +619,33 @@ function autoDetectViralClips(inputPath, maxClips = 3) {
     return [{ start: 0, end: round2(total), title: 'Viral Hook Short #1' }];
   }
   const labels = ['Viral Hook Short #1', 'Core Insight Short #2', 'Closing Takeaway Short #3'];
+
+  // Snap clip boundaries to natural speech pauses via FFmpeg silencedetect when audio exists
+  let pausePoints = [];
+  if (bin && hasAudioStream(bin.path, inputPath)) {
+    try {
+      const det = spawnSync(bin.path, ['-i', inputPath, '-af', 'silencedetect=noise=-30dB:d=0.35', '-vn', '-f', 'null', '-'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 20000,
+      });
+      const silences = parseSilences(det.stderr || '', total);
+      pausePoints = silences.map((s) => round2(s.end)).filter((t) => t > 0.2 && t < total - 1.5);
+    } catch { /* fallback to balanced ranges */ }
+  }
+
   const clipLen = Math.min(30, Math.max(5, Math.floor(total / desired)));
   const out = [];
   for (let i = 0; i < desired; i += 1) {
-    const start = round2(i * (total / desired));
+    const rawStart = i * (total / desired);
+    let start = rawStart;
+    if (pausePoints.length) {
+      const nearest = pausePoints.reduce((best, p) => (Math.abs(p - rawStart) < Math.abs(best - rawStart) ? p : best), pausePoints[0]);
+      if (Math.abs(nearest - rawStart) <= Math.max(2.5, clipLen * 0.25)) {
+        start = nearest;
+      }
+    }
+    start = round2(Math.max(0, Math.min(total - 2, start)));
     const end = round2(Math.min(total, start + clipLen));
     if (end - start >= 1.5) {
       out.push({ start, end, title: labels[i] || `Viral Short #${i + 1}` });
@@ -584,13 +668,25 @@ async function clipRange({ inputPath, outputPath, startSec, endSec, aspectRatio 
     ? `,drawbox=x=40:y=96:w=${tw - 80}:h=72:color=0x071124@0.78:t=fill,drawbox=x=40:y=96:w=10:h=72:color=0xF5C04A@1:t=fill,drawtext=fontfile=${engine.escapeFontPath(font)}:expansion=none:text='${engine.escapeDrawtext(String(hookTitle).slice(0, 38)).replace(/\\%/g, '%')}':fontsize=26:fontcolor=white:x=68:y=118`
     : '';
   const vf = `scale=${tw}:${th}:force_original_aspect_ratio=increase,crop=${tw}:${th},setsar=1,format=yuv420p${hookDraw}`;
-  const run = await engine.runFfmpeg(bin.path, [
-    '-y', '-i', inputPath, '-ss', start.toFixed(3), '-to', end.toFixed(3),
-    '-vf', vf,
-    '-af', 'loudnorm=I=-14:TP=-1:LRA=11',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
-    '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outputPath,
-  ]);
+  const inputHasAudio = hasAudioStream(bin.path, inputPath);
+  const segDur = Math.max(0.5, end - start);
+  const ffArgs = inputHasAudio
+    ? [
+        '-y', '-i', inputPath, '-ss', start.toFixed(3), '-to', end.toFixed(3),
+        '-vf', vf,
+        '-af', 'loudnorm=I=-14:TP=-1:LRA=11',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outputPath,
+      ]
+    : [
+        '-y', '-i', inputPath, '-ss', start.toFixed(3), '-to', end.toFixed(3),
+        '-f', 'lavfi', '-t', segDur.toFixed(3), '-i', 'anullsrc=r=48000:cl=stereo',
+        '-vf', vf,
+        '-map', '0:v:0', '-map', '1:a:0', '-shortest',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outputPath,
+      ];
+  const run = await engine.runFfmpeg(bin.path, ffArgs);
   if (run.code !== 0 || !fs.existsSync(outputPath)) {
     return { ok: false, note: (run.stderr || 'This clip failed. The upload is still there.').slice(-400) };
   }
@@ -916,39 +1012,51 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
 
   let realVisualsCount = 0;
   let voiceEngine = 'none';
+
+  // Synthesize Sovereign Neural Voice (Gemini TTS) for all slides IN PARALLEL (~4x faster on live web requests!)
+  const slideAudios = await Promise.all(
+    items.map(async (slide, i) => {
+      const line = String(slide?.line || slide?.title || `Slide ${i + 1}`).trim();
+      const raw = path.join(work, `s${i}.wav`);
+      const fitted = path.join(work, `s${i}-fit.wav`);
+      let spokeOk = false;
+      let provider = 'none';
+      if (!skipStockFetch && line) {
+        try {
+          const { synthesizeSovereignVoiceWav } = require('./presetVideoDirector');
+          const tts = await synthesizeSovereignVoiceWav({
+            text: line,
+            outPath: raw,
+            voiceId: slide?.voiceId || 'v_narrator_doc',
+            styleHint: styleLabel || 'cinematic documentary narrator',
+          });
+          if (tts.ok && fs.existsSync(raw)) {
+            spokeOk = true;
+            provider = tts.provider || 'imperial-neural-tts';
+          }
+        } catch { /* fallback below */ }
+      }
+      if (!spokeOk && engine.speakWithSystemVoice(line, raw, slide?.voiceId || 'v_imperial_pro')) {
+        spokeOk = true;
+        provider = 'system-tts';
+      }
+      let audio = null;
+      let duration = 4.2;
+      if (spokeOk) {
+        const spoken = engine.mediaDurationSec(bin.path, raw);
+        duration = Math.min(35, Math.max(3.2, spoken + 0.55));
+        if (engine.fitSpeechToDuration(bin.path, raw, fitted, duration)) audio = fitted;
+      }
+      return { audio, duration, provider };
+    })
+  );
+
   for (let i = 0; i < items.length; i += 1) {
     const slide = items[i] || {};
     const line = String(slide.line || slide.title || `Slide ${i + 1}`).trim();
     const title = String(slide.title || `Slide ${i + 1}`).trim();
-    const raw = path.join(work, `s${i}.wav`);
-    const fitted = path.join(work, `s${i}-fit.wav`);
-    let audio = null;
-    let duration = 4.2;
-    let spokeOk = false;
-    if (!skipStockFetch && line) {
-      try {
-        const { synthesizeSovereignVoiceWav } = require('./presetVideoDirector');
-        const tts = await synthesizeSovereignVoiceWav({
-          text: line,
-          outPath: raw,
-          voiceId: slide.voiceId || 'v_narrator_doc',
-          styleHint: styleLabel || 'cinematic documentary narrator',
-        });
-        if (tts.ok && fs.existsSync(raw)) {
-          spokeOk = true;
-          voiceEngine = tts.provider || 'gemini-tts-sovereign';
-        }
-      } catch { /* fallback below */ }
-    }
-    if (!spokeOk && engine.speakWithSystemVoice(line, raw, slide.voiceId || 'v_imperial_pro')) {
-      spokeOk = true;
-      if (voiceEngine === 'none') voiceEngine = 'system-tts';
-    }
-    if (spokeOk) {
-      const spoken = engine.mediaDurationSec(bin.path, raw);
-      duration = Math.min(35, Math.max(3.2, spoken + 0.55));
-      if (engine.fitSpeechToDuration(bin.path, raw, fitted, duration)) audio = fitted;
-    }
+    const { audio, duration, provider } = slideAudios[i];
+    if (provider !== 'none' && voiceEngine === 'none') voiceEngine = provider;
     let videoPath = slide.videoPath || null;
     let image = slide.imagePath || null;
     if (!videoPath && !image && slide.imageUrl) {
