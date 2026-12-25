@@ -119,6 +119,8 @@ function getAllowedOrigins() {
     'http://127.0.0.1:3000',
     'https://socialimperialism.com',
     'https://www.socialimperialism.com',
+    'http://localhost:8081',
+    'http://127.0.0.1:8081',
   ];
   const fromEnv = [
     process.env.WEB_URL,
@@ -447,6 +449,7 @@ app.get('/api/openapi.json', (req, res) => {
 });
 app.use('/api/desktop', require('./routes/desktop'));
 app.use('/api/orgs', requireAuth, orgRoutes);
+app.use('/api/mobile/voice', requireAuth, require('./routes/voiceCommands'));
 app.use('/api/mobile', requireAuth, require('./routes/mobile'));
 app.use('/api/v1', partnerRoutes);
 app.use('/api/plugins', pluginRoutes.router);

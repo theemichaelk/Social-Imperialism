@@ -17,6 +17,8 @@
           "remote-notification"
         ],
         "NSUserNotificationsUsageDescription": "Social Imperialism sends mission alerts for new AI drafts and campaign activity.",
+        "NSMicrophoneUsageDescription": "Social Imperialism uses the microphone so you can speak Voice Commands that create posts, campaigns, and other workspace items.",
+        "NSSpeechRecognitionUsageDescription": "Social Imperialism uses speech recognition to turn your Voice Commands into posts, campaigns, and other workspace actions.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -30,7 +32,8 @@
       "permissions": [
         "RECEIVE_BOOT_COMPLETED",
         "VIBRATE",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -52,7 +55,13 @@
           "backgroundColor": "#020408"
         }
       ],
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Social Imperialism uses the microphone so you can speak Voice Commands that create posts, campaigns, and other workspace items."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

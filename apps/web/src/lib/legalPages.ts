@@ -95,6 +95,7 @@ export function getPrivacyPageContent(): StaticPageContent {
         title: 'Information we collect',
         paragraphs: [
           'We collect information you provide directly: account email, organization name, campaign and brand settings, API credentials you store in Integrations, and content you create (posts, keywords, replies, automations).',
+          'If you use Voice Commands in the mobile app, we process microphone audio and speech transcripts only to interpret the command you asked the app to create or run. You can type or edit the transcript instead of speaking.',
           'We collect usage data necessary to operate the service: login sessions, feature usage, error logs, and API probe results. We do not sell your personal information.',
         ],
       },

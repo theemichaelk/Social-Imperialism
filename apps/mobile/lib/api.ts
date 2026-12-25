@@ -59,6 +59,10 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
 
 function getApiBase(): string {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:4000';
+    }
     return window.location.origin;
   }
   return process.env.EXPO_PUBLIC_API_URL || 'https://api.socialimperialism.com';

@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { AuthProvider } from '@/context/AuthContext';
 import { BrandProvider } from '@/context/BrandContext';
 import { PushProvider } from '@/context/PushContext';
+import { VoiceCommandHost } from '@/components/VoiceCommandHost';
 import { theme } from '@/lib/theme';
 
 export { ErrorBoundary } from 'expo-router';
@@ -60,6 +61,7 @@ export default function RootLayout() {
               <Stack.Screen name="analytics" options={{ headerShown: true, title: 'Analytics' }} />
               <Stack.Screen name="engage" options={{ headerShown: true, title: 'Engagement' }} />
             </Stack>
+            <VoiceCommandHost />
           </ThemeProvider>
         </PushProvider>
       </BrandProvider>
