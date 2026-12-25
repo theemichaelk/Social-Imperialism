@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { RequireAuth } from '@/components/RequireAuth';
 import { CampaignBar } from '@/components/CampaignBar';
 import { Btn, Card, EmptyState, ErrorBanner, Field, Muted, Screen, SectionLabel } from '@/components/ui';
@@ -22,6 +23,12 @@ function CampaignsBody() {
   const [description, setDescription] = useState(activeBrand?.description || '');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+
+  useFocusEffect(
+    useCallback(() => {
+      refresh();
+    }, [refresh]),
+  );
 
   async function onCreate() {
     setBusy(true);

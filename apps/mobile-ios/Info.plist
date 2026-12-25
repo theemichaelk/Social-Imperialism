@@ -42,6 +42,10 @@
 	</array>
 	<key>NSUserNotificationsUsageDescription</key>
 	<string>Social Imperialism sends mission alerts for new AI drafts and campaign activity.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Social Imperialism uses the microphone so you can speak Voice Commands that create posts, campaigns, and other workspace items.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Social Imperialism uses speech recognition to turn your Voice Commands into posts, campaigns, and other workspace actions.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>CFBundleURLTypes</key>

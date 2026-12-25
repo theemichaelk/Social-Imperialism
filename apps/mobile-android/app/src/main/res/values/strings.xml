@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Social Imperialism</string>
+    <string name="microphone_permission_rationale">Social Imperialism uses the microphone so you can speak Voice Commands that create posts, campaigns, and other workspace items.</string>
 </resources>

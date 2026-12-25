@@ -19,6 +19,7 @@ import {
   Feedback,
   Field,
   Loader,
+  Muted,
   Screen,
   SectionLabel,
   StatusPill,
@@ -36,6 +37,7 @@ export default function ContentScreen() {
   const [draft, setDraft] = useState('');
   const [scheduleAt, setScheduleAt] = useState(defaultScheduleDate(1));
   const [replies, setReplies] = useState<AiReply[]>([]);
+  const [savedDrafts, setSavedDrafts] = useState<Array<{ id?: string; content?: string; status?: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -51,9 +53,10 @@ export default function ContentScreen() {
     setLoading(true);
     setError('');
     try {
-      const [list, replyList] = await Promise.all([
+      const [list, replyList, scheduled] = await Promise.all([
         invoke<LinkedAccount[]>('get-linked-accounts').catch(() => []),
         invoke<AiReply[]>('get-ai-replies').catch(() => []),
+        invoke<Array<{ id?: string; content?: string; status?: string }>>('get-scheduled-posts').catch(() => []),
       ]);
       const safe = Array.isArray(list) ? list : [];
       setAccounts(safe);
@@ -64,6 +67,9 @@ export default function ContentScreen() {
         return first ? [first] : [];
       });
       setReplies(Array.isArray(replyList) ? replyList.slice(0, 20) : []);
+      const drafts = (Array.isArray(scheduled) ? scheduled : []).filter((p) => !p.status || /draft/i.test(String(p.status)));
+      setSavedDrafts(drafts.slice(0, 12));
+      setDraft((current) => current || drafts[0]?.content || '');
     } catch (e) {
       setError((e as Error).message || 'Could not load content data');
     } finally {
@@ -263,6 +269,25 @@ export default function ContentScreen() {
 
           <SectionLabel>Draft</SectionLabel>
           <Field value={draft} onChangeText={setDraft} placeholder="Your post draft appears here…" multiline />
+          {savedDrafts.length ? (
+            <>
+              <SectionLabel>{savedDrafts.length} saved drafts</SectionLabel>
+              {savedDrafts.map((item, i) => (
+                <Pressable
+                  key={item.id || String(i)}
+                  onPress={() => {
+                    haptic('light');
+                    setDraft(item.content || '');
+                  }}
+                >
+                  <Card>
+                    <StatusPill label={item.status || 'draft'} tone="warn" />
+                    <Muted style={{ marginTop: 8 }}>{clip(item.content, 180)}</Muted>
+                  </Card>
+                </Pressable>
+              ))}
+            </>
+          ) : null}
 
           {tab === 'compose' ? (
             <Btn title={busy ? 'Publishing…' : 'Publish now'} onPress={publish} disabled={busy} style={{ marginTop: 4 }} />

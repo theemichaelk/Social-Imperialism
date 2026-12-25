@@ -30,6 +30,7 @@ This folder is the **internal intelligence layer** for Social Imperialism deskto
 | [features/ISSUE_CONTROL_PLANE.md](./features/ISSUE_CONTROL_PLANE.md) | Feature index — Issue Control GitOps console |
 | [features/CAMPAIGN_MASTERY.md](./features/CAMPAIGN_MASTERY.md) | Feature index — A→Z campaign mastery |
 | [features/ONBOARDING_INTELLIGENCE.md](./features/ONBOARDING_INTELLIGENCE.md) | Feature index — onboarding intelligence |
+| [features/VOICE_COMMANDS.md](./features/VOICE_COMMANDS.md) | Feature index — mobile Voice Commands for admins and clients |
 | [AGENTS.md](./AGENTS.md) | Agent registry — IDs, surfaces, routing keywords |
 | [PROMPT_VAULT.md](./PROMPT_VAULT.md) | Prompt Vault — create, search, load, export, delete templates per campaign |
 | [FEATURES.md](./FEATURES.md) | Master feature catalog (desktop + web parity) |

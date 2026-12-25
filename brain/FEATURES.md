@@ -174,6 +174,21 @@ Does **not** remove SerpAPI keys or THEE_MICHAEL SEO REST routes — additive pr
 | Format recreation | `recreate-from-format-template` | Saved formats panel |
 | Grok visuals | `grok-imagine` | Grok toolbar |
 
+## Mobile Voice Commands (December 2026)
+
+**Status:** Live  
+**Surfaces:** `apps/mobile` floating Voice Command button + sheet; API `/api/mobile/voice/*`
+
+| Capability | Mobile | API |
+|------------|--------|-----|
+| Persistent mic + listening sheet | `VoiceCommandHost`, `VoiceCommandSheet` | — |
+| Device speech / audio capture | Expo AV + Web Speech API fallback | `POST /api/mobile/voice/transcribe` |
+| Role-aware create/execute | Admin vs Client badge + examples | `POST /api/mobile/voice/command` |
+| Example prompts | Role-filtered chips | `GET /api/mobile/voice/suggestions` |
+| Store permissions | `app.json`, iOS Info.plist, Android manifest | — |
+
+Admin-only intents (`workspace_summary`, `system_health`, `admin_broadcast`) return 403 for clients. High-impact commands support `dryRun: true` preview before create.
+
 ## Settings & integrations (existing)
 
 - Live connection probes (13+ real API tests including Grok session)
