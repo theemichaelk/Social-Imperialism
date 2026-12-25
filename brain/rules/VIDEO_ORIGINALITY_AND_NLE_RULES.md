@@ -24,3 +24,16 @@ Abort or auto-revise any storyboard if:
 - **Visual (`C-05`–`C-09`):** >=25–40% human face on remixes/reactions; >=75–80% original/transformed B-roll (max <=3s uncut 3rd-party clip); foreground PiP >=30–50% frame on reactions; safe-zone kinetic captions; 10–15 information-driven visual shifts/min.
 - **Audio (`C-10`–`C-12`):** `-14 LUFS` broadcast vocal chain; tactile foley `+3 to +6 dB` & transition SFX `-18 to -24 dB`; stem-separated music ducked `-12 to -18 dB` under dialogue.
 - **Technical & Provenance (`C-13`–`C-16`):** Clean NLE master; Safe Zone guides; zero watermarks; native AI disclosure + archived raw script/cue-sheet logs.
+
+<!-- VIDEO_ENGINEERING_KNOWLEDGE:COD92 -->
+## Video Engineering Knowledge Layer
+
+The unified knowledge layer lives in `packages/core/src/knowledge/videoEngineeringKnowledge.js` and reads the originality and compliance engines instead of duplicating numbers.
+
+- **Canonical genres (10):** `GENRE_TELEMETRY` is canonical. The compliance genre table reads pacing, A/B split, hook window, 3s hold and primary signal from it.
+- **24 production techniques:** punch-in clones, literal / metaphorical / archival B-roll, speed ramps, split screens, POV flips, kinetic captions, progressive charts, highlighter sweeps, step badges, tracked HUD, breath pruning, broadcast voice chain, risers, foley, J/L-cuts, stem ducking and the four structural phases, stored as `COMPONENT_TAXONOMY`.
+- **Per-genre shooting guidance:** frame rate, lens and aperture, lighting ratio, color profile, hook archetype and completion targets for each genre.
+- **Shot sheets:** `affiliate-45` (45s affiliate, 6 beats) and `howto-90` (90s how-to, 5 phases), available via `si video shot-sheet` and Video Studio.
+- **Completion bands:** 65 / 52 / 42 / 34 / 26% by length, plus Meta Paid Ads 18%. The higher (stricter) engine bands were kept over the 60 / 50 / 40 / 30 / 24% simulator bands.
+- **Platform thresholds:** strictest overlapping rule. YouTube long-form uncut <= 5s, voice-over >= 80%, minimum 60s; TikTok voice-over >= 90%; Instagram Reels uncut <= 3s, face >= 45%; Facebook Reels minimum 15s; X voice-over >= 85%; Snapchat Spotlight minimum 30s, face >= 60%.
+- Reconciliation record: `docs/knowledge/SOURCE_RECONCILIATION.md`. Full tables: `docs/knowledge/VIDEO_ENGINEERING_KNOWLEDGE.md`.

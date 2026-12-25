@@ -96,7 +96,7 @@ const PLATFORM_POLICIES = [
     id: 'facebook_reels',
     name: 'Facebook Reels (Monetization)',
     optimalRatio: '9:16',
-    minDurationSec: 10,
+    minDurationSec: 15,
     maxDurationSec: 180,
     maxRawClipPct: 0.25,
     minHumanFacePct: 0.40,
@@ -462,6 +462,31 @@ const SIXTEEN_COMPONENTS = [
   { id: 'C-16', layer: 'Provenance', name: 'AI Disclosure & Project Logs', tier: 'Mandatory', threshold: 'Platform AI label ON for realistic AI + raw logs', track: 'Metadata' },
 ];
 
+/**
+ * Length-banded completion targets. Strictest retained values: the engine bands
+ * (65 / 52 / 42 / 34 / 26) are higher than the v2 sheet bands (60 / 50 / 40 / 30 / 24).
+ * Meta Paid Ads uses its own 18% band.
+ */
+const COMPLETION_BANDS = Object.freeze([
+  { id: 'meta_paid_ads', maxDurationSec: null, targetPct: 18 },
+  { id: 'lte_15', maxDurationSec: 15, targetPct: 65 },
+  { id: 'lte_30', maxDurationSec: 30, targetPct: 52 },
+  { id: 'lte_60', maxDurationSec: 60, targetPct: 42 },
+  { id: 'lte_180', maxDurationSec: 180, targetPct: 34 },
+  { id: 'gt_180', maxDurationSec: null, targetPct: 26 },
+]);
+
+function completionTargetPct(durationSec, platform) {
+  const p = String(platform || '').toLowerCase();
+  if (/meta/.test(p) && /(paid|ads?)/.test(p)) return 18;
+  const d = Math.max(0, Number(durationSec) || 0);
+  if (d <= 15) return 65;
+  if (d <= 30) return 52;
+  if (d <= 60) return 42;
+  if (d <= 180) return 34;
+  return 26;
+}
+
 function findGenre(genreIdOrName) {
   const q = String(genreIdOrName || '').toLowerCase().trim();
   return (
@@ -558,7 +583,7 @@ function evaluateVideoOriginality(input = {}) {
   const bRollSec = Number((durationSec * genre.bRollRatio).toFixed(1));
 
   // Length-banded completion target (-4.71pp per 2x length)
-  const expectedCompletionPct = durationSec <= 15 ? 65 : durationSec <= 30 ? 52 : durationSec <= 60 ? 42 : durationSec <= 180 ? 34 : 26;
+  const expectedCompletionPct = completionTargetPct(durationSec, input.completionPlatform || input.platform);
 
   let verdict = 'NEEDS_REVISION';
   if (hardGate === 0) verdict = 'FAIL_HARD_COMPLIANCE_GATE';
@@ -684,4 +709,6 @@ module.exports = {
   findPlatform,
   evaluateVideoOriginality,
   diagnoseRetentionCurve,
+  COMPLETION_BANDS,
+  completionTargetPct,
 };

@@ -6,9 +6,62 @@ export function getApiBase(): string {
   return process.env.API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 }
 
+export const SESSION_EXPIRED_MESSAGE = 'Your session expired or is no longer valid. Please sign in again.';
+export const AUTH_ERROR_CODES = new Set(['AUTH_REQUIRED', 'TOKEN_EXPIRED', 'INVALID_TOKEN', 'SESSION_EXPIRED']);
+
 export function getToken(): string | null {
   if (typeof window === 'undefined') return null;
-  return localStorage.getItem('si_token');
+  const raw = localStorage.getItem('si_token');
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return null;
+  return trimmed;
+}
+
+export function normalizeAuthMessage(status?: number, rawMessage?: string): string {
+  const msg = String(rawMessage || '').trim();
+  if (status === 401 || /^invalid token$/i.test(msg) || /^unauthorized$/i.test(msg)) {
+    if (!msg || /^invalid token$/i.test(msg) || /^unauthorized$/i.test(msg)) {
+      return SESSION_EXPIRED_MESSAGE;
+    }
+    return msg;
+  }
+  return msg || SESSION_EXPIRED_MESSAGE;
+}
+
+export function isAuthError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { status?: number; code?: string; authExpired?: boolean; message?: string };
+  if (e.authExpired === true || e.status === 401) return true;
+  if (e.code && AUTH_ERROR_CODES.has(e.code)) return true;
+  const msg = String(e.message || '');
+  return /invalid token|session expired|no longer valid|please sign in|^unauthorized$/i.test(msg);
+}
+
+export function buildLoginRedirectUrl(reason?: string): string {
+  const params = new URLSearchParams();
+  if (reason) params.set('reason', reason);
+  if (typeof window !== 'undefined') {
+    const raw = (window.location.pathname || '/dashboard') + (window.location.search || '');
+    if (raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/login')) {
+      params.set('returnTo', raw);
+    }
+  }
+  const qs = params.toString();
+  return qs ? '/login?' + qs : '/login';
+}
+
+function decodeJwtExpMs(token: string): number | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const json = JSON.parse(atob(padded)) as { exp?: unknown };
+    return typeof json.exp === 'number' ? json.exp * 1000 : null;
+  } catch {
+    return null;
+  }
 }
 
 export function getProjectId(): string | null {
@@ -83,9 +136,46 @@ export type MeResponse = {
 };
 
 let bootstrapPromise: Promise<void> | null = null;
+let refreshInFlight: Promise<void> | null = null;
 let meCache: { data: MeResponse; at: number } | null = null;
 let meInFlight: Promise<MeResponse> | null = null;
 const ME_CACHE_TTL_MS = 120000;
+const REFRESH_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** Proactively rotate an active JWT when it is within 24 hours of expiry. */
+export async function maybeRefreshSession(): Promise<void> {
+  const token = getToken();
+  if (!token) return;
+  const expMs = decodeJwtExpMs(token);
+  if (!expMs || expMs - Date.now() > REFRESH_WINDOW_MS) return;
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch(getApiBase() + '/api/auth/refresh', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + token,
+        },
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({})) as { token?: string };
+      if (data?.token && typeof data.token === 'string') {
+        localStorage.setItem('si_token', data.token.trim());
+      }
+    } catch {
+      /* best-effort proactive refresh */
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  await refreshInFlight;
+}
+
+/** Await any in-flight session bootstrap without triggering a new one. */
+export async function waitForSessionBootstrap(): Promise<void> {
+  if (bootstrapPromise) await bootstrapPromise;
+}
 
 /** Sync si_project_id from server (fixes stale local dev IDs in production). */
 export async function repairSession(): Promise<void> {
@@ -103,6 +193,7 @@ export async function repairSession(): Promise<void> {
       || me.projects?.[0]?.id;
     if (active) setProjectId(active);
     else setProjectId(null);
+    void maybeRefreshSession();
   } catch (err) {
     const status = (err as ApiError)?.status;
     bootstrapPromise = null;
@@ -110,7 +201,7 @@ export async function repairSession(): Promise<void> {
     // Never nuke a valid session on a transient 500/502/503 or network hiccup.
     if (status === 401) {
       clearSession();
-      if (typeof window !== 'undefined') window.location.replace('/login');
+      if (typeof window !== 'undefined') window.location.replace(buildLoginRedirectUrl('session_expired'));
     }
   }
 }
@@ -191,10 +282,17 @@ export async function apiFetch(path: string, options: RequestInit = {}, retrySta
       await sleep(500 * (attempt + 1));
       return apiFetch(path, options, { allowSessionRetry, attempt: attempt + 1 });
     }
-    const err = new Error(msg) as ApiError;
+    const isLoginAuthPath = path.startsWith('/api/auth/login') || path.startsWith('/api/auth/setup-password');
+    const normalizedMsg = (res.status === 401 && !isLoginAuthPath)
+      ? normalizeAuthMessage(401, msg)
+      : msg;
+    if (res.status === 401 && !isLoginAuthPath && token) {
+      clearSession();
+    }
+    const err = new Error(normalizedMsg) as ApiError;
     err.status = res.status;
     err.retryable = !!json.retryable;
-    err.code = json.code as string | undefined;
+    err.code = (json.code as string | undefined) || (res.status === 401 && !isLoginAuthPath ? 'AUTH_REQUIRED' : undefined);
     if (typeof json.subscribeUrl === 'string') err.subscribeUrl = json.subscribeUrl;
     if (typeof json.setupUrl === 'string') err.setupUrl = json.setupUrl;
     if (isSovereignError(err.code)) {
@@ -240,6 +338,8 @@ export const auth = {
     apiFetch('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }) as Promise<{ success: boolean; message: string }>,
   resetPassword: (token: string, password: string) =>
     apiFetch('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, password }) }) as Promise<{ success: boolean; message: string; email?: string }>,
+  refresh: () =>
+    apiFetch('/api/auth/refresh', { method: 'POST' }) as Promise<{ token: string }>,
   logout: () => {
     meCache = null;
     meInFlight = null;

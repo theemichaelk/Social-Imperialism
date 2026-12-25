@@ -620,10 +620,12 @@ function escapeFontPath(file) {
 
 function resolveFontFile() {
   const candidates = [
+    'C:/Windows/Fonts/arialbd.ttf',
     'C:/Windows/Fonts/arial.ttf',
     'C:/Windows/Fonts/segoeui.ttf',
     '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf',
     '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
     '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
     '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
     '/Library/Fonts/Arial.ttf',
@@ -633,18 +635,25 @@ function resolveFontFile() {
 
 function captionColors(captionStyle) {
   if (captionStyle === 'cyber_cyan') {
-    return { ass: '&H00F5E67D', draw: '0x7DE6F5', box: 'black@0.72', font: '0x7DE6F5' };
+    return { ass: '&H00F5E67D', draw: '0x7DE6F5', box: 'black@0.74', font: '0x7DE6F5' };
   }
   if (captionStyle === 'clean_minimal') {
     return { ass: '&H00202020', draw: '0x0f172a', box: 'white@0.92', font: '0x0f172a' };
   }
-  return { ass: '&H004AC0F5', draw: '0xF5C04A', box: 'black@0.72', font: '0xF5C04A' };
+  if (captionStyle === 'crimson_bold') {
+    return { ass: '&H005E3FF4', draw: '0xF43F5E', box: 'black@0.78', font: '0xFDA4AF' };
+  }
+  if (captionStyle === 'emerald_pop') {
+    return { ass: '&H0081B910', draw: '0x10B981', box: 'black@0.76', font: '0x6EE7B7' };
+  }
+  return { ass: '&H004AC0F5', draw: '0xF5C04A', box: 'black@0.74', font: '0xF5C04A' };
 }
 
 function canvasSize(aspectRatio) {
-  if (aspectRatio === '16:9') return { size: '1280x720', marginV: 72 };
-  if (aspectRatio === '1:1') return { size: '720x720', marginV: 90 };
-  return { size: '720x1280', marginV: 280 };
+  if (aspectRatio === '16:9') return { size: '1280x720', marginV: 115, fsCap: 42 };
+  if (aspectRatio === '1:1') return { size: '1080x1080', marginV: 190, fsCap: 46 };
+  if (aspectRatio === '4:5') return { size: '1080x1350', marginV: 270, fsCap: 48 };
+  return { size: '1080x1920', marginV: 688, fsCap: 50 };
 }
 
 function writeSrtFile(filePath, cues) {
@@ -686,10 +695,88 @@ function runFfmpeg(bin, args, cwd, timeoutMs = 90000) {
   });
 }
 
+function brandInitials(name) {
+  const parts = String(name || 'SI').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'SI';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+async function renderBrandedOutroClip({
+  ffmpegBin,
+  outputPath,
+  width,
+  height,
+  brandName,
+  tagline,
+  accentHex,
+  durationSec = 4,
+  fontFile,
+  cwd,
+}) {
+  const dur = Math.max(2, Math.min(8, Number(durationSec) || 4));
+  const accent = accentHex || '0x2DD4BF';
+  const safeBrand = escapeDrawtext(String(brandName || 'SOCIAL IMPERIALISM').toUpperCase().slice(0, 42));
+  const safeTagline = escapeDrawtext(String(tagline || 'Build Faster. Ship Daily.').slice(0, 60));
+  const initials = escapeDrawtext(brandInitials(brandName || 'Social Imperialism').slice(0, 4));
+  const fontArg = fontFile ? 'fontfile=' + escapeFontPath(fontFile) + ':' : '';
+  const cx = Math.round(width / 2);
+  const cy = Math.round(height * 0.43);
+  const boxHalf = Math.round(Math.min(width, height) * 0.14);
+  const dividerW = Math.round(Math.min(width, height) * 0.20);
+  const brandFs = width >= 1080 ? 52 : 38;
+  const tagFs = width >= 1080 ? 28 : 22;
+  const monoFs = width >= 1080 ? 84 : 60;
+
+  const vFilters = [
+    'setsar=1',
+    'fps=30',
+    'vignette=PI/4',
+    'drawbox=x=' + (cx - boxHalf - 6) + ':y=' + (cy - boxHalf - 6) + ':w=' + ((boxHalf + 6) * 2) + ':h=' + ((boxHalf + 6) * 2) + ':color=' + accent + '@0.75:t=4',
+    'drawbox=x=' + (cx - boxHalf) + ':y=' + (cy - boxHalf) + ':w=' + (boxHalf * 2) + ':h=' + (boxHalf * 2) + ':color=0x0B1526@0.95:t=fill',
+    'drawtext=' + fontArg + "expansion=none:text='" + initials + "':fontsize=" + monoFs + ':fontcolor=white:x=(w-text_w)/2:y=' + (cy - Math.round(monoFs * 0.48)),
+    'drawtext=' + fontArg + "expansion=none:text='" + safeBrand + "':fontsize=" + brandFs + ':fontcolor=white:x=(w-text_w)/2:y=' + (cy + boxHalf + 54),
+    'drawbox=x=' + (cx - Math.round(dividerW / 2)) + ':y=' + (cy + boxHalf + 126) + ':w=' + dividerW + ':h=5:color=' + accent + '@0.95:t=fill',
+    'drawtext=' + fontArg + "expansion=none:text='" + safeTagline + "':fontsize=" + tagFs + ':fontcolor=0xE2E8F0:box=1:boxcolor=0x112437@0.82:boxborderw=18:x=(w-text_w)/2:y=' + (cy + boxHalf + 166),
+    'fade=t=in:st=0:d=0.45',
+    'fade=t=out:st=' + Math.max(0.5, dur - 0.6).toFixed(2) + ':d=0.6',
+  ].join(',');
+
+  const chordExpr = '0.25*(sin(2*PI*130.81*t)+0.65*sin(2*PI*196*t)+0.55*sin(2*PI*246.94*t)+0.45*sin(2*PI*293.66*t)+0.35*sin(2*PI*329.63*t))';
+  const aFilter = 'aformat=sample_rates=44100:channel_layouts=stereo,lowpass=f=1100,volume=0.22,afade=t=in:st=0:d=0.45,afade=t=out:st=' + Math.max(0.5, dur - 0.8).toFixed(2) + ':d=0.8,loudnorm=I=-14:TP=-1:LRA=11,aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo';
+
+  const args = [
+    '-y',
+    '-f', 'lavfi', '-i', 'color=c=0x071A26:s=' + width + 'x' + height + ':r=30:d=' + dur.toFixed(2),
+    '-f', 'lavfi', '-i', 'aevalsrc=' + chordExpr + ':s=44100:d=' + dur.toFixed(2),
+    '-vf', vFilters,
+    '-af', aFilter,
+    '-t', dur.toFixed(2),
+    '-r', '30',
+    '-video_track_timescale', '15360',
+    '-c:v', 'libx264',
+    '-preset', 'veryfast',
+    '-crf', '22',
+    '-pix_fmt', 'yuv420p',
+    '-colorspace', 'bt709',
+    '-color_primaries', 'bt709',
+    '-color_trc', 'bt709',
+    '-c:a', 'aac',
+    '-b:a', '192k',
+    '-ar', '44100',
+    '-ac', '2',
+    '-movflags', '+faststart',
+    outputPath,
+  ];
+  const res = await runFfmpeg(ffmpegBin, args, cwd, 90000);
+  return { ok: res.code === 0 && fs.existsSync(outputPath), durationSec: dur };
+}
+
 async function renderStudioMp4({
   outputDir,
   filename,
   title = 'Social Imperialism',
+  brandName = '',
   topic = '',
   aspectRatio = '9:16',
   durationSec,
@@ -699,6 +786,8 @@ async function renderStudioMp4({
   voiceId = 'v_imperial_pro',
   burnTitle = true,
   skipStockFetch = false,
+  skipOutro = false,
+  outro = null,
   queries = null,
   formatPreset = null,
   genrePreset = null,
@@ -716,23 +805,26 @@ async function renderStudioMp4({
 
   const words = activeTranscriptWords(transcript);
   const spokenTranscript = words.length ? transcript : buildTranscriptFromScript(scriptText || title);
-  let cues = buildCaptionCues(spokenTranscript, 5);
-  let duration = editDurationSec(spokenTranscript, durationSec);
+  let cues = buildCaptionCues(spokenTranscript, 3);
+  let duration = Math.round(editDurationSec(spokenTranscript, durationSec) * 30) / 30;
   const spokenText = activeTranscriptWords(spokenTranscript).map((w) => w.word).join(' ');
-  const { size, marginV } = canvasSize(aspectRatio);
+  const { size, marginV, fsCap } = canvasSize(aspectRatio);
   const colors = captionColors(captionStyle);
   const fontFile = resolveFontFile();
   const [cw, ch] = size.split('x').map(Number);
 
   fs.mkdirSync(outputDir, { recursive: true });
   const safeName = String(filename || 'studio.mp4').replace(/[^a-zA-Z0-9._-]/g, '_');
-  const outPath = path.join(outputDir, safeName.endsWith('.mp4') ? safeName : `${safeName}.mp4`);
+  const outPath = path.join(outputDir, safeName.endsWith('.mp4') ? safeName : safeName + '.mp4');
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'si-lab-'));
   const rawWav = path.join(work, 'speech.wav');
   const fittedWav = path.join(work, 'fitted.wav');
   const srtPath = path.join(work, 'captions.srt');
   const backdropMp4 = path.join(work, 'backdrop.mp4');
   const tempMp4 = path.join(work, 'cut.mp4');
+  const outroMp4 = path.join(work, 'outro.mp4');
+  const concatList = path.join(work, 'concat.txt');
+  const finalMp4 = path.join(work, 'final.mp4');
 
   // Sovereign Neural Voice (Gemini 2.5 Flash TTS -> works identically on Linux EC2 & Windows!)
   let audioKind = 'silent';
@@ -750,15 +842,14 @@ async function renderStudioMp4({
       if (tts.ok && fs.existsSync(rawWav)) {
         const spokenDur = mediaDurationSec(bin.path, rawWav);
         if (spokenDur > 1.5) {
-          // Match video duration cleanly to actual spoken neural voice duration (scaled captions stay in exact sync!)
           const oldDur = Math.max(1, duration);
-          duration = Number(Math.max(4, Math.min(180, spokenDur + 0.6)).toFixed(2));
+          duration = Math.round(Math.max(4, Math.min(180, spokenDur + 0.6)) * 30) / 30;
           const scale = duration / oldDur;
           cues = cues.map((c) => ({ ...c, start: +(c.start * scale).toFixed(2), end: +(c.end * scale).toFixed(2) }));
         }
         if (fitSpeechToDuration(bin.path, rawWav, fittedWav, duration)) {
           audioKind = 'speech';
-          voiceEngine = tts.provider || 'gemini-tts-sovereign';
+          voiceEngine = tts.provider || 'imperial-neural-tts';
           audioPath = fittedWav;
         }
       }
@@ -774,7 +865,7 @@ async function renderStudioMp4({
   }
   writeSrtFile(srtPath, cues);
 
-  // Fetch zero-repeat real HD moving video clips matched to Director's visual queries (NEVER a flat blanket!)
+  // Fetch zero-repeat real HD moving video clips matched to Director's visual queries
   let hasRealBackdrop = false;
   let footageClipsCount = 0;
   let footageProviders = [];
@@ -827,62 +918,96 @@ async function renderStudioMp4({
     } catch { /* ignore */ }
   }
 
+  const chromePrimary = formatPreset?.accentHex || colors.draw || '0x2DD4BF';
+  // Clean full-bleed studio chrome: subtle top-edge progress bar (zero sidebars, zero bottom UI obstruction)
   const studioChrome = [
-    ...(hasRealBackdrop
-      ? [
-          `drawbox=x=0:y=0:w=${cw}:h=150:color=black@0.45:t=fill`,
-          `drawbox=x=0:y=${Math.max(0, ch - marginV - 90)}:w=${cw}:h=${marginV + 90}:color=black@0.52:t=fill`,
-        ]
-      : []),
-    `drawbox=x=0:y=0:w=14:h=${ch}:color=0xF5C04A@0.92:t=fill`,
-    `drawbox=x=${cw - 14}:y=0:w=14:h=${ch}:color=0x38BDF8@0.55:t=fill`,
-    `drawbox=x=48:y=${ch - 72}:w=${cw - 96}:h=8:color=0x1E293B@0.85:t=fill`,
-    `drawbox=x=48:y=${ch - 72}:w='min(${cw - 96}\\,max(12\\,(t/${duration.toFixed(2)})*${cw - 96}))':h=8:color=0xF5C04A@1:t=fill`,
+    'fps=30',
+    'setsar=1',
+    'drawbox=x=0:y=0:w=' + cw + ':h=8:color=0x1E293B@0.55:t=fill',
+    "drawbox=x=0:y=0:w='min(" + cw + '\,max(12\,(t/' + duration.toFixed(2) + ')*' + cw + "))':h=8:color=" + chromePrimary + '@0.95:t=fill',
     ...formatHudFilters,
   ].join(',');
 
-  const wrappedTitle = burnTitle && fontFile ? wrapTextLines(String(title || 'Social Imperialism'), cw >= 1000 ? 48 : 30, 2) : [];
-  const titleFilter = wrappedTitle
-    .map((line, idx) => `drawtext=fontfile=${escapeFontPath(fontFile)}:expansion=none:text='${escapeDrawtext(line).replace(/\\%/g, '%')}':fontsize=28:fontcolor=white:x=(w-text_w)/2:y='if(lt(t\\,0.55)\\,${44 + idx * 36}-26*(1-t/0.55)\\,${44 + idx * 36})':alpha='min(1\\,t/0.3)'`)
-    .join(',');
+  // Upper-left floating safe-zone topic pill (inside 9:16 safe zone x:120-885, y:288-1248)
+  const isPortrait = ch > cw;
+  const pillX = isPortrait ? 116 : 48;
+  const pillY = isPortrait ? 288 : 40;
+  const pillW = isPortrait ? Math.min(640, cw - 232) : Math.min(540, Math.round(cw * 0.48));
+  const pillLines = burnTitle && fontFile ? wrapTextLines(String(title || 'Social Imperialism'), isPortrait ? 36 : 38, 3) : [];
+  const badgeLabel = escapeDrawtext(String(brandName || genrePreset?.label || 'STUDIO BRIEF').toUpperCase().slice(0, 26));
+  const pillH = 56 + pillLines.length * 30;
+  const titleFilter = pillLines.length
+    ? [
+        'drawbox=x=' + pillX + ':y=' + pillY + ':w=' + pillW + ':h=' + pillH + ':color=0x0F172A@0.86:t=fill',
+        'drawbox=x=' + pillX + ':y=' + pillY + ':w=' + pillW + ':h=' + pillH + ':color=' + chromePrimary + '@0.72:t=2',
+        'drawbox=x=' + (pillX + 18) + ':y=' + (pillY + 14) + ':w=' + Math.min(280, pillW - 36) + ':h=24:color=' + chromePrimary + '@0.95:t=fill',
+        'drawtext=fontfile=' + escapeFontPath(fontFile) + ":expansion=none:text='" + badgeLabel + "':fontsize=16:fontcolor=0x06101B:x=" + (pillX + 28) + ':y=' + (pillY + 18),
+        ...pillLines.map((line, idx) =>
+          'drawtext=fontfile=' + escapeFontPath(fontFile) + ":expansion=none:text='" + escapeDrawtext(line).replace(/\\%/g, '%') + "':fontsize=" + (isPortrait ? 28 : 24) + ':fontcolor=white:x=' + (pillX + 18) + ':y=' + (pillY + 48 + idx * 32)
+        ),
+      ].join(',')
+    : '';
 
-  const drawtextCaptions = cues.map((cue) => {
-    const font = fontFile ? `fontfile=${escapeFontPath(fontFile)}:` : '';
-    const lines = wrapTextLines(cue.text, cw >= 1000 ? 52 : 30, 2);
+  // Punchy 3-word kinetic uppercase captions in universal 9:16 safe zone (crisp thick stroke, no heavy black box)
+  const capY = ch - marginV;
+  const capFs = fsCap || (isPortrait ? 50 : 42);
+  const useMinimalPill = captionStyle === 'clean_minimal';
+  const drawtextCaptions = cues.map((cue, idx) => {
+    const font = fontFile ? 'fontfile=' + escapeFontPath(fontFile) + ':' : '';
+    const rawChunk = useMinimalPill ? cue.text : cue.text.replace(/[.,!?;:]+/g, '').toUpperCase();
+    const lines = wrapTextLines(rawChunk, cw >= 1000 ? 22 : 20, 2);
+    const chunkColor = useMinimalPill ? colors.font : (idx % 2 === 0 ? colors.font : 'white');
     return lines
-      .map((ln, li) => `drawtext=${font}expansion=none:text='${escapeDrawtext(ln).replace(/\\%/g, '%')}':fontsize=26:fontcolor=${colors.font}:box=1:boxcolor=${colors.box}:boxborderw=14:x=(w-text_w)/2:y=h-${marginV - li * 42}:enable='between(t\\,${cue.start.toFixed(2)}\\,${cue.end.toFixed(2)})'`)
+      .map((ln, li) => {
+        const txt = escapeDrawtext(ln).replace(/\\%/g, '%');
+        const yPos = capY + li * Math.round(capFs * 1.18);
+        if (useMinimalPill) {
+          return 'drawtext=' + font + "expansion=none:text='" + txt + "':fontsize=" + Math.round(capFs * 0.68) + ':fontcolor=' + chunkColor + ':box=1:boxcolor=' + colors.box + ':boxborderw=14:x=(w-text_w)/2:y=' + yPos + ":enable='between(t\," + cue.start.toFixed(2) + '\,' + cue.end.toFixed(2) + ")'";
+        }
+        return 'drawtext=' + font + "expansion=none:text='" + txt + "':fontsize=" + capFs + ':fontcolor=' + chunkColor + ':borderw=3:bordercolor=black:shadowx=2:shadowy=2:shadowcolor=black@0.75:x=(w-text_w)/2:y=' + yPos + ":enable='between(t\," + cue.start.toFixed(2) + '\,' + cue.end.toFixed(2) + ")'";
+      })
       .join(',');
   }).filter(Boolean).join(',');
 
   const captionFilter = bin.drawtext
     ? drawtextCaptions
-    : `subtitles=captions.srt:original_size=${size}:force_style='FontName=Arial\\,FontSize=22\\,PrimaryColour=${colors.ass}\\,OutlineColour=&H00000000\\,BorderStyle=1\\,Outline=2\\,Alignment=2\\,MarginV=${marginV}'`;
+    : "subtitles=captions.srt:original_size=" + size + ":force_style='FontName=Arial\,FontSize=22\,PrimaryColour=" + colors.ass + '\,OutlineColour=&H00000000\,BorderStyle=1\,Outline=3\,Alignment=2\,MarginV=' + marginV + "'";
   const videoFilter = [studioChrome, titleFilter, captionFilter].filter(Boolean).join(',');
 
   const args = hasRealBackdrop
     ? ['-y', '-i', backdropMp4]
-    : ['-y', '-f', 'lavfi', '-i', `color=c=0x071124:s=${size}:r=30:d=${duration.toFixed(3)}`];
+    : ['-y', '-f', 'lavfi', '-i', 'color=c=0x071124:s=' + size + ':r=30:d=' + duration.toFixed(3)];
   if (audioPath) args.push('-i', audioPath);
-  else args.push('-f', 'lavfi', '-i', `anullsrc=r=48000:cl=stereo:d=${duration.toFixed(3)}`);
+  else args.push('-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo:d=' + duration.toFixed(3));
   if (videoFilter) args.push('-vf', videoFilter);
   if (audioPath) {
-    // C-10 Broadcast Vocal Chain: 80 Hz HPF + -14 LUFS / -1 dBTP Loudness Master
-    args.push('-af', 'highpass=f=80,loudnorm=I=-14:TP=-1:LRA=11');
+    // C-10 Broadcast Vocal Chain: 80 Hz HPF + -14 LUFS / -1 dBTP Loudness Master, locked to 44.1 kHz stereo
+    args.push('-af', 'highpass=f=80,loudnorm=I=-14:TP=-1:LRA=11,aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo');
+  } else {
+    args.push('-af', 'aformat=sample_rates=44100:channel_layouts=stereo');
   }
   args.push(
     '-t', duration.toFixed(3),
+    '-r', '30',
+    '-video_track_timescale', '15360',
     '-c:v', 'libx264',
     '-preset', 'veryfast',
+    '-crf', '22',
     '-pix_fmt', 'yuv420p',
+    '-colorspace', 'bt709',
+    '-color_primaries', 'bt709',
+    '-color_trc', 'bt709',
     '-c:a', 'aac',
-    '-b:a', '160k',
+    '-b:a', '192k',
+    '-ar', '44100',
+    '-ac', '2',
     '-movflags', '+faststart',
     tempMp4,
   );
 
   const result = await runFfmpeg(bin.path, args, work, 150000);
   const cleanup = () => {
-    for (const file of [rawWav, fittedWav, srtPath, backdropMp4, tempMp4]) {
+    for (const file of [rawWav, fittedWav, srtPath, backdropMp4, tempMp4, outroMp4, concatList, finalMp4]) {
       try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch { /* ignore */ }
     }
     try { fs.rmdirSync(work); } catch { /* ignore */ }
@@ -901,14 +1026,56 @@ async function renderStudioMp4({
       note: (result.stderr || 'Export failed.').slice(-400),
     };
   }
-  fs.copyFileSync(tempMp4, outPath);
+
+  let outputSource = tempMp4;
+  let outroApplied = false;
+  let totalDuration = duration;
+  const wantOutro = !skipOutro && outro !== false && outro?.enabled !== false;
+  if (wantOutro) {
+    const outroRes = await renderBrandedOutroClip({
+      ffmpegBin: bin.path,
+      outputPath: outroMp4,
+      width: cw,
+      height: ch,
+      brandName: brandName || 'Social Imperialism',
+      tagline: outro?.tagline || 'Build Faster. Ship Daily.',
+      accentHex: chromePrimary,
+      durationSec: outro?.durationSec || 4,
+      fontFile,
+      cwd: work,
+    });
+    if (outroRes.ok) {
+      const listContent = "file '" + tempMp4.replace(/\\/g, '/').replace(/'/g, "'\\''") + "'\nfile '" + outroMp4.replace(/\\/g, '/').replace(/'/g, "'\\''") + "'\n";
+      fs.writeFileSync(concatList, listContent, 'utf8');
+      const concatRes = await runFfmpeg(
+        bin.path,
+        ['-y', '-f', 'concat', '-safe', '0', '-i', concatList, '-c', 'copy', '-movflags', '+faststart', finalMp4],
+        work,
+        90000
+      );
+      if (concatRes.code === 0 && fs.existsSync(finalMp4)) {
+        outputSource = finalMp4;
+        outroApplied = true;
+        totalDuration = Number((duration + outroRes.durationSec).toFixed(2));
+      }
+    }
+  }
+
+  fs.copyFileSync(outputSource, outPath);
   cleanup();
   return {
     ok: true,
     path: outPath,
     sizeBytes: fs.statSync(outPath).size,
+    width: cw,
+    height: ch,
+    fps: 30,
+    audioSampleRate: 44100,
+    audioChannels: 2,
+    audioBitrate: '192k',
+    outroApplied,
     title,
-    durationSec: Number(duration.toFixed(2)),
+    durationSec: Number(totalDuration.toFixed(2)),
     captionCues: cues.length,
     audio: audioKind,
     voiceEngine,
@@ -928,6 +1095,8 @@ module.exports = {
   VOICE_CATALOG,
   VIRAL_FORMAT_TEMPLATES,
   buildAiDisclosurePayload,
+  canvasSize,
+  captionColors,
   buildTranscriptFromScript,
   autoMatchBrollFromTranscript,
   buildCaptionCues,
@@ -944,8 +1113,6 @@ module.exports = {
   wrapTextLines,
   escapeFontPath,
   resolveFontFile,
-  canvasSize,
-  captionColors,
   runFfmpeg,
   writeSrtFile,
   activeTranscriptWords,

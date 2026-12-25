@@ -17,6 +17,8 @@ const { findAccountById } = require('./accountAutomation');
 const { normalizePlatform } = require('./platformCatalog');
 const { resolveMediaSource } = require('./platforms/localMedia');
 const browserFallback = require('./browserPublishFallback');
+const platformRegistry = require('../../../packages/core/src/platformRegistry');
+const extended = require('./platforms/extendedPublishers');
 const { hasThreadChain } = require('./browserAutomationPublisher');
 const {
   isFacebookPlatform,
@@ -81,6 +83,40 @@ function normalizePublishPayload(post, content) {
   return payload;
 }
 
+const REGISTRY_PUBLISH_CASE = Object.freeze({
+  facebook_business_page: 'Facebook Business Page',
+  facebook_pages: 'Facebook Pages',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+  x: 'Twitter',
+  youtube_channel: 'YouTube Channel',
+  tiktok: 'TikTok',
+  pinterest: 'Pinterest',
+  snapchat: 'Snapchat',
+  threads: 'Threads',
+  twitch: 'Twitch',
+  bluesky: 'Bluesky',
+  linkedin: 'LinkedIn',
+  linkedin_company_page: 'LinkedIn Company Page',
+  quora: 'Quora',
+  google_business: 'Google Business',
+  reddit: 'Reddit',
+  discord: 'Discord',
+  tumblr: 'Tumblr',
+  flickr: 'Flickr',
+  medium: 'Medium',
+  whatsapp: 'WhatsApp',
+  telegram: 'Telegram',
+});
+
+function firstString(...vals) {
+  for (const v of vals) {
+    if (typeof v === 'string' && v.trim()) return v.trim();
+    if (typeof v === 'number') return String(v);
+  }
+  return null;
+}
+
 async function publishPostViaApi(postData, keys, linkedAccounts, options = {}) {
   const post = postData || {};
   const safeKeys = keys || {};
@@ -120,6 +156,18 @@ async function publishPostViaApi(postData, keys, linkedAccounts, options = {}) {
     if (lower === 'youtube') return 'YouTube';
     if (lower === 'youtube channel') return 'YouTube Channel';
     if (isFacebookStoryPlatform(lower) || lower === 'facebook profile' || lower === 'facebook_profile') return 'Facebook';
+    // Registry routing: any other spelling / alias of the 23 supported platforms
+    // (e.g. 'facebook_pages', 'bluesky', 'gbp', 'linkedin_company', 'telegram')
+    // resolves to the publisher case below. Legacy exact-case routes above win first.
+    const known = new Set([
+      'Twitter', 'X', 'Twitter / X', 'LinkedIn', 'LinkedIn Page', 'LinkedIn Company Page', 'Facebook', 'Facebook Page',
+      'Facebook Pages', 'Facebook Business Page', 'Facebook Group', 'Facebook Fanpage', 'Instagram', 'Tumblr', 'Reddit',
+      'Discord', 'TikTok', 'Pinterest', 'Telegram', 'WhatsApp', 'YouTube', 'YouTube Channel', 'Quora', 'Threads',
+      'Bluesky', 'Twitch', 'Google Business', 'Medium', 'Flickr', 'Snapchat',
+    ]);
+    if (known.has(platform)) return platform;
+    const resolvedId = platformRegistry.resolvePlatformId(rawPlatform) || platformRegistry.resolvePlatformId(platform);
+    if (resolvedId && REGISTRY_PUBLISH_CASE[resolvedId]) return REGISTRY_PUBLISH_CASE[resolvedId];
     return platform;
   })();
 
@@ -155,6 +203,7 @@ async function publishPostViaApi(postData, keys, linkedAccounts, options = {}) {
 
     case 'Facebook':
     case 'Facebook Page':
+    case 'Facebook Pages':
     case 'Facebook Business Page':
     case 'Facebook Group':
     case 'Facebook Fanpage': {
@@ -170,7 +219,9 @@ async function publishPostViaApi(postData, keys, linkedAccounts, options = {}) {
       const isPageOrGroup = account?.type === 'Page'
         || account?.type === 'Business Page'
         || account?.type === 'Group'
-        || platform === 'Facebook Business Page';
+        || platform === 'Facebook Business Page'
+      || platform === 'Facebook Pages'
+      || canonicalPlatform === 'Facebook Pages';
       const fbPayload = isFacebookStoryPlatform(rawPlatform) && !payload.facebookPlacement
         ? { ...payload, facebookPlacement: 'story' }
         : payload;
@@ -226,13 +277,20 @@ async function publishPostViaApi(postData, keys, linkedAccounts, options = {}) {
       return reddit.publish({ ...payload, subreddit }, safeKeys, accessToken);
     }
 
-    case 'Discord':
+    case 'Discord': {
+      const webhookUrl = firstString(payload.webhookUrl, account?.webhookUrl, safeKeys.discordWebhookUrl);
+      const botToken = firstString(safeKeys.discordBotToken, tokens?.bot_token, accessToken);
+      const channelId = payload.channelId || account?.channelId;
+      if (webhookUrl && (!botToken || !channelId)) {
+        return extended.publishDiscordWebhook(payload, webhookUrl);
+      }
       return discord.publishToGuild(
         payload,
         safeKeys.discordBotToken,
-        payload.channelId || account?.channelId,
+        channelId,
         options,
       );
+    }
 
     case 'TikTok': {
       if (account && !accessToken) {
@@ -294,6 +352,47 @@ async function publishPostViaApi(postData, keys, linkedAccounts, options = {}) {
         resolvedToken,
       );
     }
+
+    case 'Bluesky':
+      return extended.publishBluesky(payload, {
+        identifier: firstString(account?.blueskyHandle, account?.handle, safeKeys.blueskyHandle, tokens?.identifier, tokens?.handle),
+        appPassword: firstString(tokens?.app_password, tokens?.appPassword, account?.appPassword, safeKeys.blueskyAppPassword),
+        accessJwt: firstString(tokens?.accessJwt, accessToken),
+        did: firstString(tokens?.did, account?.did),
+      });
+
+    case 'Twitch':
+      return extended.publishTwitch(payload, {
+        accessToken: firstString(accessToken, safeKeys.twitchAccessToken),
+        clientId: firstString(safeKeys.twitchClientId, safeKeys.twitchId, account?.clientId),
+        broadcasterId: firstString(account?.broadcasterId, account?.twitchUserId, /^[0-9]+$/.test(String(account?.id || '')) ? account.id : null),
+        moderatorId: firstString(account?.moderatorId),
+      });
+
+    case 'Google Business':
+      return extended.publishGoogleBusiness(payload, {
+        accessToken: firstString(accessToken, safeKeys.googleBusinessAccessToken, safeKeys.gbpAccessToken),
+        accountId: firstString(account?.gbpAccountId, account?.googleAccountId),
+        locationId: firstString(account?.locationId, account?.gbpLocationId, /^[0-9]+$/.test(String(account?.id || '')) ? account.id : null),
+      });
+
+    case 'Medium':
+      return extended.publishMedium(payload, {
+        accessToken: firstString(accessToken, safeKeys.mediumToken, safeKeys.mediumAccessToken),
+        authorId: firstString(account?.mediumAuthorId, account?.authorId),
+        publicationId: firstString(payload.publicationId, account?.publicationId),
+      });
+
+    case 'Flickr':
+      return extended.publishFlickr(payload, {
+        consumerKey: firstString(safeKeys.flickrKey, safeKeys.flickrApiKey, tokens?.consumer_key),
+        consumerSecret: firstString(safeKeys.flickrSecret, safeKeys.flickrApiSecret, tokens?.consumer_secret),
+        token: firstString(tokens?.oauth_token, accessToken, safeKeys.flickrAccessToken),
+        tokenSecret: firstString(tokens?.oauth_token_secret, tokens?.token_secret, account?.oauthTokenSecret, safeKeys.flickrAccessTokenSecret),
+      });
+
+    case 'Snapchat':
+      return extended.queueHandoff('Snapchat', payload, { handoffDir: options.handoffDir });
 
     default:
       throw new Error(`Publishing to ${canonicalPlatform || 'unknown'} is not supported. Link the account and configure API keys in Settings.`);
@@ -415,6 +514,60 @@ async function publishFacebookPlacements(basePost, keys, linkedAccounts, options
 }
 
 async function publishPost(postData, keys, linkedAccounts, options = {}) {
+  const budgetHold = reserveCommandoScheduledBudget(postData, linkedAccounts, options);
+  if (budgetHold && budgetHold.deferred) return budgetHold.result;
+  try {
+    const result = await publishPostWithBudget(postData, keys, linkedAccounts, options);
+    settleCommandoBudget(budgetHold, !(result && result.success === false));
+    return result;
+  } catch (err) {
+    settleCommandoBudget(budgetHold, false);
+    if (err && (err.status === 429 || /rate[- ]?limit|too many requests/i.test(String(err.message || ''))) && budgetHold && budgetHold.scope) {
+      try { budgetHold.budget.recordPlatformRateLimit(budgetHold.scope, budgetHold.platform, { source: 'scheduled' }); } catch (_) {}
+    }
+    throw err;
+  }
+}
+
+/** Hook 2 shared platform rate-limit budget (source 'scheduled'). Never consumes the 'user' reservation. */
+function commandoRateBudget() {
+  return require('../../../packages/core/src/commando/rateBudgetCoordinator');
+}
+
+function commandoBudgetScope(postData, options) {
+  const src = { ...(postData || {}), ...((options && options.commandoScope) || {}) };
+  const organizationId = src.organizationId || src.orgId;
+  const projectId = src.projectId;
+  if (!organizationId || !projectId) return null;
+  return { organizationId, projectId, campaignId: src.campaignId || 'default' };
+}
+
+function reserveCommandoScheduledBudget(postData, linkedAccounts, options) {
+  try {
+    if (options && options.skipCommandoRateBudget === true) return null;
+    const scope = commandoBudgetScope(postData, options);
+    if (!scope) return null;
+    const budget = commandoRateBudget();
+    const profiles = require('../../../packages/core/src/commando/platformProfiles');
+    const platform = profiles.resolvePlatformId((postData && postData.platform) || '');
+    if (!platform) return null;
+    const source = options && options.userTriggered === true ? 'user' : 'scheduled';
+    const r = budget.reserve(scope, platform, { source });
+    if (!r.allowed) {
+      return { deferred: true, result: { success: false, deferred: true, retryAfterMs: r.retryAfterMs, reason: r.reason, error: 'Shared platform rate budget exhausted; publish deferred.' } };
+    }
+    return { budget, scope, platform, reservationId: r.reservationId };
+  } catch (_) {
+    return null;
+  }
+}
+
+function settleCommandoBudget(hold, ok) {
+  if (!hold || !hold.reservationId) return;
+  try { if (ok) hold.budget.commit(hold.scope, hold.reservationId); else hold.budget.release(hold.scope, hold.reservationId); } catch (_) {}
+}
+
+async function publishPostWithBudget(postData, keys, linkedAccounts, options = {}) {
   const opts = options || {};
   const { post, account, platform } = resolvePublishContext(postData, linkedAccounts);
   const effectivePlatform = platform || account?.platform || '';
@@ -497,5 +650,5 @@ async function publishPost(postData, keys, linkedAccounts, options = {}) {
   return publishSinglePost(post, keys, linkedAccounts, opts);
 }
 
-module.exports = { publishPost, publishPostViaApi, buildMissingTokenError, normalizePublishPayload };
+module.exports = { publishPost, publishPostViaApi, buildMissingTokenError, normalizePublishPayload, REGISTRY_PUBLISH_CASE };
 

@@ -18,6 +18,7 @@ import { EmailCampaignsPanel } from '@/components/EmailCampaignsPanel';
 import { S3StatusPanel } from '@/components/S3StatusPanel';
 import { PineconeMemoryPanel } from '@/components/PineconeMemoryPanel';
 import { ImperialCliSetupPanel } from '@/components/ImperialCliSetupPanel';
+import { flowFetch } from '@/lib/studioFlowApi';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
 import {
   INTEGRATIONS_COLLAPSE_GROUPS,
@@ -101,6 +102,7 @@ function IntegrationsContent() {
   const rawTab = searchParams.get('tab');
   const initialTab = resolveLegacyTab(rawTab, TABS, INTEGRATIONS_LEGACY_TAB_MAP, 'connections');
   const [tab, setTab] = useState<TabId>(initialTab);
+  const [providerHealth, setProviderHealth] = useState<{ providers: Array<{ id: string; label: string; category: string; configured: boolean; status: string; role: string }>; summary: { ready: number; total: number }; runtime?: Array<{ id: string; label: string; category: string; configured: boolean; status: string; role: string; version?: string }>; runtimeSummary?: { ready: number; total: number; coreReady: boolean } } | null>(null);
   const [partnerSection, setPartnerSection] = useState<PartnerSection>(
     rawTab === 'webhooks' ? 'webhooks' : rawTab === 'connectors' ? 'connectors' : 'partner-api',
   );
@@ -293,6 +295,14 @@ function IntegrationsContent() {
     setMsg('Outbound webhook added');
   }
 
+  useEffect(() => {
+    let alive = true;
+    flowFetch<{ providers: Array<{ id: string; label: string; category: string; configured: boolean; status: string; role: string }>; summary: { ready: number; total: number }; runtime?: Array<{ id: string; label: string; category: string; configured: boolean; status: string; role: string; version?: string }>; runtimeSummary?: { ready: number; total: number; coreReady: boolean } }>('/api/studio/providers/health')
+      .then((res) => { if (alive && res && Array.isArray(res.providers)) setProviderHealth(res); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
   const apiBars = apiStatusToBars(apiStatus, 14);
 
   const apiBase = partner.apiBase || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
@@ -315,6 +325,40 @@ function IntegrationsContent() {
         onFocusTab={(t) => { if (TABS.some((x) => x.id === t)) setTabAndUrl(t as TabId); }}
       />
 
+      {providerHealth && (
+        <DataPanel title={'Engine & Provider Health (' + providerHealth.summary.ready + '/' + providerHealth.summary.total + ' ready)'} live>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+            {providerHealth.providers.map((p) => (
+              <div key={p.id} className="post-card" style={{ fontSize: '0.82rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <strong>{p.label}</strong>
+                  <span style={{ fontSize: '0.7rem', padding: '2px 8px', borderRadius: 999, background: p.configured ? 'rgba(34,197,94,0.18)' : 'rgba(245,158,11,0.18)', color: p.configured ? '#4ade80' : '#fbbf24' }}>
+                    {p.configured ? 'Ready' : 'Not configured'}
+                  </span>
+                </div>
+                <div style={{ color: '#94a3b8', marginTop: 4 }}>{p.role}</div>
+              </div>
+            ))}
+          </div>
+        </DataPanel>
+      )}
+      {providerHealth && Array.isArray(providerHealth.runtime) && providerHealth.runtime.length > 0 && (
+        <DataPanel title={'Video Runtime & CLI Health (' + (providerHealth.runtimeSummary ? providerHealth.runtimeSummary.ready + '/' + providerHealth.runtimeSummary.total : providerHealth.runtime.filter((r) => r.configured).length + '/' + providerHealth.runtime.length) + ' ready)'} live>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+            {providerHealth.runtime.map((r) => (
+              <div key={r.id} className="post-card" style={{ fontSize: '0.82rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <strong>{r.label}{r.version ? ' · v' + r.version : ''}</strong>
+                  <span style={{ fontSize: '0.7rem', padding: '2px 8px', borderRadius: 999, background: r.configured ? 'rgba(34,197,94,0.18)' : 'rgba(245,158,11,0.18)', color: r.configured ? '#4ade80' : '#fbbf24' }}>
+                    {r.configured ? 'Ready' : 'Not configured'}
+                  </span>
+                </div>
+                <div style={{ color: '#94a3b8', marginTop: 4 }}>{r.role}</div>
+              </div>
+            ))}
+          </div>
+        </DataPanel>
+      )}
       <DataPanel title="OAuth Console Setup (register in each provider)" live>
         <p className="settings-panel-desc" style={{ marginBottom: 12 }}>
           Add this <strong>Redirect URI</strong> in every social platform developer console before connecting accounts:

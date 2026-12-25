@@ -49,11 +49,11 @@ test('manifest is deterministic: sorted lists and no timestamps or commit hashes
 test('manifest reflects live capability counts', () => {
   const m = JSON.parse(read(sync.MANIFEST_REL));
   assert.equal(m.counts.platforms, 23);
-  assert.equal(m.counts.ipcHandlers, 577);
+  assert.equal(m.counts.ipcHandlers, 714);
   assert.equal(m.counts.expectedSidebarModules, 32);
   assert.equal(m.counts.sidebarModules, 32);
-  assert.equal(m.counts.commandoRestEndpoints, 24);
-  assert.equal(m.counts.commandoIpcChannels, 20);
+  assert.equal(m.counts.commandoRestEndpoints,  187);
+  assert.equal(m.counts.commandoIpcChannels, 157);
   assert.equal(m.commando.quantumBusHooks.length, 4);
   assert.equal(m.commando.onboarding.readyRequiresVerification, true);
   assert.ok(m.oauthIntelligence.present);
@@ -93,12 +93,12 @@ test('doc blocks are auto-managed exactly once per target', () => {
 test('runtime loader reads the live manifest and summarizes capabilities', () => {
   const m = loader.loadCapabilityManifest();
   assert.ok(m);
-  assert.equal(m.counts.ipcHandlers, 577);
+  assert.equal(m.counts.ipcHandlers, 714);
   const summary = loader.summarizeCapabilities();
   assert.ok(summary.includes('Platforms (23)'));
-  assert.ok(summary.includes('Engagement Commando: 24 REST endpoints'));
+  assert.ok(summary.includes('Engagement Commando: 187 REST endpoints'));
   const inv = loader.listInvocableCapabilities();
-  assert.equal(inv.ipcHandlers.length, 577);
+  assert.equal(inv.ipcHandlers.length, 714);
   assert.ok(Array.isArray(loader.recentCommits(2)));
   const web = read('apps/web/src/lib/theeMichaelCapabilityManifest.ts');
   assert.ok(web.includes('brain/thee-michael-capabilities.json'));

@@ -195,7 +195,7 @@ export default function CompetitorReportsPanel() {
             <input value={compName} onChange={(e) => setCompName(e.target.value)} placeholder="Brand name" className="rounded bg-slate-900 border border-slate-700 px-2 py-1.5 text-xs text-white" />
             <input value={compHandle} onChange={(e) => setCompHandle(e.target.value)} placeholder="@handle" className="rounded bg-slate-900 border border-slate-700 px-2 py-1.5 text-xs text-white" />
             <select value={compPlatform} onChange={(e) => setCompPlatform(e.target.value)} className="rounded bg-slate-900 border border-slate-700 px-2 py-1.5 text-xs text-white">
-              {SUITE_NETWORKS.slice(0, 6).map((n) => (
+              {SUITE_NETWORKS.map((n) => (
                 <option key={n.id} value={n.id}>{n.label}</option>
               ))}
             </select>

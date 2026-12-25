@@ -1,5 +1,7 @@
 'use client';
 import { StudioGovernancePanel } from '@/components/settings/StudioGovernancePanel';
+import { ResearchScoringSettings } from '@/components/settings/ResearchScoringSettings';
+import { MultiAccountOperationsPanel } from '@/components/MultiAccountOperationsPanel';
 
 import { useCallback, useEffect, useState, Suspense } from 'react';
 import dynamic from 'next/dynamic';
@@ -643,6 +645,8 @@ function SettingsContent() {
         <div style={{ marginTop: 16, display: 'grid', gap: 16 }}>
           <StudioDefaultsPanel />
           <StudioGovernancePanel section="studio" />
+          <ResearchScoringSettings />
+          <MultiAccountOperationsPanel surface="settings" />
         </div>
       )}
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
+import { ViralDeconstructorPanel } from '@/components/ViralDeconstructorPanel';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { getSeoToolForm, SeoToolResults } from '@/components/SeoToolResults';
 import { SeoWarRoomPanel } from '@/components/SeoWarRoomPanel';
@@ -216,6 +217,8 @@ export default function SeoToolsPage() {
       <LiveDataGatewayWorkbench mode="seo" />
 
       <SeoWarRoomPanel />
+
+      <ViralDeconstructorPanel surface="seo-tools" />
     </div>
   );
 }

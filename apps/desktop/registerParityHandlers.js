@@ -167,6 +167,14 @@ function registerParityHandlers(deps) {
       },
     };
     registerCommandoHandlers({ ipcMain: commandoIpc, store });
+    const { registerViralDeconstructorHandlers } = require('../../packages/core/src/commando/viralDeconstructor/handlers');
+    registerViralDeconstructorHandlers({ ipcMain: commandoIpc, store });
+    const { registerSourcingHandlers } = require('../../packages/core/src/commando/sourcing/handlers');
+    registerSourcingHandlers({ ipcMain: commandoIpc, store });
+    const { registerResearchHandlers } = require('../../packages/core/src/commando/researchLibrary/handlers');
+    registerResearchHandlers({ ipcMain: commandoIpc, store });
+    const { registerOperationsHandlers } = require('../../packages/core/src/commando/operations/handlers');
+    registerOperationsHandlers({ ipcMain: commandoIpc, store });
   } catch (e) {
     console.warn('[desktop] Commando handlers skipped:', e.message);
   }

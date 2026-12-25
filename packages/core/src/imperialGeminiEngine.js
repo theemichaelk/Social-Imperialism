@@ -23,8 +23,8 @@ const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const FAL_QUEUE_BASE = 'https://queue.fal.run';
 
 const GEMINI_MODELS = {
-  text: 'gemini-3.5-flash',
-  textFallback: 'gemini-3-flash-preview',
+  text: 'gemini-3-flash-preview',
+  textFallback: 'gemini-flash-latest',
   textLite: 'gemini-3.1-flash-lite-preview',
   strategy: 'gemini-flash-latest',
   frontier: ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
@@ -437,7 +437,7 @@ async function geminiGenerateImage({ prompt, outputDir, quality = 'standard', as
       url: `/api/studio-media/${fallbackName}`,
       mimeType: 'image/png',
       sizeBytes: fs.statSync(fallbackPath).size,
-      model: `studio-fallback (${lastErr})`,
+      model: 'studio-fallback',
       provider: 'local',
     };
   }

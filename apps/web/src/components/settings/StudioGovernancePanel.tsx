@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { SI_CREDITS_CHANGED } from '@/lib/studioHandoff';
+import { AUTOMATION_PLATFORM_IDS } from '@/lib/platforms';
 import { studioRequest } from '@/components/studio/videoPipelineTypes';
 
 interface ChannelSet {
@@ -31,7 +32,7 @@ interface RateCardRow {
 }
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const ALL_PLATFORMS = ['instagram', 'tiktok', 'youtube', 'linkedin', 'x', 'facebook', 'threads', 'bluesky'];
+const ALL_PLATFORMS = [...new Set(['instagram', 'tiktok', 'youtube', 'linkedin', 'x', 'facebook', 'threads', 'bluesky', ...AUTOMATION_PLATFORM_IDS])];
 
 export function StudioGovernancePanel({ section = 'all' }: { section?: 'all' | 'studio' | 'rate-card' }) {
   const [channelSets, setChannelSets] = useState<ChannelSet[]>([]);

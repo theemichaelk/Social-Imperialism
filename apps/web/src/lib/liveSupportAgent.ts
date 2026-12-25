@@ -429,7 +429,7 @@ export function resolveApprovalTicket(
 export function buildSupportPrompt(
   messages: SupportMessage[],
   userMessage: string,
-  context?: { pathname?: string; seoIntel?: string; selfHealIntel?: string; onboardingIntel?: string; masteryIntel?: string },
+  context?: { pathname?: string; seoIntel?: string; selfHealIntel?: string; onboardingIntel?: string; masteryIntel?: string; knowledgeIntel?: string },
 ): string {
   const history = messages
     .slice(-8)
@@ -439,12 +439,13 @@ export function buildSupportPrompt(
   const seoBlock = context?.seoIntel ? `\n${context.seoIntel}` : '';
   const healBlock = context?.selfHealIntel ? `\n${context.selfHealIntel}` : '';
   const onboardBlock = context?.onboardingIntel ? `\n${context.onboardingIntel}` : '';
+  const knowledgeBlock = context?.knowledgeIntel ? '\n' + context.knowledgeIntel : '';
   const masteryBlock = context?.masteryIntel ? `\n${context.masteryIntel}` : '';
   const productBlock = buildProductKnowledgeAppend();
   const lostPage = context?.pathname === '/404' || context?.pathname?.includes('not-found')
     ? '\nUser is on a 404 / lost page — prioritize finding the right module and [[NAV:...]] routing.'
     : '';
-  return `${LIVE_SUPPORT_SYSTEM_PROMPT}${productBlock}${THEE_MICHAEL_SEO_EXPERT_APPEND}${SELF_HEAL_EXPERT_APPEND}${ONBOARDING_EXPERT_APPEND}${MASTERY_EXPERT_APPEND}${OVERLORD_SYSTEM_APPEND}${THEE_MICHAEL_CAPABILITY_APPEND}${ctx}${lostPage}${seoBlock}${healBlock}${onboardBlock}${masteryBlock}
+  return `${LIVE_SUPPORT_SYSTEM_PROMPT}${productBlock}${THEE_MICHAEL_SEO_EXPERT_APPEND}${SELF_HEAL_EXPERT_APPEND}${ONBOARDING_EXPERT_APPEND}${MASTERY_EXPERT_APPEND}${OVERLORD_SYSTEM_APPEND}${THEE_MICHAEL_CAPABILITY_APPEND}${ctx}${lostPage}${seoBlock}${healBlock}${onboardBlock}${masteryBlock}${knowledgeBlock}
 
 Conversation:
 ${history}

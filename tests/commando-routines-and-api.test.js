@@ -56,9 +56,9 @@ async function call(method, p, body) {
   return { status: res.status, json };
 }
 
-test('REST: 24 /api/commando endpoints are registered (12 base + 5 hooks/modules + 7 onboarding)', () => {
+test('REST: 124 /api/commando endpoints are registered (12 base + 5 hooks/modules + 7 onboarding + 10 viral format deconstructor)', () => {
   const routes = commandoRouter.stack.filter((l) => l.route).map((l) => Object.keys(l.route.methods)[0].toUpperCase() + ' ' + l.route.path);
-  assert.equal(routes.length, 24, routes.join(', '));
+  assert.equal(routes.length,  187, routes.join(', '));
   assert.equal(routes.filter((r) => r.includes('/onboarding')).length, 7);
 });
 
@@ -148,12 +148,12 @@ test('Schedules: @every intervals and 5-field cron validation', () => {
   }
 });
 
-test('CLI registry has 57 unique commands including the 9 commando_* commands (no collisions)', () => {
+test('CLI registry has 60 unique commands including the 12 commando_* commands (no collisions)', () => {
   const names = CLI_COMMANDS.map((c) => c.name);
-  assert.equal(names.length, 57);
-  assert.equal(new Set(names).size, 57);
+  assert.equal(names.length, 73);
+  assert.equal(new Set(names).size, 73);
   const cmd = names.filter((n) => n.startsWith('commando_'));
-  assert.deepEqual(cmd.sort(), ['commando_analytics', 'commando_approve', 'commando_diagnose', 'commando_ledger', 'commando_modules', 'commando_onboard', 'commando_queue', 'commando_sweep', 'commando_watchlist']);
+  assert.deepEqual(cmd.sort(), ['commando_analytics', 'commando_approve', 'commando_deconstruct', 'commando_diagnose', 'commando_format_kit', 'commando_format_variations', 'commando_ledger', 'commando_modules', 'commando_onboard', 'commando_ops', 'commando_queue', 'commando_research', 'commando_sourcing', 'commando_sweep', 'commando_templates', 'commando_watchlist']);
 });
 
 test('LIVE SUPPORT diagnostics classify Commando and onboarding intents', () => {

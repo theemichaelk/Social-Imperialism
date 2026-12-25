@@ -1,5 +1,6 @@
 const axios = require('axios');
 const { normalizePlatform } = require('./platformCatalog');
+const platformRegistry = require('../../../packages/core/src/platformRegistry');
 
 const PLATFORM_LIMITS = {
   Twitter: { max: 280, hashtags: ['#marketing', '#tips'] },
@@ -50,7 +51,12 @@ function truncateSafe(value, maxUnits) {
 
 function formatPostForPlatform(content, platform) {
   const key = normalizePlatform(platform);
-  const rules = PLATFORM_LIMITS[key] || PLATFORM_LIMITS.default;
+  let rules = PLATFORM_LIMITS[key];
+  if (!rules) {
+    // Fall back to the canonical 23-platform registry limit (Bluesky 300, Telegram 4096, ...)
+    const meta = platformRegistry.getPlatform(platform) || platformRegistry.getPlatform(key);
+    rules = meta ? { max: meta.maxChars, hashtags: [] } : PLATFORM_LIMITS.default;
+  }
   let text = String(content || '').trim();
   if (text.length > rules.max) {
     const tagSuffix = rules.hashtags.length ? ' ' + rules.hashtags.slice(0, 2).join(' ') : '';

@@ -9,6 +9,8 @@ import {
   type CommandoPlatform,
   type CommandoWatchlist,
 } from '@/lib/commandoApi';
+import { ViralDeconstructorPanel } from '@/components/ViralDeconstructorPanel';
+import { ContentSourcingPanel } from '@/components/ContentSourcingPanel';
 
 const card: React.CSSProperties = { padding: 14, borderRadius: 12, border: '1px solid rgba(148,163,184,0.25)', background: 'rgba(15,23,42,0.3)', marginBottom: 14 };
 const splitList = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
@@ -201,6 +203,8 @@ export function CommandoEngagementPanel() {
           <div>Studio ideas: {analytics.studioIdeasGenerated ?? 0}</div>
         </div>
       </div>
+      <ViralDeconstructorPanel surface="engagement" />
+      <ContentSourcingPanel surface="engagement" />
     </div>
   );
 }

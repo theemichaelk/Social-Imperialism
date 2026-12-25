@@ -79,3 +79,8 @@ apps/mobile-android/local.properties
 apps/mobile-ios/DerivedData/
 apps/mobile/.expo/
 
+# API temp renders (regenerable)
+apps/api/tmp/
+
+# Companion extension packages (regenerable)
+extension-packages/

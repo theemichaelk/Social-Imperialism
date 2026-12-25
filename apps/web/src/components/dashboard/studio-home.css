@@ -167,6 +167,29 @@
   text-align: left;
 }
 
+.si-sh-error-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.si-sh-error-signin {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(245, 158, 11, 0.22);
+  color: #fef3c7;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.si-sh-error-signin:hover {
+  background: rgba(245, 158, 11, 0.36);
+}
+
 .si-sh-error-close {
   background: transparent;
   border: none;

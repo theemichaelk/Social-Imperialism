@@ -244,7 +244,7 @@ test('Live Data Gateway: Own-Key First ($0), Hard Plan Caps, COGS Metering & Whi
 });
 
 test('43-Command CLI Registry & 100% White-Label Brand Cleanliness', () => {
-  assert.equal(CLI_COMMANDS.length, 57); // +5: oauth_audit, oauth_discover, oauth_test, oauth_setup_guide, oauth_refresh
+  assert.equal(CLI_COMMANDS.length, 73); // +9: video pacing/genres/platforms/components/shot-sheet/triage/pass-everywhere, knowledge, campaign matrix // +1: commando_ops // +1: commando_research // +1: commando_templates // +3: commando_deconstruct, commando_format_kit, commando_format_variations // +5: oauth_audit, oauth_discover, oauth_test, oauth_setup_guide, oauth_refresh
 
   const forbidden = /\b(paddlepaddle|paddleocr|pp-ocr|pp-structure|muse\b|doorlessai|jarveepro|obra|wshobson)\b/i;
   const criticalFiles = [

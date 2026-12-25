@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { flowFetch } from '@/lib/studioFlowApi';
+import { AUTOMATION_PLATFORM_IDS } from '@/lib/platforms';
 import { dispatchCreditsChanged, readFlowHandoff, writeFlowHandoff, FLOW_HANDOFF_ROUTES } from '@/lib/studioHandoff';
 import { SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 
 type EntryMode = 'content' | 'design';
-type Format = 'photo' | 'carousel' | 'thread' | 'video' | 'infographic';
+type Format = 'photo' | 'carousel' | 'thread' | 'video' | 'infographic' | 'bulk-week';
 type IdeaSource = 'topics' | 'questions' | 'holidays' | 'testimonials' | 'news' | 'rss' | 'website';
 
 interface Idea { title: string; angle?: string; date?: string }
@@ -22,10 +23,15 @@ interface Variant {
   storageRef?: string | null;
   layoutId?: string | null;
   layoutName?: string | null;
+  viralTemplateId?: string | null;
+  viralTemplateName?: string | null;
+  viralCategories?: string[];
 }
 interface WizardContext {
   topics: Array<{ id: string; title: string; angle: string | null }>;
-  documents: Array<{ id: string; title: string; sourceType: string }>;
+  documents: Array<{ id: string; title: string; sourceType: string; includeInAiContext?: boolean }>;
+  viralTemplates?: Array<{ templateId: string; name: string; description?: string; categories: string[]; aspectRatio?: string; exampleCount?: number }>;
+  viralCategories?: string[];
   layouts: Array<{ id: string; name: string; family: string; format: string; aspectRatio: string }>;
   channelSets: Array<{ id: string; name: string; platforms: string[] }>;
   library: Array<{ id: string; name: string; url: string }>;
@@ -34,7 +40,7 @@ interface WizardContext {
 }
 
 const ghost = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-slate-700 text-slate-200 hover:border-sky-400';
-const PLATFORMS = ['instagram', 'facebook', 'linkedin', 'x', 'tiktok', 'youtube', 'threads', 'pinterest'];
+const PLATFORMS = [...new Set(['instagram', 'facebook', 'linkedin', 'x', 'tiktok', 'youtube', 'threads', 'pinterest', ...AUTOMATION_PLATFORM_IDS])];
 const SOURCES: Array<[IdeaSource, string]> = [
   ['topics', 'Topic Pillars'], ['questions', 'Audience Questions'], ['holidays', 'Upcoming Holidays'],
   ['testimonials', 'Testimonials'], ['news', 'Industry News'], ['rss', 'RSS Feed'], ['website', 'Website URL'],
@@ -60,6 +66,8 @@ export default function ImperialAiWizardPanel({ entryMode = 'content' }: { entry
   const [ideas, setIdeas] = useState<Idea[]>([]);
   const [customIdea, setCustomIdea] = useState('');
   const [layoutId, setLayoutId] = useState('');
+  const [viralCategory, setViralCategory] = useState('');
+  const [viralTemplateId, setViralTemplateId] = useState('');
   const [mediaAssetId, setMediaAssetId] = useState('');
   const [generateImages, setGenerateImages] = useState(design);
   const [variantsPerIdea, setVariantsPerIdea] = useState(1);
@@ -96,7 +104,7 @@ export default function ImperialAiWizardPanel({ entryMode = 'content' }: { entry
 
   const formats: Array<[Format, string]> = design
     ? [['photo', 'Photo Post'], ['carousel', 'Carousel'], ['infographic', 'Infographic'], ['video', 'Thumbnail / Video Cover']]
-    : [['photo', 'Photo Post'], ['carousel', 'Carousel'], ['thread', 'Text Thread'], ['video', 'Video Brief']];
+    : [['photo', 'Photo Post'], ['carousel', 'Carousel'], ['thread', 'Text Thread'], ['video', 'Video Brief'], ['bulk-week', 'Bulk Week (7 Posts)']];
 
   const findIdeas = async () => {
     setBusy('ideas');
@@ -129,7 +137,7 @@ export default function ImperialAiWizardPanel({ entryMode = 'content' }: { entry
       const res = await flowFetch<{ variants: Variant[] }>('/api/studio/wizard/generate', {
         method: 'POST',
         headers: { 'Idempotency-Key': 'wiz_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8) },
-        body: JSON.stringify({ format, ideas, variantsPerIdea, generateImages, platforms: channelSetId ? [] : platforms, channelSetId: channelSetId || undefined, layoutId: layoutId || undefined, mediaAssetId: mediaAssetId || undefined, topicIds, documentIds, campaignId: activeCampaign() || undefined }),
+        body: JSON.stringify({ format, ideas, variantsPerIdea, generateImages, platforms: channelSetId ? [] : platforms, channelSetId: channelSetId || undefined, layoutId: layoutId || undefined, viralTemplateId: viralTemplateId || undefined, viralCategory: viralCategory || undefined, mediaAssetId: mediaAssetId || undefined, topicIds, documentIds, campaignId: activeCampaign() || undefined }),
       });
       setVariants(res.variants || []);
       setStep(4);
@@ -146,7 +154,7 @@ export default function ImperialAiWizardPanel({ entryMode = 'content' }: { entry
     try {
       const res = await flowFetch<{ count: number }>('/api/studio/flow/save-drafts', {
         method: 'POST',
-        body: JSON.stringify({ items: variants.map((v) => ({ ...v, postType: v.postType === 'thread' || v.postType === 'infographic' ? 'photo' : v.postType })), platforms: channelSetId ? (ctx?.channelSets.find((c) => c.id === channelSetId)?.platforms || []) : platforms, source: design ? 'design_wizard' : 'ai_wizard', campaignId: activeCampaign() || undefined }),
+        body: JSON.stringify({ items: variants.map((v) => ({ ...v, postType: v.postType === 'thread' || v.postType === 'infographic' || v.postType === 'bulk-week' ? 'photo' : v.postType })), platforms: channelSetId ? (ctx?.channelSets.find((c) => c.id === channelSetId)?.platforms || []) : platforms, source: design ? 'design_wizard' : 'ai_wizard', campaignId: activeCampaign() || undefined }),
       });
       setMsg('Saved ' + res.count + ' draft(s) to the Posts Board.');
       window.dispatchEvent(new Event('si-posts-changed'));
@@ -271,6 +279,26 @@ export default function ImperialAiWizardPanel({ entryMode = 'content' }: { entry
 
       {step === 3 && (
         <div className="space-y-3">
+          {ctx && (ctx.viralTemplates?.length || 0) > 0 && (
+            <div className="rounded-xl border border-amber-400/25 bg-slate-950/75 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-amber-300">Categorized Viral Template Library ({ctx.viralTemplates?.length || 0})</span>
+                <a href="/content-library" className="text-[10px] text-sky-300 hover:underline">Manage Library →</a>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <select aria-label="Viral template category" value={viralCategory} onChange={(e) => { setViralCategory(e.target.value); setViralTemplateId(''); }} className="rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-white">
+                  <option value="">All categories (auto-match best)</option>
+                  {(ctx.viralCategories || []).map((cat) => <option key={cat} value={cat}>{cat}</option>)}
+                </select>
+                <select aria-label="Viral template" value={viralTemplateId} onChange={(e) => setViralTemplateId(e.target.value)} className="rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs text-white">
+                  <option value="">Auto-recommend from ideas</option>
+                  {(ctx.viralTemplates || []).filter((t) => !viralCategory || t.categories.includes(viralCategory)).map((t) => (
+                    <option key={t.templateId} value={t.templateId}>{t.name} [{t.categories.slice(0, 3).join(', ')}]</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
           <div className="space-y-1">
             <div className="text-xs font-bold text-white">Brand Layout</div>
             <div className="flex flex-wrap gap-2">

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { invoke } from '@/lib/api';
+import { ALL_PLATFORMS as CATALOG_PLATFORMS } from '@/lib/platforms';
 
 type BrainstormQuestion = {
   id: string;
@@ -62,7 +63,7 @@ type HealthDiagnosis = {
   diagnosedAt?: string;
 };
 
-const ALL_PLATFORMS = ['LinkedIn', 'Twitter', 'Reddit', 'Instagram', 'Facebook', 'YouTube', 'TikTok'];
+const ALL_PLATFORMS = [...CATALOG_PLATFORMS];
 
 function statusColor(st: string) {
   if (st === 'ok') return '#34d399';

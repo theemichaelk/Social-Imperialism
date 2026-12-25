@@ -185,6 +185,9 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
   const [scriptDuration, setScriptDuration] = useState(85);
   const [scriptGenreId, setScriptGenreId] = useState('');
   const [scriptFormatId, setScriptFormatId] = useState('');
+  const [scriptAspect, setScriptAspect] = useState<'9:16' | '16:9' | '1:1' | '4:5'>('9:16');
+  const [scriptCaptionStyle, setScriptCaptionStyle] = useState('');
+  const [scriptVoiceId, setScriptVoiceId] = useState('');
   const [scriptTopic, setScriptTopic] = useState('');
 
   // Animated documentary state
@@ -197,11 +200,25 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
   const [explainerTopic, setExplainerTopic] = useState('');
   const [explainerStyle, setExplainerStyle] = useState('percussion-type-stomp');
   const [explainerAspect, setExplainerAspect] = useState<'9:16' | '16:9'>('9:16');
+  const [explainerDuration, setExplainerDuration] = useState<number>(16);
 
   // Clip Viral Shorts & Audio-to-Video options
   const [clipCount, setClipCount] = useState<1 | 2 | 3>(3);
+  const [clipAspect, setClipAspect] = useState<'9:16' | '16:9' | '1:1'>('9:16');
+  const [clipTopic, setClipTopic] = useState('');
   const [audioTitle, setAudioTitle] = useState('');
   const [audioCaption, setAudioCaption] = useState('');
+  const [audioAspect, setAudioAspect] = useState<'9:16' | '16:9'>('9:16');
+
+  const formatNarratorLabel = (raw?: string | null) => {
+    const v = String(raw || '').toLowerCase();
+    if (!v || v === 'none') return 'Studio Audio';
+    if (v.includes('foley') && (v.includes('neural') || v.includes('voice'))) return 'Imperial Neural Voice + 48kHz Foley';
+    if (v.includes('foley')) return '48kHz Procedural Foley';
+    if (v.includes('cli')) return 'Imperial Neural Voice CLI';
+    if (v.includes('local') || v.includes('system')) return 'Imperial Local Voice';
+    return 'Imperial Neural Voice';
+  };
 
   // Inline preview for rendered video(s)
   const [producedResult, setProducedResult] = useState<{
@@ -371,7 +388,9 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           durationSec: scriptDuration,
           genreId: scriptGenreId || undefined,
           formatId: scriptFormatId || undefined,
-          aspectRatio: '9:16',
+          aspectRatio: scriptAspect,
+          captionStyle: scriptCaptionStyle || undefined,
+          voiceId: scriptVoiceId || undefined,
         }),
       });
       if (res?.ok === false) throw new Error(res.error || 'Imperial Video Studio render failed.');
@@ -379,9 +398,10 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       const pr = res?.presetReport;
       const specBits = [
         pr?.aiScriptEngine ? `Script: ${pr.aiScriptEngine}` : null,
-        pr?.voiceEngine || res?.rendered?.voiceEngine ? `Voice: ${pr?.voiceEngine || res?.rendered?.voiceEngine}` : null,
+        pr?.voiceEngine || res?.rendered?.voiceEngine ? `Voice: ${formatNarratorLabel(pr?.voiceEngine || res?.rendered?.voiceEngine)}` : null,
         pr?.genreLabel ? `Genre: ${pr.genreLabel}` : null,
         pr?.formatLabel ? `Format: ${pr.formatLabel}` : null,
+        `Aspect: ${scriptAspect}`,
         pr?.platformsPassed ? `${pr.platformsPassed}/7 Pass` : null,
         `-14 LUFS`,
       ].filter(Boolean);
@@ -444,7 +464,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         note: [
           `${res?.rendered?.slides || 4} scenes (${docAspect})`,
           pr?.aiScriptEngine ? `Storyboard: ${pr.aiScriptEngine}` : null,
-          pr?.voiceEngine || res?.rendered?.voiceEngine ? `Narrator: ${pr?.voiceEngine || res?.rendered?.voiceEngine}` : null,
+          pr?.voiceEngine || res?.rendered?.voiceEngine ? `Narrator: ${formatNarratorLabel(pr?.voiceEngine || res?.rendered?.voiceEngine)}` : null,
           '-14 LUFS',
         ].filter(Boolean).join(' • '),
       });
@@ -481,7 +501,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           topic,
           styleId: explainerStyle,
           aspectRatio: explainerAspect,
-          durationSec: 14,
+          durationSec: explainerDuration,
         }),
       });
       if (res?.ok === false) throw new Error(res.error || 'Motion Explainer render failed.');
@@ -507,7 +527,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
     setBusy(true);
     setErrorMsg('');
     setProducedResult(null);
-    setStatusMsg(`Converting "${file.name}" into a 9:16 waveform studio video…`);
+    setStatusMsg(`Converting "${file.name}" into a ${audioAspect} waveform studio video…`);
     try {
       const dataUrl = await fileToDataUrl(file);
       const cleanTitle = audioTitle.trim() || file.name.replace(/\.[^.]+$/, '') || 'Audio to Video';
@@ -524,6 +544,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           dataUrl,
           title: cleanTitle,
           scriptText: audioCaption.trim(),
+          aspectRatio: audioAspect,
         }),
       });
       if (res?.ok === false) throw new Error(res.error || 'Audio to Video export failed.');
@@ -535,7 +556,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         projectId: res?.project?.id || null,
         durationSec: res?.rendered?.durationSec ?? null,
         sizeBytes: res?.rendered?.sizeBytes ?? null,
-        note: 'Converted uploaded audio into a 9:16 reactive waveform video with synced captions.',
+        note: `Converted uploaded audio into a ${audioAspect} reactive waveform video with synced captions (-14 LUFS).`,
       });
     } catch (err: any) {
       handleStudioError(err, 'Could not convert audio to video.');
@@ -567,6 +588,8 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           dataUrl,
           autoDetect: true,
           clipCount,
+          aspectRatio: clipAspect,
+          topic: clipTopic.trim() || file.name.replace(/\.[^.]+$/, ''),
         }),
       });
       if (res?.ok === false) throw new Error(res.error || 'Viral clip slicing failed.');
@@ -910,14 +933,74 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   className="si-sh-select"
                 >
                   <option value="">Format: Auto-Detect Best Layout (AI Smart)</option>
-                  <option value="review">Format: Review / Critique (Pop-out Card)</option>
-                  <option value="remake">Format: Remake / Recreation (Full-Frame Grid)</option>
-                  <option value="reaction">Format: Reaction / Commentary (50/50 Split Screen)</option>
-                  <option value="howto">Format: How-To / Tutorial (Pop-out Card + Step 1/3 HUD)</option>
-                  <option value="affiliate">Format: Affiliate / Product Demo (3s Proof Cycle)</option>
-                  <option value="educational">Format: Educational / Faceless (15/85)</option>
-                  <option value="brand_organic">Format: Brand Marketing / Organic</option>
-                  <option value="paid_ad">Format: Paid Video Ad / UGC (+7% Safe)</option>
+                  <optgroup label="★ Visual Studio Formats">
+                    <option value="broll_grid">Format: B-roll Grid (Kinetic Captions)</option>
+                    <option value="tier_list">Format: Tier List (S/A/B/C Rank Ladder)</option>
+                    <option value="do_dont">Format: Do &amp; Don&apos;t (Green vs Red Verdict)</option>
+                    <option value="two_column">Format: 2 Column (Side-by-Side Scorecard)</option>
+                    <option value="this_or_that">Format: This or That (Debate VS Split)</option>
+                    <option value="three_column">Format: 3 Column (3-Pillar Step HUD)</option>
+                    <option value="long_list">Format: Long List (Numbered Countdown)</option>
+                    <option value="green_screen">Format: Green Screen (PiP Proof Frame)</option>
+                    <option value="logo_list">Format: Logo List (Tool / Brand Cards)</option>
+                  </optgroup>
+                  <optgroup label="Core Creator &amp; Campaign Layouts">
+                    <option value="review">Format: Review / Critique (Pop-out Card)</option>
+                    <option value="remake">Format: Remake / Recreation (Grid &amp; Cut Out)</option>
+                    <option value="reaction">Format: Reaction / Commentary (50/50 Split Screen)</option>
+                    <option value="howto">Format: How-To / Tutorial (Step 1/3 HUD)</option>
+                    <option value="affiliate">Format: Affiliate / Product Demo (3s Proof Cycle)</option>
+                    <option value="educational">Format: Educational / Faceless (15/85)</option>
+                    <option value="brand_organic">Format: Brand Marketing / Organic</option>
+                    <option value="paid_ad">Format: Paid Video Ad / UGC (+7% Safe)</option>
+                  </optgroup>
+                </select>
+              </div>
+
+              <div className="si-sh-row" style={{ flexWrap: 'wrap', gap: 10 }}>
+                <span className="si-sh-field-label">Aspect Ratio</span>
+                <div className="si-sh-pill-group">
+                  {(['9:16', '16:9', '1:1', '4:5'] as const).map((ar) => (
+                    <button
+                      key={ar}
+                      type="button"
+                      onClick={() => setScriptAspect(ar)}
+                      className={`si-sh-pill ${scriptAspect === ar ? 'is-active' : ''}`}
+                    >
+                      {ar === '9:16' ? '9:16 Vertical' : ar === '16:9' ? '16:9 Widescreen' : ar === '1:1' ? '1:1 Square' : '4:5 Feed'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="si-sh-grid-2">
+                <select
+                  aria-label="Caption visual style"
+                  value={scriptCaptionStyle}
+                  onChange={(e) => setScriptCaptionStyle(e.target.value)}
+                  className="si-sh-select"
+                >
+                  <option value="">Style: Auto (Match Genre)</option>
+                  <option value="imperial_gold">Style: Imperial Gold (High Contrast)</option>
+                  <option value="cyber_cyan">Style: Cyber Cyan (Tech / Explainer)</option>
+                  <option value="clean_minimal">Style: Clean Minimal (Editorial Light)</option>
+                  <option value="crimson_bold">Style: Crimson Bold (Debate / Hook)</option>
+                  <option value="emerald_pop">Style: Emerald Pop (Growth / Finance)</option>
+                </select>
+
+                <select
+                  aria-label="Narrator voice"
+                  value={scriptVoiceId}
+                  onChange={(e) => setScriptVoiceId(e.target.value)}
+                  className="si-sh-select"
+                >
+                  <option value="">Voice: Auto (Match Genre)</option>
+                  <option value="v_imperial_pro">Voice: Imperial Pro (Authoritative)</option>
+                  <option value="v_creator_bright">Voice: Creator Bright (Energetic)</option>
+                  <option value="v_consultant_clear">Voice: Consultant Clear (Analytical)</option>
+                  <option value="v_narrator_doc">Voice: Documentary Narrator (Deep)</option>
+                  <option value="v_spanish_host">Voice: Spanish Host (ES)</option>
+                  <option value="v_french_host">Voice: French Host (FR)</option>
                 </select>
               </div>
 
@@ -1028,7 +1111,8 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   : 'Automatically detects and cuts dead-air silences, configures captions & B-roll, and renders an edit-ready MP4.'}
               </p>
               {heroTab === 'clip' && (
-                <div className="si-sh-row" style={{ justifyContent: 'center' }}>
+                <>
+                <div className="si-sh-row" style={{ justifyContent: 'center', flexWrap: 'wrap', gap: 10 }}>
                   <span className="si-sh-field-label">Shorts to generate</span>
                   <div className="si-sh-pill-group">
                     {([1, 2, 3] as const).map((n) => (
@@ -1042,7 +1126,27 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                       </button>
                     ))}
                   </div>
+                  <select
+                    aria-label="Viral shorts aspect ratio"
+                    value={clipAspect}
+                    onChange={(e) => setClipAspect(e.target.value as '9:16' | '16:9' | '1:1')}
+                    className="si-sh-select"
+                    style={{ maxWidth: 190 }}
+                  >
+                    <option value="9:16">Aspect: 9:16 Vertical</option>
+                    <option value="16:9">Aspect: 16:9 Widescreen</option>
+                    <option value="1:1">Aspect: 1:1 Square</option>
+                  </select>
                 </div>
+                <input
+                  type="text"
+                  value={clipTopic}
+                  onChange={(e) => setClipTopic(e.target.value)}
+                  placeholder="Optional topic for AI hook titles (e.g. Founder pricing mistakes)..."
+                  className="si-sh-input"
+                  style={{ maxWidth: 520, margin: '8px auto 0' }}
+                />
+                </>
               )}
               <div className="si-sh-actions-center">
                 <label className="si-sh-cta-primary" style={{ opacity: busy ? 0.6 : 1, pointerEvents: busy ? 'none' : 'auto' }}>
@@ -1085,7 +1189,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
               </div>
               <h3 className="si-sh-upload-title">Upload audio (MP3, WAV, M4A)</h3>
               <p className="si-sh-upload-desc">
-                Generates a tailored 9:16 studio backdrop with animated dual waveforms and kinetic captions.
+                Generates a tailored studio backdrop (9:16 or 16:9) with animated dual waveforms and kinetic captions.
               </p>
               <div className="si-sh-grid-2" style={{ width: '100%', maxWidth: 560 }}>
                 <input
@@ -1102,6 +1206,21 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   placeholder="Optional on-screen caption hook"
                   className="si-sh-input"
                 />
+              </div>
+              <div className="si-sh-row" style={{ justifyContent: 'center', marginTop: 8 }}>
+                <span className="si-sh-field-label">Aspect Ratio</span>
+                <div className="si-sh-pill-group">
+                  {(['9:16', '16:9'] as const).map((ar) => (
+                    <button
+                      key={ar}
+                      type="button"
+                      onClick={() => setAudioAspect(ar)}
+                      className={`si-sh-pill ${audioAspect === ar ? 'is-active' : ''}`}
+                    >
+                      {ar === '9:16' ? '9:16 Vertical' : '16:9 Widescreen'}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="si-sh-actions-center">
                 <label className="si-sh-cta-primary" style={{ opacity: busy ? 0.6 : 1, pointerEvents: busy ? 'none' : 'auto' }}>
@@ -1153,6 +1272,22 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   <option value="9:16">Aspect: 9:16 Vertical Shorts</option>
                   <option value="16:9">Aspect: 16:9 Widescreen HD</option>
                 </select>
+              </div>
+
+              <div className="si-sh-row">
+                <span className="si-sh-field-label">Target Length</span>
+                <div className="si-sh-pill-group">
+                  {[16, 24, 36, 45].map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => setExplainerDuration(sec)}
+                      className={`si-sh-pill ${explainerDuration === sec ? 'is-active' : ''}`}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <input

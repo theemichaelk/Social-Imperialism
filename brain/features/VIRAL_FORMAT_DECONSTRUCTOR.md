@@ -1,0 +1,66 @@
+# Viral Format Deconstructor & Replicator (Viral Format Studio)
+
+> Audit accuracy rule (mandatory): before any past/current/future update, comply with [AUDIT_ACCURACY_RULE.md](./AUDIT_ACCURACY_RULE.md): verify claims against code, run `node apps/api/_audit-accuracy-check.js`, and update Brain docs if counts change.
+
+## Purpose
+Whenever a viral image is uploaded or a public viral post URL is pasted, Social Imperialism ingests it safely, studies the format, deconstructs the image into **Words**, **Backgrounds** and **Characters**, blueprints the caption, builds a local kit in the same structure as the owner's Google Drive puzzle folder, generates unique variations, and exports the kit to Google Drive only after explicit approval. Handoff creates drafts only; nothing is published or scheduled.
+
+## Code map
+| Area | Files |
+| --- | --- |
+| Core | `packages/core/src/commando/viralDeconstructor/` — sourceIngest, formatStudy, layerDecomposer, captionBlueprint, kitBuilder, variationGenerator, driveKitExporter, deconstructorStore, deconstructorEvents, pipeline, handlers, index |
+| REST | 10 `/api/commando/deconstruct/*` endpoints in `apps/api/src/routes/commando.js` |
+| IPC | 10 `commando-deconstruct-*` channels registered from `handlerRegistry.js` |
+| CLI | `commando_deconstruct`, `commando_format_kit`, `commando_format_variations` |
+| Web | `ViralDeconstructorPanel.tsx` + `ViralKitCard.tsx` embedded in Design Studio, Library, Create and Engagement; `CommandoModuleStrip` shows kit counts via `viralKits` |
+| Brain | Imperialism Brain intents `deconstruct_viral_format`, `generate_format_variations`, `export_format_kit_to_drive`; LIVE SUPPORT diagnostics for Drive status, last export verification, failed ingests and uniqueness rejections |
+
+## Drive kit structure
+```text
+"<Format name> format kit"/
+├── "Background "/
+├── "Character "/
+├── "Words"/
+├── format-blueprint.md
+├── caption-blueprint.md
+├── source/
+├── "<format-slug> generation prompt.md"
+├── kit-manifest.json
+└── "<Batch name> - v1"/   week-plan.md, captions-and-reveals.md, <day>-<HHMM>-<type>.png
+```
+Folders are created and addressed by ID so trailing spaces in `Background ` and `Character ` are preserved. The existing path-based BYO Google Drive adapter trims path segments, so the exporter uses an ID-addressed Drive v3 client. Credentials come from the campaign vault first, then the org BYO Google Drive connection, and are never returned.
+
+## Guards
+- Public http(s) only; credentials, non-standard ports, private, loopback, link-local, CGNAT, metadata, IPv4-mapped IPv6, NAT64 and 6to4 addresses are rejected; every redirect hop is re-validated (max 3).
+- Uploads: magic bytes, MIME allowlist (PNG, JPEG, WebP, HEIC), 15 MB, 8000x8000, EXIF/GPS stripped.
+- `redactCommando` on stored, returned, emitted and exported text.
+- Cross-tenant kit/job access returns 403. `SI_AUTOMATION_FREEZE=1` returns 423 on mutations. JSON deeper than 8 levels is rejected.
+- Drive export requires `approved === true`, otherwise 428. Export is verified by re-listing. If Drive is not connected, the local kit is kept and a zip fallback is available.
+- Source crops are reference only.
+
+## Events
+`commando.format_deconstructed`, `commando.format_kit_built`, `commando.viral_variant_generated`, `commando.format_kit_export_planned`, `commando.format_kit_exported`, `commando.format_kit_handed_off`.
+
+## Status machine
+ingested -> studied -> deconstructed -> kit_built -> variations_ready -> export_pending_approval -> exported -> handed_off; needs_upload; failed.
+
+## Categorized Viral Template Library
+- Registry: `data/viral-templates/registry.json` (10 verified kits, 27 example previews) maintained by `node scripts/sync-viral-templates.js` (`--check` to verify). The sync then runs `scripts/sync-thee-michael.js`, and `.githooks/pre-commit` / `pre-push` run it too.
+- Categories: seo, geo, aeo, ai, news, puzzles, quotes, lead-magnet, sports, faith, business, humor, lifestyle, plus normalized custom categories (`normalizeCategory`).
+- Core: `packages/core/src/commando/viralDeconstructor/templateLibrary.js` (`listTemplatesByCategory`, `upsertTemplate`, `addExampleToTemplate`, `assignCategories`, `recommendTemplatesForTopic`). Tenant additions are stored per tenant/project/campaign; built-in kits are shared and tenant edits to them stay local.
+- Every kit built by the deconstructor is auto-registered as a tenant template.
+- REST: `GET|POST /api/commando/deconstruct/templates`, `POST /api/commando/deconstruct/templates/:templateId/examples`, `PATCH /api/commando/deconstruct/templates/:templateId/categories`.
+- IPC: `commando-deconstruct-templates-list`, `commando-deconstruct-templates-upsert`, `commando-deconstruct-templates-add-example`, `commando-deconstruct-templates-assign-categories`. CLI: `commando_templates`.
+- UI: template library inside the Viral Format Studio panel on Design Studio, Library, Create, Engagement and SEO Tools.
+- Brain: Imperialism Brain and LIVE SUPPORT answer SEO / GEO / AEO / AI / News template requests with ranked recommendations.
+
+<!-- REDDIT_PERSONAL_BRAND_PIPELINE:COD93 -->
+## Reddit-to-Personal-Brand Viral Post Pipeline
+
+Native skill `reddit-to-personal-brand-viral-post-pipeline` (`brain/skills/reddit-to-personal-brand-viral-post-pipeline/SKILL.md`), runtime `packages/core/src/commando/viralDeconstructor/redditPersonalBrandPipeline.js`. Curates top-engaged Reddit posts into personal-brand images plus captions, saved for review; nothing is posted or scheduled without explicit approval.
+
+- **Standing Rule 1 — Mandatory Deep Source Study:** Before designing the visual or writing any caption, fetch and study each selected Reddit post's full body, linked external article/URL, and top comments so every caption is grounded in verified facts, numbers, context, and takeaways — never a headline alone. `checkSourceStudy(study)` blocks caption writing until the study is complete.
+- **Standing Rule 5 — Informative Multi-Paragraph Captions:** Replace short 2–3 line captions with a substantive, engaging, informative multi-paragraph structure: scroll-stopping opening hook → 2–3 informative body paragraphs unpacking real facts/context from the studied link/article → sharp personal-brand takeaway & debate-worthy closing question.
+- **Mandatory 7-Dot Spacer + Hashtag Footer:** End every caption with the exact 7-dot vertical spacer and `#fyp #reels #trendingpost #michaelk #tsbrenterprises`.
+- **Unique-scene rule:** a different outfit, location and background 100% relevant to the topic each time, using approved Character Vault photos only as likeness references.
+- Consumers: Imperialism Brain (Chief of Staff orchestrator), Live Support, THEE_MICHAEL, Categorized Viral Template Library.

@@ -259,3 +259,12 @@ grok-close-browser, grok-build-prompt-preview
 | `apps/desktop/scripts/launch-grok-edge.js` | Open grok.com in Edge with saved profile |
 | `apps/desktop/scripts/run-grok-imagine-edge.js` | Full Imagine generation run |
 | `apps/desktop/scripts/seed-grok-credentials.js` | Seed brain defaults into local storage |
+
+<!-- VIDEO_ENGINEERING_KNOWLEDGE:COD92 -->
+## Video Engineering Knowledge
+
+- One internal knowledge layer (10 packs) covering 10 genres, 7 platform rule sets, 16 components, 24 production techniques, 14 formats, NLE tracks, retention triage, benchmarks and 2 shot sheets.
+- Knowledge Pack Import in Sheet Automation reads `.xlsx`, `.docx` and `.csv` (max 5 MB, macros and encrypted files rejected), shows a dry-run diff, and applies only after an organization admin approves.
+- Video Studio director tab hosts the pacing, scoring, pass-everywhere, triage and shot-sheet panel. Campaign Manager hosts the brief-to-matrix panel. The dashboard shows a knowledge summary card.
+- Every module page shows a collapsed knowledge hint through the shared page shell; the sidebar still has 32 modules.
+- Docs: `docs/knowledge/`.

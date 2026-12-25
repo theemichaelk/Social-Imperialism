@@ -46,6 +46,21 @@ const MAX_BRIDGE_KEYS = 5000;
 const MAX_BODY_BYTES = 1024 * 1024;
 
 const ALL_PLATFORMS = Object.freeze(['facebook', 'instagram', 'threads', 'linkedin', 'x', 'short_video', 'pinterest']);
+// Every one of the 23 canonical platforms (plus the legacy short_video / stories variants) is
+// accepted when a recipe explicitly selects it. ALL_PLATFORMS stays the default selection.
+const platformRegistry = require('../../../packages/core/src/platformRegistry');
+const SUPPORTED_PLATFORMS = Object.freeze([...new Set([...ALL_PLATFORMS, ...platformRegistry.PLATFORM_IDS])]);
+function canonicalBrandBrainPlatform(value) {
+  const raw = String(value || '').toLowerCase().trim();
+  if (ALL_PLATFORMS.includes(raw) || raw === 'facebook_stories' || raw === 'facebook_story') return raw;
+  const id = platformRegistry.resolvePlatformId(raw);
+  if (!id) return null;
+  if (id === 'youtube_channel') return 'youtube';
+  return id;
+}
+function isSupportedBrandBrainPlatform(value) {
+  return canonicalBrandBrainPlatform(value) !== null;
+}
 const PLATFORM_CHAR_LIMITS = Object.freeze({ x: 280, twitter: 280, instagram: 2200, threads: 500, linkedin: 3000 });
 const MEDIA_REQUIRED_PLATFORMS = new Set(['instagram', 'tiktok', 'youtube', 'pinterest']);
 const MODES = Object.freeze(['draft', 'publish']);
@@ -1521,6 +1536,18 @@ function buildVariant(platform, item, brain, opts = {}) {
     const pin_description = truncate(((item.summary || item.title) + ' ' + cta + ' ' + tags.join(' ') + ' ' + utm).trim(), 500);
     return { platform, pin_title, pin_description, text: pin_title + '\n' + pin_description, utm_url: utm, media_url_or_path: media, allow_browser_fallback: true, metadata: { site_id: brain.site_id, brand_name: brain.brand_name, pin_title, pin_description } };
   }
+  // Any other registered platform (Bluesky, Telegram, Reddit, Discord, Tumblr, Flickr,
+  // Medium, WhatsApp, Snapchat, Twitch, Google Business, Facebook Pages, LinkedIn Company
+  // Page, YouTube, TikTok, ...) gets a limit-aware generic variant.
+  const genericId = platformRegistry.resolvePlatformId(platform);
+  if (genericId) {
+    const meta = platformRegistry.getPlatform(genericId);
+    const tags = cleanHashtags(brain, item, meta.maxChars <= 300 ? 2 : 4).join(' ');
+    const text = truncate([
+      title, '', item.summary || item.title, '', cta, 'Read more: ' + utm, '', tags,
+    ].join('\n').trim(), meta.maxChars);
+    return { platform, text, utm_url: utm, media_url_or_path: media, allow_browser_fallback: true, metadata: { site_id: brain.site_id, brand_name: brain.brand_name, canonical_platform: genericId, dispatch: meta.dispatch } };
+  }
   throw new Error('Unsupported platform format: ' + platform);
 }
 
@@ -1591,7 +1618,7 @@ async function generateVariant(platform, item, brain, deps = {}, opts = {}) {
 
 async function generateAllVariants(item, brain, deps = {}, opts = {}) {
   const platforms = Array.isArray(opts.platforms) && opts.platforms.length
-    ? opts.platforms.map((x) => String(x).toLowerCase()).filter((x) => (ALL_PLATFORMS.includes(x) || x === 'facebook_stories' || x === 'facebook_story'))
+    ? opts.platforms.map((x) => canonicalBrandBrainPlatform(x)).filter(Boolean)
     : [...ALL_PLATFORMS];
   const out = {};
   for (const p of platforms) out[p] = await generateVariant(p, item, brain, deps, opts);
@@ -2094,7 +2121,7 @@ function updateRecipe(store, id, patch = {}) {
   const platforms = cfg.platforms ?? cfg.target_platforms ?? cfg.targetPlatforms;
   if (platforms !== undefined) {
     if (!Array.isArray(platforms)) throw new Error('platforms must be an array');
-    r.config.platforms = [...new Set(platforms.map((p) => String(p).toLowerCase()).filter((p) => (ALL_PLATFORMS.includes(p) || p === 'facebook_stories' || p === 'facebook_story')))];
+    r.config.platforms = [...new Set(platforms.map((p) => canonicalBrandBrainPlatform(p)).filter(Boolean))];
   }
   if (cfg.evergreen_min_age_days !== undefined) {
     const n = Number(cfg.evergreen_min_age_days);
@@ -2133,7 +2160,7 @@ function brainForItem(store, item) {
 }
 
 async function queueVariantsForItem(store, item, brain, deps, { recipe, platforms, mode, triggerPrefix, idemPrefix, utmContentSuffix, hookPrefix, cooldownSeconds = 0, now }) {
-  const chosen = (platforms && platforms.length ? platforms : ALL_PLATFORMS).filter((p) => (ALL_PLATFORMS.includes(p) || p === 'facebook_stories' || p === 'facebook_story'));
+  const chosen = (platforms && platforms.length ? platforms.map((p) => canonicalBrandBrainPlatform(p) || String(p).toLowerCase()) : ALL_PLATFORMS).filter((p) => isSupportedBrandBrainPlatform(p));
   const variants = await generateAllVariants(item, brain, deps, { platforms: chosen, utmContentSuffix, hookPrefix });
   const results = {};
   let queued = 0;
@@ -2699,6 +2726,8 @@ module.exports = {
   BRIDGE_SECRET_ENV,
   REPLAY_WINDOW_SECONDS,
   ALL_PLATFORMS,
+  SUPPORTED_PLATFORMS,
+  canonicalBrandBrainPlatform,
   PLATFORM_CHAR_LIMITS,
   RECIPE_DEFINITIONS,
   BLUEPRINT_BRAND_GROUPS,

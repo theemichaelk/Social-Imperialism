@@ -7,6 +7,7 @@ import { invoke } from '@/lib/api';
 import { checkPlatformAdmin } from '@/lib/adminAccess';
 
 import { PageShell } from '@/components/PageShell';
+import { DashboardKnowledgeCard } from '@/components/knowledge/DashboardKnowledgeCard';
 import { InvokePanel } from '@/components/InvokePanel';
 import { StudioHomeSection } from '@/components/dashboard/StudioHomeSection';
 import StudioAnalyticsBand from '@/components/dashboard/StudioAnalyticsBand';
@@ -77,6 +78,8 @@ import {
 } from '@/lib/smartTabs';
 import { decodeHtmlEntities } from '@/lib/textUtils';
 import { SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
+import { ResearchLibraryPanel } from '@/components/ResearchLibraryPanel';
+import { MultiAccountOperationsPanel } from '@/components/MultiAccountOperationsPanel';
 
 type Post = {
   platform: string;
@@ -604,8 +607,11 @@ function DashboardPageInner() {
       {tab === 'overview' && <CommandHomeStrip />}
       {tab === 'worker' && <ChiefOfStaffMissionControl />}
       <StudioHomeSection campaignName={campaign.brandName} />
+      <DashboardKnowledgeCard />
 
       <StudioAnalyticsBand />
+      <ResearchLibraryPanel surface="dashboard" />
+      <MultiAccountOperationsPanel surface="dashboard" />
 
       {/* Imperial Unified Suite Quick-Launch Strip */}
       <div

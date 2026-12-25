@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { suiteFetch } from '@/lib/suiteApi';
+import { AUTOMATION_PLATFORM_IDS } from '@/lib/platforms';
 import { flowFetch, formatInZone, isoToZonedLocalInput, userTimeZone, zonedLocalInputToIso } from '@/lib/studioFlowApi';
 import { buildVideoStudioHref, writeStudioHandoff } from '@/lib/studioHandoff';
 import { SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
@@ -323,7 +324,7 @@ export default function CalendarStudioFlowPanel() {
               ))}
             </div>
             <div className="flex flex-wrap gap-2">
-              {['instagram', 'tiktok', 'youtube', 'linkedin', 'x', 'facebook', 'threads'].map((pl) => (
+              {AUTOMATION_PLATFORM_IDS.map((pl) => (
                 <label key={pl} className="text-[11px] text-slate-300 flex items-center gap-1">
                   <input type="checkbox" checked={planPlatforms.includes(pl)} onChange={(e) => setPlanPlatforms((prev) => e.target.checked ? [...prev, pl] : prev.filter((x) => x !== pl))} />
                   {pl}

@@ -6,6 +6,7 @@ const {
   requireAuth,
   createSession,
   revokeSession,
+  graceExpireSession,
 } = require('../middleware/auth');
 const { ensureDefaultProject } = require('../projectEnsure');
 const { sovereignAuthFailureCapture } = require('../middleware/sovereignThreatShield');
@@ -206,6 +207,27 @@ router.post('/reset-password', async (req, res) => {
     res.json({ success: true, message: 'Password updated. You can sign in now.', email: result.email });
   } catch (e) {
     res.status(400).json({ error: e.message });
+  }
+});
+
+router.post('/refresh', requireAuth, async (req, res) => {
+  try {
+    const user = await prisma.user.findUnique({ where: { id: req.user.userId } });
+    if (!user) {
+      return res.status(401).json({ error: 'User not found.', code: 'AUTH_REQUIRED' });
+    }
+    const nextToken = signToken({
+      userId: user.id,
+      orgId: req.user.orgId,
+      email: user.email,
+    });
+    await createSession(user.id, nextToken);
+    if (req.authToken) {
+      await graceExpireSession(req.authToken).catch(() => {});
+    }
+    res.json({ token: nextToken });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Session refresh failed.' });
   }
 });
 

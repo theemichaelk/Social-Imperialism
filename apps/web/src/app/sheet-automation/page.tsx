@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PageShell } from '@/components/PageShell';
+import { KnowledgePackImportPanel } from '@/components/knowledge/KnowledgePackImportPanel';
 import { invoke } from '@/lib/api';
 import { FacebookPublishOptions, FacebookPlacement, FacebookTarget } from '@/components/FacebookPublishOptions';
 import TrendingFeedPanel from './TrendingFeedPanel';
@@ -350,6 +351,8 @@ export default function SheetAutomationPage() {
           Sheet-to-Social Auto Content &amp; Video
         </button>
       </div>
+
+      <KnowledgePackImportPanel />
 
       {activeTab === 'trending' && (
         <div role="tabpanel" id="panel-trending-feed" aria-labelledby="tab-trending-feed">

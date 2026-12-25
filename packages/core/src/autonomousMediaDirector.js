@@ -86,8 +86,8 @@ function getMediaRoutingKeys() {
     flickrPrimarySecret: getKey(['FLICKR_API_SECRET']),
     flickrBackup: getKey(['FLICKR_BACKUP_API_KEY']),
     flickrBackupSecret: getKey(['FLICKR_BACKUP_API_SECRET']),
-    kiePrimary: getKey(['KIE_API_KEY']),
-    kieBackup: getKey(['KIE_BACKUP_API_KEY']),
+    kiePrimary: getKey(['KIE_API_KEY', 'KIE_AI_API_KEY']),
+    kieBackup: getKey(['KIE_BACKUP_API_KEY', 'KIE_AI_BACKUP_API_KEY']),
   };
 }
 
@@ -905,12 +905,51 @@ function registerVideoDirectorHandlers({ ipcMain, store, generateAI }) {
   });
 }
 
+
+function getWhiteLabeledProviderHealth() {
+  const k = getMediaRoutingKeys();
+  const aiCopyKey = getKey(['OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'XAI_API_KEY']);
+  const aiVisualKey = getKey(['GEMINI_API_KEY', 'GEMINI_BROLL_API_KEY']);
+  const aiMediaKey = getKey(['FAL_API_KEY', 'FAL_KEY']);
+  const paidVisualKey = k.kiePrimary || k.kieBackup;
+  const stockCount = [k.pexels, k.pixabay, k.unsplashAccess, k.flickrPrimary || k.flickrBackup].filter(Boolean).length;
+
+  const entry = (id, label, category, configured, role, details) => ({
+    id,
+    label,
+    category,
+    configured: Boolean(configured),
+    status: configured ? 'ready' : 'not_configured',
+    role,
+    ...(details ? { details } : {}),
+  });
+
+  const providers = [
+    entry('ai_copy_engine', 'Imperial AI Copy & Strategy Engine', 'ai', Boolean(aiCopyKey), 'Captions, hooks, first comments, strategy & AI reply drafts'),
+    entry('ai_visual_engine', 'Imperial AI Visual & B-Roll Engine', 'video', Boolean(aiVisualKey), 'Scene visual generation, brand cards & video B-roll'),
+    entry('ai_media_engine', 'Imperial Hosted Media & Voice Engine', 'media', Boolean(aiMediaKey), 'Image synthesis, hosted voiceovers & word-level captions'),
+    entry('paid_visual_engine', 'Imperial High-Craft Visual Engine', 'video', Boolean(paidVisualKey), 'Gated custom non-A-roll visual beats (backup ready: ' + (k.kieBackup ? 'yes' : 'no') + ')'),
+    entry('stock_cascade', 'Free Stock Media Cascade (4 Sources)', 'stock', stockCount > 0, 'Tier-1 royalty-free motion B-roll & editorial stills', { sourcesReady: stockCount, sourcesTotal: 4 }),
+    entry('code_motion_engine', 'Procedural Code-Motion Engine ($0)', 'video', true, '1080p SVG/Canvas overlays, charts, brand cards & kinetic hooks'),
+  ];
+  const readyCount = providers.filter((p) => p.configured).length;
+  return {
+    providers,
+    summary: {
+      ready: readyCount,
+      total: providers.length,
+      allConfigured: readyCount === providers.length,
+    },
+  };
+}
+
 module.exports = {
   registerVideoDirectorHandlers,
   generateViralVideoManifest,
   getMediaRoutingKeys,
   setMediaRoutingKeys,
   getMediaRoutingProviderStatus,
+  getWhiteLabeledProviderHealth,
   searchPexels,
   searchPixabay,
   searchUnsplash,

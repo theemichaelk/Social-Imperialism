@@ -9,6 +9,7 @@ import { LiveDataGatewayWorkbench } from '@/components/LiveDataGatewayWorkbench'
 import { TemplateCatalogBrowser } from '@/components/templates/TemplateCatalogBrowser';
 import { TemplatePickerDrawer } from '@/components/templates/TemplatePickerDrawer';
 import { studioFetch } from '@/lib/studioApi';
+import { getApiBase, getToken } from '@/lib/api';
 import { SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 import {
   STUDIO_TEMPLATE_CATALOG,
@@ -29,6 +30,7 @@ import {
   type SavedTemplatePreset,
   type StudioHandoffAsset,
 } from '@/lib/studioHandoff';
+import { VideoEngineeringPanel } from '@/components/knowledge/VideoEngineeringPanel';
 
 function PanelSlot({ label }: { label: string }) {
   return (
@@ -163,10 +165,10 @@ function VideoStudioInner() {
 
   const loadCredits = useCallback(async () => {
     try {
-      const token = typeof window !== 'undefined' ? window.localStorage.getItem('si_token') : null;
-      const base = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '');
-      const res = await fetch(base + '/api/billing/credits', {
-        headers: token ? { Authorization: 'Bearer ' + token } : {},
+      const token = getToken();
+      if (!token) return;
+      const res = await fetch(getApiBase() + '/api/billing/credits', {
+        headers: { Authorization: 'Bearer ' + token },
       });
       if (!res.ok) return;
       const data = await res.json();
@@ -665,6 +667,7 @@ function VideoStudioInner() {
             onOpenNle={() => selectTab('editor')}
           />
           <ViralVideoDirectorPanel />
+          <VideoEngineeringPanel />
         </div>
       )}
       {tab === 'explainer' && <CodeMotionExplainerPanel />}

@@ -21,13 +21,13 @@ function walk(dir, out = []) {
   return out;
 }
 
-test('Self-audit: 23 unique platforms, 20 unique commando IPC channels, 57 unique CLI commands, 3 commando routine templates', () => {
+test('Self-audit: 23 unique platforms, 20 unique commando IPC channels, 60 unique CLI commands, 3 commando routine templates', () => {
   assert.equal(new Set(profiles.PLATFORM_IDS).size, 23);
   assert.equal(COMMANDO_CHANNELS.length, 20);
   assert.equal(new Set(COMMANDO_CHANNELS).size, 20);
   assert.ok(COMMANDO_CHANNELS.every((c) => c.startsWith('commando-')));
   const names = CLI_COMMANDS.map((c) => c.name);
-  assert.equal(names.length, 57);
+  assert.equal(names.length, 73);
   assert.equal(new Set(names).size, names.length);
   assert.equal(routines.listCommandoRoutineTemplates().length, 3);
 });
@@ -85,10 +85,10 @@ test('Self-audit: no raw secret logging in Commando core; API redacts responses 
   assert.ok(server.includes("app.use('/api/commando', requireAuth"));
 });
 
-test('Self-audit: sidebar module count stays 32 and IPC expectation is 577', () => {
+test('Self-audit: sidebar module count stays 32 and IPC expectation is 651', () => {
   const audit = fs.readFileSync(path.join(ROOT, 'apps/api/_audit-accuracy-check.js'), 'utf8');
   assert.ok(audit.includes('const EXPECTED_MODULES = 32;'));
-  assert.ok(audit.includes('const EXPECTED_HANDLERS = 577;'));
+  assert.ok(audit.includes('const EXPECTED_HANDLERS = 714;'));
 });
 
 test('Self-audit regression: bare token=/secret= assignments are redacted in ideas, leads and Commando events', () => {

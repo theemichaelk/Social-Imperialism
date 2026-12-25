@@ -5,6 +5,8 @@ import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'reac
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PageShell } from '@/components/PageShell';
+import { ViralDeconstructorPanel } from '@/components/ViralDeconstructorPanel';
+import { ContentSourcingPanel } from '@/components/ContentSourcingPanel';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
 import { suiteFetch } from '@/lib/suiteApi';
 import { studioFetch } from '@/lib/studioApi';
@@ -27,6 +29,7 @@ import {
   type SavedTemplatePreset,
   type StudioHandoffAsset,
 } from '@/lib/studioHandoff';
+import { ResearchLibraryPanel } from '@/components/ResearchLibraryPanel';
 
 interface MediaFolder {
   id: string;
@@ -345,6 +348,10 @@ function ContentLibraryInner() {
           </div>
         }
       />
+
+      <ViralDeconstructorPanel surface="content-library" />
+      <ContentSourcingPanel surface="content-library" />
+      <ResearchLibraryPanel surface="content-library" />
 
       <ManageableTabNav
         pageId="content-library"

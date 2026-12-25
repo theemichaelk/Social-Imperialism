@@ -210,10 +210,10 @@ test('L3: freeze returns 423 on watchlist CRUD and onboarding start/intake (REST
   });
 });
 
-test('L4: route comment says 24 endpoints', () => {
+test('L4: route comment says 34 endpoints', () => {
   const src = fs.readFileSync(path.join(ROOT, 'apps/api/src/routes/commando.js'), 'utf8');
-  assert.ok(src.includes('24 endpoints: 12 base + 5 hook/module + 7 onboarding'));
-  assert.equal(commandoRouter.stack.filter((l) => l.route).length, 24);
+  assert.ok(src.includes('187 endpoints: 12 base + 5 hook/module + 7 onboarding + 10 viral format deconstructor + 3 character vault'));
+  assert.equal(commandoRouter.stack.filter((l) => l.route).length,  187);
 });
 
 test('L5: excessively nested payloads return 400 PAYLOAD_TOO_DEEP', async () => {

@@ -306,7 +306,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
         });
         if (tts.ok && fs.existsSync(voiceWav)) {
           hasVoice = true;
-          voiceEngine = tts.provider || 'gemini-tts-sovereign';
+          voiceEngine = tts.provider || 'imperial-neural-tts';
           const vDur = mediaDurationSec(ffmpeg, voiceWav);
           if (vDur > dur && vDur <= 60) {
             dur = Math.ceil(vDur + 0.6);
@@ -457,6 +457,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     fps,
     resolution: `${width}x${height}`,
     renderedFrames,
+    voiceEngine: storyboard.voiceEngine || '48kHz procedural Foley',
     audioMaster: {
       lufsTarget: -14,
       truePeakDb: -1,

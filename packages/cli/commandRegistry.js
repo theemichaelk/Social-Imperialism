@@ -400,6 +400,118 @@ const CLI_COMMANDS = [
     description: 'Start, inspect, resume or launch an onboarding session. Never accepts secrets as arguments (use the secure-input dialog)',
     argsSchema: { op: 'start|status|resume|launch', sessionId: 'string (optional)', mode: 'draft_first|auto_approved', confirmCritical: 'boolean (required true for auto_approved)' },
   },
+  {
+    name: 'commando_deconstruct',
+    cli: 'si run commando_deconstruct [--image <path> | --url <url>] [--caption <text>] [--campaign <id>] [--json]',
+    category: 'Engagement Commando',
+    description: 'Viral Format Studio: deconstruct a viral image or public post URL into Words, Backgrounds and Characters and build a local format kit',
+    argsSchema: { image: 'string (optional local image path)', url: 'string (optional public http(s) URL)', caption: 'string (optional)', campaignId: 'string (optional)', formatName: 'string (optional)' },
+  },
+  {
+    name: 'commando_format_kit',
+    cli: 'si run commando_format_kit <list|show|components|export-plan|export|zip> [kitId] [words|backgrounds|characters] [--approve]',
+    category: 'Engagement Commando',
+    description: 'Viral Format Studio: list or show format kits, list kit components, plan a Google Drive export, export after explicit --approve, or write a local zip',
+    argsSchema: { op: 'list|show|components|export-plan|export|zip', kitId: 'string (optional)', part: 'words|backgrounds|characters (optional)', approve: 'boolean (required true for export)' },
+  },
+  {
+    name: 'commando_format_variations',
+    cli: 'si run commando_format_variations <generate|list|handoff> <kitId> [--count 35] [--niche <n>] [--to library|design|create|scheduler]',
+    category: 'Engagement Commando',
+    description: 'Viral Format Studio: generate unique variations of a format kit, list them with uniqueness/QA results, or hand them off as drafts (never publishes)',
+    argsSchema: { op: 'generate|list|handoff', kitId: 'string', count: 'number (optional, default 35)', niche: 'string (optional)', to: 'library|design|create|scheduler (optional)' },
+  },
+  {
+    name: 'commando_templates',
+    cli: 'si run commando_templates <list|recommend|upsert|add-example|categories> [templateId] [--category <c>] [--search <q>] [--topic <t>] [--niche <n>] [--image <path>] [--categories a,b] [--name <formatName>]',
+    category: 'Engagement Commando',
+    description: 'Categorized Viral Template Library: list or filter templates by category/search, recommend templates for an SEO, AI or News topic, upsert a template, attach a categorized example image, or update categories',
+    argsSchema: { op: 'list|recommend|upsert|add-example|categories', templateId: 'string (optional)', category: 'string (optional)', search: 'string (optional)', topic: 'string (optional)', niche: 'string (optional)', image: 'string (optional local image path)', categories: 'comma-separated (optional)', name: 'string (optional)' },
+  },
+  {
+    name: 'commando_sourcing',
+    cli: 'si run commando_sourcing <overview|analyze-profile|profiles|profile|deconstruct-winner|reproduce|feeds|connect-feed|update-feed|delete-feed|poll|poll-due|rules|create-rule|rule|update-rule|delete-rule|preview|run|queue|approve|reject|extension-token-issue|extension-token-revoke|extension-token-status|extension-capture-profile|extension-capture-post> [id] [--url <url>] [--payload <json>] [--dry-run]',
+    category: 'Engagement Commando',
+    description: 'Content Sourcing & Publishing: analyze a public profile link style and top viral posts, deconstruct a winner into a Viral Template, reproduce a style for a Brand Group, connect and poll RSS/Atom feeds, and manage Auto-Source & Publish rules (templates, time slots, timezone, cadence, Approval Queue by default)',
+    argsSchema: { op: 'overview|analyze-profile|profiles|profile|deconstruct-winner|reproduce|feeds|connect-feed|update-feed|delete-feed|poll|poll-due|rules|create-rule|rule|update-rule|delete-rule|preview|run|queue|approve|reject', id: 'string (profileId, feedId, ruleId or itemId)', url: 'string (optional)', dryRun: 'boolean (optional)', payload: 'object (optional rule/feed/profile fields)' },
+  },
+  {
+    name: 'commando_research',
+    cli: 'si run commando_research <overview|capture|posts|post|profiles|profile|groups|discovery|compare|search|folders|bookmarks|swipes|analyze|hooks|remix|remix-draft|remix-video|export|prompts|clients|benchmarks|drafts|stats> [id] [--payload <json>] [--format csv|json|markdown] [--profile-ids a,b]',
+    category: 'Engagement Commando',
+    description: 'Research Library & Outlier Scoring: capture posts into the tenant research library, score them against the profile median (reactions + comments x3 + shares x5), list outliers and the top-1% discovery slice, compare profiles, manage folders and bookmarks, analyze posts, write 3 hook rewrites, remix into Approval Queue drafts or video projects, and export CSV/JSON/Markdown',
+    argsSchema: { op: 'overview|capture|posts|post|profiles|profile|groups|discovery|compare|search|folders|bookmarks|swipes|analyze|hooks|remix|remix-draft|remix-video|export|prompts|clients|benchmarks|drafts|stats', id: 'string (optional postId, profileId or folderId)', payload: 'object (optional)', format: 'csv|json|markdown (optional)', profileIds: 'comma-separated profile ids for compare' },
+  },
+  {
+    name: 'commando_ops',
+    cli: 'si run commando_ops <overview|accounts|account|create-account|update-account|delete-account|import-accounts|export-accounts|groups|create-group|update-group|delete-group|spintax|personas|create-persona|update-persona|delete-persona|projects|create-project|playbooks|run-playbook|drafts|create-draft|update-draft|approve-draft|reject-draft|campaigns|campaign|create-campaign|update-campaign|approve-campaign|preflight|run-campaign|run-due|pause-campaign|resume-campaign|queue|approve-item|reject-item|runs|retry-run|ledger|blueprints|save-blueprint|apply-blueprint|reader|readings|monitors|create-monitor|delete-monitor|poll-monitor|inbox|reply-draft|workers|save-worker|ping-worker|windows|connectors|settings|update-settings|freeze|unfreeze|openapi> [id] [--payload <json>] [--format csv|json] [--dry-run] [--approved] [--confirm-critical]',
+    category: 'Engagement Commando',
+    description: 'Multi-Account Operations: account matrix (groups, markets, languages, status, daily/hourly caps) with CSV/JSON import/export, brand groups, Spintax preview with per-account variants, personas, AI Team projects, skill playbooks, review drafts, recurring campaigns (once/hourly/daily/weekly) with staggered approval-gated queues, dry-run preflight compliance checks, run log and retry, health/quota/audit ledger, reusable campaign blueprints, desk reader, monitors with saved reply drafts, worker registry, platform windows, pause/resume and emergency freeze. Official connectors or local outbox only; approvals are always explicit.',
+    argsSchema: { op: 'overview|accounts|account|create-account|update-account|delete-account|import-accounts|export-accounts|groups|create-group|update-group|delete-group|spintax|personas|create-persona|update-persona|delete-persona|projects|create-project|playbooks|run-playbook|drafts|create-draft|update-draft|approve-draft|reject-draft|campaigns|campaign|create-campaign|update-campaign|approve-campaign|preflight|run-campaign|run-due|pause-campaign|resume-campaign|queue|approve-item|reject-item|runs|retry-run|ledger|blueprints|save-blueprint|apply-blueprint|reader|readings|monitors|create-monitor|delete-monitor|poll-monitor|inbox|reply-draft|workers|save-worker|ping-worker|windows|connectors|settings|update-settings|freeze|unfreeze|openapi', id: 'string (optional record id)', payload: 'object (optional)', format: 'csv|json (optional)', dryRun: 'boolean (optional)' },
+  },
+  {
+    name: 'video_pacing',
+    cli: 'si video pacing --genre <id> --duration <sec> [--platform <id>] | --batch <projects.csv> [--out <file.json>]',
+    category: 'Video Studio',
+    description: 'Genre pacing plan from the canonical 10-genre knowledge: estimated cuts, A/B-roll seconds, hook window, 3s hold target and length-banded completion target. Supports CSV batch mode.',
+    argsSchema: { genre: 'string', durationSec: 'number', platform: 'string (optional)', batch: 'string (optional CSV path)', out: 'string (optional output path)' },
+  },
+  {
+    name: 'video_genres',
+    cli: 'si video genres [--json]',
+    category: 'Video Studio',
+    description: 'Show the canonical 10-genre telemetry table with per-genre shooting guidance (frame rate, lens, lighting, color, hook archetype).',
+    argsSchema: { json: 'boolean (optional)' },
+  },
+  {
+    name: 'video_platforms',
+    cli: 'si video platforms [--json]',
+    category: 'Video Studio',
+    description: 'Show the 7-platform policy table with strictest-overlap thresholds, safe zones, bitrate and disqualification triggers.',
+    argsSchema: { json: 'boolean (optional)' },
+  },
+  {
+    name: 'video_components',
+    cli: 'si video components [--layer narrative|visual|audio|technical|provenance]',
+    category: 'Video Studio',
+    description: 'List the 16 universal components (C-01 to C-16) and the 24-technique production taxonomy, optionally filtered by layer.',
+    argsSchema: { layer: 'narrative|visual|audio|technical|provenance (optional)' },
+  },
+  {
+    name: 'video_shot_sheet',
+    cli: 'si video shot-sheet --template affiliate-45|howto-90 [--topic "..."] [--duration <sec>]',
+    category: 'Video Studio',
+    description: 'Build a timecoded ready-to-shoot shot sheet from a built-in template (45s affiliate 9:16 or 90s dual-angle how-to). Draft only.',
+    argsSchema: { template: 'affiliate-45|howto-90', topic: 'string (optional)', durationSec: 'number (optional)' },
+  },
+  {
+    name: 'video_triage',
+    cli: 'si video triage --hold3s <pct> --drop15 <pct> [--sawtooth] [--rewind <sec>] [--final-drop <pct>] [--paid] [--platform <id>] [--duration <sec>]',
+    category: 'Video Studio',
+    description: 'Diagnose a post-publish retention curve (Cliff Drop, Context Slump, Sawtooth Bleed, Valley Dip + Spike, Terminal Plunge, paid-social kill rule) and recommend a recut draft.',
+    argsSchema: { hold3s: 'number', drop15: 'number', sawtooth: 'boolean', rewind: 'number', finalDrop: 'number', paid: 'boolean', platform: 'string', durationSec: 'number' },
+  },
+  {
+    name: 'video_pass_everywhere',
+    cli: 'si video pass-everywhere [--genre <id>] [--duration <sec>] [--json] | --batch <renders.csv> [--out <file.json>]',
+    category: 'Video Studio',
+    description: 'Strictest-overlap verdict across all 7 platforms with originality score, universal score and per-platform fixes. Supports CSV batch mode.',
+    argsSchema: { genre: 'string', durationSec: 'number', batch: 'string (optional CSV path)', out: 'string (optional output path)' },
+  },
+  {
+    name: 'knowledge',
+    cli: 'si knowledge list | show <pack> | diff <file.xlsx|file.docx|file.csv> | import <file.xlsx|file.docx|file.csv> --dry-run',
+    category: 'Knowledge',
+    description: 'Inspect the unified video engineering knowledge packs (list, show) and preview proposed pack changes from a sheet or document (diff/import are always dry-run; applying requires admin approval in Sheet Automation).',
+    argsSchema: { op: 'list|show|diff|import', target: 'string (pack name or file path)' },
+  },
+  {
+    name: 'campaign_matrix',
+    cli: 'si campaign matrix --brief "..." [--channels a,b,c] [--pillars "p1|p2"]',
+    category: 'Brand & Campaigns',
+    description: 'Turn a campaign brief into a topic x channel coverage matrix of draft assets for the Approval Queue. Planning only; nothing is published.',
+    argsSchema: { brief: 'string (required)', channels: 'comma-separated (optional)', pillars: 'pipe-separated (optional)' },
+  },
 ];
 
 async function executeCliCommand(name, args = {}, apiCall) {
@@ -437,6 +549,142 @@ async function executeCliCommand(name, args = {}, apiCall) {
       if (op === 'resume') return apiCall('/api/commando/onboarding/' + sid + '/provision', 'POST', {});
       if (op === 'launch') return apiCall('/api/commando/onboarding/' + sid + '/launch', 'POST', { mode: typeof args.mode === 'string' ? args.mode : undefined, confirmCritical: args.confirmCritical === true ? true : undefined });
       return apiCall('/api/commando/onboarding/' + sid, 'GET');
+    }
+    case 'commando_deconstruct': {
+      const secretArg = Object.keys(args || {}).find((k) => /(secret|token|password|api_?key|credential)/i.test(k));
+      if (secretArg) throw new Error('Secrets are not accepted as CLI arguments.');
+      const body = { campaignId: typeof args.campaignId === 'string' ? args.campaignId : (typeof args.campaign === 'string' ? args.campaign : undefined) };
+      if (args.caption) body.captionText = String(args.caption);
+      if (args.formatName) body.formatName = String(args.formatName);
+      if (args.image) {
+        const fs = require('fs');
+        const imagePath = String(args.image);
+        const stat = fs.statSync(imagePath);
+        if (!stat.isFile()) throw new Error('Image path must be a file');
+        if (stat.size > 15 * 1024 * 1024) throw new Error('Image exceeds the 15 MB limit');
+        const buf = fs.readFileSync(imagePath);
+        body.kind = 'upload';
+        body.bytesBase64 = buf.toString('base64');
+        body.fileName = String(args.image).split(/[\\/]/).pop();
+      } else if (args.url) {
+        body.kind = 'url';
+        body.url = String(args.url);
+      } else {
+        throw new Error('Usage: commando_deconstruct --image <path> | --url <url> [--caption <text>]');
+      }
+      return apiCall('/api/commando/deconstruct/jobs', 'POST', body);
+    }
+    case 'commando_format_kit': {
+      const op = String(args.op || 'list').toLowerCase();
+      const kid = encodeURIComponent(String(args.kitId || args.id || ''));
+      const q = args.campaignId ? '?campaignId=' + encodeURIComponent(String(args.campaignId)) : '';
+      if (op === 'list') return apiCall('/api/commando/deconstruct/jobs' + q, 'GET');
+      if (!kid) throw new Error('kitId is required');
+      if (op === 'show') return apiCall('/api/commando/deconstruct/kits/' + kid + q, 'GET');
+      if (op === 'components') {
+        const part = String(args.part || 'words').toLowerCase();
+        if (!['words', 'backgrounds', 'characters'].includes(part)) throw new Error('part must be words, backgrounds or characters');
+        return apiCall('/api/commando/deconstruct/kits/' + kid + '/components/' + part + q, 'GET');
+      }
+      if (op === 'export-plan') return apiCall('/api/commando/deconstruct/kits/' + kid + '/drive-export/plan', 'POST', {});
+      if (op === 'export') return apiCall('/api/commando/deconstruct/kits/' + kid + '/drive-export', 'POST', { approved: args.approve === true || args.approved === true });
+      if (op === 'zip') {
+        return apiCall('/api/commando/deconstruct/kits/' + kid + '?zip=1' + (args.campaignId ? '&campaignId=' + encodeURIComponent(String(args.campaignId)) : ''), 'GET');
+      }
+      throw new Error('Unknown op: ' + op);
+    }
+    case 'commando_sourcing': {
+      const secretArg = Object.keys(args || {}).find((k) => /(secret|token|password|api_?key|credential)/i.test(k));
+      if (secretArg) throw new Error('Secrets are not accepted as CLI arguments.');
+      const op = String(args.op || 'overview').toLowerCase();
+      const id = encodeURIComponent(String(args.id || args.profileId || args.feedId || args.ruleId || args.itemId || ''));
+      const { op: _op, id: _id, ...rest } = args;
+      const body = { ...rest };
+      if (typeof body.payload === 'object' && body.payload) Object.assign(body, body.payload);
+      delete body.payload;
+      if (args.dryRun === true) body.dryRun = true;
+      const need = () => { if (!id) throw new Error('id is required for ' + op); return id; };
+      const B = '/api/commando/sourcing';
+      switch (op) {
+        case 'overview': return apiCall(B + '/overview', 'GET');
+        case 'analyze-profile':
+          if (!body.url) throw new Error('Usage: commando_sourcing analyze-profile --url <profileUrl>');
+          return apiCall(B + '/profiles/analyze', 'POST', body);
+        case 'profiles': return apiCall(B + '/profiles', 'GET');
+        case 'profile': return apiCall(B + '/profiles/' + need(), 'GET');
+        case 'deconstruct-winner': return apiCall(B + '/profiles/' + need() + '/deconstruct-winner', 'POST', body);
+        case 'reproduce': return apiCall(B + '/profiles/' + need() + '/reproduce', 'POST', body);
+        case 'feeds': return apiCall(B + '/feeds', 'GET');
+        case 'connect-feed':
+          if (!body.url) throw new Error('Usage: commando_sourcing connect-feed --url <feedUrl>');
+          return apiCall(B + '/feeds', 'POST', body);
+        case 'update-feed': return apiCall(B + '/feeds/' + need(), 'PATCH', body);
+        case 'delete-feed': return apiCall(B + '/feeds/' + need(), 'DELETE');
+        case 'poll': return apiCall(B + '/feeds/' + need() + '/poll', 'POST', body);
+        case 'poll-due': return apiCall(B + '/poll-due', 'POST', body);
+        case 'rules': return apiCall(B + '/rules', 'GET');
+        case 'create-rule': return apiCall(B + '/rules', 'POST', body);
+        case 'rule': return apiCall(B + '/rules/' + need(), 'GET');
+        case 'update-rule': return apiCall(B + '/rules/' + need(), 'PATCH', body);
+        case 'delete-rule': return apiCall(B + '/rules/' + need(), 'DELETE');
+        case 'preview': return apiCall(B + '/rules/' + need() + '/preview', 'POST', body);
+        case 'run': return apiCall(B + '/rules/' + need() + '/run', 'POST', body);
+        case 'queue': return apiCall(B + '/queue' + (args.status ? '?status=' + encodeURIComponent(String(args.status)) : ''), 'GET');
+        case 'approve': return apiCall(B + '/queue/' + need() + '/resolve', 'POST', { ...body, action: 'approve' });
+        case 'reject': return apiCall(B + '/queue/' + need() + '/resolve', 'POST', { ...body, action: 'reject' });
+        case 'extension-token-issue': return apiCall(B + '/extension/token/issue', 'POST', body);
+        case 'extension-token-revoke': return apiCall(B + '/extension/token/revoke', 'POST', { ...body, tokenId: args.tokenId || args.id || undefined });
+        case 'extension-token-status': return apiCall(B + '/extension/token/status', 'GET');
+        case 'extension-capture-profile':
+        case 'extension-capture-post': {
+          const extTok = String(process.env.SI_EXTENSION_TOKEN || '');
+          if (!/^six_[A-Za-z0-9_-]{43}$/.test(extTok)) throw new Error('extension capture requires the SI_EXTENSION_TOKEN environment variable (six_...)');
+          const capBody = { ...body };
+          return apiCall('/api/commando/sourcing/extension/' + (op === 'extension-capture-profile' ? 'capture-profile' : 'capture-post'), 'POST', capBody, { headers: { Authorization: 'Bearer ' + extTok } });
+        }
+        default: throw new Error('Unknown op: ' + op);
+      }
+    }
+    case 'commando_format_variations': {
+      const op = String(args.op || 'list').toLowerCase();
+      const kid = encodeURIComponent(String(args.kitId || args.id || ''));
+      if (!kid) throw new Error('kitId is required');
+      if (op === 'generate') return apiCall('/api/commando/deconstruct/kits/' + kid + '/variations', 'POST', { count: args.count ? Number(args.count) : undefined, niches: args.niche ? [String(args.niche)] : (Array.isArray(args.niches) ? args.niches : undefined) });
+      if (op === 'handoff') return apiCall('/api/commando/deconstruct/kits/' + kid + '/handoff', 'POST', { to: args.to || 'library' });
+      return apiCall('/api/commando/deconstruct/kits/' + kid + '/variations', 'GET');
+    }
+    case 'commando_templates': {
+      const secretArg = Object.keys(args || {}).find((k) => /(secret|token|password|api_?key|credential)/i.test(k));
+      if (secretArg) throw new Error('Secrets are not accepted as CLI arguments.');
+      const op = String(args.op || 'list').toLowerCase();
+      const tid = encodeURIComponent(String(args.templateId || args.id || ''));
+      const cats = typeof args.categories === 'string' ? args.categories.split(',').map((c) => c.trim()).filter(Boolean) : (Array.isArray(args.categories) ? args.categories : undefined);
+      if (op === 'list' || op === 'recommend') {
+        const sp = new URLSearchParams();
+        for (const k of ['category', 'search', 'topic', 'niche']) if (args[k]) sp.set(k, String(args[k]));
+        if (op === 'recommend' && !args.topic && !args.niche && !args.category) throw new Error('Usage: commando_templates recommend --topic <t> [--category <c>] [--niche <n>]');
+        const q = sp.toString();
+        return apiCall('/api/commando/deconstruct/templates' + (q ? '?' + q : ''), 'GET');
+      }
+      if (op === 'upsert') {
+        const body = { templateId: args.templateId ? String(args.templateId) : undefined, formatName: args.name || args.formatName ? String(args.name || args.formatName) : undefined, categories: cats };
+        return apiCall('/api/commando/deconstruct/templates', 'POST', body);
+      }
+      if (!tid) throw new Error('templateId is required');
+      if (op === 'categories') {
+        if (!cats) throw new Error('Usage: commando_templates categories <templateId> --categories a,b [--mode replace|add|remove]');
+        return apiCall('/api/commando/deconstruct/templates/' + tid + '/categories', 'PATCH', { categories: cats, mode: args.mode ? String(args.mode) : undefined });
+      }
+      if (op === 'add-example') {
+        if (!args.image) throw new Error('Usage: commando_templates add-example <templateId> --image <path> [--categories a,b]');
+        const fs = require('fs');
+        const stat = fs.statSync(String(args.image));
+        if (!stat.isFile()) throw new Error('Image path must be a file');
+        if (stat.size > 15 * 1024 * 1024) throw new Error('Image exceeds the 15 MB limit');
+        const buf = fs.readFileSync(String(args.image));
+        return apiCall('/api/commando/deconstruct/templates/' + tid + '/examples', 'POST', { bytesBase64: buf.toString('base64'), fileName: String(args.image).split(/[\\/]/).pop(), categories: cats });
+      }
+      throw new Error('Unknown op: ' + op);
     }
     case 'extract_brand_dna':
       return apiCall('/api/studio/brand-dna/extract', 'POST', { url: args.url });
@@ -606,8 +854,276 @@ async function executeCliCommand(name, args = {}, apiCall) {
         throw new Error('Automation freeze active: oauth_refresh blocked');
       }
       return apiCall('/api/oauth/intelligence/refresh', 'POST', { campaignId: args.campaignId });
+    case 'commando_research': {
+      const secretArg = Object.keys(args || {}).find((k) => /(secret|token|password|api_?key|credential)/i.test(k));
+      if (secretArg) throw new Error('Secrets are not accepted as CLI arguments.');
+      const op = String(args.op || 'overview').toLowerCase();
+      const id = encodeURIComponent(String(args.id || args.postId || args.profileId || ''));
+      const { op: _op, id: _id, ...rest } = args;
+      const body = { ...rest };
+      if (typeof body.payload === 'string') { try { Object.assign(body, JSON.parse(body.payload)); } catch (_) { throw new Error('--payload must be valid JSON'); } }
+      else if (typeof body.payload === 'object' && body.payload) Object.assign(body, body.payload);
+      delete body.payload;
+      const need = () => { if (!id) throw new Error('id is required for ' + op); return id; };
+      const B = '/api/commando/research';
+      const q = (obj) => { const sp = new URLSearchParams(); for (const [k, v] of Object.entries(obj)) if (v !== undefined && v !== null && v !== '' && typeof v !== 'object') sp.set(k, String(v)); const t = sp.toString(); return t ? '?' + t : ''; };
+      switch (op) {
+        case 'overview': return apiCall(B + '/overview', 'GET');
+        case 'capture': return apiCall(B + '/capture', 'POST', body);
+        case 'posts': return apiCall(B + '/posts' + q(body), 'GET');
+        case 'post': return apiCall(B + '/posts/' + need(), 'GET');
+        case 'profiles': return apiCall(B + '/profiles' + q(body), 'GET');
+        case 'profile': return apiCall(B + '/profiles/' + need(), 'GET');
+        case 'groups': return apiCall(B + '/groups', 'GET');
+        case 'discovery': return apiCall(B + '/discovery' + q(body), 'GET');
+        case 'compare': return apiCall(B + '/compare' + q({ profileIds: Array.isArray(body.profileIds) ? body.profileIds.join(',') : body.profileIds }), 'GET');
+        case 'search': return apiCall(B + '/search' + q({ q: body.q || body.query }), 'GET');
+        case 'folders': return apiCall(B + '/folders', 'GET');
+        case 'bookmarks': return apiCall(B + '/bookmarks', 'GET');
+        case 'swipes': return apiCall(B + '/swipes', 'GET');
+        case 'analyze': return apiCall(B + '/analyze', 'POST', { ...body, postId: body.postId || args.id });
+        case 'hooks': return apiCall(B + '/hooks', 'POST', { ...body, postId: body.postId || args.id });
+        case 'remix': return apiCall(B + '/remix', 'POST', { ...body, postId: body.postId || args.id });
+        case 'remix-draft': return apiCall(B + '/remix/draft', 'POST', { ...body, postId: body.postId || args.id });
+        case 'remix-video': return apiCall(B + '/remix/video', 'POST', { ...body, postId: body.postId || args.id });
+        case 'export': return apiCall(B + '/export', 'POST', { ...body, format: body.format || 'json' });
+        case 'prompts': return apiCall(B + '/prompts', 'GET');
+        case 'clients': return apiCall(B + '/clients', 'GET');
+        case 'benchmarks': return apiCall(B + '/benchmarks', 'GET');
+        case 'drafts': return apiCall(B + '/drafts', 'GET');
+        case 'stats': return apiCall(B + '/stats', 'GET');
+        default: throw new Error('Unknown op: ' + op);
+      }
+    }
+    case 'commando_ops': {
+      const secretArg = Object.keys(args || {}).find((k) => /(secret|token|password|api_?key|credential)/i.test(k));
+      if (secretArg) throw new Error('Secrets are not accepted as CLI arguments.');
+      const op = String(args.op || 'overview').toLowerCase();
+      const id = encodeURIComponent(String(args.id || ''));
+      const { op: _op, id: _id, ...rest } = args;
+      const body = { ...rest };
+      if (typeof body.payload === 'string') { try { Object.assign(body, JSON.parse(body.payload)); } catch (_) { throw new Error('--payload must be valid JSON'); } }
+      else if (typeof body.payload === 'object' && body.payload) Object.assign(body, body.payload);
+      delete body.payload;
+      if (args.dryRun === true || args['dry-run'] === true) body.dryRun = true;
+      if (args.approved === true) body.approved = true;
+      if (args.confirmCritical === true || args['confirm-critical'] === true) body.confirmCritical = true;
+      const need = () => { if (!id) throw new Error('id is required for ' + op); return id; };
+      const B = '/api/commando/ops';
+      switch (op) {
+        case 'overview': return apiCall(B + '/overview', 'GET');
+        case 'accounts': return apiCall(B + '/accounts', 'GET');
+        case 'account': return apiCall(B + '/accounts/' + need(), 'GET');
+        case 'create-account': return apiCall(B + '/accounts', 'POST', body);
+        case 'update-account': return apiCall(B + '/accounts/' + need(), 'PATCH', body);
+        case 'delete-account': return apiCall(B + '/accounts/' + need(), 'DELETE', body);
+        case 'import-accounts': return apiCall(B + '/accounts/import', 'POST', body);
+        case 'export-accounts': return apiCall(B + '/accounts/export', 'POST', { ...body, format: body.format || 'csv' });
+        case 'groups': return apiCall(B + '/groups', 'GET');
+        case 'create-group': return apiCall(B + '/groups', 'POST', body);
+        case 'update-group': return apiCall(B + '/groups/' + need(), 'PATCH', body);
+        case 'delete-group': return apiCall(B + '/groups/' + need(), 'DELETE', body);
+        case 'spintax': return apiCall(B + '/spintax/preview', 'POST', { ...body, text: body.text || args.id });
+        case 'personas': return apiCall(B + '/personas', 'GET');
+        case 'create-persona': return apiCall(B + '/personas', 'POST', body);
+        case 'update-persona': return apiCall(B + '/personas/' + need(), 'PATCH', body);
+        case 'delete-persona': return apiCall(B + '/personas/' + need(), 'DELETE', body);
+        case 'projects': return apiCall(B + '/projects', 'GET');
+        case 'create-project': return apiCall(B + '/projects', 'POST', body);
+        case 'playbooks': return apiCall(B + '/playbooks', 'GET');
+        case 'run-playbook': return apiCall(B + '/playbooks/' + need() + '/run', 'POST', body);
+        case 'drafts': return apiCall(B + '/drafts', 'GET');
+        case 'create-draft': return apiCall(B + '/drafts', 'POST', body);
+        case 'update-draft': return apiCall(B + '/drafts/' + need(), 'PATCH', body);
+        case 'approve-draft': return apiCall(B + '/drafts/' + need() + '/approve', 'POST', body);
+        case 'reject-draft': return apiCall(B + '/drafts/' + need() + '/reject', 'POST', body);
+        case 'campaigns': return apiCall(B + '/campaigns', 'GET');
+        case 'campaign': return apiCall(B + '/campaigns/' + need(), 'GET');
+        case 'create-campaign': return apiCall(B + '/campaigns', 'POST', body);
+        case 'update-campaign': return apiCall(B + '/campaigns/' + need(), 'PATCH', body);
+        case 'approve-campaign': return apiCall(B + '/campaigns/' + need() + '/approve', 'POST', body);
+        case 'preflight': return apiCall(B + '/campaigns/' + need() + '/preflight', 'POST', body);
+        case 'run-campaign': return apiCall(B + '/campaigns/' + need() + '/run', 'POST', body);
+        case 'run-due': return apiCall(B + '/campaigns/run-due', 'POST', body);
+        case 'pause-campaign': return apiCall(B + '/campaigns/' + need() + '/pause', 'POST', body);
+        case 'resume-campaign': return apiCall(B + '/campaigns/' + need() + '/resume', 'POST', body);
+        case 'queue': return apiCall(B + '/queue', 'GET');
+        case 'approve-item': return apiCall(B + '/queue/' + need() + '/approve', 'POST', body);
+        case 'reject-item': return apiCall(B + '/queue/' + need() + '/reject', 'POST', body);
+        case 'runs': return apiCall(B + '/runs', 'GET');
+        case 'retry-run': return apiCall(B + '/runs/' + need() + '/retry', 'POST', body);
+        case 'ledger': return apiCall(B + '/ledger', 'GET');
+        case 'blueprints': return apiCall(B + '/blueprints', 'GET');
+        case 'save-blueprint': return apiCall(B + '/blueprints', 'POST', body);
+        case 'apply-blueprint': return apiCall(B + '/blueprints/' + need() + '/apply', 'POST', body);
+        case 'reader': return apiCall(B + '/reader', 'POST', body);
+        case 'readings': return apiCall(B + '/reader', 'GET');
+        case 'monitors': return apiCall(B + '/monitors', 'GET');
+        case 'create-monitor': return apiCall(B + '/monitors', 'POST', body);
+        case 'delete-monitor': return apiCall(B + '/monitors/' + need(), 'DELETE', body);
+        case 'poll-monitor': return apiCall(B + '/monitors/' + need() + '/poll', 'POST', body);
+        case 'inbox': return apiCall(B + '/inbox', 'GET');
+        case 'reply-draft': return apiCall(B + '/inbox/' + need() + '/reply-draft', 'POST', body);
+        case 'workers': return apiCall(B + '/workers', 'GET');
+        case 'save-worker': return apiCall(B + '/workers', 'POST', body);
+        case 'ping-worker': return apiCall(B + '/workers/' + need() + '/ping', 'POST', body);
+        case 'windows': return apiCall(B + '/windows', 'GET');
+        case 'connectors': return apiCall(B + '/connectors', 'GET');
+        case 'settings': return apiCall(B + '/settings', 'GET');
+        case 'update-settings': return apiCall(B + '/settings', 'PATCH', body);
+        case 'freeze': return apiCall(B + '/freeze', 'POST', body);
+        case 'unfreeze': return apiCall(B + '/unfreeze', 'POST', body);
+        case 'openapi': return apiCall(B + '/openapi.json', 'GET');
+        default: throw new Error('Unknown op: ' + op);
+      }
+    }
+    case 'video_pacing':
+    case 'video_genres':
+    case 'video_platforms':
+    case 'video_components':
+    case 'video_shot_sheet':
+    case 'video_triage':
+    case 'video_pass_everywhere':
+    case 'knowledge':
+    case 'campaign_matrix':
+      return runKnowledgeCliCommand(name, args || {});
     default:
       throw new Error(`Unknown CLI command: ${name}`);
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// Video engineering knowledge commands (deterministic, local, read-only).
+// ---------------------------------------------------------------------------
+function knowledgeCsvRows(file) {
+  const fs = require('fs');
+  const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; } else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += ch;
+  }
+  row.push(cell); rows.push(row);
+  const clean = rows.filter((r) => r.some((c) => String(c).trim() !== ''));
+  if (clean.length < 2) return [];
+  const header = clean[0].map((h) => h.trim());
+  return clean.slice(1, 501).map((r) => {
+    const o = {};
+    header.forEach((h, i) => { o[h] = (r[i] ?? '').trim(); });
+    return o;
+  });
+}
+
+function knowledgeNum(v) {
+  if (v === undefined || v === null || v === '' || v === true) return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function knowledgeBool(v) {
+  return v === true || v === 'true' || v === '1';
+}
+
+function runKnowledgeCliCommand(name, args) {
+  const k = require('../core/src/knowledge/videoEngineeringKnowledge');
+  const pick = (...keys) => { for (const key of keys) if (args[key] !== undefined) return args[key]; return undefined; };
+  const finish = (result) => {
+    if (args.out && typeof args.out === 'string') {
+      require('fs').writeFileSync(args.out, JSON.stringify(result, null, 2));
+      return { ok: true, written: args.out, count: Array.isArray(result.results) ? result.results.length : undefined };
+    }
+    return result;
+  };
+  switch (name) {
+    case 'video_pacing': {
+      if (args.batch && typeof args.batch === 'string') {
+        const rows = knowledgeCsvRows(args.batch);
+        return finish({ ok: true, results: rows.map((r) => ({ title: r.title || r.project || null, ...k.planPacing({ genre: r.genre, durationSec: knowledgeNum(r.durationSec || r.duration), platform: r.platform }) })) });
+      }
+      return { ok: true, pacing: k.planPacing({ genre: args.genre, durationSec: knowledgeNum(pick('durationSec', 'duration')), platform: args.platform }) };
+    }
+    case 'video_genres':
+      return { ok: true, genres: k.genrePack() };
+    case 'video_platforms':
+      return { ok: true, platforms: k.platformPack() };
+    case 'video_components': {
+      const pack = k.getPack('components');
+      const layer = args.layer ? String(args.layer).toLowerCase() : null;
+      const sixteen = layer ? pack.sixteen.filter((c) => String(c.layer).toLowerCase().startsWith(layer)) : pack.sixteen;
+      const domainMap = { visual: 'Visual Footage', narrative: 'Structural Beats', audio: 'Psychoacoustic Audio' };
+      let taxonomy = pack.taxonomy;
+      if (layer === 'visual') taxonomy = taxonomy.filter((t) => t.domain === 'Visual Footage' || t.domain === 'Graphics & UI');
+      else if (layer && domainMap[layer]) taxonomy = taxonomy.filter((t) => t.domain === domainMap[layer]);
+      else if (layer) taxonomy = [];
+      return { ok: true, layer, components: sixteen, techniques: taxonomy };
+    }
+    case 'video_shot_sheet':
+      return { ok: true, shotSheet: k.buildShotSheet(pick('template', 'templateId') || 'affiliate-45', { topic: args.topic, durationSec: knowledgeNum(pick('durationSec', 'duration')) }) };
+    case 'video_triage':
+      return {
+        ok: true,
+        triage: k.triageRetention({
+          hold3sPct: knowledgeNum(pick('hold3s', 'hold3sPct')),
+          drop0to15sPct: knowledgeNum(pick('drop15', 'drop0to15sPct')),
+          sawtoothMidRoll: knowledgeBool(pick('sawtooth', 'sawtoothMidRoll')),
+          rewindSpikeSec: knowledgeNum(pick('rewind', 'rewindSpikeSec')),
+          final10sDropPct: knowledgeNum(pick('finalDrop', 'final-drop', 'final10sDropPct')),
+          isPaidAd: knowledgeBool(pick('paid', 'isPaidAd')),
+          platform: args.platform,
+          durationSec: knowledgeNum(pick('durationSec', 'duration')),
+          completionPct: knowledgeNum(pick('completion', 'completionPct')),
+        }),
+      };
+    case 'video_pass_everywhere': {
+      if (args.batch && typeof args.batch === 'string') {
+        const rows = knowledgeCsvRows(args.batch);
+        return finish({ ok: true, results: rows.map((r) => {
+          const input = { ...r };
+          for (const key of Object.keys(input)) { const n = Number(input[key]); if (input[key] !== '' && Number.isFinite(n)) input[key] = n; else if (input[key] === 'true' || input[key] === 'false') input[key] = input[key] === 'true'; }
+          return { title: r.title || r.project || null, ...k.passEverywhere(input) };
+        }) });
+      }
+      if (args.project || args.projectId) {
+        return { ok: true, note: 'Project lookup uses the stored compliance result; pass explicit metrics for an offline verdict.', projectId: args.project || args.projectId, result: k.passEverywhere(args) };
+      }
+      return { ok: true, result: k.passEverywhere(args) };
+    }
+    case 'knowledge': {
+      const op = String(args.op || 'list').toLowerCase();
+      if (op === 'list') return { ok: true, ...k.knowledgeSummary() };
+      if (op === 'show') {
+        const pack = k.getPack(args.target || args.pack);
+        if (!pack) throw new Error('Unknown pack. Use one of: ' + k.listPacks().map((p) => p.name).join(', '));
+        return { ok: true, pack };
+      }
+      if (op === 'diff' || op === 'import') {
+        const file = args.target || args.file;
+        if (!file) throw new Error('Provide a file: si knowledge ' + op + ' <file.xlsx|file.docx|file.csv> --dry-run');
+        const importer = require('../core/src/knowledge/knowledgePackImporter');
+        const fs = require('fs');
+        const stat = fs.statSync(file);
+        if (stat.size > importer.MAX_FILE_BYTES) throw new Error('Knowledge files are limited to 5 MB.');
+        const parsed = importer.parseKnowledgeFile({ filename: file, buffer: fs.readFileSync(file) });
+        const diff = importer.diffParsed(parsed);
+        return { ok: true, dryRun: true, applied: false, requiresApproval: true, file: parsed.filename, sheets: parsed.sheets.map((s) => ({ name: s.name, rows: s.rows.length })), diff, message: 'Dry-run only. Applying knowledge changes requires organization admin approval in Sheet Automation.' };
+      }
+      throw new Error('Unknown knowledge op: ' + op);
+    }
+    case 'campaign_matrix':
+      return { ok: true, matrix: k.campaignMatrix({ brief: args.brief, channels: args.channels, pillars: args.pillars }) };
+    default:
+      throw new Error('Unknown knowledge command: ' + name);
   }
 }
 

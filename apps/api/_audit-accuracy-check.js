@@ -488,7 +488,7 @@ else if (!read(globalsCss).includes('grid-template-columns: repeat(3, 1fr)')) {
   fail('globals.css must use 3-column daily social trends grid');
 }
 
-const EXPECTED_HANDLERS = 577; // +3: cos-oauth-preflight, cos-oauth-discover, cos-oauth-smoke-test // +9: Keyword & Daily Trending News -> Sheet feed channels // +20: Brand Brain & Automations channels // -3: removed the three retired external-runtime video handlers // +2: sync-oauth-accounts-campaign, get-oauth-accounts-inventory; +1: get-oauth-key-scope
+const EXPECTED_HANDLERS = 714; // +63: Multi-Account Operations commando-ops-* channels // +34: Research Library commando-research-* channels // +5: Companion extension token + capture channels // +21: Content Sourcing & Publishing commando-sourcing-* channels // +4: Categorized Viral Template Library commando-deconstruct-templates-* channels // +10: Viral Format Deconstructor commando-deconstruct-* channels // +3: cos-oauth-preflight, cos-oauth-discover, cos-oauth-smoke-test // +9: Keyword & Daily Trending News -> Sheet feed channels // +20: Brand Brain & Automations channels // -3: removed the three retired external-runtime video handlers // +2: sync-oauth-accounts-campaign, get-oauth-accounts-inventory; +1: get-oauth-key-scope
 
 // --- Report (async handler count) ---
 (async () => {
@@ -505,7 +505,7 @@ const EXPECTED_HANDLERS = 577; // +3: cos-oauth-preflight, cos-oauth-discover, c
     for (const ch of ['commando-run-sweep', 'commando-get-analytics', 'commando-get-module-context', 'commando-onboarding-start']) {
       if (!handlers[ch]) fail('handler registry missing ' + ch);
     }
-    if (Object.keys(handlers).filter((k) => k.startsWith('commando-')).length !== 20) fail('expected 20 commando-* IPC handlers');
+    if (Object.keys(handlers).filter((k) => k.startsWith('commando-')).length !== 157) fail('expected 157 commando-* IPC handlers (20 Commando + 10 Viral Format Deconstructor + 4 Viral Template Library + 21 Content Sourcing & Publishing + 5 Companion Extension + 34 Research Library + 63 Multi-Account Operations)');
     for (const d of ['brain/COMMANDO_ENGAGEMENT_ENGINE.md', 'brain/features/COMMANDO_ENGAGEMENT_ENGINE.md']) {
       if (!exists(path.join(ROOT, d))) fail('Missing ' + d);
       else if (!read(path.join(ROOT, d)).includes('AUDIT_ACCURACY_RULE.md')) fail(d + ' missing audit accuracy rule reference');

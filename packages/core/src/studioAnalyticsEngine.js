@@ -285,6 +285,35 @@ function metricValueFromOverview(overview, metric) {
   }
 }
 
+
+const GOAL_BADGES = Object.freeze([
+  { id: 'first_post', title: 'First Launch', description: 'Publish your first post.', metric: 'published_posts', threshold: 1 },
+  { id: 'ten_posts', title: 'Consistent Publisher', description: 'Publish 10 posts in the selected window.', metric: 'published_posts', threshold: 10 },
+  { id: 'fifty_posts', title: 'Content Machine', description: 'Publish 50 posts in the selected window.', metric: 'published_posts', threshold: 50 },
+  { id: 'queue_builder', title: 'Queue Builder', description: 'Schedule 5+ upcoming posts.', metric: 'scheduled_posts', threshold: 5 },
+  { id: 'week_locked', title: 'Week Locked In', description: 'Schedule 14+ posts ahead.', metric: 'scheduled_posts', threshold: 14 },
+  { id: 'first_video', title: 'Video Creator', description: 'Produce your first ready video.', metric: 'videos_ready', threshold: 1 },
+  { id: 'video_studio_pro', title: 'Video Studio Pro', description: 'Produce 10+ ready or published videos.', metric: 'videos_ready', threshold: 10 },
+  { id: 'views_1k', title: '1K Reach', description: 'Reach 1,000 total views.', metric: 'views', threshold: 1000 },
+  { id: 'views_10k', title: '10K Breakout', description: 'Reach 10,000 total views.', metric: 'views', threshold: 10000 },
+  { id: 'engagements_100', title: 'Conversation Starter', description: 'Earn 100 total engagements.', metric: 'engagements', threshold: 100 },
+  { id: 'engagements_1k', title: 'Audience Magnet', description: 'Earn 1,000 total engagements.', metric: 'engagements', threshold: 1000 },
+  { id: 'omnichannel_3', title: 'Omnichannel Broadcaster', description: 'Publish across 3+ active social platforms.', metric: 'active_platforms', threshold: 3 },
+]);
+
+function evaluateGoalBadges(overview) {
+  const platformsCount = Array.isArray(overview && overview.performance && overview.performance.platforms)
+    ? overview.performance.platforms.filter((p) => (Number(p && p.posts) || 0) > 0).length
+    : 0;
+  return GOAL_BADGES.map((b) => {
+    const current = b.metric === 'active_platforms'
+      ? platformsCount
+      : metricValueFromOverview(overview, b.metric);
+    const progressPct = Math.min(100, safePct(current, b.threshold));
+    return { ...b, current, progressPct, earned: current >= b.threshold };
+  });
+}
+
 /** Evaluate goal progress against an analytics overview. */
 function evaluateGoals(goals, overview) {
   const evaluated = normalizeGoals(goals).map((g) => {
@@ -293,11 +322,15 @@ function evaluateGoals(goals, overview) {
     return { ...g, metricLabel: GOAL_METRICS[g.metric], current, progressPct, completed: current >= g.target };
   });
   const active = evaluated.find((g) => !g.completed) || null;
+  const badges = evaluateGoalBadges(overview);
   return {
     goals: evaluated,
     activeGoal: active,
     completed: evaluated.filter((g) => g.completed).length,
     total: evaluated.length,
+    badges,
+    badgesEarned: badges.filter((b) => b.earned).length,
+    badgesTotal: GOAL_BADGES.length,
   };
 }
 
@@ -391,4 +424,4 @@ function buildExecutiveSummary(overview, goalEval, highlights = []) {
   return { bullets: bullets.slice(0, 5).map((b) => contract.sanitizeWhiteLabelText(b)), actions: actions.slice(0, 3) };
 }
 
-module.exports = { RANGE_DAYS, safePct, safeDiv, normalizeRange, buildStudioAnalyticsOverview, GOAL_METRICS, goalsSettingKey, normalizeGoals, evaluateGoals, loadGoals, saveGoals, buildHighlights, buildExecutiveSummary };
+module.exports = { RANGE_DAYS, safePct, safeDiv, normalizeRange, buildStudioAnalyticsOverview, GOAL_METRICS, GOAL_BADGES, evaluateGoalBadges, goalsSettingKey, normalizeGoals, evaluateGoals, loadGoals, saveGoals, buildHighlights, buildExecutiveSummary };

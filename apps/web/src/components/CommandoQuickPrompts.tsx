@@ -9,6 +9,7 @@ export const COMMANDO_QUICK_PROMPTS = [
   'Show my Commando draft queue',
   'Why did Commando not comment on Reddit?',
   'Set up my business',
+  'Deconstruct this viral post',
 ] as const;
 
 /** Quick-prompt suggestions for commando_* actions plus the "Set up my business" onboarding entry. */

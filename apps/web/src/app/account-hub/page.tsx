@@ -14,6 +14,7 @@ import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { ALL_PLATFORMS } from '@/lib/platforms';
 import { connectHintFor } from '@/lib/connectHints';
 import { MultiAccountIsolationPanel } from '@/components/MultiAccountIsolationPanel';
+import { MultiAccountOperationsPanel } from '@/components/MultiAccountOperationsPanel';
 import { OAuthIntelligencePanel } from '@/components/OAuthIntelligencePanel';
 
 const PLATFORMS = [...ALL_PLATFORMS];
@@ -1107,6 +1108,7 @@ export default function AccountHubPage() {
       <OAuthIntelligencePanel pathname="/account-hub" />
 
       <MultiAccountIsolationPanel />
+      <MultiAccountOperationsPanel surface="account-hub" />
     </div>
   );
 }

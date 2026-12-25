@@ -158,3 +158,104 @@ test('presetVideoDirector maps all 26 Genres, all 14 Format Cards, Grok Spec, an
   assert.ok(apiSrc.includes('planAnimatedDocProduction'), 'Tab 2 must call planAnimatedDocProduction');
   assert.ok(apiSrc.includes('planMotionExplainerScenes'), 'Tab 6 must call planMotionExplainerScenes');
 });
+
+test('6-mode video studio enforces strict white-labeling and wires edge-tts CLI + Tab 4/5/6 enhancements', () => {
+  const director = require('../packages/core/src/presetVideoDirector');
+  const banned = /\b(mymarky|marky|jupitrr|animistry|antigravity|gemini|veo|grok|fal|kie\.ai|kieai|openrouter)\b/i;
+
+  // Connected engines summary must be strictly white-labeled
+  const summary = director.getConnectedVideoEnginesSummary();
+  assert.equal(banned.test(JSON.stringify(summary)), false, 'getConnectedVideoEnginesSummary must contain zero banned vendor terms');
+  assert.equal(typeof summary.ffmpegReady, 'boolean');
+  assert.equal(typeof summary.edgeTtsCli, 'boolean');
+
+  // Voice & AI engine formatters must strip vendor names
+  assert.equal(banned.test(director.formatWhiteLabelVoiceEngine('gemini-tts-sovereign')), false);
+  assert.equal(director.formatWhiteLabelVoiceEngine('imperial-neural-voice-cli'), 'Imperial Neural Voice CLI');
+  assert.equal(banned.test(director.formatWhiteLabelAiEngine('openrouter')), false);
+  assert.equal(director.formatWhiteLabelAiEngine('gemini'), 'Imperial AI Director');
+
+  // Cinema prompt header must be white-labeled
+  const prompt = director.buildGrokVideoSpec({
+    topic: 'Creator monetization',
+    genrePreset: director.resolveGenrePreset('educational'),
+    formatPreset: director.resolveFormatPreset('B-roll Grid'),
+    scenes: [{ visualQuery: 'creator desk' }],
+    brandName: 'Social Imperialism',
+  });
+  assert.equal(banned.test(prompt), false, 'Cinema prompt must not leak vendor names');
+
+  // edge-tts CLI helper exported
+  assert.equal(typeof director.resolveEdgeTtsBin, 'function');
+  assert.equal(typeof director.synthesizeEdgeTtsWav, 'function');
+
+  // API exposes GET /video/engines and forwards aspectRatio to renderAudiogram
+  const apiSrc = fs.readFileSync(path.join(__dirname, '../apps/api/src/routes/imperialLabStepsApi.js'), 'utf8');
+  assert.ok(apiSrc.includes("router.get('/video/engines'"), 'API should expose GET /video/engines');
+  assert.ok(apiSrc.includes('aspectRatio: audioAspect'), 'Audiogram route must forward aspectRatio');
+
+  // Lab steps include hasAudioStream guard and 16:9 audiogram support
+  const stepsSrc = fs.readFileSync(path.join(__dirname, '../packages/core/src/imperialVideoLabSteps.js'), 'utf8');
+  assert.ok(stepsSrc.includes('function hasAudioStream('), 'Lab steps must guard against no-audio uploads');
+  assert.ok(stepsSrc.includes("aspectRatio = '9:16'") && stepsSrc.includes('[1:a:0]'), 'renderAudiogram must support aspectRatio and explicit 1:a:0 mapping');
+
+  // StudioHomeSection wires Tab 4/5/6 controls and white-label narrator formatting
+  const homeSrc = fs.readFileSync(path.join(__dirname, '../apps/web/src/components/dashboard/StudioHomeSection.tsx'), 'utf8');
+  assert.ok(homeSrc.includes('formatNarratorLabel'), 'StudioHomeSection must format narrator labels cleanly');
+  assert.ok(homeSrc.includes('setClipAspect') && homeSrc.includes('setClipTopic'), 'Tab 4 should offer aspect ratio and topic hook input');
+  assert.ok(homeSrc.includes('setAudioAspect'), 'Tab 5 should offer 9:16 / 16:9 aspect selector');
+  assert.ok(homeSrc.includes('setExplainerDuration'), 'Tab 6 should offer duration selector');
+});
+
+test('Tab 1 Imperial Video Studio covers 100% of 26 Genres, 17 Formats, 5 Caption Styles, and 4 Aspect Ratios with safe margins', () => {
+  const director = require('../packages/core/src/presetVideoDirector');
+  const homeSrc = fs.readFileSync(path.join(__dirname, '../apps/web/src/components/dashboard/StudioHomeSection.tsx'), 'utf8');
+
+  // 1. All 26 UI genres exist in GENRE_PRESET_RULES with valid voice, captionStyle, colorGrade, useMusic
+  const genreBlock = homeSrc.slice(homeSrc.indexOf('aria-label="Video genre"'), homeSrc.indexOf('aria-label="Video layout format"'));
+  const uiGenres = [...genreBlock.matchAll(/<option value="([^"]+)">/g)].map((m) => m[1]);
+  assert.equal(uiGenres.length, 26, 'Tab 1 should expose all 26 genres');
+  for (const gId of uiGenres) {
+    const g = director.GENRE_PRESET_RULES[gId];
+    assert.ok(g, `Missing genre preset for ${gId}`);
+    assert.ok(g.voiceId, `Genre ${gId} missing voiceId`);
+    assert.ok(g.captionStyle, `Genre ${gId} missing captionStyle`);
+    assert.ok(g.colorGrade && g.colorGrade.includes('eq='), `Genre ${gId} missing valid FFmpeg colorGrade`);
+    assert.equal(typeof g.useMusic, 'boolean', `Genre ${gId} missing boolean useMusic`);
+  }
+
+  // 2. All 17 FORMAT_LAYOUT_PRESETS are reachable from Tab 1 Format dropdown and emit real HUD filters
+  const formatBlock = homeSrc.slice(homeSrc.indexOf('aria-label="Video layout format"'), homeSrc.indexOf('aria-label="Caption visual style"'));
+  const uiFormats = [...formatBlock.matchAll(/<option value="([^"]+)">/g)].map((m) => m[1]);
+  const resolvedKeys = new Set(uiFormats.map((f) => director.resolveFormatPreset(f).key));
+  for (const key of Object.keys(director.FORMAT_LAYOUT_PRESETS)) {
+    assert.ok(resolvedKeys.has(key), `Format preset ${key} must be selectable in Tab 1 UI`);
+    const preset = director.FORMAT_LAYOUT_PRESETS[key];
+    for (const [w, h] of [[720, 1280], [1280, 720], [720, 720], [720, 900]]) {
+      const hud = director.buildFormatOverlayFilters({
+        formatPreset: preset,
+        beats: [{ badge: 'BEAT 1', callout: 'Proof point' }, { badge: 'BEAT 2', callout: 'Verdict' }],
+        width: w,
+        height: h,
+        durationSec: 20,
+        fontFile: '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf',
+      });
+      assert.ok(hud.length >= 4, `Format ${key} at ${w}x${h} should emit HUD drawbox/drawtext filters`);
+    }
+  }
+
+  // 3. All 5 caption styles produce distinct valid color configs
+  for (const cs of ['imperial_gold', 'cyber_cyan', 'clean_minimal', 'crimson_bold', 'emerald_pop']) {
+    const colors = labEngine.captionColors(cs);
+    assert.ok(colors.font && colors.box && colors.ass, `Caption style ${cs} must return font/box/ass colors`);
+  }
+
+  // 4. All 4 aspect ratios map to valid dimensions and never collide 2-line captions with progress bar at ch-38
+  for (const ar of ['9:16', '16:9', '1:1', '4:5']) {
+    const { size, marginV } = labEngine.canvasSize(ar);
+    const [w, h] = size.split('x').map(Number);
+    assert.ok(w >= 720 && h >= 720, `Aspect ${ar} dimensions invalid: ${size}`);
+    const secondLineY = h - (marginV - 42);
+    assert.ok(secondLineY + 26 < h - 38, `Aspect ${ar} 2-line caption (y=${secondLineY}) would collide with progress bar (y=${h - 38})`);
+  }
+});

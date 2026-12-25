@@ -10,6 +10,8 @@
 
 const { ipcMain } = require('electron');
 const { getSaasSession } = require('./saasSession');
+const videoSkillsCatalog = require('@si/core/src/videoSkillsCatalog');
+const { getProviderAndRuntimeHealth } = require('@si/core/src/videoRuntimeWave2');
 
 const ALLOWED = Object.freeze({
   analytics: { path: '/api/studio/analytics/overview', query: ['range'] },
@@ -25,6 +27,11 @@ const ALLOWED = Object.freeze({
   libraryTopics: { path: '/api/studio/library/topics', query: [] },
   libraryBrandDocs: { path: '/api/studio/library/brand-docs', query: [] },
   governance: { path: '/api/studio/settings/governance', query: [] },
+  videoSkills: { path: '/api/studio/video/skills', query: ['category', 'search'] },
+  providersHealth: { path: '/api/studio/providers/health', query: [] },
+  analyticsGoals: { path: '/api/studio/analytics/goals', query: ['range'] },
+  wizardContext: { path: '/api/studio/wizard/context', query: ['campaignId'] },
+  viralTemplates: { path: '/api/commando/deconstruct/templates', query: ['category', 'search'] },
 });
 
 const SAFE_VALUE = /^[a-zA-Z0-9_:\-]{0,40}$/;
@@ -35,6 +42,20 @@ function registerStudioFlowHandlers({ store } = {}) {
     return { ok: true, signedIn: !!s, apiBase: s ? s.apiBase : null };
   });
 
+
+  ipcMain.handle('siStudioFlow:videoSkillsLocal', async (_event, params) => {
+    const p = params && typeof params === 'object' ? params : {};
+    if (p.slug) {
+      const skill = videoSkillsCatalog.getVideoSkill(p.slug);
+      if (!skill) return { ok: false, error: 'Video skill not found' };
+      return { ok: true, skill, preset: videoSkillsCatalog.getVideoSkillPromptPreset(skill.slug) };
+    }
+    return { ok: true, ...videoSkillsCatalog.listVideoSkills({ category: p.category, search: p.search }) };
+  });
+
+  ipcMain.handle('siStudioFlow:providersHealthLocal', async () => {
+    return { ok: true, ...getProviderAndRuntimeHealth() };
+  });
   ipcMain.handle('siStudioFlow:get', async (_event, kind, params) => {
     const spec = Object.prototype.hasOwnProperty.call(ALLOWED, kind) ? ALLOWED[kind] : null;
     if (!spec) return { ok: false, error: 'Unsupported request' };

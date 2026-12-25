@@ -20,9 +20,8 @@ interface Recipe {
   lastResult: string | null;
 }
 
-const RECIPE_NETWORKS = SUITE_NETWORKS.filter((n) => (
-  ['x', 'linkedin', 'instagram', 'facebook', 'tiktok', 'youtube', 'pinterest', 'threads'].includes(n.id)
-));
+// RSS / evergreen / blog recipes can target any of the 23 platforms.
+const RECIPE_NETWORKS = SUITE_NETWORKS;
 
 const RECIPE_TYPES = [
   { id: 'rss_to_social', label: 'RSS / Atom Feed → Social' },

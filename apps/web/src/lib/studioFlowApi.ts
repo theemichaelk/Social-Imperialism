@@ -1,6 +1,6 @@
 'use client';
 
-import { getApiBase, getProjectId, getToken } from '@/lib/api';
+import { clearSession, getApiBase, getProjectId, getToken, normalizeAuthMessage, waitForSessionBootstrap } from '@/lib/api';
 
 export class FlowApiError extends Error {
   status: number;
@@ -16,6 +16,7 @@ export class FlowApiError extends Error {
 
 /** Authenticated JSON fetch against any /api/* path (Bearer + x-project-id). */
 export async function flowFetch<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  await waitForSessionBootstrap();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...((init.headers as Record<string, string> | undefined) || {}),
@@ -32,8 +33,12 @@ export async function flowFetch<T = any>(path: string, init: RequestInit = {}): 
   }
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) {
-    const msg = typeof data.error === 'string' ? data.error : 'Request failed (' + res.status + ')';
-    throw new FlowApiError(msg, res.status, data);
+    const rawMsg = typeof data.error === 'string' ? data.error : 'Request failed (' + res.status + ')';
+    if (res.status === 401) {
+      if (token) clearSession();
+      throw new FlowApiError(normalizeAuthMessage(401, rawMsg), 401, { ...data, code: data.code || 'AUTH_REQUIRED' });
+    }
+    throw new FlowApiError(rawMsg, res.status, data);
   }
   return data as T;
 }

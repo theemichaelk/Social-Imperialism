@@ -20,6 +20,7 @@ interface BrandDocument {
   sourceType: string;
   sourceUrl?: string | null;
   contentText: string;
+  includeInAiContext?: boolean;
   createdAt: string;
 }
 
@@ -140,6 +141,20 @@ export function LibraryTopicsAndDocsPanel({
     }
   };
 
+  const toggleAiContext = async (doc: BrandDocument) => {
+    const next = doc.includeInAiContext === false;
+    setError(null);
+    try {
+      const res = await studioRequest<{ document: BrandDocument }>('/library/brand-docs/' + encodeURIComponent(doc.id), {
+        method: 'PATCH',
+        body: JSON.stringify({ includeInAiContext: next }),
+      });
+      setDocs((prev) => prev.map((d) => (d.id === doc.id ? { ...d, includeInAiContext: res.document.includeInAiContext } : d)));
+      setNotice(next ? 'Document included in AI context.' : 'Document excluded from AI context.');
+    } catch (e: any) {
+      setError(e?.message || 'Could not update AI context setting.');
+    }
+  };
   const deleteDoc = async (id: string) => {
     try {
       await studioRequest('/library/brand-docs/' + encodeURIComponent(id), { method: 'DELETE' });
@@ -272,6 +287,10 @@ export function LibraryTopicsAndDocsPanel({
               </div>
               {d.sourceUrl && <p className="text-[11px] text-sky-400 truncate">{d.sourceUrl}</p>}
               <p className="text-slate-400 line-clamp-3">{d.contentText}</p>
+              <label className="flex items-center gap-2 pt-1 text-[11px] text-slate-300 cursor-pointer">
+                <input type="checkbox" checked={d.includeInAiContext !== false} onChange={() => void toggleAiContext(d)} />
+                <span>Include in AI context</span>
+              </label>
             </div>
           ))}
           {!loading && !docs.length && <p className="text-xs text-slate-500">No brand docs saved yet.</p>}

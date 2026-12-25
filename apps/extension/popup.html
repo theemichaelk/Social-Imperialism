@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Social Imperialism Companion</title>
+  <link rel="stylesheet" href="popup.css" />
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>Companion Capture</h1>
+    <p class="muted">Send the open profile or viral post to Social Imperialism.</p>
+  </header>
+
+  <section id="settings">
+    <h2>Connection</h2>
+    <label for="apiBase">API base URL</label>
+    <input id="apiBase" type="url" placeholder="https://socialimperialism.com" autocomplete="off" />
+    <label for="token">Extension token</label>
+    <input id="token" type="password" placeholder="Paste the token generated in Auto-Source &amp; Publish" autocomplete="off" />
+    <div class="row">
+      <button id="saveSettings" type="button">Save connection</button>
+      <button id="clearToken" type="button" class="secondary">Forget token</button>
+    </div>
+    <p id="connState" class="muted"></p>
+  </section>
+
+  <section>
+    <h2>Profile</h2>
+    <button id="captureProfile" type="button" class="primary">Capture Profile &amp; Top Viral Posts</button>
+  </section>
+
+  <section>
+    <h2>Single viral post</h2>
+    <label for="category">Category</label>
+    <select id="category">
+      <option value="">Auto-detect</option>
+      <option value="seo">seo</option>
+      <option value="geo">geo</option>
+      <option value="aeo">aeo</option>
+      <option value="ai">ai</option>
+      <option value="news">news</option>
+      <option value="lead-magnet">lead-magnet</option>
+      <option value="puzzles">puzzles</option>
+      <option value="quotes">quotes</option>
+      <option value="sports">sports</option>
+      <option value="faith">faith</option>
+      <option value="business">business</option>
+      <option value="humor">humor</option>
+      <option value="lifestyle">lifestyle</option>
+      <option value="startups">startups</option>
+    </select>
+    <button id="capturePost" type="button" class="primary">Capture This Viral Post</button>
+  </section>
+
+  <section>
+    <h2>Research Library</h2>
+    <p class="muted">File the open post, or the posts visible on this profile, into your Research Library and score them against the profile median.</p>
+    <button id="saveResearch" type="button" class="primary">Save to Research Library</button>
+  </section>
+
+  <pre id="result" aria-live="polite"></pre>
+</body>
+</html>

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { PageShell } from '@/components/PageShell';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { PromptVaultPanel } from '@/components/PromptVaultPanel';
+import { ResearchLibraryPanel } from '@/components/ResearchLibraryPanel';
 
 export default function PromptVaultPage() {
   return (
@@ -20,6 +21,7 @@ export default function PromptVaultPage() {
       />
       <SectionLivePanel section="prompt-vault" showAccounts={false} />
       <PromptVaultPanel />
+      <ResearchLibraryPanel surface="prompt-vault" />
     </div>
   );
 }

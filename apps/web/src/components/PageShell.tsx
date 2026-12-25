@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { PageHeader } from '@/components/PageHeader';
 import { PageFocusRail } from '@/components/PageFocusRail';
 import { CommandoModuleStrip } from '@/components/CommandoModuleStrip';
+import { ModuleKnowledgeStrip } from '@/components/knowledge/ModuleKnowledgeStrip';
 import type { FocusAction } from '@/lib/pageFocus';
 
 type Props = {
@@ -41,6 +42,7 @@ export function PageShell({
       />
       <PageFocusRail stats={focusStats} onAction={onFocusAction} onTabAction={onFocusTab} />
       <CommandoModuleStrip />
+      <ModuleKnowledgeStrip />
       {children}
     </>
   );

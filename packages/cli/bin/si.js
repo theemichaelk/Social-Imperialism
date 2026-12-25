@@ -80,9 +80,10 @@ function resolveRuntime(flags) {
 }
 
 function createApiCall({ apiUrl, token, projectId }) {
-  return async function apiCall(endpoint, method = 'GET', body) {
+  return async function apiCall(endpoint, method = 'GET', body, options) {
     const headers = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
+    if (options && options.headers && typeof options.headers === 'object') Object.assign(headers, options.headers);
     if (projectId) headers['x-project-id'] = projectId;
     const res = await fetch(`${apiUrl}${endpoint}`, {
       method,
@@ -481,6 +482,24 @@ async function main() {
       platform: flags.platform || 'all',
       limit: Number(flags.limit) || 8,
     }, apiCall), null, 2));
+    return;
+  }
+
+  // Video engineering knowledge (deterministic local commands)
+  if (cmd === 'video' && ['pacing', 'genres', 'platforms', 'components', 'shot-sheet', 'triage', 'pass-everywhere'].includes(sub)) {
+    const name = 'video_' + sub.replace(/-/g, '_');
+    const a = { ...flags };
+    if (sub === 'shot-sheet' && arg && !a.template) a.template = arg;
+    if (a.duration !== undefined && a.durationSec === undefined) a.durationSec = a.duration;
+    console.log(JSON.stringify(await executeCliCommand(name, a, apiCall), null, 2));
+    return;
+  }
+  if (cmd === 'knowledge') {
+    console.log(JSON.stringify(await executeCliCommand('knowledge', { ...flags, op: sub || 'list', target: arg }, apiCall), null, 2));
+    return;
+  }
+  if (cmd === 'campaign' && sub === 'matrix') {
+    console.log(JSON.stringify(await executeCliCommand('campaign_matrix', { ...flags, brief: flags.brief || arg }, apiCall), null, 2));
     return;
   }
 

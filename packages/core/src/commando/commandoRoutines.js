@@ -92,7 +92,19 @@ async function dispatchCommandoRoutineAction(scope, action, payload = {}, runtim
       if (!results.length && action === 'commando.followup') {
         results.push(await monitor.runPublishWatchTick(valid, { comments: payload.publishWatchComments }, runtime));
       }
-      return { action, runs: results.length, results };
+      // Content Sourcing & Publishing: recurring RSS polling + due Auto-Source & Publish rules
+      // ride on the scheduled Commando monitor routines (draft/approval-first, freeze-guarded above).
+      let sourcing = null;
+      try {
+        const rss = require('./sourcing/rssPipeline');
+        const rules = require('./sourcing/ruleEngine');
+        const polled = await rss.pollDueFeeds(valid, { nowMs: payload.nowMs }, runtime);
+        const ran = await rules.runDueRules(valid, { nowMs: payload.nowMs }, runtime);
+        sourcing = { feedsPolled: polled.polled, rulesRan: ran.ran, polls: polled.results, runs: ran.results };
+      } catch (err) {
+        sourcing = { error: cs.redactCommando(String((err && err.message) || 'sourcing tick failed')) };
+      }
+      return { action, runs: results.length, results, sourcing };
     }
     case 'commando.antispam_audit': {
       const retention = ledger.applyRetention(valid);

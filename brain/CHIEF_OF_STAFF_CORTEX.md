@@ -31,3 +31,14 @@ The Chief of Staff Cortex registers the OAuth Intelligence adapter (alias oauth 
 Routine templates total **10**: the 7 Chief of Staff templates plus 3 Commando templates (`commando_first_comment_radar` @every 30m, `commando_thread_followup` @every 2h, `commando_antispam_audit` 0 8 * * *). Scheduled Commando runs are always draft-first and honor the automation freeze (423). Commando publishes scoped, redacted QuantumBus events such as `commando.draft_queued`, `commando.idea_captured`, `commando.warm_lead_detected`, `commando.rate_limited` and `commando.onboarding_*`.
 
 See [COMMANDO_ENGAGEMENT_ENGINE.md](./COMMANDO_ENGAGEMENT_ENGINE.md) and the audit accuracy rule [features/AUDIT_ACCURACY_RULE.md](./features/AUDIT_ACCURACY_RULE.md).
+
+<!-- REDDIT_PERSONAL_BRAND_PIPELINE:COD93 -->
+## Reddit-to-Personal-Brand Viral Post Pipeline
+
+Native skill `reddit-to-personal-brand-viral-post-pipeline` (`brain/skills/reddit-to-personal-brand-viral-post-pipeline/SKILL.md`), runtime `packages/core/src/commando/viralDeconstructor/redditPersonalBrandPipeline.js`. Curates top-engaged Reddit posts into personal-brand images plus captions, saved for review; nothing is posted or scheduled without explicit approval.
+
+- **Standing Rule 1 — Mandatory Deep Source Study:** Before designing the visual or writing any caption, fetch and study each selected Reddit post's full body, linked external article/URL, and top comments so every caption is grounded in verified facts, numbers, context, and takeaways — never a headline alone. `checkSourceStudy(study)` blocks caption writing until the study is complete.
+- **Standing Rule 5 — Informative Multi-Paragraph Captions:** Replace short 2–3 line captions with a substantive, engaging, informative multi-paragraph structure: scroll-stopping opening hook → 2–3 informative body paragraphs unpacking real facts/context from the studied link/article → sharp personal-brand takeaway & debate-worthy closing question.
+- **Mandatory 7-Dot Spacer + Hashtag Footer:** End every caption with the exact 7-dot vertical spacer and `#fyp #reels #trendingpost #michaelk #tsbrenterprises`.
+- **Unique-scene rule:** a different outfit, location and background 100% relevant to the topic each time, using approved Character Vault photos only as likeness references.
+- Consumers: Imperialism Brain (Chief of Staff orchestrator), Live Support, THEE_MICHAEL, Categorized Viral Template Library.

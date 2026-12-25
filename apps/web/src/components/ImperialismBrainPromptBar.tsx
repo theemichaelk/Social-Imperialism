@@ -1,4 +1,5 @@
 'use client';
+import { apiFetch } from '@/lib/api';
 
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
@@ -218,7 +219,13 @@ export function ImperialismBrainPromptBar() {
         : '';
 
       const intent = detectIntent(trimmed);
+      let knowledgeGrounding = '';
+      try {
+        const g = await apiFetch('/api/knowledge/grounding?q=' + encodeURIComponent(trimmed.slice(0, 500))) as { grounding?: string };
+        knowledgeGrounding = g?.grounding || '';
+      } catch { /* grounding is optional */ }
       const prompt = buildPlannerPrompt(trimmed, {
+        knowledgeGrounding,
         pathname,
         intent: intent.intent,
         blueprintDocs,

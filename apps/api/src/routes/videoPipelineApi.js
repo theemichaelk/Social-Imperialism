@@ -821,6 +821,213 @@ router.get('/video/jobs/:jobId/stream', async (req, res) => {
   }
 });
 
+
+// ---------------------------------------------------------------------------
+// Video runtime gap-fill: finished-file originality, 3.2 s branded outro,
+// hosted word-level caption timestamps, zero-repetition variation history,
+// Discover remix -> video handoff, and runtime toolchain health.
+// All routes resolve the tenant through ownVideo()/getProject() (session org only).
+// ---------------------------------------------------------------------------
+
+const runtimeWave2 = require('@si/core/src/videoRuntimeWave2');
+
+/** Root-level metadata merge (keeps keys the contract whitelist would drop, e.g. remixSource). */
+function readRootMeta(existing) {
+  try {
+    const v = existing && existing.metadataJson ? JSON.parse(existing.metadataJson) : {};
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+async function persistRootMeta(existing, patch) {
+  const root = { ...readRootMeta(existing), ...patch };
+  const updated = await casUpdate(existing, { metadataJson: JSON.stringify(root) });
+  return updated || reload(existing);
+}
+
+
+function frozenRuntime(res) {
+  if (process.env.SI_AUTOMATION_FREEZE === '1') {
+    res.status(423).json({ ok: false, frozen: true, code: 'AUTOMATION_FROZEN', error: 'Automation freeze is active (SI_AUTOMATION_FREEZE=1).' });
+    return true;
+  }
+  return false;
+}
+
+function localStudioMediaPath(ref) {
+  if (typeof ref !== 'string' || !ref) return null;
+  let name = null;
+  const m = /^(?:https?:\/\/[^/]+)?\/api\/studio-media\/([a-zA-Z0-9._-]+)$/.exec(ref.trim());
+  if (m) name = m[1];
+  else if (/^imperial_[a-zA-Z0-9._-]+\.(mp4|mov|webm|m4a|mp3|wav)$/i.test(ref.trim())) name = ref.trim();
+  if (!name || name.includes('..')) return null;
+  const local = path.join(MEDIA_OUT_DIR, path.basename(name));
+  return fs.existsSync(local) ? local : null;
+}
+
+function finishedFileFor(existing) {
+  const meta = readRootMeta(existing);
+  const refsToTry = [existing.outputUrl, meta.mediaRefs && meta.mediaRefs.renderedMediaRef, meta.renderedMediaRef];
+  for (const ref of refsToTry) {
+    const local = localStudioMediaPath(ref);
+    if (local) return local;
+  }
+  return null;
+}
+
+function expectedDurationFor(existing) {
+  const meta = readRootMeta(existing);
+  const candidates = [meta.durationSec, meta.settings && meta.settings.durationSec, meta.renderInfo && meta.renderInfo.durationSec];
+  for (const c of candidates) if (Number(c) > 0) return Number(c);
+  try {
+    const t = existing.transcriptJson ? JSON.parse(existing.transcriptJson) : [];
+    if (Array.isArray(t) && t.length) {
+      const end = Math.max(...t.filter((w) => w && !w.deleted).map((w) => Number(w.end) || 0));
+      if (end > 0) return Math.round(end * 100) / 100;
+    }
+  } catch (_) { /* ignore */ }
+  return null;
+}
+
+router.get('/video/runtime/health', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+    res.json({ ok: true, ...runtimeWave2.getRuntimeToolchainHealth() });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/finished-originality', async (req, res) => {
+  try {
+    const { project, existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const file = finishedFileFor(existing);
+    if (!file) return res.status(409).json({ ok: false, code: 'finished_file_unavailable', error: 'No finished local render is attached to this project yet. Render or attach the MP4 first.' });
+    const b = req.body || {};
+    const result = runtimeWave2.scoreFinishedRender({
+      filePath: file,
+      expectedDurationSec: Number(b.expectedDurationSec) > 0 ? Number(b.expectedDurationSec) : expectedDurationFor(existing),
+      expectedAspectRatio: existing.aspectRatio || null,
+      targetPlatform: typeof b.targetPlatform === 'string' ? b.targetPlatform.slice(0, 40) : undefined,
+    });
+    if (!result.ok) return res.status(result.status || 500).json(result);
+    let saved = existing;
+    if (b.persist !== false) {
+      saved = await persistRootMeta(existing, { finishedOriginality: { score: result.finishedFileOriginalityScore, technicalScore: result.technicalScore, verdict: result.verdict, durationSec: result.measured.durationSec, integratedLufs: result.measured.integratedLufs, scoredAt: new Date().toISOString() } }) || existing;
+    }
+    res.json({ ok: true, finishedOriginality: result, project: hydrateVideoProject(saved, orgOf(req, project)) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/video/projects/:id/outro-plan', async (req, res) => {
+  try {
+    const { existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const meta = readRootMeta(existing);
+    const file = finishedFileFor(existing);
+    const probe = file ? runtimeWave2.probeFinishedFile(file) : null;
+    const settings = meta.settings || {};
+    res.json({ ok: true, outro: runtimeWave2.buildOutroPlan({ autoOutro: settings.autoOutro, cta: (meta.endCard && meta.endCard.cta) || req.query.cta, brandName: req.query.brandName, durationSec: probe && probe.ok ? probe.durationSec : expectedDurationFor(existing) }), finishedFileAvailable: Boolean(file) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/outro', async (req, res) => {
+  try {
+    if (frozenRuntime(res)) return;
+    const { project, existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const file = finishedFileFor(existing);
+    if (!file) return res.status(409).json({ ok: false, code: 'finished_file_unavailable', error: 'No finished local render is attached to this project yet.' });
+    const b = req.body || {};
+    fs.mkdirSync(MEDIA_OUT_DIR, { recursive: true });
+    const outName = 'imperial_' + existing.id + '_outro_' + Date.now() + '.mp4';
+    const outPath = path.join(MEDIA_OUT_DIR, outName);
+    const result = await runtimeWave2.appendBrandedOutro({ videoPath: file, outputPath: outPath, cta: b.cta });
+    if (!result.ok) return res.status(result.status || 500).json(result);
+    const outroUrl = '/api/studio-media/' + outName;
+    const saved = await persistRootMeta(existing, { outro: { applied: true, seconds: result.outroSeconds, url: outroUrl, durationBeforeSec: result.durationBeforeSec, durationAfterSec: result.durationAfterSec, appliedAt: new Date().toISOString() } }) || existing;
+    res.json({ ok: true, outro: { url: outroUrl, seconds: result.outroSeconds, durationBeforeSec: result.durationBeforeSec, durationAfterSec: result.durationAfterSec, hasAudio: result.hasAudio }, project: hydrateVideoProject(saved, orgOf(req, project)) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/word-timestamps', async (req, res) => {
+  try {
+    if (frozenRuntime(res)) return;
+    const { project, existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const b = req.body || {};
+    const input = { language: typeof b.language === 'string' ? b.language : undefined };
+    if (typeof b.audioUrl === 'string' && b.audioUrl.trim()) input.audioUrl = b.audioUrl.trim();
+    else {
+      const local = (typeof b.studioMedia === 'string' && localStudioMediaPath(b.studioMedia)) || finishedFileFor(existing);
+      if (!local) return res.status(409).json({ ok: false, code: 'audio_source_unavailable', error: 'Provide a public HTTPS audioUrl or attach a finished render first.' });
+      input.localPath = local;
+    }
+    const result = await runtimeWave2.transcribeWordTimestamps(input);
+    if (!result.ok) return res.status(result.status || 500).json(result);
+    let saved = existing;
+    if (b.persist !== false) {
+      const transcript = result.words.map((w, i) => ({ id: 'w_' + i, word: w.word, start: w.start, end: w.end, deleted: false }));
+      const meta = { ...readRootMeta(existing), wordTimestamps: { source: result.source, wordCount: result.wordCount, generatedAt: new Date().toISOString() } };
+      saved = await casUpdate(existing, { transcriptJson: JSON.stringify(transcript), metadataJson: JSON.stringify(meta) }) || await reload(existing) || existing;
+    }
+    res.json({ ok: true, transcript: { source: result.source, text: result.text, words: result.words, segments: result.segments, wordCount: result.wordCount }, project: hydrateVideoProject(saved, orgOf(req, project)) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/video/projects/:id/variation-check', async (req, res) => {
+  try {
+    const { project, existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const b = req.body || {};
+    const meta = readRootMeta(existing);
+    const history = Array.isArray(meta.variationHistory) ? meta.variationHistory : [];
+    const candidate = b.candidate && typeof b.candidate === 'object' ? b.candidate : { hook: b.hook || existing.title, format: existing.formatTemplate, genre: existing.mode, mediaIds: b.mediaIds };
+    const check = runtimeWave2.checkVariation(candidate, history, { window: b.window });
+    let saved = existing;
+    let recorded = false;
+    if (b.record === true) {
+      if (frozenRuntime(res)) return;
+      if (check.unique || b.allowRepeat === true) {
+        saved = await persistRootMeta(existing, { variationHistory: runtimeWave2.recordVariation(history, candidate) }) || existing;
+        recorded = true;
+      }
+    }
+    res.json({ ok: true, variation: check, recorded, historySize: (readRootMeta(saved).variationHistory || []).length, project: hydrateVideoProject(saved, orgOf(req, project)) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/video/projects/:id/remix-handoff', async (req, res) => {
+  try {
+    const { existing } = await ownVideo(req);
+    if (!existing) return res.status(404).json({ error: 'Video project not found' });
+    const meta = readRootMeta(existing);
+    const handoff = runtimeWave2.buildRemixVideoHandoff({
+      videoProjectId: existing.id,
+      remix: { script: existing.scriptText, aspectRatio: existing.aspectRatio, hook: meta.remixSource && meta.remixSource.title },
+      project: contract.normalizeVideoProjectRecord(existing),
+      autoOutro: meta.settings && meta.settings.autoOutro,
+    });
+    res.json({ ok: true, remixSource: meta.remixSource || null, ...handoff });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 module.exports = router;
 module.exports.hydrateVideoProject = hydrateVideoProject;
 module.exports.casUpdate = casUpdate;

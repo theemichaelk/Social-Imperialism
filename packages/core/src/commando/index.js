@@ -36,6 +36,12 @@ const commando = {
   onboardingProvisioner: require('./onboardingProvisioner'),
   blueprintLauncher: require('./blueprintLauncher'),
   commandoEvents: require('./commandoEvents'),
+  viralDeconstructor: require('./viralDeconstructor'),
+  viralTemplateLibrary: require('./viralDeconstructor/templateLibrary'),
+  characterVault: require('./viralDeconstructor/characterVault'),
+  sourcing: require('./sourcing'),
+  researchLibrary: require('./researchLibrary'),
+  operations: require('./operations'),
 };
 
 module.exports = commando;

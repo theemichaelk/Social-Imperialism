@@ -18,6 +18,40 @@ const NETWORK_SPECS = {
   google_business: { id: 'google_business', label: 'Google Business', maxChars: 1500, supportsFirstComment: false, supportsCarousel: false, aspect: '4:3' },
 };
 
+// Extend NETWORK_SPECS with every remaining platform from the canonical 23-platform registry.
+const platformRegistry = require('./platformRegistry');
+const SUITE_EXTRA_SPECS = {
+  facebook_business_page: { supportsFirstComment: true, supportsCarousel: true, aspect: '1.91:1' },
+  facebook_pages: { supportsFirstComment: true, supportsCarousel: true, aspect: '1.91:1' },
+  youtube_channel: null,
+  snapchat: { supportsFirstComment: false, supportsCarousel: false, aspect: '9:16' },
+  twitch: { supportsFirstComment: false, supportsCarousel: false, aspect: '16:9' },
+  linkedin_company_page: { supportsFirstComment: true, supportsCarousel: true, aspect: '1.91:1' },
+  quora: { supportsFirstComment: false, supportsCarousel: false, aspect: '16:9' },
+  reddit: { supportsFirstComment: true, supportsCarousel: false, aspect: '16:9' },
+  discord: { supportsFirstComment: false, supportsCarousel: false, aspect: '16:9' },
+  tumblr: { supportsFirstComment: false, supportsCarousel: true, aspect: '16:9' },
+  flickr: { supportsFirstComment: false, supportsCarousel: false, aspect: '4:3' },
+  medium: { supportsFirstComment: false, supportsCarousel: false, aspect: '16:9' },
+  whatsapp: { supportsFirstComment: false, supportsCarousel: false, aspect: '1:1' },
+  telegram: { supportsFirstComment: false, supportsCarousel: false, aspect: '16:9' },
+};
+for (const [id, extra] of Object.entries(SUITE_EXTRA_SPECS)) {
+  if (NETWORK_SPECS[id] || !extra) continue;
+  const meta = platformRegistry.getPlatform(id);
+  NETWORK_SPECS[id] = { id, label: meta.label, maxChars: meta.maxChars, ...extra };
+}
+// Alias lookup so legacy ids ('youtube', 'twitter', 'facebook page', 'gbp') resolve to a spec.
+const NETWORK_SPEC_ALIAS = { youtube: 'youtube', youtube_channel: 'youtube' };
+function getNetworkSpec(platform) {
+  const key = String(platform || '').trim().toLowerCase();
+  if (NETWORK_SPECS[key]) return NETWORK_SPECS[key];
+  const id = platformRegistry.resolvePlatformId(platform);
+  if (!id) return null;
+  const mapped = NETWORK_SPEC_ALIAS[id] || id;
+  return NETWORK_SPECS[mapped] || null;
+}
+
 function safeJsonParse(raw, fallback) {
   if (!raw) return fallback;
   if (typeof raw !== 'string') return raw;
@@ -132,11 +166,24 @@ function parseBulkCsv(csvText) {
       scheduledFor = new Date(baseNow + r * 3600 * 1000 * 4);
     }
     const rawPlatforms = idxPlatforms >= 0 ? cells[idxPlatforms] : 'x';
-    const platforms = rawPlatforms
-      .split(/[;|/]/)
-      .map((p) => p.trim().toLowerCase())
-      .filter((p) => p && NETWORK_SPECS[p]);
-    if (!platforms.length) platforms.push('x');
+    const platforms = [];
+    const unknownPlatforms = [];
+    for (const piece of rawPlatforms.replace(/twitter\s*\/\s*x/gi, 'twitter').split(/[;|/,]/)) {
+      const p = piece.trim();
+      if (!p) continue;
+      const spec = getNetworkSpec(p);
+      if (!spec) { unknownPlatforms.push(p); continue; }
+      // Keep the legacy suite ids ('youtube') for platforms that already had one.
+      const outId = spec.id;
+      if (!platforms.includes(outId)) platforms.push(outId);
+    }
+    if (unknownPlatforms.length) {
+      errors.push(`Row ${r + 1}: unknown platform(s) ${unknownPlatforms.join(', ')} — skipped`);
+    }
+    if (!platforms.length) {
+      if (unknownPlatforms.length) continue;
+      platforms.push('x');
+    }
 
     items.push({
       rowNumber: r + 1,
@@ -349,7 +396,7 @@ async function generateComposerAssist({
   topic = '',
   contextNotes = '',
 }) {
-  const spec = NETWORK_SPECS[platform] || NETWORK_SPECS.linkedin;
+  const spec = getNetworkSpec(platform) || NETWORK_SPECS.linkedin;
   const note = String(contextNotes || '').replace(/\s+/g, ' ').trim().slice(0, 400);
   const seed = (text || topic || brandName).trim();
   const finish = (output, provider) => {
@@ -653,6 +700,7 @@ function searchStockMedia({ query = 'workspace', type = 'image' }) {
 
 module.exports = {
   NETWORK_SPECS,
+  getNetworkSpec,
   safeJsonParse,
   generateShareToken,
   generateShortCode,

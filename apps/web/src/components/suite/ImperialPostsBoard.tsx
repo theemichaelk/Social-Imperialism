@@ -303,6 +303,7 @@ export default function ImperialPostsBoard({ refreshKey = 0 }: { refreshKey?: nu
           </>
         )}
         {tab === 'scheduled' && view !== 'calendar' && <button type="button" className={ghost} disabled={!!busy} onClick={() => void shuffle()}>Shuffle Queue</button>}
+            <a href="/content-library" className={ghost}>Viral Templates →</a>
         <button type="button" className={ghost} onClick={() => exportAs('csv')}>Export CSV</button>
         <button type="button" className={ghost} onClick={() => exportAs('json')}>Export JSON</button>
       </div>

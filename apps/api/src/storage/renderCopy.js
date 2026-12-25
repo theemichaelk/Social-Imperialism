@@ -37,10 +37,15 @@ const EXT_BY_MIME = {
   'video/quicktime': '.mov',
   'video/webm': '.webm',
   'audio/mpeg': '.mp3',
+  'audio/mp3': '.mp3',
   'audio/wav': '.wav',
   'audio/x-wav': '.wav',
   'audio/mp4': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/aac': '.m4a',
   'audio/ogg': '.ogg',
+  'audio/webm': '.webm',
+  'video/x-m4v': '.mp4',
   'application/pdf': '.pdf',
 };
 

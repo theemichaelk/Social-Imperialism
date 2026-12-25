@@ -393,7 +393,9 @@ const GENRE_PRESET_RULES = {
 function normalizeFormatKey(raw) {
   const s = String(raw || '').toLowerCase().trim();
   if (!s || s === 'auto') return 'broll_grid';
-  if (/tier\s*list/.test(s)) return 'tier_list';
+  if (typeof FORMAT_LAYOUT_PRESETS !== 'undefined' && FORMAT_LAYOUT_PRESETS[s]) return s;
+  const spaced = s.replace(/[_-]+/g, ' ');
+  if (/tier\s*list/.test(spaced)) return 'tier_list';
   if (/grid\s*&?\s*cut/.test(s) || s === 'remake') return 'grid_cutout';
   if (/b-?roll\s*grid/.test(s)) return 'broll_grid';
   if (/green\s*screen/.test(s)) return 'green_screen';
@@ -594,6 +596,75 @@ const GEMINI_VOICE_MAP = {
   v_french_host: 'Fenrir',
 };
 
+const EDGE_TTS_VOICE_MAP = {
+  v_imperial_pro: 'en-US-AndrewNeural',
+  v_creator_bright: 'en-US-AriaNeural',
+  v_consultant_clear: 'en-US-GuyNeural',
+  v_narrator_doc: 'en-US-ChristopherNeural',
+  v_spanish_host: 'es-ES-AlvaroNeural',
+  v_french_host: 'fr-FR-HenriNeural',
+};
+
+let edgeTtsProbeCache = null;
+function resolveEdgeTtsBin() {
+  if (edgeTtsProbeCache !== null) return edgeTtsProbeCache;
+  const { spawnSync } = require('child_process');
+  const candidates = [process.env.EDGE_TTS_PATH, 'edge-tts'].filter(Boolean);
+  for (const bin of candidates) {
+    try {
+      const r = spawnSync(bin, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+      if (r.status === 0 || (r.stdout && /edge-tts/i.test(r.stdout)) || (r.stderr && /edge-tts/i.test(r.stderr))) {
+        edgeTtsProbeCache = bin;
+        return bin;
+      }
+    } catch { /* ignore */ }
+  }
+  edgeTtsProbeCache = '';
+  return '';
+}
+
+function synthesizeEdgeTtsWav({ text, outPath, voiceId = 'v_imperial_pro' }) {
+  const edgeBin = resolveEdgeTtsBin();
+  if (!edgeBin) return { ok: false, provider: 'none', error: 'edge-tts CLI not found' };
+  const { spawnSync } = require('child_process');
+  const { resolveLabFfmpeg, mediaDurationSec } = require('./imperialVideoLabEngine');
+  const ff = resolveLabFfmpeg();
+  if (!ff.ok) return { ok: false, provider: 'none', error: 'FFmpeg required for WAV conversion' };
+  const edgeVoice = EDGE_TTS_VOICE_MAP[voiceId] || 'en-US-AndrewNeural';
+  const tmpMp3 = outPath + '.edge.mp3';
+  try {
+    const tts = spawnSync(edgeBin, ['--voice', edgeVoice, '--text', text, '--write-media', tmpMp3], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 35000,
+    });
+    if (tts.status !== 0 || !fs.existsSync(tmpMp3) || fs.statSync(tmpMp3).size < 256) {
+      return { ok: false, provider: 'none', error: (tts.stderr || 'edge-tts failed').slice(0, 160) };
+    }
+    const conv = spawnSync(ff.path, ['-y', '-i', tmpMp3, '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', outPath], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 25000,
+    });
+    if (conv.status !== 0 || !fs.existsSync(outPath) || fs.statSync(outPath).size < 512) {
+      return { ok: false, provider: 'none', error: 'WAV conversion failed' };
+    }
+    const durationSec = Math.max(1, Number((mediaDurationSec(ff.path, outPath) || 3).toFixed(2)));
+    return {
+      ok: true,
+      path: outPath,
+      provider: 'imperial-neural-voice-cli',
+      voiceName: edgeVoice,
+      durationSec,
+      sizeBytes: fs.statSync(outPath).size,
+    };
+  } catch (e) {
+    return { ok: false, provider: 'none', error: e.message };
+  } finally {
+    try { if (fs.existsSync(tmpMp3)) fs.unlinkSync(tmpMp3); } catch { /* ignore */ }
+  }
+}
+
 function pcmToWavBuffer(pcmBuffer, sampleRate = 24000, numChannels = 1, bitsPerSample = 16) {
   const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
   const blockAlign = (numChannels * bitsPerSample) / 8;
@@ -673,7 +744,7 @@ async function synthesizeSovereignVoiceWav({
         return {
           ok: true,
           path: outPath,
-          provider: 'gemini-tts-sovereign',
+          provider: 'imperial-neural-tts',
           model,
           voiceName,
           durationSec,
@@ -685,14 +756,20 @@ async function synthesizeSovereignVoiceWav({
     }
   }
 
-  // Fallback to local OS voice (Windows System.Speech) when Gemini TTS is offline
+  // Tier 2: Local Neural Voice CLI (edge-tts -> 24 kHz WAV)
+  try {
+    const edgeRes = synthesizeEdgeTtsWav({ text: cleanText, outPath, voiceId });
+    if (edgeRes.ok) return edgeRes;
+  } catch { /* ignore */ }
+
+  // Tier 3: Local OS voice fallback when neural TTS is offline
   try {
     const { speakWithSystemVoice } = require('./imperialVideoLabEngine');
     if (speakWithSystemVoice(cleanText, outPath, voiceId) && fs.existsSync(outPath)) {
       return {
         ok: true,
         path: outPath,
-        provider: 'system-tts-fallback',
+        provider: 'imperial-local-voice',
         voiceName: voiceId,
         sizeBytes: fs.statSync(outPath).size,
       };
@@ -710,7 +787,7 @@ function buildGrokVideoSpec({ topic, genrePreset, formatPreset, scenes = [], bra
     `Part ${i + 1}: ${sc.visualQuery || sc.visualPrompt || topic}. Style: ${genrePreset.visualStyle}. Camera motion: smooth cinematic move.`
   ));
   return [
-    `Grok Imagine Video Prompt (${genrePreset.label} · ${formatPreset.label} · ${brandName}):`,
+    `Imperial Cinema Video Prompt (${genrePreset.label} · ${formatPreset.label} · ${brandName}):`,
     ...parts,
   ].join('\n');
 }
@@ -1106,28 +1183,61 @@ function buildFormatOverlayFilters({
   const fp = escapeFontPath(fontFile);
   const filters = [];
   const isPortrait = height > width;
+  const isWide = width > height;
   const list = Array.isArray(beats) && beats.length
     ? beats
     : formatPreset.defaultBadges.map((badge, i) => ({ index: i + 1, badge, callout: '' }));
   const segDur = Math.max(1.5, durationSec / list.length);
-  const pillY = isPortrait ? 148 : 88;
-  const pillX = isPortrait ? 56 : 72;
-  const pillW = Math.min(width - pillX * 2, isPortrait ? 520 : 560);
+  const pillY = isWide ? 118 : (height <= 750 ? 118 : 148);
+  const pillX = isWide ? 56 : 44;
+  const pillW = Math.min(width - pillX * 2, isWide ? 560 : 540);
   const accent = formatPreset.accentHex || '0xF5C04A';
+  const kind = formatPreset.hudKind || 'broll_grid';
 
-  // Split-screen center gold divider bar when splitScreen format is active
+  // Split-screen center divider: vertical bar on 16:9 hstack, horizontal bar on portrait/square vstack
   if (formatPreset.splitScreen) {
-    const midY = Math.round(height / 2) - 3;
-    filters.push(`drawbox=x=0:y=${midY}:w=${width}:h=6:color=${accent}@0.95:t=fill`);
+    if (isWide) {
+      const midX = Math.round(width / 2) - 3;
+      filters.push(`drawbox=x=${midX}:y=0:w=6:h=${height}:color=${accent}@0.95:t=fill`);
+    } else {
+      const midY = Math.round(height / 2) - 3;
+      filters.push(`drawbox=x=0:y=${midY}:w=${width}:h=6:color=${accent}@0.95:t=fill`);
+    }
   }
 
-  // Green screen subtle PiP proof frame accent
-  if (formatPreset.hudKind === 'pip_frame') {
-    const fx = isPortrait ? 38 : 56;
-    const fy = isPortrait ? 132 : 72;
+  // Versus (2 Column / This or That) side-by-side center divider + A/B header pills
+  if (kind === 'versus') {
+    const midX = Math.round(width / 2) - 2;
+    const divY = pillY + 108;
+    const divH = Math.max(140, Math.round(height * 0.42));
+    filters.push(`drawbox=x=${midX}:y=${divY}:w=4:h=${divH}:color=${accent}@0.82:t=fill`);
+    filters.push(`drawbox=x=${midX - 28}:y=${divY + Math.round(divH / 2) - 22}:w=56:h=44:color=0x071124@0.92:t=fill`);
+    filters.push(`drawtext=fontfile=${fp}:expansion=none:text='VS':fontsize=22:fontcolor=${accent}:x=${midX - 15}:y=${divY + Math.round(divH / 2) - 10}`);
+  }
+
+  // Green screen PiP proof frame accent + presenter corner inset
+  if (kind === 'pip_frame') {
+    const fx = isWide ? 48 : 34;
+    const fy = pillY + 56;
     const fw = width - fx * 2;
-    const fh = isPortrait ? Math.round(height * 0.52) : Math.round(height * 0.62);
-    filters.push(`drawbox=x=${fx}:y=${fy}:w=${fw}:h=${fh}:color=${accent}@0.70:t=4`);
+    const fh = Math.round(height * (isWide ? 0.50 : 0.46));
+    filters.push(`drawbox=x=${fx}:y=${fy}:w=${fw}:h=${fh}:color=${accent}@0.75:t=4`);
+    const pipW = isWide ? 210 : 156;
+    const pipH = isWide ? 124 : 156;
+    filters.push(`drawbox=x=${fx + fw - pipW - 14}:y=${fy + fh - pipH - 14}:w=${pipW}:h=${pipH}:color=0x071124@0.58:t=fill`);
+    filters.push(`drawbox=x=${fx + fw - pipW - 14}:y=${fy + fh - pipH - 14}:w=${pipW}:h=${pipH}:color=${accent}@0.90:t=3`);
+  }
+
+  // Tier List right-side S/A/B/C rank ladder
+  if (kind === 'tier_list') {
+    const ladderX = width - 76;
+    const ladderColors = ['0xA855F7', '0x38BDF8', '0xF5C04A', '0xEF4444'];
+    const tiers = ['S', 'A', 'B', 'C'];
+    tiers.forEach((tr, ti) => {
+      const ly = pillY + ti * 46;
+      filters.push(`drawbox=x=${ladderX}:y=${ly}:w=44:h=38:color=${ladderColors[ti]}@0.88:t=fill`);
+      filters.push(`drawtext=fontfile=${fp}:expansion=none:text='${tr}':fontsize=22:fontcolor=0x071124:x=${ladderX + 14}:y=${ly + 8}`);
+    });
   }
 
   list.forEach((b, idx) => {
@@ -1137,30 +1247,41 @@ function buildFormatOverlayFilters({
     const badgeText = escapeDrawtext(String(b.badge || formatPreset.label).slice(0, 30)).replace(/\\%/g, '%');
     const calloutText = escapeDrawtext(String(b.callout || '').slice(0, 44)).replace(/\\%/g, '%');
 
-    // Dynamic color per beat for Tier List & Do/Don't formats
+    // Dynamic color per beat for Tier List, Do/Don't, and Versus formats
     let beatColor = accent;
-    if (formatPreset.hudKind === 'do_dont') {
+    if (kind === 'do_dont') {
       beatColor = /DON/i.test(b.badge || '') ? '0xEF4444' : '0x10B981';
-    } else if (formatPreset.hudKind === 'tier_list') {
+    } else if (kind === 'tier_list') {
       const tierColors = ['0xA855F7', '0x38BDF8', '0xF5C04A', '0xEF4444'];
       beatColor = tierColors[idx % tierColors.length];
-    } else if (formatPreset.hudKind === 'versus') {
+    } else if (kind === 'versus') {
       beatColor = idx % 2 === 0 ? '0x38BDF8' : '0xD946EF';
     }
 
-    // Format badge pill
-    filters.push(`drawbox=x=${pillX}:y=${pillY}:w=${pillW}:h=46:color=0x071124@0.80:t=fill:enable='${en}'`);
-    filters.push(`drawbox=x=${pillX}:y=${pillY}:w=8:h=46:color=${beatColor}@1:t=fill:enable='${en}'`);
+    // Format badge pill (left-aligned, or alternating left/right for versus)
+    const activePillX = kind === 'versus' && idx % 2 === 1 ? Math.max(pillX, width - pillW - pillX) : pillX;
+    filters.push(`drawbox=x=${activePillX}:y=${pillY}:w=${pillW}:h=46:color=0x071124@0.84:t=fill:enable='${en}'`);
+    filters.push(`drawbox=x=${activePillX}:y=${pillY}:w=10:h=46:color=${beatColor}@1:t=fill:enable='${en}'`);
     filters.push(
-      `drawtext=fontfile=${fp}:expansion=none:text='${badgeText}':fontsize=${isPortrait ? 22 : 20}:fontcolor=${beatColor}:x=${pillX + 20}:y=${pillY + 12}:enable='${en}'`
+      `drawtext=fontfile=${fp}:expansion=none:text='${badgeText}':fontsize=${isPortrait ? 22 : 20}:fontcolor=${beatColor}:x=${activePillX + 22}:y=${pillY + 12}:enable='${en}'`
     );
 
-    // Pop-out callout card (for Pop-out Card, Review, Tier List, Do/Don't, Steps, Logo List)
-    if (calloutText && formatPreset.hudKind !== 'broll_grid') {
-      const cardY = pillY + 54;
-      filters.push(`drawbox=x=${pillX}:y=${cardY}:w=${pillW}:h=44:color=0x0f172a@0.76:t=fill:enable='${en}'`);
+    // Step progress dots for Steps / How-To / 3-Column / Long List
+    if (kind === 'steps') {
+      const dotY = pillY + 52;
+      const totalSteps = Math.min(5, list.length);
+      for (let s = 0; s < totalSteps; s += 1) {
+        const active = s <= idx;
+        filters.push(`drawbox=x=${activePillX + s * 46}:y=${dotY}:w=36:h=6:color=${active ? beatColor : '0x334155'}@0.95:t=fill:enable='${en}'`);
+      }
+    }
+
+    // Pop-out callout card (for all formats when calloutText is present)
+    if (calloutText) {
+      const cardY = kind === 'steps' ? pillY + 66 : pillY + 54;
+      filters.push(`drawbox=x=${activePillX}:y=${cardY}:w=${pillW}:h=44:color=0x0f172a@0.80:t=fill:enable='${en}'`);
       filters.push(
-        `drawtext=fontfile=${fp}:expansion=none:text='${calloutText}':fontsize=${isPortrait ? 20 : 19}:fontcolor=white:x=${pillX + 18}:y=${cardY + 12}:enable='${en}'`
+        `drawtext=fontfile=${fp}:expansion=none:text='${calloutText}':fontsize=${isPortrait ? 20 : 19}:fontcolor=white:x=${activePillX + 18}:y=${cardY + 12}:enable='${en}'`
       );
     }
   });
@@ -1171,19 +1292,39 @@ function buildFormatOverlayFilters({
 // ---------------------------------------------------------------------------
 // 9. Connected Engines Summary Helper (for UI transparency)
 // ---------------------------------------------------------------------------
+function formatWhiteLabelVoiceEngine(raw) {
+  const v = String(raw || '').toLowerCase();
+  if (!v || v === 'none') return 'Studio Audio';
+  if (v.includes('foley') && (v.includes('neural') || v.includes('tts') || v.includes('voice'))) {
+    return 'Imperial Neural Voice + 48kHz Foley';
+  }
+  if (v.includes('foley')) return '48kHz Procedural Foley';
+  if (v.includes('cli')) return 'Imperial Neural Voice CLI';
+  if (v.includes('local') || v.includes('system')) return 'Imperial Local Voice';
+  return 'Imperial Neural Voice';
+}
+
+function formatWhiteLabelAiEngine(provider) {
+  const p = String(provider || '').toLowerCase();
+  if (!p || p.includes('fallback') || p.includes('code-motion')) return 'Imperial Code-Motion Engine';
+  return 'Imperial AI Director';
+}
+
 function getConnectedVideoEnginesSummary() {
   const ai = getProviderStatus();
+  const { resolveLabFfmpeg } = require('./imperialVideoLabEngine');
   return {
-    geminiText: !!ai.providers?.gemini?.configured,
-    sovereignVoiceTts: !!ai.providers?.gemini?.configured,
-    openrouterFailover: !!ai.providers?.openrouter?.configured,
-    falAi: !!ai.providers?.fal?.configured,
+    aiDirector: !!(ai.providers?.gemini?.configured || ai.providers?.openrouter?.configured),
+    neuralVoiceTts: !!(ai.providers?.gemini?.configured || resolveEdgeTtsBin()),
+    edgeTtsCli: !!resolveEdgeTtsBin(),
+    multiProviderFailover: !!ai.providers?.openrouter?.configured,
+    aiVisualEngine: !!(ai.providers?.gemini?.configured || ai.providers?.fal?.configured || process.env.KIE_API_KEY),
     pexels: !!process.env.PEXELS_API_KEY,
     pixabay: !!process.env.PIXABAY_API_KEY,
     unsplash: !!(process.env.UNSPLASH_ACCESS_KEY || process.env.UNSPLASH_API_KEY),
     flickr: !!(process.env.FLICKR_API_KEY || process.env.FLICKR_BACKUP_API_KEY),
-    kieAi: !!(process.env.KIE_API_KEY || process.env.KIE_BACKUP_API_KEY),
-    grokPromptSpec: true,
+    cinemaPromptSpec: true,
+    ffmpegReady: !!resolveLabFfmpeg().ok,
     loudnessTarget: '-14 LUFS',
   };
 }
@@ -1201,4 +1342,8 @@ module.exports = {
   buildFormatOverlayFilters,
   buildGrokVideoSpec,
   getConnectedVideoEnginesSummary,
+  formatWhiteLabelVoiceEngine,
+  formatWhiteLabelAiEngine,
+  resolveEdgeTtsBin,
+  synthesizeEdgeTtsWav,
 };

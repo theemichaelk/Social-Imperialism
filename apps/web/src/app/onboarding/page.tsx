@@ -778,6 +778,37 @@ export default function OnboardingPage() {
                 </div>
               </div>
 
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, fontSize: 12 }}>
+                <div>
+                  <label style={{ display: 'block', color: '#94a3b8', marginBottom: 6 }}>Writing Style Rules (optional)</label>
+                  <textarea
+                    rows={2}
+                    defaultValue={(dna as { captionPrompt?: string | null }).captionPrompt || ''}
+                    onBlur={(e) => void savePolicy({ captionPrompt: e.target.value })}
+                    placeholder="e.g. Short punchy sentences, lead with proof, zero fluff or hype words"
+                    style={{ width: '100%', borderRadius: 10, background: '#020617', border: '1px solid #334155', padding: '9px 12px', color: '#ffffff' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', color: '#94a3b8', marginBottom: 6 }}>Default First Comment / CTA (optional)</label>
+                  <textarea
+                    rows={2}
+                    defaultValue={(() => {
+                      try {
+                        const raw = (dna as { rotatingCtasJson?: string | null }).rotatingCtasJson;
+                        const arr = raw ? JSON.parse(raw) : [];
+                        return Array.isArray(arr) && arr[0] ? String(arr[0]) : '';
+                      } catch { return ''; }
+                    })()}
+                    onBlur={(e) => {
+                      const val = e.target.value.trim();
+                      void savePolicy({ rotatingCtasJson: JSON.stringify(val ? [val] : []) });
+                    }}
+                    placeholder="e.g. Grab the free checklist in the link below or comment GUIDE"
+                    style={{ width: '100%', borderRadius: 10, background: '#020617', border: '1px solid #334155', padding: '9px 12px', color: '#ffffff' }}
+                  />
+                </div>
+              </div>
               <label
                 style={{
                   display: 'flex',

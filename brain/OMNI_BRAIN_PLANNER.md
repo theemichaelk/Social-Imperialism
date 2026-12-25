@@ -90,3 +90,8 @@ Use current product knowledge, live platform documentation when needed, and the 
 | Handoff storage | `sessionStorage.si_omni_handoff` |
 | Prompt Vault | `feature: omni-brain` → `pv_seed_omni_brain` |
 | Sovereign layer | [features/SOVEREIGN_THREAT_CAPTURE.md](./features/SOVEREIGN_THREAT_CAPTURE.md) — skip or defer steps on frozen channels |
+
+<!-- VIDEO_ENGINEERING_KNOWLEDGE:COD92 -->
+## Video engineering knowledge grounding
+
+The Imperialism Brain prompt bar fetches `GET /api/knowledge/grounding?q=` and passes `knowledgeGrounding` to the planner. The grounding carries the planner rules (strictest-overlap, information-driven pacing, score before render, hard gate first, approval first) plus the genre, platform and completion values relevant to the request.

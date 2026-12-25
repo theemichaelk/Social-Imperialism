@@ -47,7 +47,7 @@ const FORMAT_BLUEPRINTS = Object.freeze([
   { id: 'viral_hook_reel', name: 'Viral Hook Reel', aRollPct: 50, bRollPct: 50, minAsl: 1.5, maxAsl: 2.4, defaultGenreId: 'advertising', signature: 'Pattern-interrupt hook under 1.5s, rapid cuts, text overlays, loop-friendly ending.', recommendedTemplate: 'B-roll Grid', recommendedSilenceLevel: 'extreme', recommendedMusicBed: 'upbeat', paidAdMargin: false, hold3sTargetPct: 72, wpmTarget: 170 },
 ]);
 
-const VIDEO_GENRES = Object.freeze([
+const LEGACY_VIDEO_GENRES = Object.freeze([
   { id: 'cinema', name: 'Cinema / Narrative', minAsl: 3.0, midAsl: 4.5, maxAsl: 6.5, aRollPct: 65, bRollPct: 35, maxHookSec: 3.0, target3sHoldPct: 58, targetWpm: 125, primarySignal: 'Completion + Rewatches' },
   { id: 'documentary', name: 'Documentary / Essay', minAsl: 2.8, midAsl: 3.8, maxAsl: 5.0, aRollPct: 35, bRollPct: 65, maxHookSec: 3.0, target3sHoldPct: 62, targetWpm: 145, primarySignal: 'Average View Duration' },
   { id: 'news', name: 'Breaking News', minAsl: 1.8, midAsl: 2.5, maxAsl: 3.5, aRollPct: 50, bRollPct: 50, maxHookSec: 2.0, target3sHoldPct: 68, targetWpm: 165, primarySignal: 'Velocity + Shares + Comments' },
@@ -59,6 +59,40 @@ const VIDEO_GENRES = Object.freeze([
   { id: 'marketing', name: 'Marketing / Branded', minAsl: 2.0, midAsl: 2.5, maxAsl: 3.0, aRollPct: 40, bRollPct: 60, maxHookSec: 2.5, target3sHoldPct: 64, targetWpm: 150, primarySignal: 'Shares + Saves' },
   { id: 'advertising', name: 'Advertising / Paid Social', minAsl: 1.5, midAsl: 2.0, maxAsl: 2.5, aRollPct: 45, bRollPct: 55, maxHookSec: 1.8, target3sHoldPct: 72, targetWpm: 165, primarySignal: '3s Thumbstop + ROAS' },
 ]);
+
+// Canonical genre reconciliation: pacing, A/B split, hook window, 3s hold and primary
+// signal come from the 10-genre telemetry (pacing simulator v1/v2 values). Compliance
+// ids and WPM targets are preserved for existing projects.
+const CANONICAL_GENRE_IDS = Object.freeze({
+  cinema: 'cinema_narrative',
+  documentary: 'documentary_essay',
+  news: 'breaking_news',
+  reviews: 'product_reviews',
+  educational: 'educational_explainer',
+  vlog: 'vlog_lifestyle',
+  howto: 'how_to_tutorial',
+  affiliate: 'affiliate_direct_response',
+  marketing: 'marketing_branded',
+  advertising: 'advertising_paid_social',
+});
+
+const VIDEO_GENRES = Object.freeze(LEGACY_VIDEO_GENRES.map((legacy) => {
+  const canonicalId = CANONICAL_GENRE_IDS[legacy.id];
+  const canon = require('./videoOriginalityEngine').GENRE_TELEMETRY.find((g) => g.id === canonicalId);
+  if (!canon) return legacy;
+  return Object.freeze({
+    ...legacy,
+    canonicalGenreId: canon.id,
+    minAsl: canon.minAsl,
+    midAsl: canon.midAsl,
+    maxAsl: canon.maxAsl,
+    aRollPct: Math.round(canon.aRollRatio * 100),
+    bRollPct: Math.round(canon.bRollRatio * 100),
+    maxHookSec: canon.hookWindowSec,
+    target3sHoldPct: Math.round(canon.target3sHoldPct * 100),
+    primarySignal: canon.primarySignal,
+  });
+}));
 
 const VIDEO_COMPONENTS = Object.freeze([
   { code: 'C-01', layer: 1, layerName: 'Narrative & Script', name: '0-3s Visual & Verbal Hook', rule: 'Motion within 0.25s and a curiosity gap of 12 words or fewer' },
@@ -308,7 +342,7 @@ function evaluateComplianceMetrics(input) {
   if (!input.safeZoneOk) ig.push('Move captions inside the safe zone.');
 
   const fb = common([]);
-  if (input.durationSec < 10 || input.durationSec > 180) fb.push('Reels require 10-180s.');
+  if (input.durationSec < 15 || input.durationSec > 180) fb.push('Reels require 15-180s (strictest overlapping rule).');
   if (input.facePresencePct < 30) fb.push('Human presence under 30%.');
   if (input.originalVoPct < 60) fb.push('Original scripted voice-over under 60%.');
   if (!aiLabelCompliant) fb.push(aiMsg);

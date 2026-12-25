@@ -408,10 +408,22 @@ async function registerAllHandlers(store, deps = {}) {
   const { registerCommandoHandlers } = require('./commando/handlers');
   registerCommandoHandlers({ ipcMain, store });
 
+  const { registerViralDeconstructorHandlers } = require('./commando/viralDeconstructor/handlers');
+  registerViralDeconstructorHandlers({ ipcMain, store });
+
+  const { registerSourcingHandlers } = require('./commando/sourcing/handlers');
+  registerSourcingHandlers({ ipcMain, store });
+
+  const { registerResearchHandlers } = require('./commando/researchLibrary/handlers');
+  registerResearchHandlers({ ipcMain, store });
+
+  const { registerOperationsHandlers } = require('./commando/operations/handlers');
+  registerOperationsHandlers({ ipcMain, store });
+
   const { registerChiefOfStaffHandlers } = require('./chiefOfStaff/handlers');
   registerChiefOfStaffHandlers({ ipcMain, store });
 
   return { handlers, calendarApi, integrations, pendingOAuth: () => deps.pendingOAuthUrl };
 }
 
-module.exports = { registerAllHandlers, createMockIpc, DESKTOP_ROOT, DESKTOP_SERVICES };
+module.exports = { registerAllHandlers, createMockIpc, DESKTOP_ROOT, DESKTOP_SERVICES };

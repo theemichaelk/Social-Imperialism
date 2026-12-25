@@ -139,7 +139,7 @@ export function detectIntent(text: string): IntentRoute {
 
 export function buildPlannerPrompt(
   request: string,
-  context?: { pathname?: string; intent?: OmniIntent; blueprintDocs?: string; brandMemory?: string },
+  context?: { pathname?: string; intent?: OmniIntent; blueprintDocs?: string; brandMemory?: string; knowledgeGrounding?: string },
 ): string {
   const route = detectIntent(request);
   const ctx = [
@@ -148,6 +148,7 @@ export function buildPlannerPrompt(
     `Suggested module: ${route.module}`,
     `Suggested href: ${route.href}`,
     context?.blueprintDocs ? `\nVERIFIED PRODUCT BLUEPRINTS (.md guidebooks):\n${context.blueprintDocs.slice(0, 1400)}` : '',
+    context?.knowledgeGrounding ? '\n' + context.knowledgeGrounding.slice(0, 2400) : '',
     context?.brandMemory ? `\nBRAND SMART MEMORY:\n${context.brandMemory.slice(0, 800)}` : '',
   ].filter(Boolean).join('\n');
 

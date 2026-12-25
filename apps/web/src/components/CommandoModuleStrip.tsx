@@ -20,6 +20,7 @@ function summarize(data: Record<string, unknown> | undefined): string[] {
   if (d.publishWatch && typeof d.publishWatch.active === 'number') out.push(`${d.publishWatch.active} posts in early-comment watch`);
   if (d.analytics && typeof d.analytics.commentsPosted === 'number') out.push(`${d.analytics.commentsPosted} comments (7d)`);
   if (d.onboarding && typeof d.onboarding.open === 'number' && d.onboarding.open > 0) out.push(`${d.onboarding.open} onboarding session(s) open`);
+  if (d.viralKits && typeof d.viralKits.count === 'number') out.push(String(d.viralKits.count) + ' viral format kit(s)');
   return out;
 }
 

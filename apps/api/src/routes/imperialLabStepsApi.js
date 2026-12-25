@@ -31,6 +31,8 @@ const {
   resolveGenrePreset,
   resolveFormatPreset,
   getConnectedVideoEnginesSummary,
+  formatWhiteLabelVoiceEngine,
+  formatWhiteLabelAiEngine,
 } = require('@si/core/src/presetVideoDirector');
 const steps = require('@si/core/src/imperialVideoLabSteps');
 
@@ -184,6 +186,10 @@ async function completeLabRender(project, existing) {
   };
 }
 
+router.get('/video/engines', (_req, res) => {
+  res.json({ ok: true, engines: getConnectedVideoEnginesSummary() });
+});
+
 router.post('/video/silence', async (req, res) => {
   try {
     const project = await getProject(req);
@@ -302,12 +308,14 @@ router.post('/video/audiogram', async (req, res) => {
         if (aiCap?.text) captionText = aiCap.text.replace(/^["']|["']$/g, '').trim().slice(0, 140);
       } catch { /* keep fallback */ }
     }
+    const audioAspect = req.body?.aspectRatio === '16:9' ? '16:9' : '9:16';
     const rendered = await steps.renderAudiogram({
       audioPath: audio,
       outputPath: output,
       title: audioTitle,
       topic: req.body?.topic || audioTitle || 'podcast studio audio',
       scriptText: captionText,
+      aspectRatio: audioAspect,
     });
     if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
     const copied = await copyRenderToOrgStorage({
@@ -336,7 +344,7 @@ router.post('/video/audiogram', async (req, res) => {
         title: String(req.body?.title || 'Audio to Video').slice(0, 120),
         mode: 'audiogram',
         formatTemplate: 'B-roll Grid',
-        aspectRatio: '9:16',
+        aspectRatio: audioAspect,
         captionStyle: 'imperial_gold',
         scriptText,
         transcriptJson: JSON.stringify(buildTranscriptFromScript(scriptText)),
@@ -365,6 +373,25 @@ router.post('/video/clip-shorts', async (req, res) => {
     let clips = Array.isArray(req.body?.clips) ? req.body.clips.slice(0, 8) : [];
     if (clips.length < 1 && req.body?.autoDetect !== false) {
       clips = steps.autoDetectViralClips(source, Number(req.body?.clipCount) || 3);
+      const clipTopic = String(req.body?.topic || req.body?.title || '').trim();
+      if (clipTopic && clips.length) {
+        try {
+          const aiHooks = await geminiGenerateText({
+            preferCli: false,
+            temperature: 0.65,
+            systemInstruction: `Write ${clips.length} punchy 4-7 word viral short hook titles (one per line, no numbering, no quotes) for a video about the given topic.`,
+            prompt: `Video topic: ${clipTopic}`,
+          });
+          const lines = String(aiHooks?.text || '')
+            .split(/\r?\n/)
+            .map((l) => l.replace(/^[\s\d.*\-•)]+/, '').replace(/^["']|["']$/g, '').trim())
+            .filter(Boolean);
+          clips = clips.map((c, idx) => ({
+            ...c,
+            title: lines[idx] ? lines[idx].slice(0, 64) : c.title,
+          }));
+        } catch { /* keep default clip titles */ }
+      }
     }
     if (clips.length < 1) return res.status(400).json({ error: 'Add at least one start and end.' });
     const targetAspect = ['9:16', '16:9', '1:1'].includes(String(req.body?.aspectRatio)) ? String(req.body.aspectRatio) : '9:16';
@@ -1256,11 +1283,11 @@ router.post('/video/produce-mode', async (req, res) => {
         styleLabel: plan.styleLabel,
         aspectRatio,
         targetDurationSec: durationSec,
-        aiScriptEngine: `${plan.aiProvider} (${plan.aiModel})`,
-        voiceEngine: rendered.voiceEngine || 'gemini-tts-sovereign',
+        aiScriptEngine: formatWhiteLabelAiEngine(plan.aiProvider),
+        voiceEngine: formatWhiteLabelVoiceEngine(rendered.voiceEngine),
         lufsTarget: -14,
         characterSheet: plan.characterSheet,
-        grokVideoPrompt: plan.grokVideoPrompt,
+        cinemaVideoPrompt: plan.grokVideoPrompt,
         enginesConnected,
       };
       const created = await prisma.videoStudioProject.create({
@@ -1345,8 +1372,8 @@ router.post('/video/produce-mode', async (req, res) => {
         mode: 'explainer',
         styleId,
         aspectRatio,
-        aiScriptEngine: aiStoryboard.ok ? `${aiStoryboard.provider} (${aiStoryboard.model})` : 'code-motion-engine',
-        voiceEngine: rendered.mode === 'ffmpeg_kinetic_scene_voice_foley_mp4' ? 'gemini-tts-sovereign + 48kHz Foley' : '48kHz procedural Foley',
+        aiScriptEngine: aiStoryboard.ok ? formatWhiteLabelAiEngine(aiStoryboard.provider) : 'Imperial Code-Motion Engine',
+        voiceEngine: rendered.mode === 'ffmpeg_kinetic_scene_voice_foley_mp4' ? 'Imperial Neural Voice + 48kHz Foley' : '48kHz Procedural Foley',
         lufsTarget: -14,
         enginesConnected,
       };
@@ -1406,7 +1433,13 @@ router.post('/video/produce-mode', async (req, res) => {
     const durationSec = Math.max(15, Math.min(180, Number(b.durationSec) || 85));
     const genreId = String(b.genreId || '').trim();
     const formatId = String(b.formatId || b.formatTemplate || 'B-roll Grid').trim();
-    const aspectRatio = ['9:16', '16:9', '1:1'].includes(String(b.aspectRatio)) ? String(b.aspectRatio) : '9:16';
+    const aspectRatio = ['9:16', '16:9', '1:1', '4:5'].includes(String(b.aspectRatio)) ? String(b.aspectRatio) : '9:16';
+    const requestedCaptionStyle = ['imperial_gold', 'cyber_cyan', 'clean_minimal', 'crimson_bold', 'emerald_pop'].includes(String(b.captionStyle || ''))
+      ? String(b.captionStyle)
+      : '';
+    const requestedVoiceId = ['v_imperial_pro', 'v_creator_bright', 'v_consultant_clear', 'v_narrator_doc', 'v_spanish_host', 'v_french_host'].includes(String(b.voiceId || ''))
+      ? String(b.voiceId)
+      : '';
 
     const plan = await planTab1StudioProduction({
       topic,
@@ -1427,11 +1460,13 @@ router.post('/video/produce-mode', async (req, res) => {
       formatKey: plan.formatPreset.key,
       formatLabel: plan.formatPreset.label,
       aspectRatio,
-      aiScriptEngine: `${plan.aiProvider} (${plan.aiModel})`,
+      captionStyle: requestedCaptionStyle || plan.genrePreset.captionStyle || 'imperial_gold',
+      voiceId: requestedVoiceId || plan.genrePreset.voiceId || 'v_imperial_pro',
+      aiScriptEngine: formatWhiteLabelAiEngine(plan.aiProvider),
       originalityScore: plan.originality?.originalityScore ?? null,
       universalScore: plan.originality?.universalScore ?? null,
       platformsPassed: plan.originality?.platformsPassed ?? null,
-      grokVideoPrompt: plan.grokVideoPrompt,
+      cinemaVideoPrompt: plan.grokVideoPrompt,
       musicEnabled: plan.genrePreset.useMusic,
       lufsTarget: -14,
       enginesConnected,
@@ -1447,8 +1482,8 @@ router.post('/video/produce-mode', async (req, res) => {
         scriptText,
         transcriptJson: JSON.stringify(transcript),
         brollJson: JSON.stringify(broll),
-        captionStyle: plan.genrePreset.captionStyle || 'imperial_gold',
-        voiceId: plan.genrePreset.voiceId || 'v_imperial_pro',
+        captionStyle: requestedCaptionStyle || plan.genrePreset.captionStyle || 'imperial_gold',
+        voiceId: requestedVoiceId || plan.genrePreset.voiceId || 'v_imperial_pro',
         aspectRatio,
         isAiGenerated: true,
         status: 'draft',
@@ -1478,7 +1513,7 @@ router.post('/video/produce-mode', async (req, res) => {
       mode: 'script',
       presetReport: {
         ...presetReport,
-        voiceEngine: outcome.body?.rendered?.voiceEngine || 'gemini-tts-sovereign',
+        voiceEngine: formatWhiteLabelVoiceEngine(outcome.body?.rendered?.voiceEngine),
         footageProviders: outcome.body?.rendered?.footageProviders || [],
         footageClipsCount: outcome.body?.rendered?.footageClipsCount || 0,
       },

@@ -23,12 +23,16 @@ const analyticsEngine = require('@si/core/src/studioAnalyticsEngine');
 const brandCompiler = require('@si/core/src/brandContextCompiler');
 const settingsContract = require('@si/core/src/studioSettingsContract');
 const videoContract = require('@si/core/src/videoProjectContract');
+const viralTemplateLibrary = require('@si/core/src/commando/viralDeconstructor/templateLibrary');
 const { sendStorageUnavailableIfApplicable, parseDataUrl } = require('../storage/renderCopy');
 
 const { getTenantProject, resolveOrgStrict } = flow;
 
 const ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+const platformRegistry = require('@si/core/src/platformRegistry');
+// All 23 canonical platforms are accepted (any alias / spelling); legacy ids are kept as sent.
 const PLATFORMS = ['instagram', 'tiktok', 'youtube', 'linkedin', 'x', 'facebook', 'threads', 'pinterest', 'bluesky', 'google_business'];
+const isKnownPlatform = (p) => PLATFORMS.includes(p) || platformRegistry.isSupportedPlatform(p);
 const POST_TYPES = ['photo', 'carousel', 'video'];
 const CREATIVE_MODES = ['auto', 'templated', 'basic'];
 const TRASH_RETENTION_DAYS = 30;
@@ -59,6 +63,44 @@ function httpError(message, status = 400, code) {
   return err;
 }
 
+const BRAND_DOCS_AI_EXCLUDED_KEY = 'studio.brandDocs.aiContextExcluded';
+
+function isAutomationFrozen() {
+  const v = String(process.env.SI_AUTOMATION_FREEZE || '').trim().toLowerCase();
+  return v === '1' || v === 'true' || v === 'yes';
+}
+
+function assertNotFrozen() {
+  if (isAutomationFrozen()) {
+    throw httpError('Automation freeze is active (SI_AUTOMATION_FREEZE=1).', 423, 'AUTOMATION_FROZEN');
+  }
+}
+
+function freezeGuard(req, res, next) {
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && isAutomationFrozen()) {
+    return res.status(423).json({ ok: false, frozen: true, code: 'AUTOMATION_FROZEN', error: 'Automation freeze is active (SI_AUTOMATION_FREEZE=1).' });
+  }
+  return next();
+}
+
+async function loadExcludedBrandDocIds(projectId) {
+  try {
+    const row = await prisma.projectSetting.findUnique({ where: { projectId_key: { projectId, key: BRAND_DOCS_AI_EXCLUDED_KEY } } });
+    const arr = row ? safeJson(row.value, []) : [];
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+async function saveExcludedBrandDocIds(projectId, idSet) {
+  const value = JSON.stringify(Array.from(idSet).slice(0, 500));
+  await prisma.projectSetting.upsert({
+    where: { projectId_key: { projectId, key: BRAND_DOCS_AI_EXCLUDED_KEY } },
+    update: { value },
+    create: { projectId, key: BRAND_DOCS_AI_EXCLUDED_KEY, value },
+  });
+}
 function sendError(res, e, fallback = 'Request failed') {
   if (sendStorageUnavailableIfApplicable(res, e)) return;
   const status = e && e.status ? e.status : (e && e.code === 'INVALID_PROJECT' ? 403 : 500);
@@ -390,6 +432,7 @@ async function renderBrandVisual({ project, headline, subcopy, seed, aspect = '4
 // ===========================================================================
 
 const growthRouter = express.Router();
+growthRouter.use(freezeGuard);
 
 // ---- Command Home summary ----
 growthRouter.get('/home/summary', async (req, res) => {
@@ -662,7 +705,7 @@ growthRouter.post('/quick-prompt/generate', async (req, res) => {
     }, async () => {
       const ctx = await brandCompiler.loadBrandContext(prisma, {
         projectId: project.id, campaignId,
-        topicIds: idList(b.topicIds, 12), documentIds: idList(b.documentIds, 6),
+        topicIds: idList(b.topicIds, 12), documentIds: await (async () => { const excl = await loadExcludedBrandDocIds(project.id); const requested = idList(b.documentIds, 6); const activeDocumentIds = requested.filter((id) => !excl.has(id)); return activeDocumentIds; })(),
         untrusted: [{ label: 'user_prompt', text: prompt }],
       });
       const rules = await acceptedRules(project.id);
@@ -767,7 +810,7 @@ growthRouter.post('/flow/save-drafts', async (req, res) => {
     const items = Array.isArray(b.items) ? b.items.slice(0, 30) : [];
     if (!items.length) return res.status(400).json({ error: 'Nothing to save.' });
     const campaignId = await ownedCampaignId(project.id, campaignFrom(req));
-    const platforms = (Array.isArray(b.platforms) ? b.platforms : []).map((p) => String(p).toLowerCase()).filter((p) => PLATFORMS.includes(p));
+    const platforms = (Array.isArray(b.platforms) ? b.platforms : []).map((p) => String(p).toLowerCase()).filter((p) => isKnownPlatform(p));
     const source = ['quick_prompt', 'ai_wizard', 'design_wizard'].includes(b.source) ? b.source : 'quick_prompt';
     const created = [];
     let offset = 0;
@@ -844,11 +887,28 @@ growthRouter.get('/wizard/context', async (req, res) => {
     res.json({
       ok: true,
       topics: topics.map((t) => ({ id: t.id, title: t.title, angle: t.angle, audience: t.audience })),
-      documents: docs,
+      documents: await (async () => { const excl = await loadExcludedBrandDocIds(project.id); return docs.map((d) => ({ ...d, includeInAiContext: !excl.has(d.id) })); })(),
       layouts: layouts.map((l) => ({ id: l.id, slug: l.slug, name: l.name, family: l.family, format: l.format, aspectRatio: l.aspectRatio, slideCount: l.slideCount })),
       channelSets: channelSets.map((c) => ({ id: c.id, name: c.name, platforms: safeJson(c.platformsJson, []) })),
       library: library.map((a) => ({ id: a.id, name: a.name, url: refreshMediaUrl(a.url) })),
       holidays: upcomingHolidays(),
+      viralTemplates: (() => {
+        try {
+          const listed = viralTemplateLibrary.listTemplatesByCategory(null, { scope: { organizationId: project.organizationId, projectId: project.id, campaignId }, previews: false });
+          return (listed && listed.templates ? listed.templates : []).map((t) => ({
+            templateId: t.templateId, name: t.formatName || t.name || t.templateId, description: t.description || '',
+            categories: Array.isArray(t.categories) ? t.categories : [],
+            aspectRatio: (t.format && t.format.aspectRatio) || t.aspectRatio || '4:5',
+            exampleCount: Array.isArray(t.examples) ? t.examples.length : (Number(t.exampleCount) || 0),
+          }));
+        } catch { return []; }
+      })(),
+      viralCategories: (() => {
+        try {
+          const listed = viralTemplateLibrary.listTemplatesByCategory(null, { scope: { organizationId: project.organizationId, projectId: project.id, campaignId }, previews: false });
+          return Array.isArray(listed && listed.categories) ? listed.categories : [];
+        } catch { return []; }
+      })(),
       costs: { ai_wizard_batch: ledger.featureCost('ai_wizard_batch'), ai_image_generation: ledger.featureCost('ai_image_generation') },
     });
   } catch (e) { sendError(res, e); }
@@ -909,18 +969,41 @@ growthRouter.post('/wizard/generate', async (req, res) => {
   try {
     const { orgId, project } = await getTenantProject(req);
     const b = req.body || {};
-    const format = ['photo', 'carousel', 'thread', 'video', 'infographic'].includes(b.format) ? b.format : 'photo';
-    const postType = format === 'thread' ? 'photo' : format === 'infographic' ? 'carousel' : format;
-    const ideas = (Array.isArray(b.ideas) ? b.ideas : []).map((i) => (typeof i === 'string' ? { title: i } : i)).filter((i) => i && String(i.title || '').trim()).slice(0, 6);
+    const format = ['photo', 'carousel', 'thread', 'video', 'infographic', 'bulk-week'].includes(b.format) ? b.format : 'photo';
+    const postType = format === 'thread' || format === 'bulk-week' ? 'photo' : format === 'infographic' ? 'carousel' : format;
+    const rawIdeas = (Array.isArray(b.ideas) ? b.ideas : []).map((i) => (typeof i === 'string' ? { title: i } : i)).filter((i) => i && String(i.title || '').trim());
+    let ideas = rawIdeas.slice(0, format === 'bulk-week' ? 7 : 6);
+    if (format === 'bulk-week' && ideas.length > 0 && ideas.length < 7) {
+      const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+      const base = ideas.slice();
+      ideas = days.map((day, idx) => {
+        const src = base[idx % base.length];
+        return { title: day + ': ' + String(src.title), angle: src.angle || ('Day ' + (idx + 1) + ' angle for ' + String(src.title)) };
+      });
+    }
+    let chosenViralTemplate = null;
+    try {
+      const vScope = { organizationId: orgId, projectId: project.id, campaignId };
+      const requestedTid = b.viralTemplateId ? String(b.viralTemplateId).trim() : '';
+      const requestedCat = b.viralCategory ? String(b.viralCategory).trim().toLowerCase() : '';
+      if (requestedTid) {
+        chosenViralTemplate = viralTemplateLibrary.getTemplate(requestedTid, { scope: vScope }) || null;
+      } else if (requestedCat || ideas.length) {
+        const rec = viralTemplateLibrary.recommendTemplates({ prompt: ideas.map((x) => x.title).join(' '), category: requestedCat || undefined, limit: 1 }, { scope: vScope });
+        if (rec && Array.isArray(rec.recommendations) && rec.recommendations[0]) {
+          chosenViralTemplate = rec.recommendations[0].template || rec.recommendations[0];
+        }
+      }
+    } catch { chosenViralTemplate = null; }
     if (!ideas.length) return res.status(400).json({ error: 'Pick or add at least one idea.' });
     const perIdea = Math.max(1, Math.min(3, Math.floor(Number(b.variantsPerIdea) || 1)));
     const generateImages = b.generateImages === true && format !== 'video';
     const campaignId = await ownedCampaignId(project.id, campaignFrom(req));
-    let platforms = (Array.isArray(b.platforms) ? b.platforms : []).map((p) => String(p).toLowerCase()).filter((p) => PLATFORMS.includes(p));
+    let platforms = (Array.isArray(b.platforms) ? b.platforms : []).map((p) => String(p).toLowerCase()).filter((p) => isKnownPlatform(p));
     const channelSetId = cleanId(b.channelSetId);
     if (!platforms.length && channelSetId) {
       const cs = await prisma.channelSet.findFirst({ where: { id: channelSetId, projectId: project.id } }).catch(() => null);
-      if (cs) platforms = safeJson(cs.platformsJson, []).map((p) => String(p).toLowerCase()).filter((p) => PLATFORMS.includes(p));
+      if (cs) platforms = safeJson(cs.platformsJson, []).map((p) => String(p).toLowerCase()).filter((p) => isKnownPlatform(p));
     }
     const layoutId = cleanId(b.layoutId);
     const layout = layoutId ? await prisma.brandLayout.findFirst({ where: { id: layoutId, projectId: project.id } }).catch(() => null) : null;
@@ -949,7 +1032,7 @@ growthRouter.post('/wizard/generate', async (req, res) => {
         for (let v = 0; v < perIdea; v++) {
           const built = buildVariant({ prompt: String(idea.title), brandName: ctx.brandName, tone: ctx.voiceTone, index: v, postType, creativeMode: layout ? 'templated' : 'auto', rules });
           if (format === 'thread') built.caption = wl(built.hook + '\n\n1/ ' + topicFromPrompt(idea.title) + '\n2/ Why it matters\n3/ What to do next', 2200);
-          variants.push({ ...built, postType: format, ideaIndex: ii, idea: wl(idea.title, 160), platforms, layoutId: layout ? layout.id : null, layoutName: layout ? layout.name : null, mediaUrl: libraryAsset ? libraryAsset.url : null, mediaAssetId: libraryAsset ? libraryAsset.id : null });
+          variants.push({ ...built, postType: format, ideaIndex: ii, idea: wl(idea.title, 160), platforms, layoutId: layout ? layout.id : null, layoutName: layout ? layout.name : null, viralTemplateId: chosenViralTemplate ? chosenViralTemplate.templateId : null, viralTemplateName: chosenViralTemplate ? (chosenViralTemplate.formatName || chosenViralTemplate.name || chosenViralTemplate.templateId) : null, viralCategories: chosenViralTemplate && Array.isArray(chosenViralTemplate.categories) ? chosenViralTemplate.categories : [], mediaUrl: libraryAsset ? libraryAsset.url : null, mediaAssetId: libraryAsset ? libraryAsset.id : null });
         }
       });
       const ai = await aiText(orgId, project.id,
@@ -982,6 +1065,7 @@ growthRouter.post('/wizard/generate', async (req, res) => {
 // ===========================================================================
 
 const postsBoardRouter = express.Router();
+postsBoardRouter.use(freezeGuard);
 
 postsBoardRouter.get('/posts-board', async (req, res) => {
   try {
@@ -1284,4 +1368,4 @@ publicFeedbackRouter.post('/post-feedback/:token/comment', feedbackRateLimit, as
   } catch (e) { sendError(res, e); }
 });
 
-module.exports = { growthRouter, postsBoardRouter, publicFeedbackRouter, safeFetchRemote, resolveOrgStrict, _helpers: { httpError, sendError, safeJson, wl, cleanId, ownedCampaignId, campaignFrom, memberRole, requireEditor, idempotencyKey, chargeInfo, aiText, parseJsonLoose, sha256, idList, storeBufferAsAsset, safeFetchRemote, htmlToText } };
+module.exports = { growthRouter, postsBoardRouter, publicFeedbackRouter, safeFetchRemote, resolveOrgStrict, _helpers: { httpError, sendError, safeJson, wl, cleanId, ownedCampaignId, campaignFrom, memberRole, requireEditor, idempotencyKey, chargeInfo, aiText, parseJsonLoose, sha256, idList, storeBufferAsAsset, safeFetchRemote, htmlToText, isAutomationFrozen, assertNotFrozen, freezeGuard, loadExcludedBrandDocIds, saveExcludedBrandDocIds } };

@@ -2,7 +2,7 @@
  * Shared client-side types + helpers for the Imperial Video Studio "Videos Pipeline".
  */
 
-import { getApiBase, getProjectId, getToken } from '@/lib/api';
+import { clearSession, getApiBase, getProjectId, getToken, normalizeAuthMessage, waitForSessionBootstrap } from '@/lib/api';
 
 export type PipelineStatus = 'editing' | 'ready' | 'scheduled' | 'published';
 export type VisualElementType =
@@ -147,6 +147,7 @@ export class StudioRequestError extends Error {
 
 /** Like studioFetch, but preserves HTTP status + body (needed for 409 version conflicts and 423 leases). */
 export async function studioRequest<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  await waitForSessionBootstrap();
   const token = getToken();
   const projectId = getProjectId();
   const headers: Record<string, string> = {
@@ -158,6 +159,10 @@ export async function studioRequest<T = any>(path: string, init: RequestInit = {
   const res = await fetch(getApiBase() + '/api/studio' + path, { ...init, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401) {
+      if (token) clearSession();
+      throw new StudioRequestError(normalizeAuthMessage(401, data && data.error), 401, { ...data, code: (data && data.code) || 'AUTH_REQUIRED' });
+    }
     throw new StudioRequestError((data && data.error) || 'Studio request failed (' + res.status + ')', res.status, data);
   }
   return data as T;

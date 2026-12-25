@@ -193,6 +193,27 @@ function recordBlocker(scope, blocker = {}) {
 
 function listBlockers(scope) { return loadIdeas(scope).blockers.slice().reverse().map((b) => cs.clone(b)); }
 
+/**
+ * Viral Format Deconstructor: high-velocity captured ideas become "deconstruct this format"
+ * suggestions only. Nothing is ingested, generated or exported automatically.
+ */
+function suggestFormatDeconstruction(scope, { minVelocity = 50, limit = 10 } = {}) {
+  const valid = cs.scopeOf(scope);
+  return listIdeas(valid)
+    .filter((i) => Number(i.velocityScore) >= minVelocity && (i.sourceUrl || i.questionOrHook))
+    .slice(0, limit)
+    .map((i) => cs.redactCommando({
+      ideaId: i.id,
+      suggestion: 'deconstruct_this_format',
+      prompt: 'Deconstruct this viral post' + (i.sourceUrl ? ': ' + i.sourceUrl : ''),
+      sourceUrl: i.sourceUrl || null,
+      hook: i.questionOrHook || null,
+      velocityScore: Number(i.velocityScore) || 0,
+      autoRun: false,
+      endpoint: 'POST /api/commando/deconstruct/jobs',
+    }));
+}
+
 module.exports = {
   start,
   stop,
@@ -205,4 +226,5 @@ module.exports = {
   listWarmLeads,
   recordBlocker,
   listBlockers,
+  suggestFormatDeconstruction,
 };

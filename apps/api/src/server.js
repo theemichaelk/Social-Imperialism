@@ -174,7 +174,8 @@ app.use((req, res, next) => {
     p.startsWith('/api/invoke/ocr-') ||
     p.startsWith('/api/studio') ||
     p.startsWith('/api/suite') ||
-    p.startsWith('/api/upload')
+    p.startsWith('/api/upload') ||
+    p.startsWith('/api/knowledge')
   ) {
     return largeJsonParser(req, res, next);
   }
@@ -427,7 +428,10 @@ app.use('/api/guide', requireAuth, require('./routes/guide'));
 app.use('/api/seo', requireAuth, require('./routes/seoIntel'));
 app.use('/api/self-heal', requireAuth, require('./routes/selfHeal'));
 app.use('/api/chief-of-staff', requireAuth, require('./routes/chiefOfStaff'));
+// Video engineering knowledge layer (packs, pacing, triage, pass-everywhere, approval-gated import)
+app.use('/api/knowledge', requireAuth, require('./routes/knowledgeApi'));
 // Engagement Commando (23-platform first-comment radar, QuantumBus hooks, onboarding pipeline)
+app.use('/api/commando/sourcing/extension', require('./routes/commandoExtensionCapture'));
 app.use('/api/commando', requireAuth, require('./routes/commando'));
 app.use('/api/onboarding', requireAuth, require('./routes/onboardingIntel'));
 app.use('/api/suite', requireAuth, require('./routes/imperialSuite'));
@@ -600,7 +604,8 @@ const server = app.listen(PORT, () => {
   startScheduler();
   startJobRunner();
 });
-server.setTimeout(120000);
+server.setTimeout(300000);
+server.requestTimeout = 300000;
 server.keepAliveTimeout = 120000;
 server.headersTimeout = 125000;
 

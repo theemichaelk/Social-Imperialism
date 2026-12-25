@@ -281,7 +281,7 @@ async function fetchRealVideoClips({
   if (!keys.pexels && !keys.pixabay) return [];
 
   const desired = Math.max(1, Math.min(8, Number(count) || 4));
-  const orientation = aspectRatio === '16:9' ? 'landscape' : 'portrait';
+  const orientation = aspectRatio === '16:9' ? 'landscape' : (aspectRatio === '1:1' ? 'square' : 'portrait');
   const queryList = Array.isArray(queries) && queries.length
     ? queries.slice(0, desired)
     : buildVisualSearchQueries(topic, desired);
@@ -402,8 +402,8 @@ async function buildMultiClipBackdrop({
   ffmpegBin,
   clips = [],
   outputPath,
-  width = 720,
-  height = 1280,
+  width = 1080,
+  height = 1920,
   durationSec = 15,
   grade = 'cinema',
   colorGrade = '',
@@ -428,9 +428,16 @@ async function buildMultiClipBackdrop({
   const filterParts = [];
 
   if (splitScreen && validClips.length >= 2) {
-    // True 50/50 vertical split-screen: top half cycles first half of clips, bottom half cycles second half
+    // Native 50/50 split-screen: side-by-side (hstack) on widescreen 16:9, stacked (vstack) on portrait/square
+    const isWideSplit = width > height;
+    const halfW = Math.floor(width / 2);
+    const rightW = width - halfW;
     const halfH = Math.floor(height / 2);
     const botH = height - halfH;
+    const pane1W = isWideSplit ? halfW : width;
+    const pane1H = isWideSplit ? height : halfH;
+    const pane2W = isWideSplit ? rightW : width;
+    const pane2H = isWideSplit ? height : botH;
     const topClips = validClips.filter((_, i) => i % 2 === 0);
     const botClips = validClips.filter((_, i) => i % 2 === 1);
     const topSeg = Math.max(2.0, totalDur / topClips.length);
@@ -441,7 +448,7 @@ async function buildMultiClipBackdrop({
     for (const c of topClips) {
       args.push('-stream_loop', '-1', '-i', c.path);
       filterParts.push(
-        `[${idx}:v]trim=0:${topSeg.toFixed(3)},setpts=PTS-STARTPTS,scale=${width}:${halfH}:force_original_aspect_ratio=increase,crop=${width}:${halfH},setsar=1,fps=30,format=yuv420p,${gradeFilter}[t${idx}]`
+        `[${idx}:v]trim=0:${topSeg.toFixed(3)},setpts=PTS-STARTPTS,scale=${pane1W}:${pane1H}:force_original_aspect_ratio=increase,crop=${pane1W}:${pane1H},setsar=1,fps=30,format=yuv420p,${gradeFilter}[t${idx}]`
       );
       topTags.push(`[t${idx}]`);
       idx += 1;
@@ -450,14 +457,14 @@ async function buildMultiClipBackdrop({
     for (const c of botClips) {
       args.push('-stream_loop', '-1', '-i', c.path);
       filterParts.push(
-        `[${idx}:v]trim=0:${botSeg.toFixed(3)},setpts=PTS-STARTPTS,scale=${width}:${botH}:force_original_aspect_ratio=increase,crop=${width}:${botH},setsar=1,fps=30,format=yuv420p,${gradeFilter}[b${idx}]`
+        `[${idx}:v]trim=0:${botSeg.toFixed(3)},setpts=PTS-STARTPTS,scale=${pane2W}:${pane2H}:force_original_aspect_ratio=increase,crop=${pane2W}:${pane2H},setsar=1,fps=30,format=yuv420p,${gradeFilter}[b${idx}]`
       );
       botTags.push(`[b${idx}]`);
       idx += 1;
     }
     filterParts.push(`${topTags.join('')}concat=n=${topTags.length}:v=1:a=0[vtop]`);
     filterParts.push(`${botTags.join('')}concat=n=${botTags.length}:v=1:a=0[vbot]`);
-    filterParts.push(`[vtop][vbot]vstack=inputs=2[vout]`);
+    filterParts.push(isWideSplit ? '[vtop][vbot]hstack=inputs=2[vout]' : '[vtop][vbot]vstack=inputs=2[vout]');
   } else {
     const segDur = Math.max(2.0, totalDur / validClips.length);
     validClips.forEach((clip, idx) => {
@@ -479,6 +486,9 @@ async function buildMultiClipBackdrop({
     '-preset', 'veryfast',
     '-crf', '22',
     '-pix_fmt', 'yuv420p',
+    '-colorspace', 'bt709',
+    '-color_primaries', 'bt709',
+    '-color_trc', 'bt709',
     '-movflags', '+faststart',
     outputPath,
   );

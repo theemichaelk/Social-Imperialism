@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { invoke } from '@/lib/api';
+import { invoke, apiFetch } from '@/lib/api';
 import { runLiveSupportDiagnostics, type CosDiagnosticReport } from '@/lib/chiefOfStaffApi';
 import {
   getInitMessage,
@@ -268,6 +268,18 @@ export function LiveSupportPanel({
       preferExecute: explicitNavOnly || (!isQuestion && shouldAutoExecuteRoute(trimmed)),
     });
     const userMsg: SupportMessage = { role: 'user', content: trimmed, ts: new Date().toISOString() };
+
+    // Video engineering knowledge: deterministic rule lookup, retention diagnosis, guided onboarding, guardrails.
+    try {
+      const knowledge = await apiFetch('/api/knowledge/support-answer', { method: 'POST', body: JSON.stringify({ question: trimmed.slice(0, 1000) }) }) as { matched?: boolean; answer?: string; openIn?: { label: string; href: string } | null };
+      if (knowledge?.matched && knowledge.answer) {
+        const link = knowledge.openIn ? '\n\nOpen in ' + knowledge.openIn.label + ': ' + knowledge.openIn.href : '';
+        setMessages((prev) => [...prev, { role: 'assistant', content: knowledge.answer + link, ts: new Date().toISOString() }]);
+        setLoading(false);
+        return;
+      }
+    } catch { /* fall through to the regular support flow */ }
+
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setLoading(true);
@@ -650,11 +662,17 @@ export function LiveSupportPanel({
       }
 
       const tAi = pushTrace('Gemini synthesis · grounded in verified blueprints');
+      let knowledgeIntel = '';
+      try {
+        const kg = await withBudget(apiFetch(`/api/knowledge/grounding?q=${encodeURIComponent(trimmed.slice(0, 500))}`) as Promise<{ grounding?: string }>, 3000, null);
+        if (kg?.grounding) knowledgeIntel = kg.grounding;
+      } catch { /* knowledge grounding is optional */ }
       const prompt = buildSupportPrompt(messages, redactSecrets(trimmed), {
         pathname,
         seoIntel,
         selfHealIntel,
         onboardingIntel,
+        knowledgeIntel,
         masteryIntel: `${masteryIntel}${brainGuideNote}`,
       });
       const reply = await Promise.race([

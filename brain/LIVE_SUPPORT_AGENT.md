@@ -186,3 +186,26 @@ LIVE SUPPORT extends the OAuth health check with the 6-point OAuth Preflight & B
 LIVE SUPPORT routes Commando questions ("Why didn't Commando comment on Reddit?", "How do I watch my competitor every 30 minutes?") to live 23-platform Commando diagnostics with 1-click actions, and routes onboarding intents ("Here's my business info, set everything up") to the autonomous onboarding pipeline. Secrets pasted into chat are rejected with a secure-input prompt and never stored; OTP, 2FA, captcha and consent steps are shown as human checkpoint handoff cards.
 
 See [COMMANDO_ENGAGEMENT_ENGINE.md](./COMMANDO_ENGAGEMENT_ENGINE.md) and the audit accuracy rule [features/AUDIT_ACCURACY_RULE.md](./features/AUDIT_ACCURACY_RULE.md).
+
+<!-- VIDEO_ENGINEERING_KNOWLEDGE:COD92 -->
+## Video engineering knowledge answers
+
+Live Support posts each question to `POST /api/knowledge/support-answer`. When the knowledge layer matches, it answers deterministically from the packs:
+
+- **Rule lookup:** genre pacing, platform thresholds (cited as the strictest overlapping rule), completion targets, safe zones, the 24 techniques and shot sheets.
+- **Retention diagnosis:** 3s hold, early drop, sawtooth mid-roll, rewind spikes and final drop map to triage fixes and a recut draft.
+- **Guided onboarding:** step-by-step plan, score, cue sheet, render, compliance and approval flow.
+- **Guardrails:** requests for proxies, account warm-up or farming, bulk likes/follows/unsolicited messages, lead scraping, or unofficial phone/remote automation get a refusal that points to official, approval-based workflows.
+
+Unmatched questions continue through the normal support flow with the knowledge grounding appended to the prompt (`knowledgeIntel`).
+
+<!-- REDDIT_PERSONAL_BRAND_PIPELINE:COD93 -->
+## Reddit-to-Personal-Brand Viral Post Pipeline
+
+Native skill `reddit-to-personal-brand-viral-post-pipeline` (`brain/skills/reddit-to-personal-brand-viral-post-pipeline/SKILL.md`), runtime `packages/core/src/commando/viralDeconstructor/redditPersonalBrandPipeline.js`. Curates top-engaged Reddit posts into personal-brand images plus captions, saved for review; nothing is posted or scheduled without explicit approval.
+
+- **Standing Rule 1 — Mandatory Deep Source Study:** Before designing the visual or writing any caption, fetch and study each selected Reddit post's full body, linked external article/URL, and top comments so every caption is grounded in verified facts, numbers, context, and takeaways — never a headline alone. `checkSourceStudy(study)` blocks caption writing until the study is complete.
+- **Standing Rule 5 — Informative Multi-Paragraph Captions:** Replace short 2–3 line captions with a substantive, engaging, informative multi-paragraph structure: scroll-stopping opening hook → 2–3 informative body paragraphs unpacking real facts/context from the studied link/article → sharp personal-brand takeaway & debate-worthy closing question.
+- **Mandatory 7-Dot Spacer + Hashtag Footer:** End every caption with the exact 7-dot vertical spacer and `#fyp #reels #trendingpost #michaelk #tsbrenterprises`.
+- **Unique-scene rule:** a different outfit, location and background 100% relevant to the topic each time, using approved Character Vault photos only as likeness references.
+- Consumers: Imperialism Brain (Chief of Staff orchestrator), Live Support, THEE_MICHAEL, Categorized Viral Template Library.

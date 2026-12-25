@@ -250,9 +250,54 @@ const defaultLiveSupportOperator = new LiveSupportOperator();
 function routeCommandoSupportIntent(scope, text, runtime = {}) {
   const valid = assertTenantCampaignScope(scope);
   const diag = require('../commando/commandoSupportDiagnostics');
+  if (isSourcingSupportIntent(text)) {
+    const rules = require('../commando/sourcing/ruleEngine');
+    const { redactCommando } = require('../commando/commandoStore');
+    return redactCommando({ intent: 'content_sourcing', contentSourcing: rules.overview(valid, runtime), endpoint: 'GET /api/commando/sourcing/overview' });
+  }
+  const viral = classifyViralSupportIntent(text);
+  if (viral === 'recommend_viral_templates') {
+    const characterFor = (id) => { try { const cv = require('../commando/viralDeconstructor/characterVault'); const c = cv.getCharacterForTemplate(id, { topic: text }); return c && c.ok ? { poseFolder: c.poseFolder, stylingMode: c.stylingMode, likenessReferences: c.scene.likenessReferences.map((f) => f.path), sceneDirective: c.scene.promptDirective, ...(c.layoutRule ? { layoutRule: c.layoutRule } : {}) } : null; } catch (_) { return null; } };
+    const lib = require('../commando/viralDeconstructor/templateLibrary');
+    const lower = String(text || '').toLowerCase();
+    const cat = ['seo', 'geo', 'aeo', 'ai', 'news', 'puzzles', 'quotes', 'sports', 'startups', 'faith', 'business', 'humor', 'lifestyle'].find((c) => new RegExp('\\b' + c + '\\b').test(lower)) || (/\blead[- ]magnet\b/.test(lower) ? 'lead-magnet' : (/\bstart[- ]?ups?\b/.test(lower) ? 'startups' : (/\bpuzzle\b/.test(lower) ? 'puzzles' : (/\bquotes?\b/.test(lower) ? 'quotes' : null))));
+    const rec = lib.recommendTemplatesForTopic(String(text || ''), cat, null, { scope: valid, previews: false, limit: 3 });
+    const { redactCommando } = require('../commando/commandoStore');
+    return redactCommando({ intent: viral, category: cat, recommendations: rec.recommendations.map((r) => ({ templateId: r.templateId, formatName: r.formatName, categories: r.categories, score: r.score, examples: r.examples.map((e) => e.fileName), driveLink: r.drive && r.drive.link, character: characterFor(r.templateId) })), endpoint: 'GET /api/commando/deconstruct/templates?topic=' });
+  }
+  if (viral) {
+    const pipeline = require('../commando/viralDeconstructor/pipeline');
+    return cs_redact(viral, pipeline.supportDiagnostics(valid));
+  }
   const intent = diag.classifyCommandoSupportIntent(text);
   if (!intent) return { intent: null };
   return redactSecrets({ intent, diagnostics: diag.diagnose(valid, runtime) });
+}
+
+function isSourcingSupportIntent(text) {
+  const t = String(text || '').toLowerCase();
+  return /\b(auto[- ]source|content sourcing|source (and|&) publish|profile link|profile style|rss|atom feed|feed poll|poll (the )?feed|cadence rule|approval queue rule)\b/.test(t)
+    || (/\b(profile|feed)\b/.test(t) && /\b(analy[sz]e|style|viral posts?|top posts?)\b/.test(t));
+}
+
+function classifyViralSupportIntent(text) {
+  const t = String(text || '').toLowerCase();
+  if (!/\b(deconstruct|break down|study|variations?|replicate|remix|export|upload)\b/.test(t) && /\b(templates?|formats?)\b/.test(t) && /\b(seo|geo|aeo|ai|news|puzzle|puzzles|quote|quotes|lead[- ]magnet|library|categor(y|ies)|recommend|sports?|start[- ]?ups?|faith|business|humou?r|lifestyle)\b/.test(t)) return 'recommend_viral_templates';
+  if (!/\b(deconstruct|break down|study|variations?|replicate|remix|export|upload)\b/.test(t) && /\b(seo|geo|aeo|ai|news)\b/.test(t) && /\b(post|posts|card|image)\b/.test(t) && /\b(template|format|viral|make|create|recommend)\b/.test(t)) return 'recommend_viral_templates';
+  if (/\b(export|upload|save)\b/.test(t) && /\b(drive|kit)\b/.test(t) && /\b(format|kit|deconstruct)/.test(t)) return 'export_format_kit_to_drive';
+  if (/\b(variations?|replicate|remix)\b/.test(t) && /\b(format|viral|kit)\b/.test(t)) return 'generate_format_variations';
+  if (/\b(deconstruct|break down|study)\b/.test(t) && /\b(viral|format|post|image|url)\b/.test(t)) return 'deconstruct_viral_format';
+  return null;
+}
+
+function cs_redact(intent, diagnostics) {
+  const { redactCommando } = require('../commando/commandoStore');
+  return redactCommando({
+    intent,
+    viralFormatStudio: diagnostics,
+    approval: intent === 'export_format_kit_to_drive' ? 'Export returns the plan and asks for approval (approved === true)' : null,
+    endpoint: 'POST /api/commando/deconstruct/jobs',
+  });
 }
 
 module.exports = {

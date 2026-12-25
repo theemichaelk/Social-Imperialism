@@ -4,6 +4,9 @@ import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'reac
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { PageShell } from '@/components/PageShell';
+import { ViralDeconstructorPanel } from '@/components/ViralDeconstructorPanel';
+import { ContentSourcingPanel } from '@/components/ContentSourcingPanel';
+import { MultiAccountOperationsPanel } from '@/components/MultiAccountOperationsPanel';
 import ImperialComposerPanel from '@/components/suite/ImperialComposerPanel';
 import PostDraftTools from '@/components/suite/PostDraftTools';
 import WebsiteCampaignWizardPanel from '@/components/studio/WebsiteCampaignWizardPanel';
@@ -249,6 +252,10 @@ function ContentHubInner() {
           </div>
         }
       />
+
+      <ViralDeconstructorPanel surface="content-hub" />
+      <ContentSourcingPanel surface="content-hub" />
+      <MultiAccountOperationsPanel surface="content-hub" />
 
       <div role="tablist" aria-label="Composer modes" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
         {[

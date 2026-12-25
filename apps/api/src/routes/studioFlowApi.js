@@ -365,7 +365,9 @@ async function ownedCampaignId(projectId, campaignId) {
   return c ? c.id : null;
 }
 
+const platformRegistry = require('@si/core/src/platformRegistry');
 const PLAN_PLATFORMS = ['instagram', 'tiktok', 'youtube', 'linkedin', 'x', 'facebook', 'threads'];
+const isPlanPlatform = (p) => PLAN_PLATFORMS.includes(p) || platformRegistry.isSupportedPlatform(p);
 
 function zonedTimeToUtc(year, month, day, hour, minute, timeZone) {
   // Compute the UTC instant for a wall-clock time in an IANA zone (DST aware).
@@ -393,7 +395,7 @@ suiteRouter.post('/planner/cmo-generate', async (req, res) => {
     const settings = await loadStudioSettings(orgId);
     const timeZone = settingsContract.isValidTimezone(b.timezone) ? b.timezone : settings.timezone;
     const platforms = (Array.isArray(b.platforms) ? b.platforms : ['instagram', 'linkedin'])
-      .map((p) => String(p).toLowerCase()).filter((p) => PLAN_PLATFORMS.includes(p));
+      .map((p) => String(p).toLowerCase()).filter((p) => isPlanPlatform(p));
     const targets = platforms.length ? platforms : ['instagram'];
     const dna = await prisma.brandDna.findUnique({ where: { projectId: project.id } }).catch(() => null);
     const brandName = settings.brandContext.brandName || (dna && dna.brandName) || project.brandName || 'Our Brand';

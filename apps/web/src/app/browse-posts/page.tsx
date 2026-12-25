@@ -19,6 +19,7 @@ import { AccountSelectField } from '@/components/AccountSelectField';
 import { FetchProfileFilters, LANGUAGE_OPTIONS, LOCATION_OPTIONS } from '@/lib/fetchProfiles';
 import { decodeHtmlEntities, toDisplayText } from '@/lib/textUtils';
 import { isEngageablePost } from '@/lib/postEngageability';
+import { ResearchLibraryPanel } from '@/components/ResearchLibraryPanel';
 
 type Post = {
   platform: string;
@@ -736,6 +737,7 @@ export default function BrowsePostsPage() {
       {view === 'discover' && (
         <div style={{ marginTop: 22 }}>
           <DiscoverRemixRail />
+          <ResearchLibraryPanel surface="browse-posts" />
         </div>
       )}
 

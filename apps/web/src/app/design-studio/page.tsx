@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { PageShell } from '@/components/PageShell';
+import { ViralDeconstructorPanel } from '@/components/ViralDeconstructorPanel';
 import { BarChart3, Mic, Rocket, Video, PenLine } from '@/components/ui/app-dashboard-shell-utils/icons';
 
 function PanelSlot({ label }: { label: string }) {
@@ -94,6 +95,8 @@ function DesignStudioInner() {
       {tab === 'website' && <WebsiteCampaignWizardPanel />}
       {tab === 'freeform' && <FreeformCanvasPanel />}
       {tab === 'wizard' && <ImperialAiWizardPanel entryMode="design" />}
+
+      <ViralDeconstructorPanel surface="design-studio" />
     </div>
   );
 }

@@ -20,16 +20,19 @@ const growth = require('./studioGrowthFlowApi');
 const ledger = require('@si/core/src/creditLedgerEngine');
 const brandCompiler = require('@si/core/src/brandContextCompiler');
 const mediaRouting = require('@si/core/src/mediaRoutingEngine');
+const videoSkillsCatalog = require('@si/core/src/videoSkillsCatalog');
+const { getProviderAndRuntimeHealth } = require('@si/core/src/videoRuntimeWave2');
 const analyticsEngine = require('@si/core/src/studioAnalyticsEngine');
 
 const { getTenantProject } = flow;
 const {
-  httpError, sendError, safeJson, wl, cleanId, ownedCampaignId, campaignFrom,
+  httpError, sendError, safeJson, wl, cleanId, ownedCampaignId, campaignFrom, freezeGuard, loadExcludedBrandDocIds, saveExcludedBrandDocIds,
   requireEditor, idempotencyKey, chargeInfo, aiText, parseJsonLoose, sha256,
   idList, storeBufferAsAsset, safeFetchRemote, htmlToText,
 } = growth._helpers;
 
 const router = express.Router();
+router.use(freezeGuard);
 
 const COMMANDER_TOKEN_TTL_MS = 5 * 60 * 1000;
 const COMMANDER_SECRET = process.env.COMMANDER_CONFIRM_SECRET || process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
@@ -92,6 +95,34 @@ function userIdFrom(req) {
 // PHASE 4: Video Studio — Genre Blueprints, Media Router, 7-Platform Linter & SEO Kit
 // ===========================================================================
 
+
+router.get('/video/skills', async (req, res) => {
+  try {
+    await getTenantProject(req);
+    const result = videoSkillsCatalog.listVideoSkills({
+      category: req.query.category ? String(req.query.category) : undefined,
+      search: req.query.search ? String(req.query.search) : undefined,
+    });
+    res.json({ ok: true, ...result });
+  } catch (e) { sendError(res, e); }
+});
+
+router.get('/video/skills/:slug', async (req, res) => {
+  try {
+    await getTenantProject(req);
+    const skill = videoSkillsCatalog.getVideoSkill(req.params.slug);
+    if (!skill) return res.status(404).json({ ok: false, error: 'Video skill not found.' });
+    const preset = videoSkillsCatalog.getVideoSkillPromptPreset(skill.slug);
+    res.json({ ok: true, skill, preset });
+  } catch (e) { sendError(res, e); }
+});
+
+router.get('/providers/health', async (req, res) => {
+  try {
+    await getTenantProject(req);
+    res.json({ ok: true, ...getProviderAndRuntimeHealth() });
+  } catch (e) { sendError(res, e); }
+});
 router.get('/video/blueprints', async (req, res) => {
   try {
     await getTenantProject(req);
@@ -880,8 +911,11 @@ router.get('/library/brand-docs', async (req, res) => {
     const campaignId = await ownedCampaignId(project.id, campaignFrom(req));
     const where = { projectId: project.id };
     if (campaignId) where.campaignId = campaignId;
-    const docs = await prisma.brandDocument.findMany({ where, orderBy: { createdAt: 'desc' }, take: 100 });
-    res.json({ ok: true, documents: docs });
+    const [docs, excluded] = await Promise.all([
+      prisma.brandDocument.findMany({ where, orderBy: { createdAt: 'desc' }, take: 100 }),
+      loadExcludedBrandDocIds(project.id),
+    ]);
+    res.json({ ok: true, documents: docs.map((d) => ({ ...d, includeInAiContext: !excluded.has(d.id) })) });
   } catch (e) { sendError(res, e); }
 });
 
@@ -924,10 +958,38 @@ router.post('/library/brand-docs', async (req, res) => {
         contentText,
       },
     });
-    res.status(201).json({ ok: true, document: doc });
+    const includeInAiContext = b.includeInAiContext !== false;
+    if (!includeInAiContext) {
+      const excluded = await loadExcludedBrandDocIds(project.id);
+      excluded.add(doc.id);
+      await saveExcludedBrandDocIds(project.id, excluded);
+    }
+    res.status(201).json({ ok: true, document: { ...doc, includeInAiContext } });
   } catch (e) { sendError(res, e); }
 });
 
+
+router.patch('/library/brand-docs/:id', async (req, res) => {
+  try {
+    const { orgId, project } = await getTenantProject(req);
+    await requireEditor(req, orgId);
+    const existing = await prisma.brandDocument.findFirst({ where: { id: req.params.id, projectId: project.id } });
+    if (!existing) return res.status(404).json({ ok: false, error: 'Brand document not found.' });
+    const b = req.body || {};
+    const excluded = await loadExcludedBrandDocIds(project.id);
+    if (typeof b.includeInAiContext === 'boolean') {
+      if (b.includeInAiContext) excluded.delete(existing.id);
+      else excluded.add(existing.id);
+      await saveExcludedBrandDocIds(project.id, excluded);
+    }
+    const updateData = {};
+    if (typeof b.title === 'string' && b.title.trim()) updateData.title = wl(b.title.trim(), 160);
+    const updated = Object.keys(updateData).length
+      ? await prisma.brandDocument.update({ where: { id: existing.id }, data: updateData })
+      : existing;
+    res.json({ ok: true, document: { ...updated, includeInAiContext: !excluded.has(updated.id) } });
+  } catch (e) { sendError(res, e); }
+});
 router.delete('/library/brand-docs/:id', async (req, res) => {
   try {
     const { orgId, project } = await getTenantProject(req);
@@ -1033,7 +1095,7 @@ router.put('/settings/governance', async (req, res) => {
         data: {
           projectId: project.id,
           name: wl(b.channelSet.name, 80),
-          platformsJson: JSON.stringify(Array.isArray(b.channelSet.platforms) ? b.channelSet.platforms.slice(0, 12) : []),
+          platformsJson: JSON.stringify(Array.isArray(b.channelSet.platforms) ? b.channelSet.platforms.slice(0, 30) : []),
           socialAccountIdsJson: JSON.stringify(Array.isArray(b.channelSet.socialAccountIds) ? b.channelSet.socialAccountIds.slice(0, 20) : []),
         },
       });
@@ -1073,7 +1135,7 @@ router.post('/settings/channel-sets', async (req, res) => {
     const b = req.body || {};
     const name = wl(b.name || '', 80);
     if (!name) return res.status(400).json({ error: 'Channel set name is required.' });
-    const platforms = Array.isArray(b.platforms) ? b.platforms.map((p) => String(p).toLowerCase()).slice(0, 12) : [];
+    const platforms = Array.isArray(b.platforms) ? b.platforms.map((p) => String(p).toLowerCase()).slice(0, 30) : [];
     const created = await prisma.channelSet.create({
       data: {
         projectId: project.id,

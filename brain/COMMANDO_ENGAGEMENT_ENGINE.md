@@ -11,15 +11,15 @@ Engagement Commando watches keywords, brands, niches, hashtags and target accoun
 | Core engine | `packages/core/src/commando/` (21 files: platformProfiles, watchlistStore, dedupLedger, discoveryEngine, replyComposer, transportRouter, monitorRunner, rateBudgetCoordinator, publishWatchQueue, crossSidebarBridge, commandoAnalytics, commandoRoutines, sidebarModuleBridge, commandoSupportDiagnostics, onboardingIntake, onboardingProvisioner, blueprintLauncher, handlers, commandoStore, commandoEvents, index) |
 | REST | `apps/api/src/routes/commando.js` mounted at `/api/commando` behind `requireAuth` |
 | IPC | 20 `commando-*` channels in `packages/core/src/handlerRegistry.js` and desktop `apps/desktop/registerParityHandlers.js` |
-| CLI | 9 `commando_*` commands in `packages/cli/commandRegistry.js` |
+| CLI | 12 `commando_*` commands in `packages/cli/commandRegistry.js` |
 | Web | `CommandoModuleStrip` (mounted once in `PageShell`), `CommandoEngagementPanel` (`/engagement`), `CommandoRadarCard` (Mission Control), `CommandoWarmLeadsPanel` (Unified Inbox), `CommandoQuickPrompts` (Imperialism Brain bar + Command Modal), `OnboardingPipelinePanel` + `SecureSecretInputModal` (`/support`) |
 | Mobile | `apps/mobile/app/engage.tsx` — watchlist status + 1-tap draft approve/reject |
 | Brain | orchestrator `classifyCommandoIntent` / `COMMANDO_NODE_ACTIONS`; `moduleAdapters` commando bindings for all 32 modules; `contextGraph` commando summary; `liveSupportOperator.routeCommandoSupportIntent` |
 
 ## Counts (verified by the audit gate)
-- CLI commands: **57** (48 + 9)
-- IPC handlers: **577** (557 + 20)
-- REST `/api/commando/*`: **24** endpoints (12 base + 5 hook/module + 7 onboarding). The blueprint summary line says 22 (11 + 4 + 7), but its enumerated endpoint list contains 24; every enumerated endpoint is implemented.
+- CLI commands: **60** (48 + 12)
+- IPC handlers: **591** (557 + 34)
+- REST `/api/commando/*`: **34** endpoints (12 base + 5 hook/module + 7 onboarding + 10 viral format deconstructor). The blueprint summary line says 22 (11 + 4 + 7), but its enumerated endpoint list contains 24; every enumerated endpoint is implemented.
 - Sidebar modules: **32** unchanged (`EXPECTED_MODULES = 32`); the strip adds a per-module Commando context, not a new module. `campaign-switcher` is a 33rd descriptor, not a sidebar module.
 - Routine templates: 7 Chief of Staff + **3** Commando = 10.
 

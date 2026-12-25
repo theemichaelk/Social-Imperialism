@@ -1,6 +1,10 @@
 #!/bin/sh
 # THEE_MICHAEL auto-sync (pre-push): fail the push if the manifest or doc blocks drifted.
 if command -v node >/dev/null 2>&1; then
+  node scripts/sync-viral-templates.js --check --no-thee-michael || {
+    echo "pre-push: viral template registry is out of sync. Run: node scripts/sync-viral-templates.js" >&2
+    exit 1
+  }
   node scripts/sync-thee-michael.js --check || {
     echo "pre-push: THEE_MICHAEL capability manifest is out of sync. Run: node scripts/sync-thee-michael.js" >&2
     exit 1

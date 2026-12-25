@@ -20,25 +20,25 @@ const DESCRIPTORS = [
   ['campaign-switcher', 'Campaign', 'Campaign switcher', 'Campaign-scoped watchlist switcher, per-campaign mode chip, instant campaign-voice binding', ['watchlists']],
   ['dashboard', 'Dashboard', 'Dashboard', 'Live Commando Radar KPI strip: first-comment win rate, active sweeps, pending drafts, warm leads, shared rate-budget utilization', ['analytics', 'rateBudget']],
   ['onboarding', 'Create & Publish', 'Setup Wizard', 'One-step Commando watchlist with the default @every 30m schedule, or resume an open onboarding session', ['watchlists', 'onboarding']],
-  ['content-hub', 'Create & Publish', 'Create', 'Turn a hot thread or Commando idea into a post; attach first-comment hook and puzzle-tease notes', ['ideas']],
+  ['content-hub', 'Create & Publish', 'Create', 'Turn a hot thread or Commando idea into a post; attach first-comment hook and puzzle-tease notes', ['ideas', 'viralKits']],
   ['browse-posts', 'Create & Publish', 'Browse Posts', 'Commando attribution per post (first comments placed, reply-backs, puzzle-tease status); pick posts as targets', ['analytics', 'ledger']],
-  ['content-library', 'Create & Publish', 'Library', 'Save reusable high-converting reply templates and assets', ['ledger']],
-  ['design-studio', 'Create & Publish', 'Design Studio', 'Turn a Commando idea into a visual; puzzle and visual hook notes', ['ideas']],
+  ['content-library', 'Create & Publish', 'Library', 'Save reusable high-converting reply templates and assets', ['ledger', 'viralKits']],
+  ['design-studio', 'Create & Publish', 'Design Studio', 'Turn a Commando idea into a visual; puzzle and visual hook notes; deconstruct viral images/URLs into Words, Backgrounds and Characters kits', ['ideas', 'viralKits']],
   ['video-studio', 'Create & Publish', 'Video Studio', 'Turn a Commando idea into a video; early-comment watch on published videos via Publish-to-Watch', ['ideas', 'publishWatch']],
   ['brand', 'Create & Publish', 'Brand', 'Sync brand voice, forbidden phrases, CTA guardrails and persona into the reply composer', ['watchlists']],
-  ['calendar', 'Create & Publish', 'Calendar', 'Publish-to-Watch enrollment badges and shared rate-budget view per day', ['publishWatch', 'rateBudget']],
-  ['scheduler', 'Create & Publish', 'Scheduler', 'Publish-to-Watch hook and shared budget so scheduled posts and sweeps never collide', ['publishWatch', 'rateBudget']],
+  ['calendar', 'Create & Publish', 'Calendar', 'Publish-to-Watch enrollment badges and shared rate-budget view per day', ['publishWatch', 'rateBudget', 'viralKits']],
+  ['scheduler', 'Create & Publish', 'Scheduler', 'Publish-to-Watch hook and shared budget so scheduled posts and sweeps never collide', ['publishWatch', 'rateBudget', 'viralKits']],
   ['prompt-vault', 'Discovery & Replies', 'Prompt Vault', 'Versioned 23-platform first-comment and puzzle-tease prompt packs per campaign', ['platforms']],
-  ['engagement', 'Discovery & Replies', 'Engagement', 'Primary Commando Command Center: 23-platform matrix, watchlist builder, draft approval queue, dedup ledger and hooks 1-4', ['watchlists', 'queue', 'ledger', 'analytics', 'ideas', 'leads', 'publishWatch', 'rateBudget']],
+  ['engagement', 'Discovery & Replies', 'Engagement', 'Primary Commando Command Center: 23-platform matrix, watchlist builder, draft approval queue, dedup ledger and hooks 1-4', ['watchlists', 'queue', 'ledger', 'analytics', 'ideas', 'leads', 'publishWatch', 'rateBudget', 'viralKits']],
   ['history', 'Discovery & Replies', 'AI Replies', 'Reply logs upgraded with 23-platform tone, puzzle-tease, trigram anti-spam and dedup checks', ['ledger']],
   ['keywords', 'Discovery & Replies', 'Keywords', 'Two-way sync between tracked keywords/hashtags and watchlist keywords, hashtags, niches and brands', ['watchlists']],
-  ['seo-tools', 'Discovery & Replies', 'SEO Tools', 'Feed trending search questions into discovery keywords; surface brand-mention opportunities', ['ideas']],
+  ['seo-tools', 'Discovery & Replies', 'SEO Tools', 'Feed trending search questions into discovery keywords; surface brand-mention opportunities; recommend categorized viral templates (SEO, AI, News) from the template library', ['ideas', 'viralKits']],
   ['reddit-ai', 'Growth Labs', 'Growth Lab', 'A/B test first-comment hooks, timing windows and reply styles with reply-back attribution', ['analytics']],
   ['quora-traffic', 'Growth Labs', 'Quora Ops', 'Quora structured mini-answer composer, question freshness scoring, dedup ledger, browser-assisted drafts', ['ledger']],
   ['automations', 'Automation', 'Automations', 'Three Commando routine templates (@every 30m radar, @every 2h follow-up, daily anti-spam audit) under automation freeze', ['routines']],
   ['sheet-automation', 'Automation', 'Sheet Automation', 'Bulk import/export watchlists; export reply and lead ledgers to Sheets/CSV', ['watchlists', 'ledger']],
   ['podcast-studio', 'Automation', 'AI Podcast Studio', 'Extract hot questions and debates from sweeps as episode topics; watch new podcast clips', ['ideas', 'publishWatch']],
-  ['brand-brain', 'Automation', 'Brand Brain', 'Live source of truth for brand context and humanization; high-performing replies feed back into Brand Brain', ['watchlists']],
+  ['brand-brain', 'Automation', 'Brand Brain', 'Live source of truth for brand context and humanization; high-performing replies feed back into Brand Brain', ['watchlists', 'viralKits']],
   ['rules', 'Automation', 'Auto-Rules', 'Event rules: warm lead -> tag and notify, rate limited -> backoff and pause, post published -> start watch', ['events']],
   ['account-hub', 'Accounts', 'Accounts', '23-platform transport readiness (Tier 1/2/3), token and scope health, per-account shared rate-budget gauge', ['platforms', 'rateBudget']],
   ['account-creator', 'Accounts', 'Acct Creator', 'Register new brand accounts into the campaign platform pool with warm-up pacing', ['rateBudget']],
@@ -46,7 +46,7 @@ const DESCRIPTORS = [
   ['dashboard-admin', 'System', 'Admin', 'Cross-org Commando telemetry, global automation freeze kill-switch, per-plan platform and sweep quotas', ['analytics']],
   ['dashboard-issues', 'System', 'Issue Control', 'Auto-log blockers (scope gaps, rate limits, captcha/2FA pauses, anti-spam blocks) with one-click remediation', ['blockers']],
   ['campaign-manager', 'System', 'Campaign Manager', 'Multi-campaign matrix: toggle watchlists, compare reply-back rates, clone watchlist configs', ['watchlists', 'analytics']],
-  ['support', 'System', 'Imperialism Brain', 'Natural-language orchestration across all 32 modules, including onboarding', ['watchlists', 'onboarding']],
+  ['support', 'System', 'Imperialism Brain', 'Natural-language orchestration across all 32 modules, including onboarding', ['watchlists', 'onboarding', 'viralKits']],
   ['dns', 'System', 'DNS', 'Verify branded domains and links allowed in campaign CTAs and white-label tracking links in replies', ['watchlists']],
   ['integrations', 'System', 'Integrations', 'Manage Tier 2 bot/webhook connectors and outbound CRM/Slack/webhook alerts for warm leads', ['platforms', 'leads']],
   ['settings', 'System', 'Settings', 'White-label labels, pacing jitter, anti-spam similarity threshold, default mode, ledger retention, Publish-to-Watch window', ['settings']],
@@ -81,6 +81,12 @@ function loadData(source, scope) {
     case 'settings': return watchlists.getSettings(scope);
     case 'routines': return { templates: require('./commandoRoutines').listCommandoRoutineTemplates().map((t) => ({ routineId: t.routineId, name: t.name, schedule: t.schedule })), seeded: require('./commandoRoutines').listSeededCommandoRoutines(scope).length };
     case 'onboarding': return require('./onboardingIntake').listSessions(scope);
+    case 'viralKits': {
+      const vd = require('./viralDeconstructor/deconstructorStore');
+      const kits = vd.listKits(scope);
+      const lib = require('./viralDeconstructor/templateLibrary').librarySummary(scope);
+      return { count: kits.length, label: 'Viral Format Studio', items: kits.slice(0, 10).map((k) => ({ kitId: k.kitId, formatName: k.formatName, status: k.status, variations: (k.variations || []).length, driveLink: k.drive && k.drive.link ? k.drive.link : null })), templateLibrary: { label: 'Categorized Viral Template Library', templates: lib.templates, categories: lib.categories, examples: lib.examples, items: lib.items } };
+    }
     case 'events': return { triggers: ['post.published -> start 2h first-comment watch', 'commando.warm_lead_detected -> tag CRM and notify', 'commando.rate_limited -> backoff and pause platform'] };
     default: return null;
   }

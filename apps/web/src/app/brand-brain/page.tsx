@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { PageShell } from '@/components/PageShell';
 import { invoke } from '@/lib/api';
+import { AUTOMATION_PLATFORM_IDS } from '@/lib/platforms';
 
 type LiveFetchStatus = { status?: string; http_status?: number; checked_at?: string; note?: string };
 type FeedSource = { type: string; url: string };
@@ -86,7 +87,7 @@ type Variant = {
 
 type Tab = 'brains' | 'listeners' | 'recipes' | 'bridge';
 
-const PLATFORMS = ['facebook', 'facebook_stories', 'instagram', 'threads', 'linkedin', 'x', 'short_video', 'pinterest'];
+const PLATFORMS = [...new Set(['facebook', 'facebook_stories', 'instagram', 'threads', 'linkedin', 'x', 'short_video', 'pinterest', ...AUTOMATION_PLATFORM_IDS])];
 
 const lines = (value?: string[]) => (value || []).join('\n');
 const splitLines = (value: string) => value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);

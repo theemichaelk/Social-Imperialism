@@ -11,6 +11,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [sessionNotice, setSessionNotice] = useState('');
   const [loading, setLoading] = useState(false);
 
   function getReturnTo(): string {
@@ -21,7 +22,14 @@ export default function LoginPage() {
   }
 
   useEffect(() => {
-    if (getToken()) window.location.replace(getReturnTo());
+    if (getToken()) {
+      window.location.replace(getReturnTo());
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('reason') === 'session_expired') {
+      setSessionNotice('Your session expired. Sign in again to pick up where you left off.');
+    }
   }, []);
 
   useEffect(() => {
@@ -112,6 +120,22 @@ export default function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </div>
+          {sessionNotice && !error && (
+            <div
+              role="status"
+              style={{
+                marginBottom: '0.75rem',
+                padding: '0.65rem 0.85rem',
+                borderRadius: 10,
+                background: 'rgba(245, 158, 11, 0.14)',
+                border: '1px solid rgba(251, 191, 36, 0.4)',
+                color: '#fef3c7',
+                fontSize: '0.84rem',
+              }}
+            >
+              {sessionNotice}
+            </div>
+          )}
           {error && <div className="error">{error}</div>}
           <button className="btn primary" type="submit" style={{ width: '100%', marginTop: '0.5rem' }} disabled={loading}>
             {loading ? 'Please wait…' : 'Sign In'}

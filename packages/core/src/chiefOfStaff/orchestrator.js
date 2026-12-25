@@ -62,6 +62,123 @@ function classifyCommandoIntent(lower) {
   return { action: 'commando_diagnose', moduleId: 'support' };
 }
 
+/** Content Sourcing & Publishing intents (profile style analyzer, RSS pipeline, Auto-Source & Publish rules). */
+function classifySourcingIntent(lower) {
+  const l = String(lower || '');
+  const hit = /\b(auto[- ]source|content sourcing|source (and|&) publish|profile link|profile style|rss|atom feed|feed poll|poll (the )?feed|cadence rule)\b/.test(l)
+    || (/\b(profile|feed)\b/.test(l) && /\b(analy[sz]e|style|viral posts?|top posts?)\b/.test(l));
+  if (!hit) return null;
+  const moduleId = /\b(schedule|calendar|timing|cadence)\b/.test(l) ? 'scheduler' : (/\b(library|template)\b/.test(l) ? 'content-library' : (/\bengagement\b/.test(l) ? 'engagement' : 'content-hub'));
+  return { action: 'content_sourcing', moduleId };
+}
+
+/** Viral Format Deconstructor intents (Viral Format Studio). Export always returns a plan and asks for approval. */
+function classifyViralFormatIntent(lower) {
+  const l = String(lower || '');
+  if (!/\b(deconstruct|break down|study|variations?|replicate|remix|export|upload)\b/.test(l) && /\b(templates?|formats?)\b/.test(l) && /\b(seo|geo|aeo|ai|news|puzzles?|quotes?|lead[- ]magnet|library|categor(y|ies)|recommend|sports?|start[- ]?ups?|faith|business|humou?r|lifestyle)\b/.test(l)) return { action: 'recommend_viral_templates', moduleId: /\b(seo|geo|aeo)\b/.test(l) ? 'seo-tools' : 'content-library' };
+  if (!/\b(deconstruct|break down|study|variations?|replicate|remix|export|upload)\b/.test(l) && /\b(seo|geo|aeo|ai|news)\b/.test(l) && /\b(post|posts|card|image)\b/.test(l) && /\b(template|format|viral|make|create|recommend)\b/.test(l)) return { action: 'recommend_viral_templates', moduleId: /\b(seo|geo|aeo)\b/.test(l) ? 'seo-tools' : 'content-hub' };
+  if (/\b(export|upload|save)\b/.test(l) && /\b(drive|kit)\b/.test(l) && /\b(format|kit|deconstruct)/.test(l)) return { action: 'export_format_kit_to_drive', moduleId: 'content-library' };
+  if (/\b(variation|variations|replicate|remix)\b/.test(l) && /\b(format|viral|kit)\b/.test(l)) return { action: 'generate_format_variations', moduleId: 'content-hub' };
+  if (/\b(deconstruct|break down|study)\b/.test(l) && /\b(viral|format|post|image|url)\b/.test(l)) return { action: 'deconstruct_viral_format', moduleId: 'design-studio' };
+  if (/\bdeconstruct this viral post\b/.test(l)) return { action: 'deconstruct_viral_format', moduleId: 'design-studio' };
+  return null;
+}
+
+const KNOWLEDGE_NODE_ACTIONS = new Set([
+  'video.plan_pacing',
+  'video.score_originality',
+  'video.build_cue_sheet',
+  'video.triage_retention',
+  'video.pass_everywhere_check',
+  'knowledge.import_pack',
+  'campaign.brief_to_matrix',
+]);
+
+/** Video engineering knowledge intents (draft-first, approval-gated). */
+function classifyKnowledgeIntent(lower) {
+  const l = String(lower || '');
+  if (/\b(import|upload)\b/.test(l) && /\bknowledge\b/.test(l) && /\b(pack|sheet|xlsx|docx|csv|document|file)\b/.test(l)) return { action: 'knowledge.import_pack', moduleId: 'sheet-automation' };
+  if (/\b(brief)\b/.test(l) && /\b(matrix|coverage|topic x channel|topic \u00d7 channel)\b/.test(l)) return { action: 'campaign.brief_to_matrix', moduleId: 'campaign-manager' };
+  if (/\b(triage|retention (curve|graph|drop)|cliff drop|sawtooth|rewind spike|terminal plunge)\b/.test(l) && /\b(retention|video|reel|short|curve|graph|hold|drop|triage)\b/.test(l)) return { action: 'video.triage_retention', moduleId: 'video-studio' };
+  if (/\bpass[- ]everywhere\b|\bpasses every platform\b|\bpass all (7|seven) platforms\b/.test(l)) return { action: 'video.pass_everywhere_check', moduleId: 'video-studio' };
+  if (/\b(cue[- ]sheet|shot[- ]sheet|shot list)\b/.test(l) && /\b(build|make|create|generate|plan|show|video)\b/.test(l)) return { action: 'video.build_cue_sheet', moduleId: 'video-studio' };
+  if (/\b(originality score|score (the |this |my )?(video|originality)|universal score)\b/.test(l)) return { action: 'video.score_originality', moduleId: 'video-studio' };
+  if (/\bpacing\b/.test(l) && /\b(plan|video|genre|cuts?|asl)\b/.test(l)) return { action: 'video.plan_pacing', moduleId: 'video-studio' };
+  return null;
+}
+
+function knowledgeIntentFromText(text) {
+  const t = String(text || '');
+  const k = require('../knowledge/videoEngineeringKnowledge');
+  const lower = t.toLowerCase();
+  const genre = k.genrePack().find((g) => lower.includes(g.name.toLowerCase()) || g.name.toLowerCase().split(' / ').some((p) => p.length > 3 && lower.includes(p)));
+  const dur = /(\d{1,4})\s*(?:s|sec|seconds)\b(?!\s*(?:hold|hook))/i.exec(t);
+  return { genre: genre ? genre.id : undefined, durationSec: dur ? Number(dur[1]) : undefined };
+}
+
+async function executeKnowledgeNode(scope, node) {
+  const k = require('../knowledge/videoEngineeringKnowledge');
+  const text = String(node.description || node.title || '');
+  const hints = knowledgeIntentFromText(text);
+  const base = { executed: false, planned: true, action: node.action, moduleId: node.moduleId, draftFirst: true, requiresApproval: true, approvalDefault: 'approval_queue', knowledgeVersion: k.KNOWLEDGE_VERSION };
+  switch (node.action) {
+    case 'video.plan_pacing': {
+      const pacing = k.planPacing({ genre: hints.genre, durationSec: hints.durationSec || 60 });
+      return { ...base, pacing, summary: 'Pacing plan drafted for ' + pacing.genre + ' at ' + pacing.durationSec + 's: about ' + pacing.estTotalCuts + ' cuts, completion target ' + pacing.expectedCompletionPct + '%.', endpoint: 'POST /api/knowledge/pacing' };
+    }
+    case 'video.score_originality': {
+      const result = k.scoreOriginality({ genre: hints.genre, durationSec: hints.durationSec });
+      return { ...base, result, summary: 'Originality score ' + result.originalityScore + ', universal score ' + result.universalScore + ', platforms passed ' + result.platformsPassed + '/' + result.totalPlatforms + '.', endpoint: 'POST /api/knowledge/score' };
+    }
+    case 'video.build_cue_sheet': {
+      const template = /how[- ]?to|tutorial|90/.test(text.toLowerCase()) ? 'howto-90' : 'affiliate-45';
+      const shotSheet = k.buildShotSheet(template, {});
+      return { ...base, shotSheet, summary: 'Draft shot sheet prepared: ' + shotSheet.title + '. Review it in Video Studio before production.', endpoint: 'POST /api/knowledge/shot-sheet' };
+    }
+    case 'video.triage_retention': {
+      const answer = k.answerSupportQuestion(text);
+      const triage = answer && answer.triage ? answer.triage : k.triageRetention({});
+      return { ...base, triage, summary: 'Retention triage drafted: ' + ((triage.diagnostics || []).map((d) => d.anomaly).join('; ') || 'no anomaly detected') + '. ' + (triage.recommendedAction || ''), endpoint: 'POST /api/knowledge/triage' };
+    }
+    case 'video.pass_everywhere_check': {
+      const result = k.passEverywhere({ genre: hints.genre, durationSec: hints.durationSec });
+      return { ...base, result, summary: 'Pass-everywhere check (strictest overlap): ' + result.verdict + ', ' + result.platformsPassed + '/' + result.totalPlatforms + ' platforms.', endpoint: 'POST /api/knowledge/pass-everywhere' };
+    }
+    case 'knowledge.import_pack':
+      return { ...base, summary: 'Knowledge import plan prepared. Upload the .xlsx/.docx/.csv in Sheet Automation for a dry-run diff; an organization admin must approve before anything is applied.', endpoint: 'POST /api/knowledge/import' };
+    case 'campaign.brief_to_matrix': {
+      const brief = text.replace(/^.*?\bbrief\b[:\s-]*/i, '').trim() || text;
+      const matrix = k.campaignMatrix({ brief });
+      return { ...base, matrix, summary: 'Campaign matrix drafted: ' + matrix.pillars.length + ' pillars x ' + matrix.channels.length + ' channels = ' + matrix.plannedAssets + ' draft assets for the Approval Queue.', endpoint: 'POST /api/knowledge/campaign-matrix' };
+    }
+    default:
+      return { ...base, executed: false };
+  }
+}
+
+const VIRAL_NODE_ACTIONS = new Set(['deconstruct_viral_format', 'generate_format_variations', 'export_format_kit_to_drive', 'recommend_viral_templates']);
+
+async function executeViralNode(scope, node) {
+  const base = { executed: false, planned: true, action: node.action, moduleId: node.moduleId, draftFirst: true };
+  if (node.action === 'recommend_viral_templates') {
+    const lib = require('../commando/viralDeconstructor/templateLibrary');
+    const text = String(node.title || node.prompt || node.text || '');
+    const lower = text.toLowerCase();
+    const cat = ['seo', 'geo', 'aeo', 'ai', 'news', 'sports', 'startups', 'faith', 'business', 'humor', 'lifestyle'].find((c) => new RegExp('\\b' + c + '\\b').test(lower)) || (/\bstart[- ]?ups?\b/.test(lower) ? 'startups' : (/\bpuzzles?\b/.test(lower) ? 'puzzles' : (/\bquotes?\b/.test(lower) ? 'quotes' : (/\blead[- ]magnet\b/.test(lower) ? 'lead-magnet' : null))));
+    const characterFor = (id) => { try { const cv = require('../commando/viralDeconstructor/characterVault'); const c = cv.getCharacterForTemplate(id, { topic: text }); return c && c.ok ? { poseFolder: c.poseFolder, stylingMode: c.stylingMode, likenessReferences: c.scene.likenessReferences.map((f) => f.path), sceneDirective: c.scene.promptDirective, ...(c.layoutRule ? { layoutRule: c.layoutRule } : {}) } : null; } catch (_) { return null; } };
+    let recommendations = [];
+    try { recommendations = lib.recommendTemplatesForTopic(text, cat, null, { scope, previews: false, limit: 3 }).recommendations.map((r) => ({ templateId: r.templateId, formatName: r.formatName, categories: r.categories, score: r.score, examples: r.examples.map((e) => e.fileName), character: characterFor(r.templateId) })); } catch (_) { recommendations = []; }
+    return { ...base, category: cat, recommendations, summary: 'Recommended categorized viral templates' + (cat ? ' for ' + cat : '') + ': ' + (recommendations.map((r) => r.templateId).join(', ') || 'none'), endpoint: 'GET /api/commando/deconstruct/templates' };
+  }
+  if (node.action === 'export_format_kit_to_drive') {
+    return { ...base, requiresApproval: true, summary: 'Drive export plan prepared for review; nothing is written to Drive until approved === true', endpoint: 'POST /api/commando/deconstruct/kits/:kitId/drive-export/plan' };
+  }
+  if (node.action === 'generate_format_variations') {
+    return { ...base, summary: 'Planned unique format variations (draft-first); generate them from the kit', endpoint: 'POST /api/commando/deconstruct/kits/:kitId/variations' };
+  }
+  return { ...base, summary: 'Ready to deconstruct a viral image or public post URL into Words, Backgrounds and Characters', endpoint: 'POST /api/commando/deconstruct/jobs' };
+}
+
 const COMMANDO_NODE_ACTIONS = new Set([
   'commando_diagnose', 'commando_analytics', 'commando_schedule_routine', 'commando_run_sweep',
   'commando_create_watchlist', 'commando_onboarding_start',
@@ -128,6 +245,18 @@ function inferStepSpec(clause, idx, defaultModule = 'support') {
   } else if (/\b(billing|role|permission)\b/.test(lower) && /\b(change|modify|update|upgrade)\b/.test(lower)) {
     action = lower.includes('billing') ? 'modify_billing' : 'modify_roles';
     moduleId = 'settings';
+  } else if (classifyKnowledgeIntent(lower)) {
+    const ki = classifyKnowledgeIntent(lower);
+    action = ki.action;
+    moduleId = ki.moduleId;
+  } else if (classifySourcingIntent(lower)) {
+    const si = classifySourcingIntent(lower);
+    action = si.action;
+    moduleId = si.moduleId;
+  } else if (classifyViralFormatIntent(lower)) {
+    const vi = classifyViralFormatIntent(lower);
+    action = vi.action;
+    moduleId = vi.moduleId;
   } else if (classifyCommandoIntent(lower)) {
     const ci = classifyCommandoIntent(lower);
     action = ci.action;
@@ -361,6 +490,24 @@ class ChiefOfStaffOrchestrator {
     const startedAt = new Date().toISOString();
     if (typeof this.nodeExecutor === 'function') {
       const result = await this.nodeExecutor({ scope, node, contextBundle, runtimeOpts });
+      return { startedAt, completedAt: new Date().toISOString(), result: redactSecrets(result) };
+    }
+
+    if (node.action === 'content_sourcing') {
+      const rules = require('../commando/sourcing/ruleEngine');
+      let contentSourcing = null;
+      try { contentSourcing = rules.overview(scope, runtimeOpts); } catch (_) { contentSourcing = null; }
+      const result = { executed: false, planned: true, action: node.action, moduleId: node.moduleId, draftFirst: true, contentSourcing, summary: 'Content Sourcing & Publishing: analyze profile links, poll RSS/Atom feeds, and manage Auto-Source & Publish rules (Approval Queue by default)', endpoint: 'GET /api/commando/sourcing/overview' };
+      return { startedAt, completedAt: new Date().toISOString(), result: redactSecrets(result) };
+    }
+
+    if (KNOWLEDGE_NODE_ACTIONS.has(node.action)) {
+      const result = await executeKnowledgeNode(scope, node);
+      return { startedAt, completedAt: new Date().toISOString(), result: redactSecrets(result) };
+    }
+
+    if (VIRAL_NODE_ACTIONS.has(node.action)) {
+      const result = await executeViralNode(scope, node);
       return { startedAt, completedAt: new Date().toISOString(), result: redactSecrets(result) };
     }
 
@@ -633,6 +780,8 @@ module.exports = {
   classifyOauthIntent,
   OAUTH_NODE_ACTIONS,
   classifyCommandoIntent,
+  classifyKnowledgeIntent,
+  KNOWLEDGE_NODE_ACTIONS,
   COMMANDO_NODE_ACTIONS,
   commandoCrossModuleTargets,
 };

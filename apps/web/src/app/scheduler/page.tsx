@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { PageShell } from '@/components/PageShell';
 import ImperialComposerPanel from '@/components/suite/ImperialComposerPanel';
 import AutomationRecipesPanel from '@/components/suite/AutomationRecipesPanel';
+import { ContentSourcingPanel } from '@/components/ContentSourcingPanel';
+import { MultiAccountOperationsPanel } from '@/components/MultiAccountOperationsPanel';
 
 export default function SchedulerPage() {
   const [tab, setTab] = useState<'schedule' | 'recipes'>('schedule');
@@ -45,6 +47,9 @@ export default function SchedulerPage() {
       </div>
 
       {tab === 'schedule' ? <ImperialComposerPanel /> : <AutomationRecipesPanel />}
+
+      <ContentSourcingPanel surface="scheduler" />
+      <MultiAccountOperationsPanel surface="scheduler" />
     </div>
   );
 }
