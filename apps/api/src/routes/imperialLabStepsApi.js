@@ -5,6 +5,7 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { prisma } = require('@si/db');
 const { resolveActiveProject } = require('../projectEnsure');
 const { safeJsonParse, searchStockMedia } = require('@si/core/src/imperialSuiteEngine');
@@ -1226,10 +1227,32 @@ function buildAnimatedDocSlides({ topic, brandName, styleMode = 'stylized_3d', d
   ];
 }
 
-router.post('/video/produce-mode', async (req, res) => {
-  try {
-    const project = await getProject(req);
-    const b = req.body || {};
+const PRODUCE_MODE_JOBS = new Map();
+const PRODUCE_JOB_TTL_MS = 30 * 60 * 1000;
+
+function pruneProduceModeJobs() {
+  const now = Date.now();
+  for (const [id, job] of PRODUCE_MODE_JOBS.entries()) {
+    if ((job.status === "completed" || job.status === "failed") && now - job.updatedAt > PRODUCE_JOB_TTL_MS) {
+      PRODUCE_MODE_JOBS.delete(id);
+    }
+  }
+  if (PRODUCE_MODE_JOBS.size > 200) {
+    const oldest = [...PRODUCE_MODE_JOBS.values()].sort((a, b) => a.createdAt - b.createdAt);
+    for (const j of oldest.slice(0, PRODUCE_MODE_JOBS.size - 200)) PRODUCE_MODE_JOBS.delete(j.id);
+  }
+}
+
+async function runProduceModeJob({ project, body, onStage }) {
+  let statusCode = 200;
+  let payload = null;
+  const res = {
+    status(code) { statusCode = code; return this; },
+    json(data) { payload = data; return { status: statusCode, body: data }; },
+  };
+
+    const b = body || {};
+  const report = (stage, progress) => { if (typeof onStage === "function") onStage(stage, progress); };
     const mode = String(b.mode || 'script').trim().toLowerCase();
     const topic = String(b.topic || b.title || '').trim();
     if (!topic) return res.status(400).json({ ok: false, error: 'Enter a topic first to generate your video.' });
@@ -1246,6 +1269,7 @@ router.post('/video/produce-mode', async (req, res) => {
       const styleMode = b.styleMode === 'painterly' ? 'painterly' : 'stylized_3d';
       const aspectRatio = b.aspectRatio === '16:9' ? '16:9' : '9:16';
       const durationSec = Math.max(30, Math.min(180, Number(b.durationSec) || 90));
+      report("Planning 4-scene documentary storyboard & character sheet…", 25);
       const plan = await planAnimatedDocProduction({
         topic,
         styleMode,
@@ -1255,6 +1279,7 @@ router.post('/video/produce-mode', async (req, res) => {
       });
       const filename = `animated-doc-${Date.now()}.mp4`;
       const outputPath = path.join(MEDIA_OUT_DIR, filename);
+      report("Synthesizing narration & rendering documentary scenes (-14 LUFS)…", 55);
       const rendered = await steps.renderSlides({
         outputPath,
         slides: plan.slides,
@@ -1332,6 +1357,7 @@ router.post('/video/produce-mode', async (req, res) => {
       const styleId = EXPLAINER_STYLE_ALIASES[rawStyle] || rawStyle;
       const aspectRatio = b.aspectRatio === '16:9' ? '16:9' : '9:16';
       const durationSec = Math.max(8, Math.min(60, Number(b.durationSec) || 16));
+      report("Planning Code-Motion explainer scenes…", 25);
       const aiStoryboard = await planMotionExplainerScenes({
         topic,
         styleId,
@@ -1340,6 +1366,7 @@ router.post('/video/produce-mode', async (req, res) => {
         brandDna,
       });
       const { renderDesktopBatchExplainerMp4 } = require('@si/core/src/desktopBatchVideoRenderer');
+      report("Rendering kinetic scenes + 48 kHz procedural Foley (-14 LUFS)…", 55);
       const rendered = await renderDesktopBatchExplainerMp4({
         topic: aiStoryboard.ok ? aiStoryboard.title : topic,
         styleId,
@@ -1441,6 +1468,7 @@ router.post('/video/produce-mode', async (req, res) => {
       ? String(b.voiceId)
       : '';
 
+    report("Directing script, beats & visual queries (Imperial A-Roll)…", 22);
     const plan = await planTab1StudioProduction({
       topic,
       durationSec,
@@ -1507,6 +1535,7 @@ router.post('/video/produce-mode', async (req, res) => {
         }),
       },
     });
+    report("Synthesizing Sovereign Neural Voice, zero-repeat HD B-roll & mastering -14 LUFS MP4…", 58);
     const outcome = await completeLabRender(project, created);
     return res.status(outcome.status).json({
       ...outcome.body,
@@ -1519,11 +1548,113 @@ router.post('/video/produce-mode', async (req, res) => {
       },
       outputUrl: outcome.body?.project?.outputUrl || null,
     });
+
+  return { status: statusCode, body: payload || { ok: false, error: "No response produced." } };
+}
+
+router.post('/video/produce-mode', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const b = req.body || {};
+    const topic = String(b.topic || b.title || '').trim();
+    if (!topic) return res.status(400).json({ ok: false, error: 'Enter a topic first to generate your video.' });
+    const wantAsync = b.async === true || req.query?.async === '1' || req.query?.async === 'true';
+    if (wantAsync) {
+      pruneProduceModeJobs();
+      const jobId = 'prod_' + (typeof crypto.randomUUID === 'function' ? crypto.randomUUID().replace(/-/g, '').slice(0, 16) : Date.now().toString(36));
+      const job = {
+        id: jobId,
+        projectId: project.id,
+        orgId: project.organizationId,
+        mode: String(b.mode || 'script').trim().toLowerCase(),
+        topic,
+        status: 'queued',
+        progress: 5,
+        stage: 'Queued for Imperial Video Studio production…',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        httpStatus: 202,
+        error: null,
+        result: null,
+      };
+      PRODUCE_MODE_JOBS.set(jobId, job);
+      setImmediate(async () => {
+        job.status = 'running';
+        job.updatedAt = Date.now();
+        try {
+          const outcome = await runProduceModeJob({
+            project,
+            body: b,
+            onStage: (stage, progress) => {
+              job.stage = stage;
+              if (typeof progress === 'number') job.progress = progress;
+              job.updatedAt = Date.now();
+            },
+          });
+          job.httpStatus = outcome.status;
+          job.result = outcome.body;
+          if (outcome.status >= 400 || outcome.body?.ok === false) {
+            job.status = 'failed';
+            job.error = outcome.body?.error || 'Video studio render failed.';
+          } else {
+            job.status = 'completed';
+            job.progress = 100;
+            job.stage = 'Video rendered and mastered to -14 LUFS.';
+          }
+        } catch (err) {
+          job.status = 'failed';
+          job.httpStatus = 500;
+          job.error = err?.message || 'Video studio render failed.';
+        } finally {
+          job.updatedAt = Date.now();
+        }
+      });
+      return res.status(202).json({
+        ok: true,
+        async: true,
+        jobId,
+        status: job.status,
+        progress: job.progress,
+        stage: job.stage,
+      });
+    }
+    const outcome = await runProduceModeJob({ project, body: b });
+    return res.status(outcome.status).json(outcome.body);
   } catch (e) {
     if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(500).json({ ok: false, error: e.message });
   }
 });
 
+router.get('/video/produce-mode/jobs/:jobId', async (req, res) => {
+  try {
+    const project = await getProject(req);
+    const job = PRODUCE_MODE_JOBS.get(String(req.params.jobId || ''));
+    if (!job || (job.projectId !== project.id && job.orgId !== project.organizationId)) {
+      return res.status(404).json({ ok: false, error: 'Video production job not found or expired.' });
+    }
+    return res.json({
+      ok: true,
+      job: {
+        id: job.id,
+        status: job.status,
+        progress: job.progress,
+        stage: job.stage,
+        mode: job.mode,
+        topic: job.topic,
+        createdAt: job.createdAt,
+        updatedAt: job.updatedAt,
+        httpStatus: job.httpStatus,
+        error: job.error,
+        result: job.status === 'completed' || job.status === 'failed' ? job.result : null,
+      },
+    });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
 module.exports = router;
 module.exports.completeLabRender = completeLabRender;
+module.exports.runProduceModeJob = runProduceModeJob;
+module.exports.PRODUCE_MODE_JOBS = PRODUCE_MODE_JOBS;

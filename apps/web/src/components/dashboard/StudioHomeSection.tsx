@@ -361,6 +361,57 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
     }
   };
 
+  const produceVideoWithPolling = async <T extends { ok?: boolean; error?: string; async?: boolean; jobId?: string }>(
+    payload: Record<string, unknown>,
+    onStage?: (msg: string) => void,
+  ): Promise<T> => {
+    const start = await studioFetch<T & { stage?: string; progress?: number }>('/video/produce-mode', {
+      method: 'POST',
+      body: JSON.stringify({ ...payload, async: true }),
+    });
+    if (!start?.async || !start?.jobId) {
+      return start;
+    }
+    if (start.stage && onStage) {
+      onStage(start.stage + (typeof start.progress === 'number' ? ' (' + start.progress + '%)' : ''));
+    }
+    const jobId = start.jobId;
+    let consecutiveErrors = 0;
+    const maxPolls = 300;
+    for (let i = 0; i < maxPolls; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      try {
+        const poll = await studioFetch<{
+          ok?: boolean;
+          job?: {
+            status?: string;
+            progress?: number;
+            stage?: string;
+            error?: string | null;
+            result?: T | null;
+          };
+        }>('/video/produce-mode/jobs/' + encodeURIComponent(jobId));
+        consecutiveErrors = 0;
+        const job = poll?.job;
+        if (!job) continue;
+        if (job.stage && onStage) {
+          onStage(job.stage + (typeof job.progress === 'number' ? ' (' + job.progress + '%)' : ''));
+        }
+        if (job.status === 'completed' && job.result) {
+          return job.result;
+        }
+        if (job.status === 'failed') {
+          throw new Error(job.error || job.result?.error || 'Video studio render failed.');
+        }
+      } catch (err: any) {
+        if (err?.status === 401 || err?.authExpired || err?.status === 404) throw err;
+        consecutiveErrors += 1;
+        if (consecutiveErrors >= 5) throw err;
+      }
+    }
+    throw new Error('Video studio render is taking longer than expected. Check Recent Videos in a moment.');
+  };
+
   const handleScriptToVideo = async () => {
     const topic = scriptTopic.trim();
     if (!topic) {
@@ -373,16 +424,14 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
     setProducedResult(null);
     setStatusMsg('Generating script, voice narration, captions, and rendering MP4…');
     try {
-      const res = await studioFetch<{
+      const res = await produceVideoWithPolling<{
         ok?: boolean;
         error?: string;
         outputUrl?: string | null;
         project?: { id?: string; title?: string; outputUrl?: string | null };
         rendered?: { durationSec?: number; sizeBytes?: number; audio?: string; voiceEngine?: string; footageProviders?: string[]; formatApplied?: string; genreApplied?: string };
         presetReport?: { aiScriptEngine?: string; voiceEngine?: string; genreLabel?: string; formatLabel?: string; originalityScore?: number; platformsPassed?: number; lufsTarget?: number };
-      }>('/video/produce-mode', {
-        method: 'POST',
-        body: JSON.stringify({
+      }>({
           mode: 'script',
           topic,
           durationSec: scriptDuration,
@@ -391,8 +440,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           aspectRatio: scriptAspect,
           captionStyle: scriptCaptionStyle || undefined,
           voiceId: scriptVoiceId || undefined,
-        }),
-      });
+        }, setStatusMsg);
       if (res?.ok === false) throw new Error(res.error || 'Imperial Video Studio render failed.');
       await loadRecentVideos();
       const pr = res?.presetReport;
@@ -434,23 +482,20 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
     setProducedResult(null);
     setStatusMsg('Building 4-scene documentary storyboard, narration, and rendering MP4…');
     try {
-      const res = await studioFetch<{
+      const res = await produceVideoWithPolling<{
         ok?: boolean;
         error?: string;
         outputUrl?: string | null;
         project?: { id?: string; title?: string; outputUrl?: string | null };
         rendered?: { durationSec?: number; sizeBytes?: number; slides?: number; voiceEngine?: string };
         presetReport?: { aiScriptEngine?: string; voiceEngine?: string; styleLabel?: string };
-      }>('/video/produce-mode', {
-        method: 'POST',
-        body: JSON.stringify({
+      }>({
           mode: 'animated-doc',
           topic,
           styleMode: docStyleMode,
           aspectRatio: docAspect,
           durationSec: docDuration,
-        }),
-      });
+        }, setStatusMsg);
       if (res?.ok === false) throw new Error(res.error || 'Animated Doc render failed.');
       await loadRecentVideos();
       const pr = res?.presetReport;
@@ -488,22 +533,19 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
     setProducedResult(null);
     setStatusMsg('Rendering Code-Motion scenes + 48 kHz procedural Foley (-14 LUFS)…');
     try {
-      const res = await studioFetch<{
+      const res = await produceVideoWithPolling<{
         ok?: boolean;
         error?: string;
         outputUrl?: string | null;
         project?: { id?: string; title?: string; outputUrl?: string | null };
         rendered?: { durationSec?: number; sizeBytes?: number; resolution?: string; note?: string };
-      }>('/video/produce-mode', {
-        method: 'POST',
-        body: JSON.stringify({
+      }>({
           mode: 'explainer',
           topic,
           styleId: explainerStyle,
           aspectRatio: explainerAspect,
           durationSec: explainerDuration,
-        }),
-      });
+        }, setStatusMsg);
       if (res?.ok === false) throw new Error(res.error || 'Motion Explainer render failed.');
       await loadRecentVideos();
       setProducedResult({
@@ -696,21 +738,18 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       setProducedResult(null);
       setStatusMsg(`Rendering real HD footage video for "${kw}" (${fmt})…`);
       try {
-        const res = await studioFetch<{
+        const res = await produceVideoWithPolling<{
           ok?: boolean;
           error?: string;
           outputUrl?: string | null;
           project?: { id?: string; title?: string; outputUrl?: string | null };
           rendered?: { durationSec?: number; sizeBytes?: number; footageClipsCount?: number; voiceEngine?: string };
           presetReport?: { aiScriptEngine?: string; voiceEngine?: string; formatLabel?: string; genreLabel?: string; platformsPassed?: number };
-        }>('/video/produce-mode', {
-          method: 'POST',
-          body: JSON.stringify(
+        }>(
             isDocFormat
               ? { mode: 'animated-doc', topic: kw, styleMode: docStyle, aspectRatio: '9:16', durationSec: 60, templateId: tplId }
               : { mode: 'script', topic: kw, formatId: fmt, templateId: tplId, durationSec: 60, aspectRatio: '9:16' }
-          ),
-        });
+          , setStatusMsg);
         if (res?.ok === false) throw new Error(res.error || `Could not render ${fmt} video.`);
         await loadRecentVideos();
         const pr = res?.presetReport;

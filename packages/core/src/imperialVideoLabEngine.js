@@ -663,7 +663,7 @@ function writeSrtFile(filePath, cues) {
   fs.writeFileSync(filePath, body, 'utf8');
 }
 
-function runFfmpeg(bin, args, cwd, timeoutMs = 90000) {
+function runFfmpeg(bin, args, cwd, timeoutMs = 180000) {
   return new Promise((resolve) => {
     const proc = spawn(bin, args, { cwd, windowsHide: true });
     let stderr = '';
@@ -979,7 +979,11 @@ async function renderStudioMp4({
     : ['-y', '-f', 'lavfi', '-i', 'color=c=0x071124:s=' + size + ':r=30:d=' + duration.toFixed(3)];
   if (audioPath) args.push('-i', audioPath);
   else args.push('-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo:d=' + duration.toFixed(3));
-  if (videoFilter) args.push('-vf', videoFilter);
+  const filterScriptPath = path.join(work, 'video_filter.txt');
+  if (videoFilter) {
+    fs.writeFileSync(filterScriptPath, videoFilter, 'utf8');
+    args.push('-filter_script:v', filterScriptPath);
+  }
   if (audioPath) {
     // C-10 Broadcast Vocal Chain: 80 Hz HPF + -14 LUFS / -1 dBTP Loudness Master, locked to 44.1 kHz stereo
     args.push('-af', 'highpass=f=80,loudnorm=I=-14:TP=-1:LRA=11,aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo');
@@ -1005,9 +1009,10 @@ async function renderStudioMp4({
     tempMp4,
   );
 
-  const result = await runFfmpeg(bin.path, args, work, 150000);
+  const renderTimeoutMs = Math.max(240000, Math.round(duration * 3000));
+  const result = await runFfmpeg(bin.path, args, work, renderTimeoutMs);
   const cleanup = () => {
-    for (const file of [rawWav, fittedWav, srtPath, backdropMp4, tempMp4, outroMp4, concatList, finalMp4]) {
+    for (const file of [rawWav, fittedWav, srtPath, filterScriptPath, backdropMp4, tempMp4, outroMp4, concatList, finalMp4]) {
       try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch { /* ignore */ }
     }
     try { fs.rmdirSync(work); } catch { /* ignore */ }
