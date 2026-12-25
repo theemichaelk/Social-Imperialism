@@ -356,7 +356,7 @@ export const PAGE_FOCUS: Record<string, PageFocusConfig> = {
     id: 'integrations',
     title: 'Integrations',
     outcome: 'Connect every API and platform so the rest of the product can run.',
-    subtitle: 'Connections first — probes, email, partner API when you need them.',
+    subtitle: 'Connections first — probes, email, partner API, plugins, and extensions when you need them.',
     flow: ['Connect', 'Test', 'Enable Modules', 'Monitor'],
     focusTabIds: ['connections', 'probes', 'email-campaigns'],
     collapseGroups: ['Partner'],

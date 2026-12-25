@@ -1,0 +1,5 @@
+.si-wp-wrap h1 { display: flex; align-items: center; gap: 8px; }
+.si-wp-wrap h1 img { border-radius: 6px; }
+.si-wp-msg { margin-left: 8px; }
+.si-wp-msg.ok { color: #007017; }
+.si-wp-msg.err { color: #b32d2e; }

@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "Social Imperialism Nexus Capture",
+  "short_name": "SI Nexus",
+  "version": "1.0.0",
+  "description": "Multi-account feed and competitor capture, viral format saving, and quick-send to Social Imperialism Studio, Campaigns, and First-Comment / Commando queues.",
+  "author": "Social Imperialism",
+  "homepage_url": "https://socialimperialism.com",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Social Imperialism Nexus Capture",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_page": "options.html",
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "permissions": ["activeTab", "storage", "scripting", "tabs"],
+  "host_permissions": [
+    "https://socialimperialism.com/*",
+    "https://*.socialimperialism.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "nexus@socialimperialism.com",
+      "strict_min_version": "109.0"
+    }
+  }
+}

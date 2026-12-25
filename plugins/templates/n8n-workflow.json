@@ -1,0 +1,100 @@
+{
+  "name": "Social Imperialism Partner Connector",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "si-manual-trigger",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://socialimperialism.com/api/v1/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-SI-API-Key", "value": "={{$env.SI_API_KEY}}" }
+          ]
+        }
+      },
+      "id": "si-status",
+      "name": "SI Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://socialimperialism.com/api/v1/invoke/check-api-status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-SI-API-Key", "value": "={{$env.SI_API_KEY}}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{ \"args\": [] }"
+      },
+      "id": "si-invoke",
+      "name": "SI Invoke Channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "si-inbound",
+        "options": {}
+      },
+      "id": "si-inbound",
+      "name": "SI Inbound Hook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 520]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.SI_INBOUND_WEBHOOK_URL}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-SI-Webhook-Secret", "value": "={{$env.SI_WEBHOOK_SECRET}}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'n8n.forward', source: 'n8n', data: $json }) }}"
+      },
+      "id": "si-forward",
+      "name": "Forward to SI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 520]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [[{ "node": "SI Status", "type": "main", "index": 0 }]]
+    },
+    "SI Status": {
+      "main": [[{ "node": "SI Invoke Channel", "type": "main", "index": 0 }]]
+    },
+    "SI Inbound Hook": {
+      "main": [[{ "node": "Forward to SI", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "description": "Import into n8n, set SI_API_KEY, SI_INBOUND_WEBHOOK_URL, and SI_WEBHOOK_SECRET."
+  }
+}

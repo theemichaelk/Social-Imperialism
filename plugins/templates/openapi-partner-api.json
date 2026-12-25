@@ -1,0 +1,129 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Social Imperialism Partner API",
+    "version": "1.2.0",
+    "description": "REST + inbound webhooks for Zapier, Make, n8n, HubSpot, Notion, Airtable, and custom apps."
+  },
+  "servers": [
+    { "url": "https://socialimperialism.com", "description": "Cloud website / API proxy" },
+    { "url": "https://api.socialimperialism.com", "description": "Cloud API" },
+    { "url": "http://127.0.0.1:8787", "description": "Local" },
+    { "url": "http://127.0.0.1:4000", "description": "Local API default" }
+  ],
+  "paths": {
+    "/api/v1/status": {
+      "get": {
+        "operationId": "getPartnerStatus",
+        "summary": "Health and connection summary",
+        "security": [{ "PartnerApiKey": [] }],
+        "responses": {
+          "200": {
+            "description": "Status payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": { "type": "boolean" },
+                    "connected": { "type": "integer" },
+                    "total": { "type": "integer" },
+                    "campaignCount": { "type": "integer" },
+                    "timestamp": { "type": "string", "format": "date-time" }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "description": "Missing API key" },
+          "403": { "description": "Invalid API key" }
+        }
+      }
+    },
+    "/api/v1/invoke/{channel}": {
+      "post": {
+        "operationId": "invokePartnerChannel",
+        "summary": "Execute a whitelisted Partner API channel",
+        "security": [{ "PartnerApiKey": [] }],
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "examples": {
+              "status": { "value": "check-api-status" },
+              "news": { "value": "get-live-news" }
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "args": { "type": "array", "items": {} }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Channel result" },
+          "403": { "description": "Channel not allowed" }
+        }
+      }
+    },
+    "/api/v1/hooks/{webhookId}": {
+      "post": {
+        "operationId": "postInboundWebhook",
+        "summary": "Deliver an inbound event to Social Imperialism",
+        "parameters": [
+          {
+            "name": "webhookId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "X-SI-Webhook-Secret",
+            "in": "header",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "event": { "type": "string" },
+                  "source": { "type": "string" },
+                  "data": { "type": "object" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Event accepted" },
+          "401": { "description": "Invalid webhook secret" },
+          "404": { "description": "Webhook not found" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "PartnerApiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-SI-API-Key"
+      }
+    }
+  }
+}

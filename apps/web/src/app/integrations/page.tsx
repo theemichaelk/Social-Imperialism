@@ -12,6 +12,7 @@ import { apiStatusToBars, BarChart, chartShortLabel, DataPanel, LivePulse, Metri
 import { probesFromAudit } from '@/lib/integrationProbes';
 import { INTEGRATION_GROUPS, LIVE_INTEGRATION_TESTS } from '@/lib/integrationCatalog';
 import { PARTNER_CONNECTORS } from '@/lib/partnerConnectors';
+import { PluginsHub } from '@/components/PluginsHub';
 import { OAUTH_PLATFORM_SETUP, OAUTH_PRIMARY_REDIRECT } from '@/lib/oauthConfig';
 import { EmailCampaignsPanel } from '@/components/EmailCampaignsPanel';
 import { S3StatusPanel } from '@/components/S3StatusPanel';
@@ -593,10 +594,17 @@ function IntegrationsContent() {
                 <strong>{c.name}</strong>
                 <p>{c.desc}</p>
                 <button className="btn" style={{ marginTop: 8, fontSize: '0.75rem' }} onClick={() => { setPartnerSection('partner-api'); setTabAndUrl('partner'); }}>Setup API →</button>
+                {(c.id === 'wordpress' || c.id === 'shopify' || c.id === 'n8n' || c.id === 'make' || c.id === 'zapier' || c.id === 'custom') && (
+                  <button className="btn" style={{ marginTop: 8, marginLeft: 6, fontSize: '0.75rem' }} onClick={() => setTabAndUrl('plugins')}>Plugins →</button>
+                )}
               </div>
             ))}
           </div>
         </DataPanel>
+      )}
+
+      {tab === 'plugins' && (
+        <PluginsHub partner={partner} apiBase={apiBase} />
       )}
 
       <ImperialCliSetupPanel />

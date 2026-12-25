@@ -41,6 +41,12 @@
     </div>
   </div>
   <div class="neo-card">
+    <h3><i class="fas fa-puzzle-piece"></i> Plugins &amp; Extensions</h3>
+    <p style="font-size:0.8rem;color:#8ba3c7;margin:0 0 10px">Download Capture, Nexus, WordPress, Shopify, and automation templates. Same packages as the web Integrations hub.</p>
+    <div id="pluginHub" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px"></div>
+    <p id="pluginHubMsg" style="font-size:0.8rem;color:#8ba3c7;margin-top:8px"></p>
+  </div>
+  <div class="neo-card">
     <h3><i class="fas fa-broadcast-tower"></i> Email Auto-Reply Campaigns</h3>
     <p style="font-size:0.8rem;color:#8ba3c7;margin:0 0 10px">Triggered alerts for AI replies, leads, and Q&amp;A — parity with web Integrations → Email Campaigns.</p>
     <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;color:#8ba3c7;margin-bottom:8px;">
@@ -141,16 +147,65 @@ async function loadHealth() {
   `;
 }
 
+async function loadPluginHub() {
+  const host = document.getElementById('pluginHub');
+  const msg = document.getElementById('pluginHubMsg');
+  const apiBase = (window.SI_API_BASE || 'http://127.0.0.1:4000').replace(/\/$/, '');
+  const fallback = [
+    { slug: 'social-imperialism-capture', name: 'Capture Extension', version: '1.0.0', archiveName: 'social-imperialism-capture.zip' },
+    { slug: 'social-imperialism-nexus', name: 'Nexus Capture', version: '1.0.0', archiveName: 'social-imperialism-nexus.zip' },
+    { slug: 'wordpress-plugin', name: 'WordPress Plugin', version: '1.0.0', archiveName: 'wordpress-plugin.zip' },
+    { slug: 'shopify-plugin', name: 'Shopify Connector', version: '1.0.0', archiveName: 'shopify-plugin.zip' },
+    { slug: 'n8n-workflow', name: 'n8n Workflow', version: '1.0.0', archiveName: 'n8n-workflow.json' },
+    { slug: 'make-blueprint', name: 'Make Blueprint', version: '1.0.0', archiveName: 'make-blueprint.json' },
+    { slug: 'openapi-partner-api', name: 'OpenAPI Spec', version: '1.0.0', archiveName: 'openapi-partner-api.json' },
+  ];
+  let plugins = fallback;
+  try {
+    const res = await fetch(`${apiBase}/api/plugins/catalog`);
+    const data = await res.json();
+    if (Array.isArray(data.plugins) && data.plugins.length) plugins = data.plugins;
+  } catch (e) { /* use fallback cards */ }
+  host.innerHTML = plugins.map((p) => `
+    <div class="neo-card" style="margin:0">
+      <strong>${escapeHtml(p.name)}</strong>
+      <div style="font-size:0.75rem;color:#64748b;margin:4px 0">v${escapeHtml(p.version || '1.0.0')}</div>
+      <button class="neo-btn" data-plugin-download="${escapeHtml(p.slug)}" data-plugin-name="${escapeHtml(p.archiveName || p.slug)}">Download</button>
+    </div>
+  `).join('');
+  host.querySelectorAll('[data-plugin-download]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const slug = btn.getAttribute('data-plugin-download');
+      const name = btn.getAttribute('data-plugin-name') || slug;
+      try {
+        const res = await fetch(`${apiBase}/api/plugins/download/${encodeURIComponent(slug)}`);
+        if (!res.ok) throw new Error('Download failed');
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        a.click();
+        URL.revokeObjectURL(url);
+        msg.textContent = `Downloaded ${name}`;
+      } catch (e) {
+        msg.textContent = 'Could not download — start the local API, then try again.';
+      }
+    });
+  });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   mountNeoPage({
     pageId: 'integrations',
     eyebrow: 'System',
     title: 'Integrations Hub',
-    subtitle: 'Connections, live probes, email providers, URL shortening, and campaign auto-reply — matches live SaaS.',
+    subtitle: 'Connections, live probes, email providers, URL shortening, campaign auto-reply, plugins, and extensions — matches live SaaS.',
   });
   testConnections();
   loadHealth();
   loadCampaigns();
+  loadPluginHub();
 });
 </script>
 </body>

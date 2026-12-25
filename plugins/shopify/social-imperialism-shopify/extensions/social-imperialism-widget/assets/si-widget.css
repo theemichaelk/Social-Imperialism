@@ -1,0 +1,35 @@
+.si-widget {
+  border: 1px solid rgba(232, 195, 106, 0.35);
+  border-radius: 12px;
+  padding: 16px;
+  background: #0b1220;
+  color: #e8eefc;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+.si-widget__brand { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.si-widget__brand img { border-radius: 8px; }
+.si-widget__brand strong { color: #e8c36a; }
+.si-widget__proof { color: #94a3b8; margin: 0 0 12px; }
+.si-widget__share { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.si-widget__btn {
+  display: inline-block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #e8eefc;
+  text-decoration: none;
+  background: #152044;
+  cursor: pointer;
+}
+.si-widget__btn--gold { background: #c9a227; color: #111; border-color: #c9a227; font-weight: 700; }
+.si-widget__lead { display: grid; gap: 8px; }
+.si-widget__lead input {
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: #10182b;
+  color: #e8eefc;
+}
+.si-widget__status { margin: 0; font-size: 12px; color: #86efac; }
