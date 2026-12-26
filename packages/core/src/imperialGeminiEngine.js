@@ -195,7 +195,7 @@ async function openRouterGenerateText({ prompt, systemInstruction = '', temperat
   return null;
 }
 
-async function geminiGenerateText({ prompt, systemInstruction = '', model = GEMINI_MODELS.text, temperature = 0.72, tier = 'standard', preferCli = true }) {
+async function geminiGenerateText({ prompt, systemInstruction = '', model = GEMINI_MODELS.text, temperature = 0.72, tier = 'standard', preferCli = true, jsonMode = false }) {
   // Primary local text engine: Official Antigravity CLI (`agy --print --output-format json`)
   // Automatically skips & falls back if disabled, unavailable, or circuit-open.
   if (preferCli !== false) {
@@ -217,10 +217,12 @@ async function geminiGenerateText({ prompt, systemInstruction = '', model = GEMI
     for (const m of tryModels) {
       try {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 22000);
+        const timer = setTimeout(() => controller.abort(), 35000);
+        const generationConfig = { temperature };
+        if (jsonMode) generationConfig.responseMimeType = 'application/json';
         const body = {
           contents: [{ role: 'user', parts: [{ text: String(prompt || '') }] }],
-          generationConfig: { temperature },
+          generationConfig,
         };
         if (systemInstruction) {
           body.systemInstruction = { parts: [{ text: String(systemInstruction) }] };

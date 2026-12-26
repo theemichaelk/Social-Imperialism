@@ -872,6 +872,7 @@ Return STRICT JSON ONLY:
       systemInstruction: 'You are an elite viral video director and scriptwriter. Return ONLY valid JSON.',
       temperature: 0.72,
       preferCli: false,
+      jsonMode: true,
     });
     if (ai?.text) {
       aiObj = parseJsonFromAi(ai.text, null);
@@ -904,7 +905,9 @@ Return STRICT JSON ONLY:
       });
       directorManifest = dir?.manifest || null;
       const segs = Array.isArray(dir?.manifest?.segments) ? dir.manifest.segments : [];
-      if (segs.length >= 3) {
+      // Reject generic hardcoded genre sample stories (e.g. "The door is already open.")
+      const isGenericSample = segs.some((seg) => /door is already open|offer is still in the bag/i.test(String(seg.script_line || '')));
+      if (segs.length >= 3 && !isGenericSample) {
         beats = segs.slice(0, beatCount).map((seg, i) => ({
           badge: formatPreset.defaultBadges[i % formatPreset.defaultBadges.length],
           callout: String(seg.script_line || cleanTopic).slice(0, 42),
