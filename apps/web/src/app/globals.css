@@ -4539,6 +4539,29 @@ textarea.input { min-height: 100px; resize: vertical; }
   color: #8b93a7;
   font-size: 0.85rem;
 }
+.video-production-hub { display: flex; flex-direction: column; gap: 1rem; }
+.video-production-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.video-production-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1rem; }
+.video-stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+.video-stat-row div { background: rgba(0, 212, 255, 0.06); border: 1px solid var(--border-dim); border-radius: 10px; padding: 10px; }
+.video-stat-row strong { display: block; font-size: 1.1rem; }
+.video-stat-row span { color: var(--muted); font-size: 0.75rem; }
+.video-skill-list, .video-chip-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.video-skill-body { max-height: 240px; overflow: auto; white-space: pre-wrap; font-size: 0.78rem; }
+.video-job-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.video-job-list li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--border-dim); }
+.video-creator-picks { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1rem; margin-top: 12px; }
+.video-preview-player { width: min(360px, 100%); margin-top: 12px; border-radius: 12px; background: #000; }
+.video-editor-top, .video-editor-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.video-editor-controls label { display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; color: var(--muted); min-width: 140px; }
+.video-timeline { display: flex; flex-direction: column; gap: 8px; }
+.video-timeline-track { border: 1px solid var(--border-dim); border-radius: 10px; padding: 8px; }
+.video-timeline-clips { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.video-timeline-clip { display: grid; grid-template-columns: 1fr 140px 80px; gap: 6px; }
+.video-skill-card { grid-column: 1 / -1; }
+@media (max-width: 860px) {
+  .video-production-grid, .video-creator-picks, .video-stat-row, .video-timeline-clip { grid-template-columns: 1fr; }
+}
 .app-shell .engagement-layout { gap: 1.25rem; }
 .app-shell .engagement-feed-card { padding: 1rem 0; border: 0; background: transparent; }
 .app-shell .engagement-list-item { background: transparent; }
