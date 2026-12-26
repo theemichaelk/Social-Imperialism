@@ -130,6 +130,14 @@ test('Strict Animated A-Roll rule: no -loop 1 in aiSceneGenerator, 6-mode non-re
   assert.equal(animatedGood.ok, true);
 });
 
+test('Parallel video generation preserves Shot 1 continuity lock and bounded FFmpeg concurrency', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'packages/core/src/aiSceneGenerator.js'), 'utf8');
+  assert.ok(src.includes('sourceBeats.slice(1).map'), 'Shots 2..N must generate in parallel after Shot 1');
+  assert.ok(src.includes('Promise.all('), 'Must use Promise.all for parallel storyboard & segment rendering');
+  assert.ok(src.includes('Math.min(2, frames.length)'), 'FFmpeg concurrency must stay bounded to 2 for low-RAM safety');
+  assert.ok(src.includes('segResults[idx] = await renderOneSegment(idx)'), 'Segment order must remain deterministic');
+});
+
 test('Zero banned white-label terms in new linter, playbooks doc, and Brain rules', () => {
   const files = [
     'packages/core/src/videoPreRenderLinter.js',

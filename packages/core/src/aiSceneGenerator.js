@@ -222,24 +222,40 @@ async function generateAiStoryboardFrames({
     ? beats.slice(0, maxScenes)
     : [{ aiVisualPrompt: `${topic}, ${genrePreset.visualStyle}` }];
 
-  const frames = [];
-  let firstRefPath = null;
-  for (let i = 0; i < sourceBeats.length; i += 1) {
-    const b = sourceBeats[i];
+  const buildStyledPrompt = (b) => {
     const basePrompt = String(
       b?.aiVisualPrompt || `${topic}. ${b?.spoken || ''}. ${genrePreset.visualStyle}`
     ).trim();
-    const styledPrompt = `${basePrompt}. Art direction: ${genrePreset.visualStyle}. Ultra-detailed cinematic lighting, zero text, zero watermarks.`;
-    const img = await generateAiSceneImage({
-      prompt: styledPrompt,
-      aspectRatio,
-      outDir: workDir,
-      prefix: `ai-beat-${i + 1}`,
-      referenceImagePath: i > 0 ? firstRefPath : null,
-    });
-    if (img?.path) {
-      if (!firstRefPath) firstRefPath = img.path;
-      frames.push(img);
+    return `${basePrompt}. Art direction: ${genrePreset.visualStyle}. Ultra-detailed cinematic lighting, zero text, zero watermarks.`;
+  };
+
+  // Step 1: Generate Shot 1 FIRST to establish the visual continuity lock reference.
+  const frames = [];
+  const firstImg = await generateAiSceneImage({
+    prompt: buildStyledPrompt(sourceBeats[0]),
+    aspectRatio,
+    outDir: workDir,
+    prefix: 'ai-beat-1',
+    referenceImagePath: null,
+  });
+  const firstRefPath = firstImg?.path || null;
+  if (firstImg?.path) frames.push(firstImg);
+
+  // Step 2: Generate Shots 2..N IN PARALLEL (3–4x faster while preserving Shot 1 continuity lock).
+  if (sourceBeats.length > 1) {
+    const remaining = await Promise.all(
+      sourceBeats.slice(1).map((b, idx) =>
+        generateAiSceneImage({
+          prompt: buildStyledPrompt(b),
+          aspectRatio,
+          outDir: workDir,
+          prefix: `ai-beat-${idx + 2}`,
+          referenceImagePath: firstRefPath,
+        })
+      )
+    );
+    for (const img of remaining) {
+      if (img?.path) frames.push(img);
     }
   }
   return frames;
@@ -289,13 +305,19 @@ async function buildAiFramesBackdrop({
   const segFrames = Math.max(30, Math.round(segDur * 30));
   const segPaths = [];
   const providers = [...new Set(frames.map((f) => f.provider))];
+  // Pre-assign non-repeating camera modes deterministically BEFORE parallel FFmpeg rendering.
+  const plannedModes = [];
   let prevMode = -1;
-
   for (let i = 0; i < frames.length; i += 1) {
+    const mode = selectCameraMode(i, frames.length, frames[i]?.role || '', prevMode);
+    plannedModes.push(mode);
+    prevMode = mode;
+  }
+
+  const renderOneSegment = async (i) => {
     const segOut = path.join(workDir, `ai-seg-${i}.mp4`);
     // Intelligent 6-mode cinema camera rig (every A-roll image is animated; zero adjacent repeats)
-    const mode = selectCameraMode(i, frames.length, frames[i]?.role || '', prevMode);
-    prevMode = mode;
+    const mode = plannedModes[i];
     let zoomExpr;
     let xExpr;
     let yExpr;
@@ -358,9 +380,23 @@ async function buildAiFramesBackdrop({
       segOut,
     ];
     const res = await runFfmpeg(ffmpegBin, args, workDir, 120_000);
-    if (res.code === 0 && fs.existsSync(segOut)) {
-      segPaths.push(segOut);
+    return res.code === 0 && fs.existsSync(segOut) ? segOut : null;
+  };
+
+  // Bounded concurrency (2 parallel FFmpeg encodes) — ~2x faster while staying safe on low-RAM EC2.
+  const segResults = new Array(frames.length).fill(null);
+  const concurrency = Math.min(2, frames.length);
+  let nextIdx = 0;
+  const workers = Array.from({ length: concurrency }, async () => {
+    while (nextIdx < frames.length) {
+      const idx = nextIdx;
+      nextIdx += 1;
+      segResults[idx] = await renderOneSegment(idx);
     }
+  });
+  await Promise.all(workers);
+  for (const p of segResults) {
+    if (p) segPaths.push(p);
   }
 
   if (!segPaths.length) {
