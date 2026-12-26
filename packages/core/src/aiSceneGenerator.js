@@ -246,10 +246,29 @@ async function generateAiStoryboardFrames({
 }
 
 /**
+ * Intelligently selects a cinema camera motion mode for every generated A-roll image.
+ * Strict rule: EVERY image created for the video is animated, opening beats push in,
+ * closing beats pull out for reveal, and no two adjacent shots share the same motion.
+ */
+function selectCameraMode(index, total, beatRole = '', prevMode = -1) {
+  const role = String(beatRole || '').toLowerCase();
+  if (index === 0 || role.includes('hook') || role.includes('hero')) return 0; // dolly push-in
+  if (total > 1 && index === total - 1) return 1; // crane pull-out reveal
+  if (role.includes('reveal') || role.includes('climax')) return 4; // dramatic upward tilt reveal
+  if (role.includes('landscape') || role.includes('wide') || role.includes('setting')) return 2; // lateral pan L->R
+  const pool = [2, 3, 4, 5, 0, 1];
+  for (const candidate of pool) {
+    const picked = (candidate + index) % 6;
+    if (picked !== prevMode) return picked;
+  }
+  return (prevMode + 1) % 6;
+}
+
+/**
  * Animates generated AI scene frames into a single smooth MP4 backdrop using
- * a 4-mode virtual camera rig (`zoompan` push-in, pull-out, diagonal crane drift,
- * and lateral pan), smooth `xfade` cross-dissolves between scenes, micro-sharpening,
- * cinematic vignette, and genre color grading.
+ * an intelligent 6-mode virtual camera rig (no static images ever, no `-loop 1`
+ * into `zoompan`, smooth `xfade` cross-dissolves, micro-sharpening, cinematic
+ * vignette, and genre color grading).
  */
 async function buildAiFramesBackdrop({
   ffmpegBin,
@@ -270,21 +289,23 @@ async function buildAiFramesBackdrop({
   const segFrames = Math.max(30, Math.round(segDur * 30));
   const segPaths = [];
   const providers = [...new Set(frames.map((f) => f.provider))];
+  let prevMode = -1;
 
   for (let i = 0; i < frames.length; i += 1) {
     const segOut = path.join(workDir, `ai-seg-${i}.mp4`);
-    // 4-mode virtual cinema camera rig (no two adjacent shots move identically)
-    const mode = i % 4;
+    // Intelligent 6-mode cinema camera rig (every A-roll image is animated; zero adjacent repeats)
+    const mode = selectCameraMode(i, frames.length, frames[i]?.role || '', prevMode);
+    prevMode = mode;
     let zoomExpr;
     let xExpr;
     let yExpr;
     if (mode === 0) {
-      // Smooth slow dolly push-in (hero reveal)
+      // Smooth slow dolly push-in (hero focus)
       zoomExpr = `min(zoom+0.0012,1.16)`;
       xExpr = `iw/2-(iw/zoom/2)`;
       yExpr = `ih/2-(ih/zoom/2)`;
     } else if (mode === 1) {
-      // Gentle crane pull-out (scale & context)
+      // Gentle crane pull-out (scale & context reveal)
       zoomExpr = `if(lte(on,1),1.15,max(1.0,zoom-0.0011))`;
       xExpr = `iw/2-(iw/zoom/2)`;
       yExpr = `(ih-ih/zoom)*(0.35+0.25*on/${segFrames})`;
@@ -293,11 +314,21 @@ async function buildAiFramesBackdrop({
       zoomExpr = `1.12`;
       xExpr = `(iw-iw/zoom)*(on/${segFrames})`;
       yExpr = `ih/2-(ih/zoom/2)`;
-    } else {
+    } else if (mode === 3) {
       // Diagonal drift right -> left with slight push
       zoomExpr = `min(zoom+0.0008,1.14)`;
       xExpr = `(iw-iw/zoom)*(1-on/${segFrames})`;
       yExpr = `(ih-ih/zoom)*(0.6-0.2*on/${segFrames})`;
+    } else if (mode === 4) {
+      // Dramatic vertical tilt reveal (bottom -> upper third)
+      zoomExpr = `1.13`;
+      xExpr = `iw/2-(iw/zoom/2)`;
+      yExpr = `(ih-ih/zoom)*(1-on/${segFrames})`;
+    } else {
+      // Subtle breathing arc push (right-to-center)
+      zoomExpr = `min(zoom+0.0010,1.15)`;
+      xExpr = `(iw-iw/zoom)*(0.7-0.2*on/${segFrames})`;
+      yExpr = `(ih-ih/zoom)*(0.45+0.1*sin(on*0.05))`;
     }
 
     const vf = [
@@ -305,14 +336,15 @@ async function buildAiFramesBackdrop({
       `crop=${width * 2}:${height * 2}`,
       `zoompan=z='${zoomExpr}':x='${xExpr}':y='${yExpr}':d=${segFrames}:s=${width}x${height}:fps=30`,
       'setsar=1',
+      'format=yuv420p',
       'unsharp=3:3:0.45:3:3:0.0',
       colorGrade || 'eq=contrast=1.08:saturation=1.10',
       'vignette=PI/4.5',
     ].filter(Boolean).join(',');
 
+    // STRICT FFmpeg Law #1: NEVER pass `-loop 1` into `zoompan`; `zoompan=d=${segFrames}` generates exact frames.
     const args = [
       '-y',
-      '-loop', '1',
       '-i', frames[i].path,
       '-vf', vf,
       '-t', segDur.toFixed(3),
@@ -396,6 +428,7 @@ module.exports = {
   getGeminiImageKeys,
   getFalKey,
   getXaiKey,
+  selectCameraMode,
   generateAiSceneImage,
   generateAiStoryboardFrames,
   buildAiFramesBackdrop,

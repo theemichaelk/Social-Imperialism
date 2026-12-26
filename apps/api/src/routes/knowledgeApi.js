@@ -16,6 +16,7 @@ const { resolveActiveProject } = require('../projectEnsure');
 const security = require('@si/core/src/chiefOfStaff/security');
 const knowledge = require('@si/core/src/knowledge/videoEngineeringKnowledge');
 const playbooks = require('@si/core/src/knowledge/platformFeaturePlaybooks');
+const videoLinter = require('@si/core/src/videoPreRenderLinter');
 const importer = require('@si/core/src/knowledge/knowledgePackImporter');
 
 const router = express.Router();
@@ -137,11 +138,36 @@ router.post('/triage', handler(async (scope) => {
 router.get('/shot-sheets', handler(async () => ({ shotSheets: knowledge.getPack('shotSheets').items.map((s) => ({ id: s.id, title: s.title, durationSec: s.durationSec, aspectRatio: s.aspectRatio, beats: s.beats.length })) })));
 router.post('/shot-sheet', handler(async (scope) => ({ shotSheet: knowledge.buildShotSheet(scope.body.template || scope.body.templateId, { topic: scope.body.topic, durationSec: num(scope.body.durationSec) }) })));
 
+router.post('/lint-video', handler(async (scope) => ({
+  lint: videoLinter.lintVideoSpec(scope.body || {}),
+})));
+
+router.post('/diagnose-error', handler(async (scope) => {
+  const msg = String(scope.body.error || scope.body.message || scope.body.q || '');
+  if (msg.length > 2000) throw createHttpError(400, 'MESSAGE_TOO_LONG', 'Error message exceeds 2000 characters');
+  const diagnosis = videoLinter.diagnoseRenderOrProviderError(msg);
+  return { matched: Boolean(diagnosis), diagnosis };
+}));
+
 router.post('/support-answer', handler(async (scope) => {
   const q = String(scope.body.question || scope.body.q || '');
   if (q.length > 1000) throw createHttpError(400, 'QUESTION_TOO_LONG', 'Question exceeds 1000 characters');
   const answer = knowledge.answerSupportQuestion(q);
-  return { matched: Boolean(answer), ...(answer || {}) };
+  if (answer) return { matched: true, ...answer };
+  const diagnosis = videoLinter.diagnoseRenderOrProviderError(q);
+  if (diagnosis) {
+    return {
+      matched: true,
+      grounded: true,
+      topic: 'render_or_provider_diagnosis',
+      diagnosis,
+      answer: `**${diagnosis.title}** (\`${diagnosis.code}\`)\n${diagnosis.rootCause}\n\n**Fix:** ${diagnosis.fix}`,
+      openIn: { label: 'Video Studio & Support', href: diagnosis.category === 'ffmpeg_render' ? '/video-studio' : '/support' },
+    };
+  }
+  const howTo = playbooks.answerFeatureHowTo(q);
+  if (howTo) return { matched: true, ...howTo };
+  return { matched: false };
 }));
 
 router.get('/playbooks', handler(async (scope) => {

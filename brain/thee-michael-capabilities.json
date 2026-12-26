@@ -7,15 +7,15 @@
     "cliCommands": 73,
     "ipcHandlers": 714,
     "apiMounts": 34,
-    "apiEndpoints": 467,
+    "apiEndpoints": 469,
     "commandoRestEndpoints": 187,
     "commandoIpcChannels": 157,
     "commandoCliCommands": 16,
     "sidebarModules": 32,
     "sidebarCommandoEntries": 33,
     "expectedSidebarModules": 32,
-    "skills": 27,
-    "brainDocs": 61,
+    "skills": 28,
+    "brainDocs": 64,
     "viralTemplates": 30,
     "viralTemplateCategories": 14
   },
@@ -1252,10 +1252,12 @@
         "GET /api/knowledge/shot-sheets",
         "GET /api/knowledge/summary",
         "POST /api/knowledge/campaign-matrix",
+        "POST /api/knowledge/diagnose-error",
         "POST /api/knowledge/how-to",
         "POST /api/knowledge/import",
         "POST /api/knowledge/import/:id/approve",
         "POST /api/knowledge/import/:id/reject",
+        "POST /api/knowledge/lint-video",
         "POST /api/knowledge/pacing",
         "POST /api/knowledge/pass-everywhere",
         "POST /api/knowledge/score",
@@ -2287,6 +2289,7 @@
     ".agents/skills/si-ui-ux-pro-max",
     ".agents/skills/si-viral-video-engineering",
     ".agents/skills/social-imperialism-superpowers",
+    "brain/skills/felt-tales-7-gate",
     "brain/skills/local-maps-intelligence",
     "brain/skills/oauth-first-browser-backup-posting",
     "brain/skills/reddit-to-personal-brand-viral-post-pipeline",
@@ -2341,13 +2344,16 @@
     "brain/features/VOICE_COMMANDS.md",
     "brain/features/sovereign_ENGINE.md",
     "brain/features/studio_CLI_ENGINE.md",
+    "brain/rules/AI_FAILOVER_WATERFALL.md",
     "brain/rules/AUTONOMOUS_MEDIA_ROUTING_RULES.md",
     "brain/rules/BRAND_CONTENT_LAYOUT_RULES.md",
     "brain/rules/CODE_MOTION_EXPLAINER_RULES.md",
     "brain/rules/DOCUMENT_VISION_OCR_AND_LAYOUT_RULES.md",
+    "brain/rules/FFMPEG_PRODUCTION_LAWS.md",
     "brain/rules/LIVE_DATA_GATEWAY_COST_RULES.md",
     "brain/rules/MULTI_ACCOUNT_ISOLATION_AND_APPROVAL_RULES.md",
     "brain/rules/VIDEO_ORIGINALITY_AND_NLE_RULES.md",
+    "brain/skills/felt-tales-7-gate/SKILL.md",
     "brain/skills/local-maps-intelligence/SKILL.md",
     "brain/skills/oauth-first-browser-backup-posting/SKILL.md",
     "brain/skills/reddit-to-personal-brand-viral-post-pipeline/SKILL.md",
@@ -3313,10 +3319,12 @@
       "GET /api/knowledge/shot-sheets",
       "GET /api/knowledge/summary",
       "POST /api/knowledge/campaign-matrix",
+      "POST /api/knowledge/diagnose-error",
       "POST /api/knowledge/how-to",
       "POST /api/knowledge/import",
       "POST /api/knowledge/import/:id/approve",
       "POST /api/knowledge/import/:id/reject",
+      "POST /api/knowledge/lint-video",
       "POST /api/knowledge/pacing",
       "POST /api/knowledge/pass-everywhere",
       "POST /api/knowledge/score",
@@ -3347,7 +3355,7 @@
   "platformFeaturePlaybooks": {
     "present": true,
     "version": "2026.12.25",
-    "count": 12,
+    "count": 16,
     "categories": [
       "Accounts & Publishing",
       "Engagement & Growth",
@@ -3356,9 +3364,17 @@
       "Knowledge & QA",
       "Onboarding & Strategy",
       "Orchestration & CLI",
+      "System & Reliability",
       "Video & Creative"
     ],
     "playbooks": [
+      {
+        "id": "ai-failover-waterfall-diagnostics",
+        "title": "Multi-Tier AI Failover Waterfall & Self-Heal Diagnostics",
+        "category": "System & Reliability",
+        "route": "/dashboard/admin",
+        "badge": "NEW"
+      },
       {
         "id": "chief-of-staff-command-prompt",
         "title": "Chief of Staff Command Prompt (Ctrl+K) & THEE_MICHAEL Orchestrator",
@@ -3381,6 +3397,20 @@
         "badge": "CORE"
       },
       {
+        "id": "felt-tales-7-gate-studio",
+        "title": "Felt Tales 7-Gate Time-Lapse Engine",
+        "category": "Video & Creative",
+        "route": "/video-studio",
+        "badge": "NEW"
+      },
+      {
+        "id": "ffmpeg-production-laws-recovery",
+        "title": "FFmpeg Production Laws & Pre-Render Video Linter",
+        "category": "Video & Creative",
+        "route": "/video-studio",
+        "badge": "NEW"
+      },
+      {
         "id": "imperialism-brain-live-support",
         "title": "Imperialism Brain & Live Support Copilot",
         "category": "Orchestration & CLI",
@@ -3392,6 +3422,13 @@
         "title": "Platform-Wide Live Data Gateway & Credit Pool Governance",
         "category": "Intelligence & SEO",
         "route": "/dashboard/admin",
+        "badge": "NEW"
+      },
+      {
+        "id": "media-diversity-paid-ai-caps",
+        "title": "Non-A-Roll Media Router, Paid AI Caps & Diversity Rules",
+        "category": "Video & Creative",
+        "route": "/video-studio",
         "badge": "NEW"
       },
       {

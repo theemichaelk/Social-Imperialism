@@ -449,6 +449,149 @@ const PLATFORM_FEATURE_PLAYBOOKS = Object.freeze([
     ],
     keywords: ['live support', 'imperialism brain', 'brain', 'support', 'help', 'how to', 'howto', 'guide', 'docs', 'documentation', 'tutorial', 'playbook', 'new features'],
   },
+  {
+    id: 'ai-failover-waterfall-diagnostics',
+    title: 'Multi-Tier AI Failover Waterfall & Self-Heal Diagnostics',
+    category: 'System & Reliability',
+    badge: 'NEW',
+    route: '/dashboard/admin',
+    secondaryRoute: '/support',
+    summary: 'Health-aware multi-tier routing automatically fails over across Primary, Secondary Direct, Dedicated B-Roll, and Router tiers whenever an upstream hits 429 quota exhaustion, 401 auth expiry, or timeout — logging every switch into THEE_MICHAEL Self-Heal.',
+    whenToUse: 'Use when diagnosing slow video jobs, 429 rate-limit messages, expired credentials, or structured JSON script errors without losing work.',
+    stepByStepHowTo: [
+      'Open Admin (/dashboard/admin) or Live Support (/support) when a generation job pauses or falls back.',
+      'Send the error message to POST /api/knowledge/diagnose-error (or paste it in Live Support) to get a deterministic root-cause diagnosis and safe remediation action.',
+      'For 429 quota errors, confirm the Secondary Direct Tier and Dedicated B-Roll Tier keys are healthy in environment settings; Social Imperialism automatically switches tiers on retry.',
+      'For 401 expired token errors, refresh OAuth in Integrations (/integrations); multi-channel publishing keeps running via Standing Rule 6 Signed-In Browser Backup.',
+      'Review recurring switches in the Self-Heal Error Journal so THEE_MICHAEL can surface proactive recommendations before future batches.',
+    ],
+    proTips: [
+      'Always keep strict JSON mode enabled for scripted generation so structured output parsing never drops back to sample text.',
+      'Tier-1 zero-cost stock media runs before paid AI video/image tiers to protect quota and keep production costs predictable.',
+      'Live Support never reveals raw API keys or upstream stack traces — only safe tier status and next-click fixes.',
+    ],
+    presetSettings: [
+      'Ordered text, visual, and motion failover tiers with bounded timeouts',
+      'Deterministic 429, 401, and JSON-parse diagnostics wired to Self-Heal',
+      'Zero hardcoded sample leakage on script generation failures',
+    ],
+    quickPrompts: [
+      'Why did my job hit a 429 quota error?',
+      'How does multi-tier AI failover work?',
+      'Diagnose a JSON parse failure during video script generation',
+    ],
+    cliCommands: [
+      'si knowledge howto "ai failover"',
+      'si oauth refresh',
+    ],
+    keywords: ['ai failover', 'failover', 'waterfall', '429', 'quota', 'rate limit', '401', 'json parse', 'self heal', 'diagnose', 'provider health'],
+  },
+  {
+    id: 'ffmpeg-production-laws-recovery',
+    title: 'FFmpeg Production Laws & Pre-Render Video Linter',
+    category: 'Video & Creative',
+    badge: 'NEW',
+    route: '/video-studio',
+    secondaryRoute: '/support',
+    summary: 'Deterministic pre-render filter linter blocks known crash and hang patterns before compute is spent: no -loop 1 into zoompan, mandatory format=yuv420p before hstack/vstack, native procedural audio instead of slow aevalsrc, and clean chapter headline sanitization.',
+    whenToUse: 'Use before launching complex split-screen, Ken Burns, or multi-scene renders, or whenever troubleshooting a stalled video job.',
+    stepByStepHowTo: [
+      'Run the video spec or filter graph through POST /api/knowledge/lint-video before dispatching a heavy render.',
+      'Fix every error reported: remove -loop 1 before zoompan (set frame count inside zoompan=d=<frames>), append ,setsar=1,format=yuv420p before hstack/vstack, and replace aevalsrc beds with native sine + anoisesrc + amix + loudnorm.',
+      'Confirm chapter headlines are sanitized (no internal scene/shot prefixes or debug labels) and overlays honor skipOverlay on kinetic/split-screen beats.',
+      'Check broadcast audio normalization (-14 LUFS / -1 dBTP) and ensure Clay Sculpting ASMR keeps noMusic enabled.',
+      'If a live render fails, paste the FFmpeg message into Live Support for instant root-cause diagnosis and safe retry steps.',
+    ],
+    proTips: [
+      'Running the pre-render linter catches 100% of pixel-format mismatch and zoompan memory stalls in milliseconds.',
+      'Documentary portrait beats keep noFaceOverlay enabled so HUD text never covers the subject upper third.',
+    ],
+    presetSettings: [
+      'Law 1: No -loop 1 with zoompan',
+      'Law 2: Mandatory ,format=yuv420p before hstack/vstack',
+      'Law 3: Native sine + anoisesrc + amix instead of aevalsrc',
+      'Audio Standard: 80 Hz HPF + -14 LUFS / -1 dBTP',
+    ],
+    quickPrompts: [
+      'Why did zoompan stall or run out of memory?',
+      'How do I fix a split-screen hstack mismatch?',
+      'Explain the FFmpeg production laws',
+    ],
+    cliCommands: [
+      'si knowledge howto "ffmpeg laws"',
+    ],
+    keywords: ['ffmpeg', 'zoompan', 'hstack', 'vstack', 'yuv420p', 'aevalsrc', 'lint', 'pre-render', 'render crash', 'stalled render', 'headline'],
+  },
+  {
+    id: 'media-diversity-paid-ai-caps',
+    title: 'Non-A-Roll Media Router, Paid AI Caps & Diversity Rules',
+    category: 'Video & Creative',
+    badge: 'NEW',
+    route: '/video-studio',
+    secondaryRoute: '/dashboard',
+    summary: 'Balances cost, authenticity, and visual freshness with per-genre Paid AI caps (0% for News/Vlog/How-To up to 30% for Paid Social), global deduplication, and at least 3 distinct live stock/web images per non-A-roll video.',
+    whenToUse: 'Use whenever planning B-roll ratios across genres or checking why a video routed beats to stock imagery instead of generated clips.',
+    stepByStepHowTo: [
+      'Select your target genre inside Video Studio (/video-studio) or Imperialism Brain.',
+      'Review the genre Paid AI cap enforced automatically by the pre-render linter: News/Vlog/How-To 0%, Review/Explainer 10%, Documentary 15%, Cinema/Branded 20%, Affiliate 25%, Paid Social 30%.',
+      'Source Tier-1 zero-cost stock and live web imagery first until at least 3 distinct visuals are assigned per non-A-roll video.',
+      'Keep global asset deduplication enabled so consecutive videos never recycle the same B-roll shot, palette, voice, or transition.',
+      'Run the linter check (POST /api/knowledge/lint-video) with paidAiPct and webImageCount before rendering to confirm compliance.',
+    ],
+    proTips: [
+      'Mixing stock photography, motion typography, animated overlays, and short B-roll cuts inside every 4-beat window keeps videos feeling crafted rather than like a slideshow.',
+      'If a News video rejects paid AI footage, that is intentional — factual genres enforce 0% fabrication automatically.',
+    ],
+    presetSettings: [
+      'Paid AI Caps: News/Vlog/How-To 0% · Review/Explainer 10% · Doc 15% · Cinema/Branded 20% · Affiliate 25% · Paid Social 30%',
+      'Diversity Floor: >= 3 distinct web/stock visuals per non-A-roll video',
+      'Rolling-history anti-repetition across palettes, voices, and transitions',
+    ],
+    quickPrompts: [
+      'What is the paid AI cap for each video genre?',
+      'How do I stop my video from looking like a slideshow?',
+    ],
+    cliCommands: [
+      'si knowledge howto "paid ai cap"',
+      'si video genres',
+    ],
+    keywords: ['paid ai cap', 'paid ai', 'media router', 'b-roll diversity', 'slideshow', 'non-a-roll', 'stock media', 'dedupe', 'anti-repetition'],
+  },
+  {
+    id: 'felt-tales-7-gate-studio',
+    title: 'Felt Tales 7-Gate Time-Lapse Engine',
+    category: 'Video & Creative',
+    badge: 'NEW',
+    route: '/video-studio',
+    secondaryRoute: '/content-library',
+    summary: 'Dedicated needle-felted miniature diorama time-lapse pipeline enforcing 9:16 vertical, 24 fps, 30–48s pacing, zero text/dialogue/subtitles, Shot 1 visual continuity lock, and 4-layer procedural tactile audio.',
+    whenToUse: 'Use when producing silent, ASMR-friendly craft time-lapse shorts that rely on pure visual storytelling and tactile sound design.',
+    stepByStepHowTo: [
+      'Select the Felt Tales Needle-Felted Plush Shorts genre in Video Studio (/video-studio) and set 9:16 vertical, 24 fps, and 30–48 seconds.',
+      'Confirm zero text overlays, zero subtitles, and zero spoken dialogue are enabled — the pre-render linter blocks accidental captions automatically.',
+      'Generate Shot 1 as the master workbench reference frame (Gate 2) and keep visual continuity lock enabled for Shots 2–7 so lighting, hands, and wool texture match perfectly.',
+      'Build through all 7 gates: concept arc, master lock, material prep, core felting progression, detail assembly, hero reveal, and 4-layer procedural audio mastering.',
+      'Run POST /api/knowledge/lint-video and review the finished MP4 in the Approval Queue before publishing.',
+    ],
+    proTips: [
+      'Layer room tone, needle-poke foley, surface rustle, and subtle tactile accents cleanly for high completion rates on silent-scroll feeds.',
+      'Never add title cards or watermarks over the diorama — the hero reveal itself is the hook.',
+    ],
+    presetSettings: [
+      'Spec: 9:16 vertical · 24 fps · 30–48s',
+      'Audio: 4-layer procedural foley only (zero speech/music clash)',
+      'Continuity: Shot 1 reference lock enabled across all build shots',
+      'Text Policy: Zero captions, subtitles, or title cards',
+    ],
+    quickPrompts: [
+      'What are the Felt Tales 7-Gate rules?',
+      'Lint my Felt Tales video spec before rendering',
+    ],
+    cliCommands: [
+      'si knowledge howto "felt tales"',
+    ],
+    keywords: ['felt tales', 'needle felted', '7-gate', '7 gate', 'time-lapse', 'diorama', 'continuity lock', 'zero text', '24 fps'],
+  },
 ]);
 
 function listPlaybooks({ q = '', category = '' } = {}) {
@@ -533,7 +676,7 @@ function answerFeatureHowTo(question = '') {
   const q = String(question || '').trim();
   if (!q) return null;
   const lower = q.toLowerCase();
-  const isHowToIntent = /\b(how\s+(?:do\s+i|to)\s+use|how\s+does\b|walk\s+me\s+through|step[- ]by[- ]step|guide\s+(?:for|to)|playbook|explain\s+(?:the\s+)?|tutorial|new\s+features?|6[- ]mode|six[- ]mode|animated\s+doc|motion\s+explainer|auto[- ]edit\s+video|clip\s+viral\s+shorts|audio\s+to\s+video|live\s+data\s+gateway|credit\s+pool|viral\s+(?:format\s+)?deconstructor|character\s+vault|commando\s+engagement|command\s+prompt|ctrl\+k)\b/i.test(lower);
+  const isHowToIntent = /\b(how\s+(?:do\s+i|to)\s+use|how\s+does\b|walk\s+me\s+through|step[- ]by[- ]step|guide\s+(?:for|to)|playbook|explain\s+(?:the\s+)?|tutorial|new\s+features?|6[- ]mode|six[- ]mode|animated\s+doc|motion\s+explainer|auto[- ]edit\s+video|clip\s+viral\s+shorts|audio\s+to\s+video|live\s+data\s+gateway|credit\s+pool|viral\s+(?:format\s+)?deconstructor|character\s+vault|commando\s+engagement|command\s+prompt|ctrl\+k|ffmpeg|zoompan|hstack|vstack|yuv420p|aevalsrc|felt\s+tales|paid\s+ai\s+cap|ai\s+failover|429\s+quota|slideshow)\b/i.test(lower);
   if (!isHowToIntent) return null;
 
   if (/\b(all|list|what\s+are)\b.*\b(new\s+features?|playbooks?|how[- ]to\s+guides?)\b/i.test(lower)) {

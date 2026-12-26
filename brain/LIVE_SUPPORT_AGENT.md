@@ -233,3 +233,11 @@ Live Support, Imperialism Brain, THEE_MICHAEL, and the Chief of Staff Command Pr
 - **Browse & Search UI:** `/support` mounts `FeatureHowToPlaybookHub`, backed by `GET /api/knowledge/playbooks` and `GET /api/knowledge/playbooks/:id`, with category filters, step-by-step walkthroughs, pro tips, built-in presets, and 1-click copy CLI commands.
 - **Deterministic How-To Answers:** Questions asking how to use the 6-Mode Video Studio (6 tabs, 26 genres, 14 formats, Sovereign Voice, `-14 LUFS`, 7/7 Pass), Setup Wizard 30-day brand flow, Live Data Gateway (251k shared pool, 50k monthly renewal, smart cache, admin uncapped vs client caps), Viral Format Deconstructor, Commando Engagement, Cloud S3 / local sandbox, Design Studio, SEO War Room, or Command Prompt are answered deterministically via `POST /api/knowledge/how-to` and `POST /api/knowledge/support-answer`.
 - **Sync Enforcement:** Maintained by `node scripts/sync-knowledge-docs.js --check` (`docs/knowledge/PLATFORM_HOW_TO_PLAYBOOK.md`) and `node scripts/sync-thee-michael.js --check` (`brain/thee-michael-capabilities.json` + `brain/THEE_MICHAEL_OVERLORD.md`).
+
+<!-- PRE_RENDER_DIAGNOSTICS:2026_12 -->
+## Deterministic Render & Failover Diagnostics
+
+Live Support now resolves common FFmpeg and multi-tier failover failures deterministically via `POST /api/knowledge/diagnose-error` and `POST /api/knowledge/support-answer` (`packages/core/src/videoPreRenderLinter.js`):
+- **FFmpeg laws:** `-loop 1` + `zoompan` stalls, missing `,format=yuv420p` before `hstack`/`vstack`, and slow `aevalsrc` music beds.
+- **Failover & Auth:** `429` quota tier switches, `401` expired tokens (Standing Rule 6 Browser Backup), and structured JSON parse failures.
+- **Pre-Render Gate:** `POST /api/knowledge/lint-video` checks per-genre Paid AI caps (`0%–30%`), `clay_sculpting_asmr.noMusic`, Felt Tales 7-Gate rules, and sanitized chapter headlines.

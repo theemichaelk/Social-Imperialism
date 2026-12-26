@@ -34,6 +34,9 @@ This folder is the **internal intelligence layer** for Social Imperialism deskto
 | [features/CAMPAIGN_MASTERY.md](./features/CAMPAIGN_MASTERY.md) | Feature index — A→Z campaign mastery |
 | [features/ONBOARDING_INTELLIGENCE.md](./features/ONBOARDING_INTELLIGENCE.md) | Feature index — onboarding intelligence |
 | [features/VOICE_COMMANDS.md](./features/VOICE_COMMANDS.md) | Feature index — mobile Voice Commands for admins and clients |
+| [rules/AI_FAILOVER_WATERFALL.md](./rules/AI_FAILOVER_WATERFALL.md) | **AI Failover Waterfall Doctrine** — multi-tier routing, env names only, Self-Heal logging |
+| [rules/FFMPEG_PRODUCTION_LAWS.md](./rules/FFMPEG_PRODUCTION_LAWS.md) | **FFmpeg Production Laws** — `zoompan`, `yuv420p` stacks, native audio beds, strict animated A-roll rule, HUD hygiene |
+| [skills/felt-tales-7-gate/SKILL.md](./skills/felt-tales-7-gate/SKILL.md) | **Felt Tales 7-Gate Engine** — 9:16, 24fps, zero-text, Shot 1 continuity lock |
 | [AGENTS.md](./AGENTS.md) | Agent registry — IDs, surfaces, routing keywords |
 | [PROMPT_VAULT.md](./PROMPT_VAULT.md) | Prompt Vault — create, search, load, export, delete templates per campaign |
 | [FEATURES.md](./FEATURES.md) | Master feature catalog (desktop + web parity) |
