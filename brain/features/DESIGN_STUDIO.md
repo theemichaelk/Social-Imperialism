@@ -157,6 +157,7 @@ SaaS runtime uses campaign-scoped local store; schema above is the cloud backup 
 | Component | Path |
 |-----------|------|
 | Design Studio page | `apps/web/src/app/design-studio/page.tsx` |
+| Start from a format gallery | `StartFromFormatGallery` with local previews in `apps/web/public/formats/` |
 | Compositor panel | `apps/web/src/components/DesignStudioCompositor.tsx` |
 | Grok toolbar | `GrokToolbar` pageId=`design-studio` |
 

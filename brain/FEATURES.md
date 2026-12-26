@@ -37,6 +37,7 @@ Desktop (Electron) and web/SaaS share IPC channel parity. This catalog is the br
 - Grok bar on: `content-hub`, `design-studio`, `brand`, `integrations`, `content-library`, `video-studio` — **web `GrokToolbar` on creative surfaces only** (not DNS — Route53 has no Grok workflow)
 - **Web tabs added:** Media/Video, Repurpose, Q&A Composer, Comments inbox, Post Analytics, Content Utilities
 - **Desktop tabs unchanged** — full tab set already in `content-hub.html`
+- **Start from a format:** Design Studio and Create show a visual gallery so each post format has a matching preview image (`apps/web/public/formats/`)
 
 ## Settings parity (June 2026)
 

@@ -2733,7 +2733,79 @@ textarea.input { min-height: 100px; resize: vertical; }
 }
 .si-post-actions .btn { font-size: 0.7rem; padding: 4px 10px; }
 
+.si-format-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 12px;
+}
+.si-format-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(8, 15, 32, 0.88);
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.si-format-card:not(.is-selected) {
+  opacity: 0.78;
+}
+.si-format-card:hover {
+  opacity: 1;
+  border-color: var(--format-accent, var(--accent));
+  transform: translateY(-1px);
+}
+.si-format-card.is-selected {
+  border-color: var(--format-accent, var(--accent));
+  box-shadow: 0 0 0 1px var(--format-accent, var(--accent)), 0 10px 24px rgba(0, 0, 0, 0.28);
+}
+.si-format-preview {
+  display: block;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: #0b1220;
+  overflow: hidden;
+}
+.si-format-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.si-format-preview.is-fallback,
+.si-format-preview-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(145deg, #1e3a5f, #0f172a);
+  color: #e2e8f0;
+  font-weight: 700;
+  font-size: 1.4rem;
+}
+.si-format-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 10px 12px;
+}
+.si-format-card-copy strong {
+  font-size: 0.82rem;
+  color: #f8fafc;
+}
+.si-format-card-copy span {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}
 .si-template-picker { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.si-template-picker-visual { display: block; }
 .si-template-chip {
   display: inline-flex;
   align-items: center;

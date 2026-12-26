@@ -124,8 +124,10 @@ h1 { margin: 0; color: #f1f5f9; text-shadow: 0 0 15px rgba(255,255,255,0.1); fon
 .ics-stat { text-align: center; min-width: 64px; }
 .ics-stat strong { display: block; font-size: 1.4rem; color: #38bdf8; }
 .ics-stat span { font-size: 0.68rem; color: #64748b; text-transform: uppercase; }
-.ics-template-grid { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-.ics-tpl-chip { padding: 5px 10px; border-radius: 14px; border: 1px solid #475569; font-size: 0.68rem; cursor: pointer; color: #cbd5e1; background: #0f172a; }
+.ics-template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 8px 0; }
+.ics-tpl-chip { display:flex; flex-direction:column; padding: 0; overflow:hidden; border-radius: 12px; border: 1px solid #475569; font-size: 0.68rem; cursor: pointer; color: #cbd5e1; background: #0f172a; text-align:left; }
+.ics-tpl-chip img { width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:#0b1220; }
+.ics-tpl-chip span { padding: 8px; }
 .ics-tpl-chip.on { border-color: #a78bfa; color: #e9d5ff; background: rgba(124,58,237,0.15); }
 .ics-workflow { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 1rem; }
 .ics-step { padding: 6px 12px; border-radius: 8px; border: 1px solid #334155; background: rgba(15,23,42,0.6); font-size: 0.72rem; color: #94a3b8; }
@@ -217,7 +219,7 @@ h1 { margin: 0; color: #f1f5f9; text-shadow: 0 0 15px rgba(255,255,255,0.1); fon
       <span class="cs-label">Keywords &amp; topics</span>
       <textarea class="cs-textarea" id="icsKeywords" placeholder="seo, brand growth, marketing automation…" style="min-height:52px;"></textarea>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;flex-wrap:wrap;gap:6px;">
-        <span class="cs-label" style="margin:0;">Designer template styles</span>
+        <span class="cs-label" style="margin:0;">Start from a format</span>
         <button type="button" class="cs-btn" onclick="icsSelectAllTemplates()">Select all</button>
       </div>
       <div class="ics-template-grid" id="icsTemplateGrid"></div>
@@ -730,7 +732,7 @@ function initImperialGenerator() {
   const grid = document.getElementById('icsTemplateGrid');
   if (!grid) return;
   grid.innerHTML = IMPERIAL_TEMPLATES.map((t) =>
-    `<span class="ics-tpl-chip ${icsSelectedTemplates.includes(t.id) ? 'on' : ''}" data-tid="${t.id}" onclick="icsToggleTemplate('${t.id}')">${escapeHtml(t.label)}</span>`
+    `<button type="button" class="ics-tpl-chip ${icsSelectedTemplates.includes(t.id) ? 'on' : ''}" data-tid="${t.id}" onclick="icsToggleTemplate('${t.id}')"><img src="formats/${t.id}.jpg" alt="${escapeHtml(t.label)} format preview" onerror="this.onerror=null;this.src='formats/custom-format.jpg'"><span>${escapeHtml(t.label)}</span></button>`
   ).join('');
 }
 
