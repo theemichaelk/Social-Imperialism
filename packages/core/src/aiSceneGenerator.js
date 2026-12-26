@@ -30,6 +30,10 @@ function getXaiKey() {
   return String(process.env.XAI_API_KEY || '').trim();
 }
 
+function getFalKey() {
+  return String(process.env.FAL_API_KEY || process.env.FAL_KEY || '').trim();
+}
+
 function normalizeImageAspect(aspectRatio) {
   if (aspectRatio === '16:9') return '16:9';
   if (aspectRatio === '1:1') return '1:1';
@@ -111,7 +115,52 @@ async function generateAiSceneImage({
     }
   }
 
-  // Backup: xAI Grok Imagine Image 2.0
+  // Backup 2: fal.ai Flux (`fal-ai/flux/schnell`)
+  const falKey = getFalKey();
+  if (falKey) {
+    try {
+      const falAspect =
+        imgAspect === '9:16'
+          ? 'portrait_16_9'
+          : imgAspect === '16:9'
+            ? 'landscape_16_9'
+            : imgAspect === '3:4'
+              ? 'portrait_4_3'
+              : 'square_hd';
+      const res = await fetch('https://fal.run/fal-ai/flux/schnell', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Key ${falKey}`,
+        },
+        body: JSON.stringify({
+          prompt: `${cleanPrompt}. Zero text, letters, logos, or watermarks anywhere.`.slice(0, 1200),
+          image_size: falAspect,
+          num_inference_steps: 4,
+          num_images: 1,
+          output_format: 'png',
+        }),
+        signal: AbortSignal.timeout(45_000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const url = data?.images?.[0]?.url;
+        if (url) {
+          const imgRes = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+          if (imgRes.ok) {
+            const buf = Buffer.from(await imgRes.arrayBuffer());
+            const outPath = path.join(outDir, `${prefix}-${crypto.randomBytes(4).toString('hex')}.png`);
+            fs.writeFileSync(outPath, buf);
+            return { path: outPath, provider: 'fal:flux-schnell' };
+          }
+        }
+      }
+    } catch {
+      // fall through to Grok / null
+    }
+  }
+
+  // Backup 3: xAI Grok Imagine Image 2.0
   const xaiKey = getXaiKey();
   if (xaiKey) {
     try {
@@ -167,7 +216,7 @@ async function generateAiStoryboardFrames({
   maxScenes = 4,
 }) {
   if (!genrePreset?.allowAiImage) return [];
-  if (!getGeminiImageKeys().length && !getXaiKey()) return [];
+  if (!getGeminiImageKeys().length && !getFalKey() && !getXaiKey()) return [];
 
   const sourceBeats = Array.isArray(beats) && beats.length
     ? beats.slice(0, maxScenes)
@@ -285,6 +334,8 @@ async function buildAiFramesBackdrop({
 
 module.exports = {
   getGeminiImageKeys,
+  getFalKey,
+  getXaiKey,
   generateAiSceneImage,
   generateAiStoryboardFrames,
   buildAiFramesBackdrop,
