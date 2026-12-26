@@ -27,6 +27,7 @@ const {
   UNIVERSAL_SAFE_ZONE_9_16,
 } = require('./videoOriginalityEngine');
 const { generateViralVideoManifest } = require('./autonomousMediaDirector');
+const { getGenreMasterPrompt } = require('./genrePromptLibrary');
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -811,11 +812,22 @@ async function planTab1StudioProduction({
 
   let genrePreset = resolveGenrePreset(genreId);
   let formatPreset = resolveFormatPreset(formatId);
+  const masterPrompt = getGenreMasterPrompt(genrePreset.id);
   const autoGenre = !genreId || genreId === 'auto';
   const autoFormat = !formatId || formatId === 'auto';
 
   const wordTarget = Math.max(45, Math.min(260, Math.round(dur * 2.1)));
   const beatCount = dur <= 35 ? 4 : dur <= 70 ? 5 : 6;
+  const masterPromptBlock = masterPrompt
+    ? [
+        `\nSPECIALIST MASTER PROMPT (${masterPrompt.title}):`,
+        `- Directive: ${masterPrompt.directive}`,
+        `- Visual Bible: ${masterPrompt.visualBible}`,
+        `- Shot Grammar: ${masterPrompt.shotGrammar}`,
+        `- Audio Rule: ${masterPrompt.audioRule}`,
+        `- Continuity Locks: ${masterPrompt.continuityChecklist.join(' | ')}`,
+      ].join('\n')
+    : '';
 
   const prompt = `You are the Social Imperialism 5-Agent Viral Video Director (7/7 Platform Originality Standard).
 Produce a complete, topic-exact video production blueprint in STRICT JSON (no markdown fences).
@@ -826,7 +838,7 @@ BRIEF:
 - Target Duration: ${dur} seconds (target spoken script: ~${wordTarget} words across ${beatCount} beats)
 - Aspect Ratio: ${aspectRatio}
 - Requested Genre: ${autoGenre ? 'AUTO-DETECT best genre from: ' + Object.keys(GENRE_PRESET_RULES).filter((k) => k !== 'auto').join(', ') : genrePreset.id + ' (' + genrePreset.label + ') — Visual style: ' + genrePreset.visualStyle}
-- Requested Layout Format: ${autoFormat ? 'AUTO-DETECT best format from: ' + Object.keys(FORMAT_LAYOUT_PRESETS).join(', ') : formatPreset.key + ' (' + formatPreset.label + ') — Rule: ' + formatPreset.promptDirective}
+- Requested Layout Format: ${autoFormat ? 'AUTO-DETECT best format from: ' + Object.keys(FORMAT_LAYOUT_PRESETS).join(', ') : formatPreset.key + ' (' + formatPreset.label + ') — Rule: ' + formatPreset.promptDirective}${masterPromptBlock}
 
 MANDATORY RULES:
 1. ZERO generic filler ("Hey guys", "In this video", "Stop scrolling. Here is the truth"). Write sharp, specific, factual/vivid lines strictly about "${cleanTopic}".
