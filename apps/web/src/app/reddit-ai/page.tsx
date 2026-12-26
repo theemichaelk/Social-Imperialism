@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
@@ -269,16 +268,7 @@ export default function RedditAiPage() {
 
   return (
     <div>
-      <PageShell
-        title="Growth Lab"
-        actions={
-          <>
-            <Link href="/dashboard?tab=growth" className="btn primary">Leads →</Link>
-            <Link href="/keywords" className="btn">Keywords</Link>
-            <Link href="/automations" className="btn">Automations</Link>
-          </>
-        }
-      />
+      <PageShell title="Growth Lab" />
 
       <SectionLivePanel section="reddit-ai" accountPlatform="Reddit" />
 
@@ -287,13 +277,6 @@ export default function RedditAiPage() {
           <p style={{ margin: 0, fontSize: '0.9rem' }}>{msg}</p>
         </div>
       )}
-
-      <div className="card lab-bridge-card" style={{ marginBottom: 12 }}>
-        <Link href="/quora-traffic" style={{ textDecoration: 'none', color: 'inherit' }}>
-          <h3 style={{ margin: '0 0 6px' }}>Quora Traffic Ops →</h3>
-          <p style={{ margin: 0, fontSize: '0.85rem', color: '#94a3b8' }}>Research high-traffic questions, generate contextual answers, publish via linked Quora session.</p>
-        </Link>
-      </div>
 
       <div className="grid grid-2">
         {MODULES.map((m) => (

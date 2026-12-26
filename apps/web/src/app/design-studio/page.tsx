@@ -162,15 +162,7 @@ export default function DesignStudioPage() {
 
   return (
     <div>
-      <PageShell
-        title="Design Studio"
-        actions={
-          <>
-            <Link href="/content-hub?tab=studio" className="btn primary">Create Post →</Link>
-            <Link href="/content-library" className="btn">Content Library</Link>
-          </>
-        }
-      />
+      <PageShell title="Design Studio" />
 
       <SectionLivePanel section="design-studio" />
       <GrokToolbar pageId="design-studio" compact onMedia={(url) => setFields((f) => ({ ...f, image: url }))} />

@@ -68,7 +68,7 @@ Public marketing pages (`/`, `/founder`, footer, nav) self-update from `apps/web
 
 | Surface | Coverage |
 |---------|----------|
-| `PageShell` + `PageFocusRail` | **28** authenticated module routes in `pageFocus.ts` |
+| `PageShell` compact header | **29** authenticated module routes in `pageFocus.ts` (`PageFocusRail` retained, not rendered) |
 | `ManageableTabNav` focus mode | **7** tab-heavy pages: Dashboard, Browse Posts, History, Settings, Integrations, Content Library, Account Creator |
 | `ContentHubTabNav` focus mode | Content Hub (dedicated tab catalog) |
 | Sidebar hints | All nav items in `nav.ts` |

@@ -1,6 +1,6 @@
 /**
  * Per-page focus metadata — outcomes, flows, and primary actions.
- * Drives PageFocusRail, sidebar hints, and default tab visibility.
+ * Page metadata for headers, tab defaults, and optional focus actions.
  */
 
 export type FocusAction = {

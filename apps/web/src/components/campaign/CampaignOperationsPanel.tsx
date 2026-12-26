@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { invoke } from '@/lib/api';
 import { dispatchCampaignChanged } from '@/lib/campaignContext';
-import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { DataPanel, focusBrandLabel, LivePulse, MetricTile, SparkRow } from '@/components/DashboardViz';
 import { isQaCampaign, isQaScheduledPost } from '@/lib/qaFilters';
 
@@ -264,9 +263,7 @@ export function CampaignOperationsPanel({ onStatsChange }: Props) {
   return (
     <div className="campaign-manager-page">
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-        <CampaignSwitcher onSwitch={() => refresh()} />
         <button type="button" className="btn" onClick={() => refresh()} disabled={loading}>Refresh</button>
-        <Link href="/calendar" className="btn">Open Calendar</Link>
       </div>
 
       {msg && (
@@ -345,9 +342,6 @@ export function CampaignOperationsPanel({ onStatsChange }: Props) {
                   <button type="button" className="btn" onClick={() => pause(camp.id)}>Pause</button>
                 )}
                 <button type="button" className="btn" onClick={() => setEditing((e) => !e)}>{editing ? 'Cancel Edit' : 'Edit'}</button>
-                <Link href="/keywords" className="btn">Keywords</Link>
-                <Link href="/account-hub" className="btn">Accounts</Link>
-                <Link href="/rules" className="btn">Auto-Rules</Link>
                 <button type="button" className="btn" style={{ color: '#ef4444', borderColor: '#ef4444' }} onClick={() => remove(camp.id)}>Delete</button>
               </div>
             </DataPanel>

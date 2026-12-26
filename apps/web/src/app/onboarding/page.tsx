@@ -2,7 +2,7 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { invoke, getProjectId } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
-import { LivePulse, RingChart, BarChart, DataPanel, chartShortLabel } from '@/components/DashboardViz';
+import { RingChart, BarChart, DataPanel, chartShortLabel } from '@/components/DashboardViz';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 
 import { ImperialismBrainSetupGuide } from '@/components/ImperialismBrainSetupGuide';
@@ -440,10 +440,7 @@ function OnboardingPageInner() {
 
   return (
     <div>
-      <PageShell
-        title="Setup Wizard"
-        actions={<LivePulse label="SETUP" />}
-      />
+      <PageShell title="Setup Wizard" />
 
       <SectionLivePanel section="onboarding" />
 
