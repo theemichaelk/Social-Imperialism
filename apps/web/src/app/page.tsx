@@ -8,6 +8,12 @@ import { HomeTicker } from '@/components/HomeTicker';
 import { HomeFounderSection } from '@/components/HomeFounderSection';
 import { HomeFooter } from '@/components/HomeFooter';
 import { HomePublicNav } from '@/components/HomePublicNav';
+import { HomeVideoSpotlight } from '@/components/HomeVideoSpotlight';
+import { FaqBlock } from '@/components/FaqBlock';
+import { SiteJsonLd } from '@/components/SiteJsonLd';
+import { HOME_FAQS } from '@/lib/publicFaqs';
+import { buildSiteGraph } from '@/lib/seoGraph';
+import { BLOG_CATEGORY_LIST, getCategoryPath } from '@/lib/blogCategories';
 import { getApiBase, getToken } from '@/lib/api';
 import {
   BILLING_PLANS,
@@ -50,6 +56,14 @@ export default function HomePage() {
 
   return (
     <div className="home-page">
+      <SiteJsonLd
+        data={buildSiteGraph({
+          path: '/',
+          name: 'Social Imperialism — AI Social Media Automation',
+          description: 'Discover, engage, publish, and automate social growth from one mission control dashboard.',
+          faqs: HOME_FAQS,
+        })}
+      />
       <div className="home-bg-grid" aria-hidden />
       <div className="hex-mesh" aria-hidden />
       <div className="home-floating-orb home-orb-1" aria-hidden />
@@ -74,6 +88,22 @@ export default function HomePage() {
       </section>
 
       <HomeShowcaseSlider loggedIn={loggedIn} />
+      <HomeVideoSpotlight />
+
+      <section className="home-section">
+        <div className="home-container">
+          <span className="home-section-eyebrow">Editorial pillars</span>
+          <h2>Guides organized the way operators work</h2>
+          <p className="home-section-sub">Five public categories covering automation, visibility, publishing, video, and growth.</p>
+          <div className="blog-category-pills home-category-pills">
+            {BLOG_CATEGORY_LIST.map((c) => (
+              <NavAnchor key={c.slug} href={getCategoryPath(c.slug)} className="blog-category-pill">
+                {c.label}
+              </NavAnchor>
+            ))}
+          </div>
+        </div>
+      </section>
 
       <section id="platforms" className="home-section home-section-media">
         <div className="home-section-bg-img" style={{ backgroundImage: 'url(/hero/slide-02.jpg)' }} aria-hidden />
@@ -227,6 +257,12 @@ export default function HomePage() {
 
       <HomeFounderSection />
 
+      <section className="home-section">
+        <div className="home-container">
+          <FaqBlock faqs={HOME_FAQS} title="Straight answers about Social Imperialism" />
+        </div>
+      </section>
+
       <section className="home-cta-band home-cta-video">
         <video
           className="home-cta-video-bg"
@@ -234,8 +270,8 @@ export default function HomePage() {
           muted
           loop
           playsInline
-          poster="/hero/slide-15.jpg"
-          src="https://assets.mixkit.co/videos/preview/mixkit-digital-animation-of-futuristic-devices-99786-large.mp4"
+          poster="/videos/posters/mission-control-hud.jpg"
+          src="/videos/mission-control-hud.mp4"
         />
         <div className="home-cta-video-overlay" aria-hidden />
         <div className="home-container">

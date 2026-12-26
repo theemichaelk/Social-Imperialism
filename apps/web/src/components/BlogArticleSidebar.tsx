@@ -10,6 +10,7 @@ import {
   type BlogPostMeta,
   type BlogSilo,
 } from '@/lib/blogPosts';
+import { BLOG_CATEGORY_LIST, getCategoryPath } from '@/lib/blogCategories';
 import { SITE_BRAND } from '@/lib/siteBlueprint';
 import { StickyExploreRail } from '@/components/StickyExploreRail';
 
@@ -95,18 +96,18 @@ export function BlogArticleSidebar({ post }: Props) {
           <h3 className="si-sidebar-widget__title">Founder</h3>
           <div className="si-sidebar-founder">
             <Image
-              src="/founder/michael-k.jpg"
-              alt="Michael Kaswatuka"
+              src="/thee-michael/profile.jpg"
+              alt="Michael K (Michael Kaswatuka)"
               width={96}
               height={96}
               className="si-sidebar-founder__img"
             />
-            <h4>Michael Kaswatuka</h4>
+            <h4>Michael K (Michael Kaswatuka)</h4>
             <p className="si-sidebar-founder__role">Founder &amp; Editor-in-Chief</p>
             <p className="si-sidebar-hint">
               Architect of {SITE_BRAND.name} — mission-control social automation, AEO/GEO content systems, and multi-platform growth.
             </p>
-            <NavAnchor href="/founder" className="btn si-sidebar-btn">About — Learn more</NavAnchor>
+            <NavAnchor href="/author/michael-k" className="btn si-sidebar-btn">Author page</NavAnchor>
           </div>
         </section>
 
@@ -163,9 +164,9 @@ export function BlogArticleSidebar({ post }: Props) {
         <section className="si-sidebar-widget">
           <h3 className="si-sidebar-widget__title">Post Categories</h3>
           <ul className="si-sidebar-list">
-            {(Object.keys(BLOG_SILOS) as BlogSilo[]).map((silo) => (
-              <li key={`cat-${silo}`}>
-                <NavAnchor href={`/blog?silo=${silo}`}>{BLOG_SILOS[silo].label}</NavAnchor>
+            {BLOG_CATEGORY_LIST.map((cat) => (
+              <li key={`cat-${cat.slug}`}>
+                <NavAnchor href={getCategoryPath(cat.slug)}>{cat.label}</NavAnchor>
               </li>
             ))}
           </ul>

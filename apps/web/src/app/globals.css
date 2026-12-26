@@ -2312,10 +2312,16 @@ textarea.input { min-height: 100px; resize: vertical; }
   .home-cap-grid-wide { grid-template-columns: repeat(2, 1fr); }
   .home-split { grid-template-columns: 1fr; }
   .home-nav { justify-content: flex-start; flex-wrap: nowrap; gap: 0.75rem; }
-  .home-nav-toggle { display: flex; align-items: center; justify-content: center; }
+  .home-nav,
+  .home-nav-glass {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .home-nav-toggle { display: flex; align-items: center; justify-content: center; position: relative; z-index: 130; }
   .home-nav-links {
     display: none; position: fixed; top: 0; right: 0; bottom: 0;
-    width: min(300px, 88vw); z-index: 100;
+    height: 100dvh; max-height: 100dvh;
+    width: min(300px, 88vw); z-index: 120;
     flex-direction: column; align-items: stretch; gap: 0.35rem;
     padding: 4.5rem 1.25rem 1.5rem;
     background: rgba(11, 18, 32, 0.98);
@@ -2346,7 +2352,11 @@ textarea.input { min-height: 100px; resize: vertical; }
   .home-banner-title { font-size: 1.75rem; }
   .home-hero-banner { min-height: auto; }
   .home-hero-banner-content { padding: 2.5rem 0 2rem; }
+  .home-nav { padding: 0.6rem 0.7rem; gap: 0.4rem; }
+  .home-nav-brand { min-width: 0; flex: 1 1 auto; overflow: hidden; }
+  .home-nav-brand .brand-text { font-size: 0.72rem !important; }
   .home-nav-actions .btn:not(.primary) { display: none; }
+  .home-nav-actions .btn.primary { padding: 0.45rem 0.7rem; font-size: 0.78rem; white-space: nowrap; }
   .list-post-row { grid-template-columns: 1fr; }
 }
 @media (min-width: 901px) and (max-width: 1200px) {
@@ -4164,4 +4174,115 @@ textarea.input { min-height: 100px; resize: vertical; }
   font-weight: 600;
   color: #38bdf8;
   text-decoration: none;
+}
+
+/* Public marketing polish — editorial, videos, author, contact */
+.public-hero-band { padding-top: 2.4rem; }
+.public-hero-lead {
+  max-width: 68ch; color: var(--muted); line-height: 1.7; font-size: 1.05rem;
+  margin-left: auto; margin-right: auto;
+}
+.about-hero-grid, .author-hero-grid {
+  display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 1.75rem; align-items: center;
+}
+.author-portrait, .about-portrait-wrap img {
+  width: 100%; height: auto; display: block; border-radius: 18px;
+  object-fit: cover;
+}
+.author-portrait-card, .about-portrait-wrap { padding: 0.7rem; overflow: hidden; }
+.author-role { color: var(--accent); font-weight: 600; margin: 0.35rem 0 0.85rem; }
+.author-byline {
+  display: inline-flex; align-items: center; gap: 0.7rem;
+  text-decoration: none; color: inherit; margin: 0.75rem 0 0.35rem;
+}
+.author-byline:hover { text-decoration: none; color: var(--accent); }
+.author-byline__img {
+  width: 48px; height: 48px; border-radius: 50%; object-fit: cover;
+  border: 1px solid rgba(0, 212, 255, 0.45);
+  box-shadow: 0 0 18px rgba(0, 212, 255, 0.25);
+}
+.author-byline--compact .author-byline__img { width: 36px; height: 36px; }
+.author-byline strong { display: block; font-size: 0.95rem; }
+.author-byline em { display: block; font-style: normal; color: var(--muted); font-size: 0.78rem; }
+
+.blog-category-pills, .home-category-pills {
+  display: flex; flex-wrap: wrap; gap: 0.55rem; justify-content: center; margin: 0.5rem 0 1.1rem;
+}
+.blog-category-pill {
+  display: inline-flex; padding: 0.4rem 0.85rem; border-radius: 999px;
+  border: 1px solid rgba(0, 212, 255, 0.28);
+  background: rgba(8, 18, 40, 0.7); color: #dbeafe; text-decoration: none;
+  font-size: 0.82rem; font-weight: 600;
+  transition: transform 0.18s, border-color 0.18s, box-shadow 0.18s;
+}
+.blog-category-pill:hover {
+  text-decoration: none; transform: translateY(-1px);
+  border-color: var(--accent); box-shadow: 0 0 18px rgba(0, 212, 255, 0.22);
+}
+.blog-featured-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.1rem; margin-top: 1rem;
+}
+.blog-card--featured h2 { font-size: 1.15rem; }
+.blog-index-search input, .contact-form-card input, .contact-form-card select, .contact-form-card textarea {
+  width: 100%; padding: 0.75rem 0.9rem; border-radius: 12px;
+  border: 1px solid rgba(0, 212, 255, 0.25);
+  background: rgba(2, 8, 20, 0.75); color: var(--text);
+}
+.blog-index-search { max-width: 520px; margin: 0 auto 1rem; }
+
+.home-video-spotlight-grid {
+  display: grid; grid-template-columns: 1.4fr 0.8fr; gap: 1rem; margin-top: 1.25rem;
+}
+.home-video-feature, .home-video-card, .video-card { overflow: hidden; padding: 0; }
+.home-video-player { width: 100%; display: block; background: #020617; max-height: 420px; }
+.home-video-feature figcaption, .home-video-card figcaption, .video-card-body {
+  padding: 0.9rem 1.05rem 1.1rem;
+}
+.home-video-feature figcaption span, .video-card-body p { display: block; color: var(--muted); margin-top: 0.35rem; }
+.home-video-side { display: grid; gap: 1rem; }
+.videos-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.15rem;
+}
+.video-card-cat { position: static; display: inline-block; margin-bottom: 0.45rem; }
+.video-card-credit { font-size: 0.75rem !important; color: #64748b !important; }
+
+.contact-layout {
+  display: grid; grid-template-columns: 0.95fr 1.05fr; gap: 1.25rem; align-items: start;
+}
+.contact-layout, .contact-form-card, .public-static-block, .public-faq, .about-hero-grid, .author-hero-grid {
+  text-align: left;
+}
+.contact-form-card { padding: 1.35rem 1.4rem 1.5rem; display: grid; gap: 0.75rem; }
+.contact-form-card h2, .public-faq h2 { text-align: left; }
+.contact-form-card label { display: grid; gap: 0.35rem; font-size: 0.86rem; color: #cbd5e1; text-align: left; }
+.contact-form-lead { color: var(--muted); margin: 0; }
+.contact-form-error { color: #f87171; margin: 0; }
+
+.public-faq { padding: 1.35rem 1.4rem; margin-top: 1.5rem; }
+.public-faq h2 { margin: 0 0 0.85rem; }
+.public-faq-list { display: grid; gap: 0.65rem; }
+.public-faq-item {
+  border: 1px solid rgba(0, 212, 255, 0.18); border-radius: 12px;
+  padding: 0.7rem 0.9rem; background: rgba(2, 8, 20, 0.45);
+}
+.public-faq-item summary { cursor: pointer; font-weight: 600; }
+.public-faq-item p { color: var(--muted); margin: 0.55rem 0 0; line-height: 1.6; }
+
+.si-toc, .si-key-takeaways { padding: 1rem 1.15rem; margin: 1rem 0; }
+.si-toc ol, .si-key-takeaways ul { margin: 0.4rem 0 0; padding-left: 1.15rem; color: var(--muted); }
+.si-toc a { color: #dbeafe; text-decoration: none; }
+.si-toc a:hover { color: var(--accent); }
+.si-article-header .author-byline { margin-bottom: 0.65rem; }
+
+.home-glass-panel, .blog-card, .home-feature-card, .home-plan-card {
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.blog-card:hover, .home-feature-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35), 0 0 24px rgba(0, 212, 255, 0.12);
+}
+
+@media (max-width: 900px) {
+  .about-hero-grid, .author-hero-grid, .home-video-spotlight-grid,
+  .contact-layout, .blog-featured-grid { grid-template-columns: 1fr; }
 }
