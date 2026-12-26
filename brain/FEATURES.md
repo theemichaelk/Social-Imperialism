@@ -159,7 +159,7 @@ Does **not** remove SerpAPI keys or THEE_MICHAEL SEO REST routes — additive pr
 | Compose & publish | `run-imperial-video-compose` | → Content Hub Media |
 | Production skills | `docs/skills/` + `get-video-production-skill` | Video → Production |
 | Video Creator | `plan-video-production`, `render-video-production` | Video → Creator |
-| Video Editor | `save-video-editor-project`, `export-video-editor-project` | Video → Editor |
+| Video Editor controls | silence trim, captions, camera, music, export | Video Studio production board |
 
 **IPC handlers:** **440** (verify via `npm run audit:accuracy`)
 

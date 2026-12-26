@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { invoke } from '@/lib/api';
+import { invoke, getToken } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import { InvokePanel } from '@/components/InvokePanel';
 import { IntelligenceProfilePanel } from '@/components/IntelligenceProfilePanel';
@@ -67,6 +67,7 @@ function ContentHubContent() {
   const [videoFormat, setVideoFormat] = useState('9:16');
   const [videoCaption, setVideoCaption] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
+  const [renderedPreview, setRenderedPreview] = useState('');
   const [hubStats, setHubStats] = useState({ queue: 0, scheduled: 0, library: 0 });
 
   const setTabAndUrl = useCallback((t: TabId) => {
@@ -333,12 +334,50 @@ function ContentHubContent() {
             <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
               <button type="button" className="btn" onClick={async () => {
                 const cap = await invoke<string>('generate-ai', `Write a ${videoFormat} video caption for: ${videoCaption || content}`);
-                setVideoCaption(cap);
-                setContent(cap);
+                const checked = await invoke<{ retention?: { script?: string } }>('evaluate-video-compliance', {
+                  script: cap, durationSec: 30, aspectRatio: videoFormat, watermark: false,
+                }).catch(() => null);
+                const cleaned = checked?.retention?.script || cap;
+                setVideoCaption(cleaned);
+                setContent(cleaned);
               }}>AI Caption</button>
+              <button type="button" className="btn" onClick={async () => {
+                setStatus('Rendering video with production skills…');
+                const started = await invoke<{ jobId?: string; error?: string; success?: boolean }>('render-video-production', {
+                  topic: videoCaption || content || 'Social Imperialism video',
+                  script: videoCaption || content,
+                  aspectRatio: videoFormat,
+                  preview: true,
+                });
+                if (!started.jobId) {
+                  setStatus(started.error || 'Could not start render');
+                  return;
+                }
+                for (let i = 0; i < 40; i += 1) {
+                  await new Promise((r) => setTimeout(r, 1500));
+                  const job = await invoke<{ status?: string; error?: string }>('get-video-production-job', { jobId: started.jobId }).catch(() => null);
+                  if (job?.status === 'complete') {
+                    const token = getToken();
+                    const media = await fetch(`/api/video-production/media/${started.jobId}`, {
+                      headers: token ? { Authorization: `Bearer ${token}` } : {},
+                    });
+                    if (media.ok) setRenderedPreview(URL.createObjectURL(await media.blob()));
+                    setStatus('Video ready');
+                    return;
+                  }
+                  if (job?.status === 'error') {
+                    setStatus(job.error || 'Render failed');
+                    return;
+                  }
+                }
+                setStatus('Render is still running — check Video Studio');
+              }}>Render video</button>
               <button type="button" className="btn primary" onClick={publish}>Publish Now</button>
               <button type="button" className="btn" onClick={() => schedulePost()}>Schedule +24h</button>
             </div>
+            {renderedPreview && (
+              <video src={renderedPreview} controls playsInline style={{ width: '100%', maxWidth: 280, marginTop: 12, borderRadius: 8 }} />
+            )}
           </div>
           <ThumbnailStudioPanel defaultTopic={videoCaption || content} onImage={(url) => { setMediaUrl(url); setVideoUrl(url); setStatus('Thumbnail applied'); }} />
           <div className="card" style={{ gridColumn: '1 / -1' }}>

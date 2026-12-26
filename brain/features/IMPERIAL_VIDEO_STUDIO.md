@@ -122,11 +122,9 @@ Each pipeline is a complete production workflow, from idea to finished video. Op
 | Component | Path |
 |-----------|------|
 | Video Studio page | `apps/web/src/app/video-studio/page.tsx` |
-| Production hub | `VideoProductionHub.tsx` — Production, Creator, Editor, Studio tabs |
-| Creator | `VideoCreatorPanel.tsx` — 12 filled formats, genre studios, real MP4 render |
-| Editor | `VideoEditorPanel.tsx` — multi-track timeline, captions, music, export |
 | Studio panel | `apps/web/src/components/ImperialVideoStudioPanel.tsx` |
-| Production skills | `docs/skills/` (25 runtime rulebooks) |
+| Production skills | `docs/skills/` (25 runtime rulebooks) wired into brief, pipeline, and compose |
+| Grok toolbar | `GrokToolbar` pageId=`video-studio` |
 | Nav | `nav.ts` → Video |
 
 ---

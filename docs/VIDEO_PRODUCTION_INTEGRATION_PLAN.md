@@ -1,69 +1,45 @@
 # Video Production Integration Plan
 
-Social Imperialism already has a Video tab (`/video-studio`), Imperial Video Studio pipelines, and an FFmpeg composer. The two master playbooks describe a different app layout (standalone Express + Vite). This plan maps those playbooks onto the real Social Imperialism stack without replacing existing features.
+## What `main` actually has
 
-## How the playbooks reconcile
+`main` does **not** contain a separate 6-tab Video page or a standalone Video Editor. The playbooks describe those screens for a different app. This repo’s native video surfaces are:
 
-| Playbook idea | Social Imperialism home |
+### Video Studio page (`/video-studio`) — 6 existing sections
+1. **Runtime / setup** — OpenMontage status and Last Monkey King / compose actions
+2. **Prerequisites** — setup notes
+3. **Reference video** — “Start From A Video You Already Love”
+4. **Backlot storyboard** — living production board
+5. **Pipeline picker** — 12 pipelines
+6. **Brief + production board** — brief, run, gates, compose
+
+### Other existing video surfaces
+- Web Content Hub → **Media & Visuals** (`/content-hub?tab=media`)
+- Web Design Studio → **Captions** tab
+- Desktop Content Hub → **media** tab
+- Mobile **Video Studio** screen
+- Public `/videos` showcase (playback only, not production)
+
+There is no pre-existing multi-track video editor on `main`. Edit controls (silence trim, captions, camera motion, music, export) are added inside the existing Video Studio production board, not as a new top-level tab.
+
+## Mapping
+
+| Existing surface | Skills and engines wired in |
 |---|---|
-| 25 production skill rulebooks | `docs/skills/*.md`, loaded at runtime by `packages/core/src/videoProduction/skillLoader.js` |
-| Compliance, retention, uniqueness, gender lock | `packages/core/src/videoProduction/videoRules.js` |
-| Non-A-roll media router + live image intelligence | `packages/core/src/videoProduction/mediaRouter.js` |
-| 12 content-filled formats | `packages/core/src/videoProduction/formatContentEngine.js` |
-| Anti-slideshow mixed media + 360 templates + 12 VFX | `mixedMediaComposer.js` + `templateStudio.js` |
-| Genre studios + Felt Tales 7-gate engine | `genreStudios.js` + `feltTalesEngine.js` |
-| FFmpeg renderer, audio mastering, auto-outro | `videoRenderer.js` + `audioSynth.js` + `ffmpegSafety.js` |
-| Video tab / Creator / Editor UI | Tabs on existing `/video-studio` (keeps 29-module audit) |
-| IPC | New handlers registered beside Imperial Video Studio |
+| Video Studio runtime / compose | Real FFmpeg MP4 render, auto-outro, `-14 LUFS`, FFmpeg safety laws, async job + poll |
+| Video Studio reference + brief | Retention triage, 7-platform compliance, 25 skill rulebooks, gender lock, 12 filled formats, genre studios |
+| Video Studio pipeline run | Skill text injected into each stage prompt; weak openers/closers stripped |
+| Video Studio production board | Silence trim, caption style, camera motion, music, export |
+| Content Hub Media | Caption triage, compliance, render video |
+| Design Studio Captions | Tighten captions with retention + compliance |
+| Desktop media tab | Platform check and render |
+| Mobile Video Studio | Retention triage before quick pipeline |
 
-Existing Imperial Video Studio (12 pipelines, 52 tools, 620 skills) stays. New production engines sit next to it and become the real render path for Creator and Editor.
-
-## What was broken
-
-- Compose for a normal brief wrote a placeholder JSON file instead of an MP4.
-- Ken Burns passed `-loop 1` into `zoompan`.
-- Renders were 16:9 only, often slideshow stills, with placeholder stock URLs.
-- No Video Creator or multi-track Video Editor.
-- No runtime skill loader, 7-platform compliance gate, retention triage, or uniqueness ledger.
-- Optional API keys were treated as required for a finished video.
-
-## Files to add or fix
-
-### Skills
-Create the 25 rulebooks in `docs/skills/` with Social Imperialism branding only.
-
-### Backend (`packages/core`)
-- `videoProduction/*` engines listed above
-- Register IPC in `handlerRegistry.js`
-- Fix `imperialVideoComposer.js` zoompan law and route general compose through the new renderer
-- Stream finished MP4s from `GET /api/video-production/media/:jobId`
-
-### UI (`apps/web`)
-- `/video-studio` tabs: Production, Creator, Editor, Studio
-- Creator: format, genre, template formula, skill-guided produce, real backend render
-- Editor: V1–V4 / A1–A2 timeline, silence trim, captions, camera motion, BGM, compliance, export
-- Production: 7-platform gauges, skill inspector, recent jobs
-
-### Tests
-- `apps/api/_test-video-production.js` covering skills, compliance, retention, 12 formats, 360 templates, FFmpeg filters, brand-leak, secret-leak
-- Keep existing audit counts except IPC handler total, which rises with the new channels
-
-## Edge cases and graceful degradation
-
-- Missing Pexels/Pixabay/Unsplash/Flickr/paid AI keys: Wikimedia Commons + Openverse + procedural plates. Never crash.
-- Missing FFmpeg: return a clear error; planning, compliance, and skill inspection still work.
-- Clay sculpting: `noMusic: true`.
-- Felt Tales: 9:16, 24fps, zero on-screen text, zero dialogue.
-- Watermark flag fails the compliance gate.
-- A-roll segments never receive stock media.
-- Split-screen / PiP always use a distinct secondary asset.
-- Consecutive videos do not reuse format, voice, BGM, templates, or media keys.
+## Rules kept
+- No extra top-level Production / Creator / Editor / Studio tabs
+- Existing Imperial Video Studio pipelines, tools, and 620 skills stay
+- Keys only from environment or Settings
+- Missing keys fall back to free public images or generated plates
 
 ## Verification
-
-- `npx tsc --noEmit` in `apps/web`
-- `npm run build`
-- `npm run audit:accuracy`
-- `node apps/api/_test-video-production.js`
-- Headless browser: Video tab desktop + mobile
-- If FFmpeg is present: render a real 9:16 MP4 and inspect frames
+- `tsc --noEmit`, `npm run build`, `npm run test:video-production`, brand-leak and secret-leak scans
+- Browser check of the restored Video Studio page, Content Hub Media, and Design Studio Captions

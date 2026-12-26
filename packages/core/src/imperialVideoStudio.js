@@ -265,6 +265,13 @@ function buildStagePrompt(stage, pipeline, ctx) {
   const ref = ctx.referenceUrl
     ? `\nReference URL: ${ctx.referenceUrl}${refTitle}\nReference structure notes:\n${(ctx.referenceNotes || 'Use pacing/structure from reference.').slice(0, 1200)}`
     : '';
+  let skillContext = '';
+  try {
+    const { buildSkillPromptContext } = require('./videoProduction/skillLoader');
+    const { triageRetention } = require('./videoProduction/videoRules');
+    const cleaned = triageRetention(brief).script || brief;
+    skillContext = `\nProduction skills (enforce these):\n${buildSkillPromptContext(['SKILL', 'universal-platform-compliance', 'retention-diagnostics-and-cue-sheets', 'format-blueprints-and-genres']).slice(0, 3500)}\nCleaned brief: ${cleaned}`;
+  } catch { /* skills optional if docs missing */ }
   return `You are Imperial Video Studio — agentic video production for Social Imperialism.
 Pipeline: ${pipeline.label} (${pipeline.id})
 Stage: ${stage.label}
@@ -272,9 +279,11 @@ Brand: ${brand}
 Brief: ${brief}
 ${ref}
 ${prior}
+${skillContext}
 Deliver structured output for this stage only. Include actionable scene/asset notes when relevant.
 Stay on the brief topic — do not invent unrelated news or generic filler.
-Respect approval gates — flag decisions that need human review before paid asset generation.`;
+Respect approval gates — flag decisions that need human review before paid asset generation.
+Never use empty format boxes or labels like BEAT 01, Visual Payoff, or MASTER 9:16 REEL.`;
 }
 
 async function runVideoPipeline(pipelineId, ctx, generateAI, backlotCtx = null) {
@@ -567,9 +576,37 @@ function registerImperialVideoStudioHandlers({ ipcMain, generateAI, store }) {
         publicCopyDir = defaultPublic;
       } catch { /* cloud EB may be read-only */ }
     }
+    const { triageRetention } = require('./videoProduction/videoRules');
+    const cleanedBrief = triageRetention(payload.brief || payload.topic || '').script || payload.brief;
+    if (!template && payload.async !== false) {
+      const { renderProduction } = require('./videoProduction/videoRenderer');
+      const { projectsRoot, ensureDir } = require('./videoProduction/ffmpegSafety');
+      const jobId = payload.jobId || `vp_${Date.now()}`;
+      const root = ensureDir(require('path').join(projectsRoot(), jobId));
+      require('fs').writeFileSync(require('path').join(root, 'job.json'), JSON.stringify({
+        success: true, jobId, status: 'running', startedAt: new Date().toISOString(),
+      }, null, 2));
+      setImmediate(() => {
+        renderProduction({
+          topic: cleanedBrief,
+          script: payload.script || cleanedBrief,
+          format: payload.format,
+          genreId: payload.genreId,
+          aspectRatio: payload.aspectRatio || '9:16',
+          brandName: payload.brandName,
+          preview: payload.preview !== false,
+          jobId,
+        }, store).catch((err) => {
+          require('fs').writeFileSync(require('path').join(root, 'job.json'), JSON.stringify({
+            success: false, jobId, status: 'error', error: err.message || String(err),
+          }, null, 2));
+        });
+      });
+      return { success: true, accepted: true, jobId, status: 'running', message: 'Rendering video…' };
+    }
     const result = await composeImperialVideo(
-      { ...payload, template },
-      { keys, publicCopyDir, generateAI },
+      { ...payload, brief: cleanedBrief, template },
+      { keys, publicCopyDir, generateAI, store },
     );
     if (result.success && result.outputPath) {
       const prev = readVideoJob(store) || {};

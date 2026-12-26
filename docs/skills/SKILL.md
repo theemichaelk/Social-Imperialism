@@ -1,6 +1,6 @@
 # Social Imperialism Production Skills
 
-Master rulebook for Video tab production, Video Creator, and Video Editor.
+Master rulebook for Video Studio, Content Hub Media, Design Studio captions, and desktop/mobile video surfaces.
 
 ## Mission
 Every Social Imperialism video is original, platform-safe, topic-filled, and mixed-media. Engines must load these rulebooks at runtime and refuse junk labels, slideshows, watermarks, and repeated looks.

@@ -190,9 +190,8 @@ const memory = {
     const files = [
       ...walk(path.join(ROOT, 'docs/skills')),
       ...walk(path.join(ROOT, 'packages/core/src/videoProduction')),
-      path.join(ROOT, 'apps/web/src/components/VideoProductionHub.tsx'),
-      path.join(ROOT, 'apps/web/src/components/VideoCreatorPanel.tsx'),
-      path.join(ROOT, 'apps/web/src/components/VideoEditorPanel.tsx'),
+      path.join(ROOT, 'apps/web/src/app/video-studio/page.tsx'),
+      path.join(ROOT, 'docs/VIDEO_PRODUCTION_INTEGRATION_PLAN.md'),
       path.join(ROOT, 'docs/VIDEO_PRODUCTION_INTEGRATION_PLAN.md'),
     ];
     for (const file of files) {

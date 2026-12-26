@@ -277,8 +277,16 @@ async function renderProduction(payload = {}, store) {
   if (plan.genreId === 'felt_tales_plush') synthesizeFeltTalesAudio(audioPath, durationTarget + 3);
   else synthesizeBgmBed(audioPath, { bed: plan.bgm, durationSec: durationTarget + 3, noMusic: plan.noMusic });
 
+  const muxedPath = path.join(renders, 'muxed.mp4');
+  muxAudio(silent, audioPath, muxedPath);
   const finalPath = path.join(renders, 'final.mp4');
-  muxAudio(silent, audioPath, finalPath);
+  const sized = runFfmpeg([
+    '-y', '-i', muxedPath,
+    '-vf', `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`,
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'copy',
+    finalPath,
+  ]);
+  if (sized.status !== 0) fs.copyFileSync(muxedPath, finalPath);
   const probe = runFfprobe(finalPath);
   const checklist = eightPointChecklist({
     aRollProvider: 'local-motion',
