@@ -1188,7 +1188,7 @@ function buildFormatOverlayFilters({
     ? beats
     : formatPreset.defaultBadges.map((badge, i) => ({ index: i + 1, badge, callout: '' }));
   const segDur = Math.max(1.5, durationSec / list.length);
-  const pillY = isWide ? 118 : (height <= 750 ? 118 : 148);
+  const pillY = isWide ? 196 : (height <= 750 ? 228 : Math.max(350, Math.round(height * 0.285)));
   const pillX = isWide ? 56 : 44;
   const pillW = Math.min(width - pillX * 2, isWide ? 560 : 540);
   const accent = formatPreset.accentHex || '0xF5C04A';

@@ -889,11 +889,49 @@ async function renderStudioMp4({
   }
   writeSrtFile(srtPath, cues);
 
-  // Fetch zero-repeat real HD moving video clips matched to Director's visual queries
+  // For AI/3D/CGI/Cartoon/Animated genres (e.g. bible_story_3d), generate real consistent AI scene
+  // frames first (Gemini 3.1 Flash Image -> 2.5 Flash Image -> Grok Imagine) and animate with Ken Burns.
   let hasRealBackdrop = false;
   let footageClipsCount = 0;
   let footageProviders = [];
-  if (!skipStockFetch) {
+  if (!skipStockFetch && genrePreset?.allowAiImage) {
+    try {
+      const { generateAiStoryboardFrames, buildAiFramesBackdrop } = require('./aiSceneGenerator');
+      reportStage(`Generating AI ${genrePreset.label} scenes…`, 48);
+      const aiSceneTarget = Math.min(4, Math.max(3, Math.ceil(duration / 10)));
+      const aiFrames = await generateAiStoryboardFrames({
+        beats: Array.isArray(beats) ? beats : [],
+        topic: topic || title || scriptText,
+        genrePreset,
+        aspectRatio: aspectRatio || '9:16',
+        workDir: work,
+        maxScenes: aiSceneTarget,
+      });
+      if (aiFrames.length > 0) {
+        reportStage(`Animating ${aiFrames.length} AI scenes with cinematic camera motion…`, 64);
+        const aiComposed = await buildAiFramesBackdrop({
+          ffmpegBin: bin.path,
+          frames: aiFrames,
+          outputPath: backdropMp4,
+          width: cw,
+          height: ch,
+          durationSec: duration,
+          colorGrade: genrePreset?.colorGrade || '',
+          runFfmpeg,
+        });
+        if (aiComposed.ok && fs.existsSync(backdropMp4)) {
+          hasRealBackdrop = true;
+          footageClipsCount = aiComposed.clipsUsed;
+          footageProviders = aiComposed.providers;
+        }
+      }
+    } catch {
+      /* fall through cleanly to Tier-1 stock footage */
+    }
+  }
+
+  // Fallback / default: Fetch zero-repeat real HD moving video clips matched to Director's visual queries
+  if (!skipStockFetch && !hasRealBackdrop) {
     try {
       reportStage('Fetching zero-repeat HD B-roll footage…', 52);
       const { fetchRealVideoClips, buildMultiClipBackdrop } = require('./realFootageResolver');
