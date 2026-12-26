@@ -240,16 +240,21 @@ export default function KeywordsPage() {
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
             <button type="button" className="btn primary" onClick={addKeyword} disabled={loading}>Add Keyword</button>
-            <button type="button" className="btn" onClick={suggest} disabled={loading}>AI Suggest</button>
-            <button type="button" className="btn" onClick={generateGlobalPrompt} disabled={loading}>Generate Global Prompt</button>
-            {globalPrompt.trim() && (
-              <button type="button" className="btn" onClick={saveGlobalPrompt} disabled={loading}>Save Global Prompt</button>
-            )}
           </div>
-          <PromptVaultPicker feature="keywords" compact onLoad={(text) => { setGlobalPrompt(text); setMsg('Vault prompt loaded — save to persist'); }} />
-          {globalPrompt && (
-            <textarea className="input" rows={4} value={globalPrompt} onChange={(e) => setGlobalPrompt(e.target.value)} placeholder="Global override for all AI replies…" style={{ marginTop: 12 }} />
-          )}
+          <details className="page-disclosure" style={{ marginTop: 12 }}>
+            <summary>More keyword tools</summary>
+            <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+              <button type="button" className="btn" onClick={suggest} disabled={loading}>AI Suggest</button>
+              <button type="button" className="btn" onClick={generateGlobalPrompt} disabled={loading}>Generate Global Prompt</button>
+              {globalPrompt.trim() && (
+                <button type="button" className="btn" onClick={saveGlobalPrompt} disabled={loading}>Save Global Prompt</button>
+              )}
+            </div>
+            <PromptVaultPicker feature="keywords" compact onLoad={(text) => { setGlobalPrompt(text); setMsg('Vault prompt loaded — save to persist'); }} />
+            {globalPrompt && (
+              <textarea className="input" rows={4} value={globalPrompt} onChange={(e) => setGlobalPrompt(e.target.value)} placeholder="Global override for all AI replies…" style={{ marginTop: 12 }} />
+            )}
+          </details>
         </DataPanel>
 
         <DataPanel title="Coverage by Platform" live>
@@ -299,7 +304,10 @@ export default function KeywordsPage() {
         {research != null && <pre style={{ fontSize: '0.75rem', marginTop: 12, overflow: 'auto' }}>{JSON.stringify(research, null, 2)}</pre>}
       </DataPanel>
 
-      <QuantumPagesPanel keywords={keywords} />
+      <details className="page-disclosure">
+        <summary>Quantum Pages SEO</summary>
+        <QuantumPagesPanel keywords={keywords} />
+      </details>
     </div>
   );
 }

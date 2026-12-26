@@ -223,7 +223,7 @@ export function ImperialismBrainPromptBar() {
       <form className="imperialism-brain-form" onSubmit={onSubmit}>
         <div className="imperialism-brain-badge" title="Imperialism Brain">
           <ImperialismBrainAvatar size="sm" />
-          <span className="imperialism-brain-label">Imperialism Brain</span>
+          <span className="imperialism-brain-label">Ask</span>
         </div>
         <input
           ref={inputRef}

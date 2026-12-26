@@ -48,6 +48,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
       setCollapsed(localStorage.getItem(COLLAPSE_KEY) === '1');
       const raw = localStorage.getItem(SECTION_COLLAPSE_KEY);
       if (raw) setSectionCollapsed(JSON.parse(raw));
+      else setSectionCollapsed({ more: true });
     } catch { /* ignore */ }
   }, []);
 
@@ -165,9 +166,17 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
         expandAllSections();
         return;
       }
-      if (sectionId) {
+      const resolvedSectionId = ({
+        mission: 'home',
+        discovery: 'engage',
+        labs: 'more',
+        automation: 'automate',
+        accounts: 'workspace',
+        system: 'more',
+      } as Record<string, string>)[sectionId || ''] || sectionId;
+      if (resolvedSectionId) {
         setSectionCollapsed((prev) => {
-          const next = { ...prev, [sectionId]: false };
+          const next = { ...prev, [resolvedSectionId]: false };
           persistSections(next);
           return next;
         });
@@ -296,8 +305,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
         >
           {collapsed ? '⎋' : 'Sign Out'}
         </button>
-        <span className={`sidebar-health ${health === 'Healthy' ? 'ok' : health === 'Offline' ? 'err' : 'warn'}`}>
-          <span className="live-pulse-dot" /> {collapsed ? '' : health || 'Checking…'}
+        <span className={`sidebar-health ${health === 'Healthy' ? 'ok' : health === 'Offline' ? 'err' : 'warn'}`} title={health || 'Checking'}>
+          <span className="live-pulse-dot" />
         </span>
       </div>
     </aside>

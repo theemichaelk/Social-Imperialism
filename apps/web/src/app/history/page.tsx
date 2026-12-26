@@ -243,19 +243,21 @@ export default function HistoryPage() {
         focusTabIds={['pending', 'published', 'archive']}
       />
 
-      <SectionLivePanel section="history" />
-
       {msg && (
         <div className="card settings-msg-card" style={{ marginBottom: '1rem', borderColor: msg.includes('failed') || msg.includes('empty') ? '#f59e0b' : '#10b981' }}>
           <p style={{ margin: 0, fontSize: '0.9rem' }}>{msg}</p>
         </div>
       )}
 
-      <div className="grid grid-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-        <div className="card"><h3>By Status</h3><BarChart items={statusChart} maxHeight={100} /></div>
-        <div className="card"><h3>By Source</h3><BarChart items={sourceChart.length ? sourceChart : [{ label: '—', value: 0 }]} maxHeight={100} /></div>
-        <div className="card"><h3>By Platform</h3><BarChart items={platformChart.length ? platformChart : [{ label: '—', value: 0 }]} maxHeight={100} /></div>
-      </div>
+      <details className="page-stats">
+        <summary>Reply stats</summary>
+        <SectionLivePanel section="history" />
+        <div className="grid grid-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+          <div className="card"><h3>By Status</h3><BarChart items={statusChart} maxHeight={100} /></div>
+          <div className="card"><h3>By Source</h3><BarChart items={sourceChart.length ? sourceChart : [{ label: '—', value: 0 }]} maxHeight={100} /></div>
+          <div className="card"><h3>By Platform</h3><BarChart items={platformChart.length ? platformChart : [{ label: '—', value: 0 }]} maxHeight={100} /></div>
+        </div>
+      </details>
 
       <>
       <div className="card">

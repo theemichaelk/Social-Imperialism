@@ -4263,3 +4263,162 @@ textarea.input { min-height: 100px; resize: vertical; }
   .engagement-layout,
   .engagement-create-grid { grid-template-columns: 1fr; }
 }
+
+/* Calm dashboard redesign */
+.app-shell {
+  --bg: #0b0d12;
+  --panel: #12151c;
+  --border: rgba(255, 255, 255, 0.08);
+  --text: #eceef2;
+  --muted: #8b93a7;
+  --accent: #7aa2ff;
+  background: #0b0d12;
+}
+.app-shell .dash-bg-grid,
+.app-shell .hex-mesh,
+.app-shell .dash-orb,
+.app-shell .dash-scanlines,
+.app-shell .data-stream,
+.app-shell .build-stamp,
+.app-shell .app-footer-credit { display: none !important; }
+.app-shell .sidebar {
+  width: 232px;
+  background: #0e1117;
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.app-shell .sidebar::before,
+.app-shell .sidebar::after { display: none; }
+.app-shell .sidebar-brand { border-bottom: 1px solid rgba(255, 255, 255, 0.06); padding: 0.9rem 0.85rem; }
+.app-shell .sidebar-search-input {
+  background: #151922;
+  border-color: rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+}
+.app-shell .nav-section-label {
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  color: #6f778a;
+}
+.app-shell .nav-link {
+  border-radius: 8px;
+  margin: 1px 8px;
+  padding: 0.45rem 0.65rem;
+  color: #c5cad6;
+}
+.app-shell .nav-link:hover { background: rgba(255, 255, 255, 0.04); color: #fff; }
+.app-shell .nav-link.active {
+  background: rgba(122, 162, 255, 0.12);
+  color: #fff;
+  box-shadow: none;
+}
+.app-shell .nav-link-icon { display: none; }
+.app-shell .main { padding: 0 1.75rem 2rem; background: #0b0d12; }
+.app-shell .app-topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0 12px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #0b0d12;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin: 0 -1.75rem 1.25rem;
+  padding-left: 1.75rem;
+  padding-right: 1.75rem;
+}
+.app-shell .app-campaign-bar {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  position: static;
+}
+.app-shell .campaign-switcher {
+  background: #151922;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+.app-shell .imperialism-brain-bar {
+  flex: 1;
+  margin: 0;
+  background: #151922;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+  border-radius: 8px;
+}
+.app-shell .imperialism-brain-label { display: none; }
+.app-shell .page-title {
+  font-family: var(--font-body);
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+.app-shell .card,
+.app-shell .dash-panel,
+.app-shell .metric-tile,
+.app-shell .post-card {
+  background: #12151c;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.app-shell .card::before,
+.app-shell .card:hover { transform: none; box-shadow: none; border-color: rgba(255, 255, 255, 0.1); }
+.app-shell .card h3,
+.app-shell .dash-panel-head h3 {
+  font-family: var(--font-body);
+  letter-spacing: 0;
+  text-transform: none;
+  color: #eceef2;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.app-shell .btn {
+  border-radius: 8px;
+  border-color: rgba(255, 255, 255, 0.1);
+  background: #171b24;
+  color: #d7dbe6;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+.app-shell .btn::after { display: none; }
+.app-shell .btn:hover { background: #1d2230; border-color: rgba(255, 255, 255, 0.16); box-shadow: none; }
+.app-shell .btn.primary {
+  background: #3b6cff;
+  animation: none;
+  border-color: #3b6cff;
+  color: #fff;
+  box-shadow: none;
+}
+.app-shell .dash-panel-head .live-pulse,
+.app-shell .section-live-grid .live-pulse { display: none; }
+.app-shell .metric-tile {
+  min-height: 0;
+  padding: 0.85rem 1rem;
+}
+.app-shell .mtab-chip-close { opacity: 0; }
+.app-shell .mtab-chip:hover .mtab-chip-close,
+.app-shell .mtab-chip.active .mtab-chip-close { opacity: 0.7; }
+.app-shell .page-stats,
+.app-shell .page-disclosure {
+  margin: 0 0 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: #12151c;
+  padding: 0.65rem 0.9rem;
+}
+.app-shell .page-stats summary,
+.app-shell .page-disclosure summary {
+  cursor: pointer;
+  color: #8b93a7;
+  font-size: 0.85rem;
+}
+.app-shell .engagement-layout { gap: 1.25rem; }
+.app-shell .engagement-feed-card { padding: 1rem 0; border: 0; background: transparent; }
+.app-shell .engagement-list-item { background: transparent; }
+

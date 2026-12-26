@@ -293,7 +293,7 @@ export function SectionLivePanel({ section, showAccounts = true, accountPlatform
 
   const workerActive = stats.workerRunning === true;
 
-  return (
+  const panel = (
     <div className={`ics-live-grid section-live-grid ${className || ''}`}>
       {error && (
         <div className="card" style={{ gridColumn: '1 / -1', borderColor: '#f59e0b', marginBottom: 8 }}>
@@ -404,5 +404,13 @@ export function SectionLivePanel({ section, showAccounts = true, accountPlatform
         </p>
       )}
     </div>
+  );
+
+  if (section === 'dashboard') return panel;
+  return (
+    <details className="page-stats">
+      <summary>Stats</summary>
+      {panel}
+    </details>
   );
 }

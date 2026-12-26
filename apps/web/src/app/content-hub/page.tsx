@@ -17,7 +17,6 @@ import { SocialPostCard } from '@/components/SocialPostCard';
 import { enrichGeneratedItem } from '@/lib/imperialContentTemplates';
 import { AutoContentSettingsPanel } from '@/components/AutoContentSettingsPanel';
 
-import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { AccountSelectField } from '@/components/AccountSelectField';
 import { GrokToolbar } from '@/components/GrokToolbar';
 import { ThumbnailStudioPanel } from '@/components/ThumbnailStudioPanel';
@@ -188,8 +187,6 @@ function ContentHubContent() {
   return (
     <div>
       <PageShell title="Create" />
-
-      <SectionLivePanel section="content-hub" showAccounts={false} />
 
       <ContentHubTabNav
         tabs={[...TABS]}

@@ -140,7 +140,7 @@ export function planMasteryWalkthrough(status: CampaignMasteryStatus): { actions
   const step = status.currentStep;
   if (!step) {
     return {
-      actions: [{ type: 'navigate', href: '/onboarding', label: 'Setup Wizard', navId: 'onboarding', sectionId: 'create' }],
+      actions: [{ type: 'navigate', href: '/onboarding', label: 'Setup Wizard', navId: 'onboarding', sectionId: 'more' }],
       reply: 'Starting **A→Z Campaign Mastery** at Setup Wizard — enter your brand domain first.',
     };
   }
@@ -151,14 +151,14 @@ export function planMasteryWalkthrough(status: CampaignMasteryStatus): { actions
   ];
   if (step.navId) {
     const sectionMap: Record<string, string> = {
-      dashboard: 'mission', 'browse-posts': 'mission', onboarding: 'create', 'content-hub': 'create',
-      'content-library': 'create', 'design-studio': 'create', brand: 'create', calendar: 'create',
-      scheduler: 'create', 'prompt-vault': 'discovery', engagement: 'discovery', history: 'discovery',
-      keywords: 'discovery', 'seo-tools': 'discovery', 'reddit-ai': 'labs', 'quora-traffic': 'labs',
-      automations: 'automation', rules: 'automation', 'account-hub': 'accounts', 'account-creator': 'accounts',
-      'campaign-manager': 'system', integrations: 'system', settings: 'system', dns: 'system', support: 'system',
+      dashboard: 'home', 'browse-posts': 'home', onboarding: 'more', 'content-hub': 'create',
+      'content-library': 'create', 'design-studio': 'more', brand: 'create', calendar: 'create',
+      scheduler: 'more', 'prompt-vault': 'more', engagement: 'engage', history: 'engage',
+      keywords: 'engage', 'seo-tools': 'more', 'reddit-ai': 'more', 'quora-traffic': 'more',
+      automations: 'automate', rules: 'automate', 'account-hub': 'workspace', 'account-creator': 'more',
+      'campaign-manager': 'more', integrations: 'workspace', settings: 'workspace', dns: 'more', support: 'more',
     };
-    const sectionId = sectionMap[step.navId] || 'system';
+    const sectionId = sectionMap[step.navId] || 'more';
     actions.push({ type: 'expand_sidebar_section', sectionId });
     actions.push({
       type: 'navigate',

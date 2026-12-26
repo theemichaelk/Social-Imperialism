@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
-import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { GrokToolbar } from '@/components/GrokToolbar';
 import Link from 'next/link';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
@@ -222,8 +221,10 @@ export default function ContentLibraryPage() {
     <div>
       <PageShell title="Library" />
 
-      <SectionLivePanel section="content-library" />
-      <GrokToolbar pageId="content-library" compact />
+      <details className="page-disclosure">
+        <summary>Grok tools</summary>
+        <GrokToolbar pageId="content-library" compact />
+      </details>
 
       <div className="grid grid-2" style={{ marginBottom: '1rem' }}>
         <div className="card">

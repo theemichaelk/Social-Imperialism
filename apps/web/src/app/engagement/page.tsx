@@ -2,7 +2,6 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
-import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { AccountSelectField } from '@/components/AccountSelectField';
 
 type EngList = { id: string; name: string; type?: string; autoEngage?: boolean; profileUrls?: string[]; supporterCount?: number };
@@ -173,8 +172,6 @@ Keep it under 300 characters, human, and compliant with LinkedIn norms. Return o
         }
       />
 
-      <SectionLivePanel section="engagement" showAccounts={false} />
-
       {creating && (
         <div className="card engagement-create-card">
           <h3>New list</h3>
@@ -214,11 +211,11 @@ Keep it under 300 characters, human, and compliant with LinkedIn norms. Return o
                   {l.type ? ` · ${l.type}` : ''}
                 </span>
               </button>
-              {l.id !== 'top_commenters' && (
+              {l.id !== 'top_commenters' && selectedId === l.id && (
                 <div className="engagement-list-tools">
                   <label>
                     <input type="checkbox" checked={!!l.autoEngage} onChange={(e) => toggleAuto(l.id, e.target.checked)} />
-                    Auto
+                    Auto-engage
                   </label>
                   <button type="button" className="btn" onClick={() => deleteList(l.id)}>Delete</button>
                 </div>
@@ -246,15 +243,20 @@ Keep it under 300 characters, human, and compliant with LinkedIn norms. Return o
               <div className="engagement-post-body">{p.content}</div>
               <div className="engagement-post-actions">
                 <button className="btn" onClick={() => quickLike(p)}>Like</button>
-                <select className="input" value={getMeta(idx).tone} onChange={(e) => setMeta(idx, { tone: e.target.value })} aria-label="Tone">
-                  {TONES.map((t) => <option key={t}>{t}</option>)}
-                </select>
-                <select className="input" value={getMeta(idx).type} onChange={(e) => setMeta(idx, { type: e.target.value })} aria-label="Comment type">
-                  {COMMENT_TYPES.map((t) => <option key={t}>{t}</option>)}
-                </select>
                 <button className="btn primary" onClick={() => generateComment(idx)}>Draft comment</button>
               </div>
-              <input className="input" placeholder="Optional instructions" value={getMeta(idx).custom} onChange={(e) => setMeta(idx, { custom: e.target.value })} />
+              <details className="page-disclosure">
+                <summary>Comment options</summary>
+                <div className="engagement-post-actions">
+                  <select className="input" value={getMeta(idx).tone} onChange={(e) => setMeta(idx, { tone: e.target.value })} aria-label="Tone">
+                    {TONES.map((t) => <option key={t}>{t}</option>)}
+                  </select>
+                  <select className="input" value={getMeta(idx).type} onChange={(e) => setMeta(idx, { type: e.target.value })} aria-label="Comment type">
+                    {COMMENT_TYPES.map((t) => <option key={t}>{t}</option>)}
+                  </select>
+                </div>
+                <input className="input" placeholder="Optional instructions" value={getMeta(idx).custom} onChange={(e) => setMeta(idx, { custom: e.target.value })} />
+              </details>
               {drafts[idx] && (
                 <div className="comment-draft-box">
                   <textarea className="input" rows={3} value={drafts[idx]} onChange={(e) => setDrafts((prev) => ({ ...prev, [idx]: e.target.value }))} />

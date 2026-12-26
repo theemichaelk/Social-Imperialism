@@ -176,7 +176,7 @@ export function DataPanel({ title, live, children, action, className }: {
       <div className="dash-panel-head">
         <h3>{title}</h3>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {live && <LivePulse />}
+          {live && <span className="sr-only">Live</span>}
           {action}
         </div>
       </div>

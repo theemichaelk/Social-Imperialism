@@ -638,23 +638,6 @@ export default function AccountHubPage() {
     <div>
       <PageShell title="Accounts" />
 
-      <div className="card" style={{ marginBottom: '1rem' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', fontSize: '0.85rem', alignItems: 'center' }}>
-          {['Twitter', 'LinkedIn', 'Facebook', 'Reddit', 'YouTube'].map((p) => (
-            <span key={p} className={`badge ${oauthReady[p] ? 'status-ok' : pk[p] ? '' : ''}`} style={{ opacity: oauthReady[p] || pk[p] ? 1 : 0.5 }} title={oauthReady[p] ? 'OAuth ready' : pk[p] ? 'Token/API key present' : 'Not configured'}>
-              {oauthReady[p] ? '● OAuth' : pk[p] ? '◐ Key' : '○'} {p}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-4">
-        <div className="card kpi"><div className="kpi-val">{accounts.length}</div><div className="kpi-label">Linked</div></div>
-        <div className="card kpi"><div className="kpi-val">{linkedPlatformCount}</div><div className="kpi-label">Platforms live</div></div>
-        <div className="card kpi"><div className="kpi-val">{keysConfigured}</div><div className="kpi-label">API keys ready</div></div>
-        <div className="card kpi"><div className="kpi-val">{oauthConfigured}</div><div className="kpi-label">OAuth apps ready</div></div>
-      </div>
-
       <div className="grid grid-2">
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>

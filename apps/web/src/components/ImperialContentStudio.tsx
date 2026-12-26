@@ -259,7 +259,10 @@ export function ImperialContentStudio() {
 
   return (
     <div className="imperial-content-studio">
-      <ContentStudioLivePanel />
+      <details className="page-stats">
+        <summary>Studio stats</summary>
+        <ContentStudioLivePanel />
+      </details>
 
       <div className="card ics-panel" style={{ marginBottom: 16 }}>
         <h3 style={{ margin: '0 0 6px' }}>Imperialism Center Pipelines</h3>

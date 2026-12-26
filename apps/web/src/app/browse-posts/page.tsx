@@ -470,7 +470,10 @@ export default function BrowsePostsPage() {
         focusTabIds={['discover', 'engage', 'monitors']}
       />
 
-      <BrowsePostsLivePanel feedCount={filtered.length} feedPosts={filtered} />
+      <details className="page-stats">
+        <summary>Feed stats</summary>
+        <BrowsePostsLivePanel feedCount={filtered.length} feedPosts={filtered} />
+      </details>
 
       <div className="card" style={{ marginBottom: '1rem' }}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

@@ -15,7 +15,6 @@ import { PostExplorerModal } from '@/components/PostExplorerModal';
 import { FetchProfileFilters } from '@/lib/fetchProfiles';
 import { QaSettingsPanel } from '@/components/QaSettingsPanel';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
-import { PredictiveMotivationPanel } from '@/components/PredictiveMotivationPanel';
 import { CampaignMasteryPanel } from '@/components/CampaignMasteryPanel';
 import { AdminTrafficPanel } from '@/components/AdminTrafficPanel';
 import { useSiEvents } from '@/hooks/useSiEvents';
@@ -516,7 +515,6 @@ function DashboardPageInner() {
         }}
         onFocusTab={setTabAndUrl}
       />
-      <PredictiveMotivationPanel status={setup as Record<string, unknown>} />
       <CampaignMasteryPanel />
 
       <ManageableTabNav
@@ -549,7 +547,7 @@ function DashboardPageInner() {
 
       {tab === 'overview' && (
         <>
-        <SectionLivePanel section="dashboard" className="dash-section-live" />
+        <SectionLivePanel section="dashboard" className="dash-section-live" showAccounts={false} />
 
         {isSurfaceEnabled('dashboard') && accounts[0] && (
           <div className="card" style={{ marginBottom: '1rem' }}>
