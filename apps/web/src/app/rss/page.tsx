@@ -21,7 +21,8 @@ export default function RssLandingPage() {
             Subscribe in any reader with the machine-readable feed, or browse the latest published articles below.
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.5rem' }}>
-            <a className="btn primary" href="/feed.xml">Open feed.xml</a>
+            <a className="btn primary" href="/rss.xml">Open rss.xml</a>
+            <a className="btn" href="/feed.xml">Open feed.xml</a>
             <NavAnchor className="btn" href="/blog">Blog index</NavAnchor>
             <NavAnchor className="btn" href="/sitemap.html">HTML sitemap</NavAnchor>
           </div>

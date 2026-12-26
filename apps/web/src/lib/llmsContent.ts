@@ -38,7 +38,8 @@ ${BLOG_CATEGORY_LIST.map((c) => `- [${c.label}](${base}${getCategoryPath(c.slug)
 
 ## Optional
 - [Sitemap](${base}/sitemap.xml)
-- [RSS](${base}/feed.xml)
+- [RSS](https://socialimperialism.com/rss.xml)
+- [RSS alternate](${base}/feed.xml)
 `;
 }
 
