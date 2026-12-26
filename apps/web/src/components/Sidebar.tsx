@@ -95,13 +95,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
     [navActiveCtx],
   );
 
-  const collapseAllSections = useCallback(() => {
-    const next = Object.fromEntries(NAV_SECTIONS.map((s) => [s.id, true]));
-    if (activeSection) next[activeSection] = false;
-    setSectionCollapsed(next);
-    persistSections(next);
-  }, [activeSection, persistSections]);
-
   const expandAllSections = useCallback(() => {
     setSectionCollapsed({});
     persistSections({});
@@ -204,7 +197,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
               name="si-module-filter"
               role="searchbox"
               aria-label="Filter sidebar modules"
-              placeholder="Search modules, Imperialism Brain, admin…"
+              placeholder="Search modules…"
               value={search}
               readOnly={!searchReady}
               autoComplete="off"
@@ -245,17 +238,9 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
               className="sidebar-search-route"
               onClick={() => { executeLiveSupportAction(searchNav); onMobileClose?.(); }}
             >
-              {searchNav.label} → take me there
+              Go to {searchNav.label}
             </button>
           )}
-          <div className="sidebar-section-controls">
-            <button type="button" className="sidebar-section-ctrl" onClick={expandAllSections} title="Expand all sections">
-              Expand all
-            </button>
-            <button type="button" className="sidebar-section-ctrl" onClick={collapseAllSections} title="Collapse all sections">
-              Collapse all
-            </button>
-          </div>
         </div>
       )}
 

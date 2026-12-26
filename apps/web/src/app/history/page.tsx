@@ -40,13 +40,6 @@ type HubData = {
   sources?: Array<{ id: string; label: string; count: number }>;
 };
 
-type DashStats = {
-  totalPosts?: number;
-  aiDrafts?: number;
-  totalEngagement?: number;
-  activeKeywords?: number;
-};
-
 const SOURCE_LABELS: Record<string, string> = {
   manual: 'Manual',
   keyword: 'Keywords',
@@ -59,9 +52,6 @@ const SOURCE_LABELS: Record<string, string> = {
 
 export default function HistoryPage() {
   const [hub, setHub] = useState<HubData>({});
-  const [dashStats, setDashStats] = useState<DashStats>({});
-  const [workerStatus, setWorkerStatus] = useState<Record<string, unknown>>({});
-  const [autoRules, setAutoRules] = useState<Record<string, unknown>>({});
   const [filter, setFilter] = useState('draft');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [intentFilter, setIntentFilter] = useState('all');
@@ -94,16 +84,8 @@ export default function HistoryPage() {
 
   const refresh = useCallback(async () => {
     try {
-      const [data, stats, worker, rules] = await Promise.all([
-        invoke<HubData>('get-ai-replies-hub', filterPayload),
-        invoke<DashStats>('get-dashboard-stats'),
-        invoke<Record<string, unknown>>('get-worker-status'),
-        invoke<Record<string, unknown>>('get-auto-rules'),
-      ]);
+      const data = await invoke<HubData>('get-ai-replies-hub', filterPayload);
       setHub(data && typeof data === 'object' ? data : {});
-      setDashStats(stats && typeof stats === 'object' ? stats : {});
-      setWorkerStatus(worker && typeof worker === 'object' ? worker : {});
-      setAutoRules(rules && typeof rules === 'object' ? rules : {});
     } catch (e) {
       setMsg((e as Error).message || 'Failed to load replies');
       console.error(e);
@@ -268,15 +250,6 @@ export default function HistoryPage() {
           <p style={{ margin: 0, fontSize: '0.9rem' }}>{msg}</p>
         </div>
       )}
-
-      <div className="card" style={{ marginBottom: '1rem' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', fontSize: '0.85rem' }}>
-          <span>Auto-Rules: <strong>{autoRules?.enabled ? 'On' : 'Off'}</strong></span>
-          <span>Worker: <strong>{String(workerStatus?.status || workerStatus?.state || 'Idle')}</strong></span>
-          <span>Published: <strong className="status-ok">{stats.byStatus?.published ?? 0}</strong></span>
-          <span>Pending: <strong style={{ color: '#f59e0b' }}>{stats.byStatus?.draft ?? 0}</strong></span>
-        </div>
-      </div>
 
       <div className="grid grid-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
         <div className="card"><h3>By Status</h3><BarChart items={statusChart} maxHeight={100} /></div>

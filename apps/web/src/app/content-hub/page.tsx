@@ -187,18 +187,7 @@ function ContentHubContent() {
 
   return (
     <div>
-      <PageShell
-        title="Create"
-        actions={
-          <>
-            <Link href="/calendar" className="btn primary">Calendar</Link>
-            <Link href="/content-library" className="btn">Library</Link>
-            <Link href="/brand" className="btn">Brand</Link>
-          </>
-        }
-        focusStats={{ Queue: hubStats.queue, Scheduled: hubStats.scheduled, Library: hubStats.library }}
-        onFocusTab={(t) => setTabAndUrl(t as TabId)}
-      />
+      <PageShell title="Create" />
 
       <SectionLivePanel section="content-hub" showAccounts={false} />
 

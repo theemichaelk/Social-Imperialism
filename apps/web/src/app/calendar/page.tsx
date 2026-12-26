@@ -180,16 +180,7 @@ export default function CalendarPage() {
 
   return (
     <div>
-      <PageShell
-        title="Calendar"
-        actions={
-          <>
-            <Link href="/content-hub?tab=studio" className="btn primary">Create Content →</Link>
-            <Link href="/scheduler" className="btn">Scheduler</Link>
-            <Link href="/content-hub?tab=queue" className="btn">Review Queue</Link>
-          </>
-        }
-      />
+      <PageShell title="Calendar" />
 
       <SectionLivePanel section="calendar" />
 

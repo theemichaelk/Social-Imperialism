@@ -3,12 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
-import { BarChart, DataPanel, LivePulse, SparkRow } from '@/components/DashboardViz';
+import { BarChart, DataPanel } from '@/components/DashboardViz';
 import { ALL_PLATFORMS, INTENT_TAGS, platformDisplayName } from '@/lib/platforms';
 import { QuantumPagesPanel } from '@/components/QuantumPagesPanel';
-import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { PromptVaultPicker } from '@/components/PromptVaultPicker';
-import Link from 'next/link';
 import { parseGenerateKeywordsResponse } from '@/lib/keywordSuggestions';
 import { SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 
@@ -221,34 +219,13 @@ export default function KeywordsPage() {
 
   return (
     <div className="keywords-page">
-      <PageShell
-        title="Keywords"
-        actions={
-          <>
-            <Link href="/browse-posts" className="btn primary">Browse Posts →</Link>
-            <Link href="/rules" className="btn">Auto-Rules</Link>
-            <Link href="/seo-tools" className="btn">SEO Tools</Link>
-            <Link href="/prompt-vault" className="btn">Prompt Vault</Link>
-            <LivePulse label="TRACKING" />
-          </>
-        }
-      />
-
-      <SectionLivePanel section="keywords" showAccounts={false} />
+      <PageShell title="Keywords" />
 
       {msg && (
         <div className="card" style={{ marginBottom: 12, borderColor: msgIsError ? '#f59e0b' : '#10b981' }}>
           <p style={{ margin: 0, fontSize: '0.9rem' }}>{msg}</p>
         </div>
       )}
-
-      <div className="dash-hero" style={{ marginBottom: '1.25rem' }}>
-        <SparkRow items={[
-          { label: 'Keywords', value: keywords.length, status: keywords.length ? 'ok' : 'warn' },
-          { label: 'Platforms', value: defaultPlatforms.length },
-          { label: 'With Prompts', value: keywords.filter((k) => k.customPrompt?.trim()).length },
-        ]} />
-      </div>
 
       <div className="grid grid-2">
         <DataPanel title="Add Keywords" live>

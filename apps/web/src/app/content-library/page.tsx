@@ -220,15 +220,7 @@ export default function ContentLibraryPage() {
 
   return (
     <div>
-      <PageShell
-        title="Content Library"
-        actions={
-          <>
-            <Link href="/content-hub?tab=studio" className="btn primary">Open Create →</Link>
-            <Link href="/design-studio" className="btn">Design Studio</Link>
-          </>
-        }
-      />
+      <PageShell title="Library" />
 
       <SectionLivePanel section="content-library" />
       <GrokToolbar pageId="content-library" compact />

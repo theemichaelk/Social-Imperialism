@@ -7,7 +7,6 @@ import { checkPlatformAdmin } from '@/lib/adminAccess';
 
 import { PageShell } from '@/components/PageShell';
 import { InvokePanel } from '@/components/InvokePanel';
-import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { BarChart, DataPanel, RingChart, SparkRow, platformBreakdown } from '@/components/DashboardViz';
 import { IntelligenceRecommendations } from '@/components/IntelligenceRecommendations';
 import { useIntelligence } from '@/hooks/useIntelligence';
@@ -501,8 +500,7 @@ function DashboardPageInner() {
         useFocusSubtitle={false}
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <CampaignSwitcher onSwitch={() => refresh(false)} />
-            <button className="btn" onClick={() => refresh(false)} disabled={loading}>Quick Refresh</button>
+            <button className="btn" onClick={() => refresh(false)} disabled={loading}>Refresh</button>
             <button className="btn primary" onClick={() => refresh(true)} disabled={loading || feedLoading}>
               {feedLoading ? 'Scanning…' : 'Full Scan'}
             </button>

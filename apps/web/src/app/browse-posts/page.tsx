@@ -450,7 +450,7 @@ export default function BrowsePostsPage() {
         title="Browse Posts"
         actions={
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn" onClick={() => loadFeed(false)} disabled={loading}>Quick Refresh</button>
+            <button className="btn" onClick={() => loadFeed(false)} disabled={loading}>Refresh</button>
             <button className="btn primary" onClick={() => loadFeed(true)} disabled={loading}>
               {loading ? 'Scanning…' : 'Full Scan'}
             </button>

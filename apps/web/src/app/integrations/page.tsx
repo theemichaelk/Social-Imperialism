@@ -299,7 +299,6 @@ function IntegrationsContent() {
         title="Integrations"
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Link href="/account-hub" className="btn">Accounts</Link>
             <button className="btn" onClick={() => refresh()} disabled={loading}>Refresh</button>
             <button className="btn primary" onClick={runAll} disabled={running}>{running ? 'Scanning…' : 'Test Connections'}</button>
           </div>

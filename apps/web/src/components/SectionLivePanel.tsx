@@ -45,7 +45,7 @@ const COMPACT: WidgetConfig = {
   replyStats: false,
   brand: false,
   worker: false,
-  timestamp: true,
+  timestamp: false,
 };
 
 /** Module live panels never show the "API health" ring — that UI is Settings → Live Audit only. */
@@ -60,7 +60,7 @@ const SECTION_WIDGETS: Record<string, WidgetConfig> = {
     replyStats: false,
     brand: false,
     worker: true,
-    timestamp: true,
+    timestamp: false,
   },
   'content-hub': { ...COMPACT, breakdown: true },
   'content-library': { ...COMPACT, breakdown: true },
@@ -232,7 +232,8 @@ function countBars(obj: Record<string, number> | undefined, colors?: string[]) {
 }
 
 function resolveWidgets(section: string, showAccounts: boolean): WidgetConfig {
-  const cfg = SECTION_WIDGETS[section] || COMPACT;
+  if (section !== 'dashboard') return COMPACT;
+  const cfg = SECTION_WIDGETS.dashboard;
   return { ...cfg, accounts: cfg.accounts && showAccounts };
 }
 
