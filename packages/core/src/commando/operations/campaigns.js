@@ -160,7 +160,7 @@ function createCampaign(scope, input = {}, runtime = {}) {
   const body = guardInput(input);
   const state = loadState(scope);
   os_.assertWritable(scope, state, runtime);
-  const limits = base.planLimits(state);
+  const limits = base.planLimits(state, runtime, scope);
   if (state.campaigns.length >= limits.maxCampaigns) throw createHttpError(409, 'PLAN_LIMIT_CAMPAIGNS', 'Plan limit reached: ' + limits.maxCampaigns + ' campaigns');
   const c = normalizeCampaign(scope, state, body);
   c.id = cs.newId('opscamp');

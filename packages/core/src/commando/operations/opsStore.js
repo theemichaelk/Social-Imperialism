@@ -13,7 +13,7 @@ const cs = require('../commandoStore');
 const KIND = 'multi-account-ops';
 const INDEX = 'ops-id-index';
 const LIMITS = Object.freeze({
-  accounts: 2000, groups: 300, personas: 200, projects: 500, tasks: 5000, playbookRuns: 1000,
+  accounts: 10000, groups: 300, personas: 200, projects: 500, tasks: 5000, playbookRuns: 1000,
   drafts: 5000, campaigns: 2500, queue: 20000, runs: 20000, ledger: 5000, monitors: 200,
   inbox: 5000, readings: 1000, workers: 200, blueprints: 500,
 });

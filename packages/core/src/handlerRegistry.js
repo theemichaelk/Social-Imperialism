@@ -223,7 +223,7 @@ async function registerAllHandlers(store, deps = {}) {
   registerSeoToolsHandlers({ ipcMain, store, resolveKeys });
 
   const { registerPageHealthHandlers } = require(path.join(DESKTOP_SERVICES, 'pageHealthCheck'));
-  registerPageHealthHandlers({ ipcMain, store, resolveKeys, appRoot: DESKTOP_ROOT });
+  registerPageHealthHandlers({ ipcMain, store, resolveKeys, appRoot: DESKTOP_ROOT, runtimeMode: 'web' });
 
   const { registerIntegrationHubHandlers } = require(path.join(DESKTOP_SERVICES, 'integrationHubIpc'));
   registerIntegrationHubHandlers({ ipcMain, store });

@@ -130,7 +130,7 @@ export default function BrandGroupSelector({
     if (editorMode === 'closed') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setEditorMode('closed');
+        closeEditor();
         setEditingGroupId(null);
       }
     };
@@ -203,8 +203,24 @@ export default function BrandGroupSelector({
     setEditorMode('create');
     setEditingGroupId(null);
     setDraftName('');
-    setDraftAccountIds(selectedAccountIds.length ? [...selectedAccountIds] : []);
+    setDraftAccountIds([]);
   }
+
+  function closeEditor() {
+    setEditorMode('closed');
+    setEditingGroupId(null);
+    setDraftName('');
+    setDraftAccountIds([]);
+  }
+
+  useEffect(() => {
+    if (editorMode === 'closed') return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') closeEditor();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editorMode]);
 
   function openEditForm(group: BrandGroup) {
     setEditorMode('edit');
@@ -240,8 +256,7 @@ export default function BrandGroupSelector({
         setGroups(res.brandGroups || []);
         if (res.brandGroup) selectBrandGroup(res.brandGroup);
       }
-      setEditorMode('closed');
-      setEditingGroupId(null);
+      closeEditor();
     } catch (err: any) {
       setFeedback({ type: 'err', text: err?.message || 'Could not save brand group.' });
     } finally {
@@ -454,7 +469,7 @@ export default function BrandGroupSelector({
             </div>
             <button
               type="button"
-              onClick={() => { setEditorMode('closed'); setEditingGroupId(null); }}
+              onClick={closeEditor}
               className="text-xs text-slate-400 hover:text-white"
             >
               Cancel (Esc)

@@ -216,7 +216,7 @@ export async function streamRenderJob(
     for (let i = 0; i < 600; i++) {
       await new Promise((r) => setTimeout(r, 1500));
       try {
-        const r = await studioRequest<{ job: any }>('/video/jobs/' + encodeURIComponent(jobId));
+        const r = await studioRequest<{ job: any }>('/video/jobs/' + encodeURIComponent(jobId), { cache: 'no-store' });
         const status = r.job?.status;
         const progress = status === 'ready' || status === 'failed' ? 100 : status === 'queued' ? 5 : Math.min(90, 20 + i * 3);
         onProgress({ status, progress, error: r.job?.result?.error });

@@ -308,18 +308,26 @@ function resolveKeyPresence(keys, keyNames) {
 }
 
 function scoreSection(sectionResult) {
-  if (!sectionResult.htmlExists) return 'broken';
+  if (sectionResult.runtimeMode !== 'web' && !sectionResult.htmlExists) return 'broken';
   if (sectionResult.missingChannels?.length > 0) return 'broken';
+  if (sectionResult.status === 'broken') return 'broken';
   if (sectionResult.status === 'warn') return 'warn';
   if (sectionResult.status === 'ok') return 'ok';
   return 'warn';
 }
 
-function runPageHealthCheck({ ipcMain, store, resolveKeys, appRoot }) {
+function resolveRuntimeMode(runtimeMode) {
+  if (runtimeMode === 'web' || runtimeMode === 'desktop') return runtimeMode;
+  return process.versions && process.versions.electron ? 'desktop' : 'web';
+}
+
+function runPageHealthCheck({ ipcMain, store, resolveKeys, appRoot, runtimeMode }) {
+  const mode = resolveRuntimeMode(runtimeMode);
+  const isWebMode = mode === 'web';
   const root = appRoot || path.join(__dirname, '..');
   const registered = new Set([
     ...getRegisteredIpcChannels(ipcMain),
-    ...getDesktopSourceChannels(root),
+    ...(isWebMode ? [] : getDesktopSourceChannels(root)),
   ]);
   const activeCampaignId = store.getItem('activeCampaignId') || 'default';
   const globalKeys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
@@ -328,11 +336,11 @@ function runPageHealthCheck({ ipcMain, store, resolveKeys, appRoot }) {
 
   const sections = NAV_SECTIONS.map((section) => {
     const htmlPath = path.join(root, section.html);
-    const htmlExists = fs.existsSync(htmlPath);
+    const htmlExists = isWebMode ? true : fs.existsSync(htmlPath);
     let invokeChannels = [];
     let missingChannels = [];
 
-    if (htmlExists) {
+    if (!isWebMode && htmlExists) {
       try {
         invokeChannels = extractInvokeChannels(fs.readFileSync(htmlPath, 'utf8'));
         missingChannels = invokeChannels.filter((ch) => !registered.has(ch));
@@ -348,7 +356,8 @@ function runPageHealthCheck({ ipcMain, store, resolveKeys, appRoot }) {
     const issues = [];
     const hints = [];
 
-    if (!htmlExists) issues.push(`Missing page file: ${section.html}`);
+    if (!isWebMode && !htmlExists) issues.push(`Missing page file: ${section.html}`);
+    if (isWebMode && registered.size === 0) issues.push('No API/IPC handlers registered');
     if (missingChannels.length) issues.push(`Unregistered IPC: ${missingChannels.join(', ')}`);
 
     if (section.dataChecks?.includes('activeCampaign') && data.activeCampaign && !data.activeCampaign.ok) {
@@ -371,7 +380,7 @@ function runPageHealthCheck({ ipcMain, store, resolveKeys, appRoot }) {
     }
 
     let status = 'ok';
-    if (!htmlExists || missingChannels.length > 0) {
+    if ((!isWebMode && !htmlExists) || missingChannels.length > 0 || (isWebMode && registered.size === 0)) {
       status = 'broken';
     } else if (issues.length > 0) {
       status = 'warn';
@@ -382,8 +391,9 @@ function runPageHealthCheck({ ipcMain, store, resolveKeys, appRoot }) {
       label: section.label,
       html: section.html,
       hash: section.hash || null,
+      runtimeMode: mode,
       status,
-      score: scoreSection({ htmlExists, missingChannels, status }),
+      score: scoreSection({ htmlExists, missingChannels, status, runtimeMode: mode }),
       htmlExists,
       invokeChannelCount: invokeChannels.length,
       missingChannels,
@@ -407,13 +417,14 @@ function runPageHealthCheck({ ipcMain, store, resolveKeys, appRoot }) {
     registeredIpcCount: registered.size,
     activeCampaignId,
     hasAi,
+    runtimeMode: mode,
     timestamp: new Date().toISOString(),
   };
 
-  return { summary, sections };
+  return { ok: summary.broken === 0, runtimeMode: mode, summary, sections };
 }
 
-function registerPageHealthHandlers({ ipcMain, store, resolveKeys, appRoot }) {
+function registerPageHealthHandlers({ ipcMain, store, resolveKeys, appRoot, runtimeMode }) {
   try { ipcMain.removeHandler('get-page-health'); } catch (e) { /* noop */ }
 
   ipcMain.handle('get-page-health', () => runPageHealthCheck({
@@ -421,6 +432,7 @@ function registerPageHealthHandlers({ ipcMain, store, resolveKeys, appRoot }) {
     store,
     resolveKeys,
     appRoot,
+    runtimeMode,
   }));
 
   console.log('[pageHealthCheck] Registered: get-page-health');

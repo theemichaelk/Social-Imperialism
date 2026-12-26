@@ -258,4 +258,18 @@ test('Tab 1 Imperial Video Studio covers 100% of 26 Genres, 17 Formats, 5 Captio
     const secondLineY = h - (marginV - 42);
     assert.ok(secondLineY + 26 < h - 38, `Aspect ${ar} 2-line caption (y=${secondLineY}) would collide with progress bar (y=${h - 38})`);
   }
+
+  // 5. FFmpeg 8+ compatibility & non-swallowing async job poll guards
+  const repoRoot = path.resolve(__dirname, '..');
+  const engineSrc = fs.readFileSync(path.join(repoRoot, 'packages/core/src/imperialVideoLabEngine.js'), 'utf8');
+  assert.ok(!/['"]-filter_script:v['"]/.test(engineSrc), 'must use -vf instead of removed FFmpeg 8 -filter_script:v');
+
+  const pollHomeSrc = fs.readFileSync(path.join(repoRoot, 'apps/web/src/components/dashboard/StudioHomeSection.tsx'), 'utf8');
+  assert.match(pollHomeSrc, /cache:\s*'no-store'/, 'job poll disables browser cache');
+  const catchIdx = pollHomeSrc.indexOf('if (consecutiveErrors >= 5) throw err;');
+  const failIdx = pollHomeSrc.indexOf("if (job.status === 'failed')");
+  assert.ok(catchIdx > 0 && failIdx > catchIdx, 'job.status === failed must throw outside transient network catch');
+
+  const pollLabApiSrc = fs.readFileSync(path.join(repoRoot, 'apps/api/src/routes/imperialLabStepsApi.js'), 'utf8');
+  assert.match(pollLabApiSrc, /Cache-Control.*no-store/, 'produce-mode job status endpoint sends Cache-Control: no-store');
 });

@@ -24,23 +24,44 @@ type S3Status = {
   storageProvider?: 'r2' | 's3' | 'floci' | 'none';
 };
 
-type S3Upload = { key?: string; url?: string; uploadedAt?: string };
+type S3Upload = { key?: string; url?: string; uploadedAt?: string; lastModified?: string };
+
+function formatUploadDate(raw?: string): string {
+  if (!raw) return '';
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
+}
 
 export function S3StatusPanel() {
-  const [status, setStatus] = useState<S3Status>({});
+  const [status, setStatus] = useState<S3Status>({ configured: false, storageProvider: 'none' });
   const [uploads, setUploads] = useState<S3Upload[]>([]);
   const [msg, setMsg] = useState('');
 
   const refresh = useCallback(async () => {
     const [s, list] = await Promise.all([
-      invoke<S3Status>('get-s3-status'),
-      invoke<{ uploads?: S3Upload[] }>('list-s3-uploads').catch(() => ({ uploads: [] })),
+      invoke<S3Status>('get-s3-status').catch((err) => ({
+        configured: false,
+        storageProvider: 'none' as const,
+        error: err instanceof Error ? err.message : 'S3 not configured',
+      })),
+      invoke<{ configured?: boolean; uploads?: S3Upload[]; items?: S3Upload[]; message?: string }>('list-s3-uploads').catch(() => ({
+        configured: false,
+        uploads: [],
+        items: [],
+        message: 'S3 not configured',
+      })),
     ]);
-    setStatus(s || {});
-    setUploads(list.uploads || []);
+    setStatus(s && typeof s === 'object' ? s : { configured: false, storageProvider: 'none' });
+    const listObj = list && typeof list === 'object' ? list : {};
+    const nextUploads = Array.isArray(listObj.uploads)
+      ? listObj.uploads
+      : Array.isArray(listObj.items)
+        ? listObj.items
+        : [];
+    setUploads(nextUploads);
   }, []);
 
-  useEffect(() => { refresh().catch(console.error); }, [refresh]);
+  useEffect(() => { refresh().catch(() => { /* handled gracefully */ }); }, [refresh]);
 
   const activeLabel = status.storageProvider === 'floci'
     ? 'Local Floci (Offline S3)'
@@ -83,7 +104,7 @@ export function S3StatusPanel() {
       {uploads.length > 0 && (
         <ul style={{ marginTop: 12, fontSize: '0.8rem', color: '#94a3b8' }}>
           {uploads.slice(0, 8).map((u, i) => (
-            <li key={u.key || i}>{u.key} — {u.uploadedAt ? new Date(u.uploadedAt).toLocaleString() : ''}</li>
+            <li key={u?.key || i}>{u?.key || 'upload'}{formatUploadDate(u?.uploadedAt || u?.lastModified) ? ` — ${formatUploadDate(u?.uploadedAt || u?.lastModified)}` : ''}</li>
           ))}
         </ul>
       )}

@@ -207,7 +207,19 @@ async function uploadDataUrl(dataUrl, filename, folder) {
 
 async function listUploads({ prefix, limit = 100 } = {}) {
   const config = getS3Config();
-  if (!config) throw new Error('S3 not configured — set STORAGE_PROVIDER=floci or AWS_S3_*');
+  if (!config) {
+    return {
+      ok: true,
+      configured: false,
+      uploads: [],
+      items: [],
+      count: 0,
+      bucket: null,
+      prefix: null,
+      provider: resolveStorageProvider(),
+      message: 'S3 not configured',
+    };
+  }
 
   await ensureBucket(config);
   const client = createClient(config);
@@ -232,9 +244,12 @@ async function listUploads({ prefix, limit = 100 } = {}) {
     .sort((a, b) => new Date(b.lastModified) - new Date(a.lastModified));
 
   return {
+    ok: true,
+    configured: true,
     bucket: config.bucket,
     prefix: searchPrefix,
     count: items.length,
+    uploads: items,
     items,
     provider: config.provider,
   };

@@ -132,16 +132,16 @@ function listReadings(scope) {
 }
 
 // ---------------------------------------------------------------- monitors + inbox (reply drafts only)
-function listMonitors(scope) {
+function listMonitors(scope, runtime = {}) {
   const state = loadState(scope);
-  return { ok: true, total: state.monitors.length, monitors: state.monitors.map((x) => cs.clone(x)), limits: base.planLimits(state) };
+  return { ok: true, total: state.monitors.length, monitors: state.monitors.map((x) => cs.clone(x)), limits: base.planLimits(state, runtime, scope) };
 }
 
 function createMonitor(scope, input = {}, runtime = {}) {
   const body = guardInput(input);
   const state = loadState(scope);
   os_.assertWritable(scope, state, runtime);
-  const limits = base.planLimits(state);
+  const limits = base.planLimits(state, runtime, scope);
   if (state.monitors.length >= limits.maxMonitors) throw createHttpError(409, 'PLAN_LIMIT_MONITORS', 'Plan limit reached: ' + limits.maxMonitors + ' monitors');
   const kind = String(body.kind || 'rss').toLowerCase();
   if (!['rss', 'keyword'].includes(kind)) throw createHttpError(400, 'INVALID_KIND', 'kind must be rss or keyword');
@@ -297,9 +297,9 @@ async function pingWorker(scope, workerId, input = {}, runtime = {}) {
 }
 
 // ---------------------------------------------------------------- settings, freeze, overview
-function getSettings(scope) {
+function getSettings(scope, runtime = {}) {
   const state = loadState(scope);
-  return { ok: true, settings: settingsOf(state), planLimits: base.planLimits(state), emergencyFreeze: cs.clone(state.emergencyFreeze) };
+  return { ok: true, settings: settingsOf(state), planLimits: base.planLimits(state, runtime, scope), emergencyFreeze: cs.clone(state.emergencyFreeze) };
 }
 
 function updateSettings(scope, input = {}, runtime = {}) {
@@ -347,7 +347,7 @@ function connectors(scope) {
   };
 }
 
-function overview(scope) {
+function overview(scope, runtime = {}) {
   const state = loadState(scope);
   const now = Date.now();
   const campaignsDue = state.campaigns.filter((c) => ['approved', 'scheduled'].includes(c.status) && Date.parse(c.when) <= now).length;
@@ -375,7 +375,7 @@ function overview(scope) {
     },
     emergencyFreeze: cs.clone(state.emergencyFreeze),
     settings: settingsOf(state),
-    planLimits: base.planLimits(state),
+    planLimits: base.planLimits(state, runtime, scope),
     accountHealth: led.accounts,
     guardrails: { approvalRequired: true, deliveryMode: 'local_outbox', officialConnectorsOnly: true, publishesLive: false },
   });

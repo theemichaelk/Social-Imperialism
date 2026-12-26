@@ -424,6 +424,71 @@ async function buildMultiClipBackdrop({
         ? 'eq=brightness=-0.22:contrast=1.10:saturation=1.12'
         : 'eq=brightness=-0.06:contrast=1.08:saturation=1.14';
 
+  // Non-split-screen fast low-RAM path: encode 1 clip at a time (<100 MB peak RAM, zero swap thrashing) then stream-copy concat!
+  if (!splitScreen || validClips.length < 2) {
+    const segDur = Math.max(2.0, totalDur / validClips.length);
+    const segWork = fs.mkdtempSync(path.join(os.tmpdir(), 'si-seg-'));
+    const segFiles = [];
+    const listFile = path.join(segWork, 'segs.txt');
+    try {
+      for (let i = 0; i < validClips.length; i += 1) {
+        const clip = validClips[i];
+        const segOut = path.join(segWork, `seg_${i}.mp4`);
+        const segArgs = [
+          '-y',
+          '-stream_loop', '-1',
+          '-i', clip.path,
+          '-t', segDur.toFixed(3),
+          '-an',
+          '-vf', `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=30,format=yuv420p,${gradeFilter}`,
+          '-r', '30',
+          '-video_track_timescale', '15360',
+          '-c:v', 'libx264',
+          '-preset', 'ultrafast',
+          '-threads', '2',
+          '-crf', '24',
+          '-pix_fmt', 'yuv420p',
+          segOut,
+        ];
+        const sRes = await runFfmpeg(ffmpegBin, segArgs, segWork, 60000);
+        if (sRes.code === 0 && fs.existsSync(segOut) && fs.statSync(segOut).size > 5000) {
+          segFiles.push(segOut);
+        }
+      }
+      if (!segFiles.length) {
+        return { ok: false, note: 'Multi-clip backdrop segment render failed.' };
+      }
+      if (segFiles.length === 1) {
+        fs.copyFileSync(segFiles[0], outputPath);
+      } else {
+        const listBody = segFiles
+          .map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`)
+          .join('\n') + '\n';
+        fs.writeFileSync(listFile, listBody, 'utf8');
+        const cRes = await runFfmpeg(
+          ffmpegBin,
+          ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-t', totalDur.toFixed(3), '-c', 'copy', '-movflags', '+faststart', outputPath],
+          segWork,
+          45000
+        );
+        if (cRes.code !== 0 || !fs.existsSync(outputPath) || fs.statSync(outputPath).size < 10_000) {
+          return { ok: false, note: (cRes.stderr || 'Multi-clip concat failed').slice(-300) };
+        }
+      }
+      return {
+        ok: true,
+        path: outputPath,
+        clipsUsed: segFiles.length,
+        providers: [...new Set(validClips.map((c) => c.provider))],
+      };
+    } finally {
+      for (const f of [...segFiles, listFile]) {
+        try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch { /* ignore */ }
+      }
+      try { fs.rmdirSync(segWork); } catch { /* ignore */ }
+    }
+  }
+
   const args = ['-y'];
   const filterParts = [];
 
@@ -446,7 +511,7 @@ async function buildMultiClipBackdrop({
     let idx = 0;
     const topTags = [];
     for (const c of topClips) {
-      args.push('-stream_loop', '-1', '-i', c.path);
+      args.push('-stream_loop', '-1', '-t', (topSeg + 0.5).toFixed(3), '-i', c.path);
       filterParts.push(
         `[${idx}:v]trim=0:${topSeg.toFixed(3)},setpts=PTS-STARTPTS,scale=${pane1W}:${pane1H}:force_original_aspect_ratio=increase,crop=${pane1W}:${pane1H},setsar=1,fps=30,format=yuv420p,${gradeFilter}[t${idx}]`
       );
@@ -455,7 +520,7 @@ async function buildMultiClipBackdrop({
     }
     const botTags = [];
     for (const c of botClips) {
-      args.push('-stream_loop', '-1', '-i', c.path);
+      args.push('-stream_loop', '-1', '-t', (botSeg + 0.5).toFixed(3), '-i', c.path);
       filterParts.push(
         `[${idx}:v]trim=0:${botSeg.toFixed(3)},setpts=PTS-STARTPTS,scale=${pane2W}:${pane2H}:force_original_aspect_ratio=increase,crop=${pane2W}:${pane2H},setsar=1,fps=30,format=yuv420p,${gradeFilter}[b${idx}]`
       );
@@ -465,16 +530,6 @@ async function buildMultiClipBackdrop({
     filterParts.push(`${topTags.join('')}concat=n=${topTags.length}:v=1:a=0[vtop]`);
     filterParts.push(`${botTags.join('')}concat=n=${botTags.length}:v=1:a=0[vbot]`);
     filterParts.push(isWideSplit ? '[vtop][vbot]hstack=inputs=2[vout]' : '[vtop][vbot]vstack=inputs=2[vout]');
-  } else {
-    const segDur = Math.max(2.0, totalDur / validClips.length);
-    validClips.forEach((clip, idx) => {
-      args.push('-stream_loop', '-1', '-i', clip.path);
-      filterParts.push(
-        `[${idx}:v]trim=0:${segDur.toFixed(3)},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},setsar=1,fps=30,format=yuv420p,${gradeFilter}[v${idx}]`
-      );
-    });
-    const concatInputs = validClips.map((_, idx) => `[v${idx}]`).join('');
-    filterParts.push(`${concatInputs}concat=n=${validClips.length}:v=1:a=0[vout]`);
   }
 
   args.push(
@@ -483,8 +538,9 @@ async function buildMultiClipBackdrop({
     '-an',
     '-t', totalDur.toFixed(3),
     '-c:v', 'libx264',
-    '-preset', 'veryfast',
-    '-crf', '22',
+    '-preset', 'ultrafast',
+    '-threads', '2',
+    '-crf', '24',
     '-pix_fmt', 'yuv420p',
     '-colorspace', 'bt709',
     '-color_primaries', 'bt709',

@@ -16,6 +16,7 @@ const { createPrismaStore, syncProjectToStore } = require('@si/core');
 const { resolveActiveProject } = require('../projectEnsure');
 const security = require('@si/core/src/chiefOfStaff/security');
 const commando = require('@si/core/src/commando');
+const { isPlatformAdminEmail } = require('@si/core/src/platformAdmin');
 
 const router = express.Router();
 const { redactSecrets, assertPayloadLimits, createHttpError } = security;
@@ -44,7 +45,25 @@ async function loadContext(req) {
     { campaignId: body.campaignId || query.campaignId },
     { organizationId, projectId: project.id }
   );
-  return { store, scope, body, query };
+  const user = req.user && typeof req.user === 'object' ? req.user : {};
+  const role = String(user.role || '').trim().toLowerCase();
+  const isAdmin = Boolean(
+    user.isAdmin === true ||
+    user.isOwner === true ||
+    role === 'admin' ||
+    role === 'owner' ||
+    role === 'superadmin' ||
+    isPlatformAdminEmail(user.email)
+  );
+  const opsRuntime = {
+    store,
+    user: { userId: user.userId || null, email: user.email || null, role: user.role || null, isAdmin, plan: user.plan || null },
+    isAdmin,
+    role: user.role || null,
+    email: user.email || null,
+    plan: user.plan || null,
+  };
+  return { store, scope, body, query, user, isAdmin, opsRuntime };
 }
 
 function sendError(res, err) {
@@ -302,68 +321,68 @@ router.post('/research/benchmarks/snapshot', handler(async (ctx) => { frozen(ctx
 
 // ---- multi-account operations (63) ----
 const ops = { routes: require('@si/core/src/commando/operations/routes').OPS_ROUTES, fn(scope, args, rt) { const r = this.routes.find((x) => x.channel === this.channel); return r.fn(scope, args, rt); } };
-router.get('/ops/overview', handler(async (ctx, req) => { return ops.routes[0].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/windows', handler(async (ctx, req) => { return ops.routes[1].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/connectors', handler(async (ctx, req) => { return ops.routes[2].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/openapi.json', handler(async (ctx, req) => { return ops.routes[3].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/accounts', handler(async (ctx, req) => { return ops.routes[4].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/accounts', handler(async (ctx, req) => { frozen(ctx); return ops.routes[5].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }, { status: 201 }));
-router.post('/ops/accounts/import', handler(async (ctx, req) => { return ops.routes[6].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/accounts/export', handler(async (ctx, req) => { return ops.routes[7].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/accounts/:accountId', handler(async (ctx, req) => { return ops.routes[8].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.patch('/ops/accounts/:accountId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[9].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.delete('/ops/accounts/:accountId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[10].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/groups', handler(async (ctx, req) => { return ops.routes[11].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/groups', handler(async (ctx, req) => { frozen(ctx); return ops.routes[12].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }, { status: 201 }));
-router.patch('/ops/groups/:groupId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[13].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.delete('/ops/groups/:groupId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[14].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/spintax/preview', handler(async (ctx, req) => { return ops.routes[15].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/personas', handler(async (ctx, req) => { return ops.routes[16].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/personas', handler(async (ctx, req) => { frozen(ctx); return ops.routes[17].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }, { status: 201 }));
-router.patch('/ops/personas/:personaId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[18].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.delete('/ops/personas/:personaId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[19].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/projects', handler(async (ctx, req) => { return ops.routes[20].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/projects', handler(async (ctx, req) => { frozen(ctx); return ops.routes[21].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }, { status: 201 }));
-router.get('/ops/playbooks', handler(async (ctx, req) => { return ops.routes[22].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/playbooks/:playbookId/run', handler(async (ctx, req) => { frozen(ctx); return ops.routes[23].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }, { status: 201 }));
-router.get('/ops/drafts', handler(async (ctx, req) => { return ops.routes[24].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/drafts', handler(async (ctx, req) => { frozen(ctx); return ops.routes[25].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }, { status: 201 }));
-router.patch('/ops/drafts/:draftId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[26].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/drafts/:draftId/approve', handler(async (ctx, req) => { frozen(ctx); return ops.routes[27].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/drafts/:draftId/reject', handler(async (ctx, req) => { frozen(ctx); return ops.routes[28].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/campaigns', handler(async (ctx, req) => { return ops.routes[29].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/campaigns', handler(async (ctx, req) => { frozen(ctx); return ops.routes[30].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }, { status: 201 }));
-router.post('/ops/campaigns/run-due', handler(async (ctx, req) => { frozen(ctx); return ops.routes[31].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/campaigns/:campaignId', handler(async (ctx, req) => { return ops.routes[32].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.patch('/ops/campaigns/:campaignId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[33].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/campaigns/:campaignId/approve', handler(async (ctx, req) => { frozen(ctx); return ops.routes[34].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/campaigns/:campaignId/preflight', handler(async (ctx, req) => { return ops.routes[35].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/campaigns/:campaignId/run', handler(async (ctx, req) => { frozen(ctx); return ops.routes[36].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/campaigns/:campaignId/pause', handler(async (ctx, req) => { frozen(ctx); return ops.routes[37].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/campaigns/:campaignId/resume', handler(async (ctx, req) => { frozen(ctx); return ops.routes[38].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/queue', handler(async (ctx, req) => { return ops.routes[39].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/queue/:itemId/approve', handler(async (ctx, req) => { frozen(ctx); return ops.routes[40].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/queue/:itemId/reject', handler(async (ctx, req) => { frozen(ctx); return ops.routes[41].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/runs', handler(async (ctx, req) => { return ops.routes[42].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/runs/:runRecordId/retry', handler(async (ctx, req) => { frozen(ctx); return ops.routes[43].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/ledger', handler(async (ctx, req) => { return ops.routes[44].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/blueprints', handler(async (ctx, req) => { return ops.routes[45].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/blueprints', handler(async (ctx, req) => { frozen(ctx); return ops.routes[46].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }, { status: 201 }));
-router.post('/ops/blueprints/:blueprintId/apply', handler(async (ctx, req) => { frozen(ctx); return ops.routes[47].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }, { status: 201 }));
-router.post('/ops/reader', handler(async (ctx, req) => { frozen(ctx); return ops.routes[48].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }, { status: 201 }));
-router.get('/ops/reader', handler(async (ctx, req) => { return ops.routes[49].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/monitors', handler(async (ctx, req) => { return ops.routes[50].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/monitors', handler(async (ctx, req) => { frozen(ctx); return ops.routes[51].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }, { status: 201 }));
-router.delete('/ops/monitors/:monitorId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[52].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/monitors/:monitorId/poll', handler(async (ctx, req) => { frozen(ctx); return ops.routes[53].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/inbox', handler(async (ctx, req) => { return ops.routes[54].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/inbox/:itemId/reply-draft', handler(async (ctx, req) => { frozen(ctx); return ops.routes[55].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/workers', handler(async (ctx, req) => { return ops.routes[56].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/workers', handler(async (ctx, req) => { frozen(ctx); return ops.routes[57].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }, { status: 201 }));
-router.post('/ops/workers/:workerId/ping', handler(async (ctx, req) => { frozen(ctx); return ops.routes[58].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.get('/ops/settings', handler(async (ctx, req) => { return ops.routes[59].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.patch('/ops/settings', handler(async (ctx, req) => { frozen(ctx); return ops.routes[60].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/freeze', handler(async (ctx, req) => { return ops.routes[61].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
-router.post('/ops/unfreeze', handler(async (ctx, req) => { return ops.routes[62].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, { store: ctx.store }); }));
+router.get('/ops/overview', handler(async (ctx, req) => { return ops.routes[0].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/windows', handler(async (ctx, req) => { return ops.routes[1].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/connectors', handler(async (ctx, req) => { return ops.routes[2].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/openapi.json', handler(async (ctx, req) => { return ops.routes[3].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/accounts', handler(async (ctx, req) => { return ops.routes[4].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/accounts', handler(async (ctx, req) => { frozen(ctx); return ops.routes[5].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }, { status: 201 }));
+router.post('/ops/accounts/import', handler(async (ctx, req) => { return ops.routes[6].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/accounts/export', handler(async (ctx, req) => { return ops.routes[7].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/accounts/:accountId', handler(async (ctx, req) => { return ops.routes[8].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.patch('/ops/accounts/:accountId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[9].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.delete('/ops/accounts/:accountId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[10].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/groups', handler(async (ctx, req) => { return ops.routes[11].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/groups', handler(async (ctx, req) => { frozen(ctx); return ops.routes[12].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }, { status: 201 }));
+router.patch('/ops/groups/:groupId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[13].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.delete('/ops/groups/:groupId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[14].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/spintax/preview', handler(async (ctx, req) => { return ops.routes[15].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/personas', handler(async (ctx, req) => { return ops.routes[16].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/personas', handler(async (ctx, req) => { frozen(ctx); return ops.routes[17].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }, { status: 201 }));
+router.patch('/ops/personas/:personaId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[18].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.delete('/ops/personas/:personaId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[19].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/projects', handler(async (ctx, req) => { return ops.routes[20].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/projects', handler(async (ctx, req) => { frozen(ctx); return ops.routes[21].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }, { status: 201 }));
+router.get('/ops/playbooks', handler(async (ctx, req) => { return ops.routes[22].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/playbooks/:playbookId/run', handler(async (ctx, req) => { frozen(ctx); return ops.routes[23].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }, { status: 201 }));
+router.get('/ops/drafts', handler(async (ctx, req) => { return ops.routes[24].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/drafts', handler(async (ctx, req) => { frozen(ctx); return ops.routes[25].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }, { status: 201 }));
+router.patch('/ops/drafts/:draftId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[26].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/drafts/:draftId/approve', handler(async (ctx, req) => { frozen(ctx); return ops.routes[27].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/drafts/:draftId/reject', handler(async (ctx, req) => { frozen(ctx); return ops.routes[28].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/campaigns', handler(async (ctx, req) => { return ops.routes[29].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/campaigns', handler(async (ctx, req) => { frozen(ctx); return ops.routes[30].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }, { status: 201 }));
+router.post('/ops/campaigns/run-due', handler(async (ctx, req) => { frozen(ctx); return ops.routes[31].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/campaigns/:campaignId', handler(async (ctx, req) => { return ops.routes[32].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.patch('/ops/campaigns/:campaignId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[33].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/campaigns/:campaignId/approve', handler(async (ctx, req) => { frozen(ctx); return ops.routes[34].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/campaigns/:campaignId/preflight', handler(async (ctx, req) => { return ops.routes[35].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/campaigns/:campaignId/run', handler(async (ctx, req) => { frozen(ctx); return ops.routes[36].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/campaigns/:campaignId/pause', handler(async (ctx, req) => { frozen(ctx); return ops.routes[37].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/campaigns/:campaignId/resume', handler(async (ctx, req) => { frozen(ctx); return ops.routes[38].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/queue', handler(async (ctx, req) => { return ops.routes[39].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/queue/:itemId/approve', handler(async (ctx, req) => { frozen(ctx); return ops.routes[40].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/queue/:itemId/reject', handler(async (ctx, req) => { frozen(ctx); return ops.routes[41].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/runs', handler(async (ctx, req) => { return ops.routes[42].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/runs/:runRecordId/retry', handler(async (ctx, req) => { frozen(ctx); return ops.routes[43].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/ledger', handler(async (ctx, req) => { return ops.routes[44].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/blueprints', handler(async (ctx, req) => { return ops.routes[45].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/blueprints', handler(async (ctx, req) => { frozen(ctx); return ops.routes[46].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }, { status: 201 }));
+router.post('/ops/blueprints/:blueprintId/apply', handler(async (ctx, req) => { frozen(ctx); return ops.routes[47].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }, { status: 201 }));
+router.post('/ops/reader', handler(async (ctx, req) => { frozen(ctx); return ops.routes[48].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }, { status: 201 }));
+router.get('/ops/reader', handler(async (ctx, req) => { return ops.routes[49].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/monitors', handler(async (ctx, req) => { return ops.routes[50].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/monitors', handler(async (ctx, req) => { frozen(ctx); return ops.routes[51].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }, { status: 201 }));
+router.delete('/ops/monitors/:monitorId', handler(async (ctx, req) => { frozen(ctx); return ops.routes[52].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/monitors/:monitorId/poll', handler(async (ctx, req) => { frozen(ctx); return ops.routes[53].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/inbox', handler(async (ctx, req) => { return ops.routes[54].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/inbox/:itemId/reply-draft', handler(async (ctx, req) => { frozen(ctx); return ops.routes[55].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/workers', handler(async (ctx, req) => { return ops.routes[56].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/workers', handler(async (ctx, req) => { frozen(ctx); return ops.routes[57].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }, { status: 201 }));
+router.post('/ops/workers/:workerId/ping', handler(async (ctx, req) => { frozen(ctx); return ops.routes[58].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.get('/ops/settings', handler(async (ctx, req) => { return ops.routes[59].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.patch('/ops/settings', handler(async (ctx, req) => { frozen(ctx); return ops.routes[60].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/freeze', handler(async (ctx, req) => { return ops.routes[61].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
+router.post('/ops/unfreeze', handler(async (ctx, req) => { return ops.routes[62].fn(ctx.scope, { params: req.params || {}, query: ctx.query, body: ctx.body }, ctx.opsRuntime); }));
 
 module.exports = router;

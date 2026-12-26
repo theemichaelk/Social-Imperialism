@@ -21,6 +21,7 @@
 const crypto = require('crypto');
 const cs = require('../commandoStore');
 const os_ = require('./opsStore');
+const { isPlatformAdminEmail } = require('../../platformAdmin');
 const spintax = require('./spintax');
 const windows = require('./windows');
 const profiles = require('../platformProfiles');
@@ -34,11 +35,31 @@ const OFFICIAL_CONNECTORS = Object.freeze(['local', 'discord', 'telegram', 'mast
 const AI_TEAM_ROLES = Object.freeze(['researcher', 'planner', 'creator', 'operator', 'analyst']);
 const DIRECTIONS = Object.freeze(['tutorial', 'comparison', 'pain point', 'example', 'announcement', 'faq']);
 const FORMATS = Object.freeze(['post', 'thread', 'article outline', 'short video', 'reply']);
+const ADMIN_UNLIMITED_LIMITS = Object.freeze({
+  label: 'Admin / Unlimited',
+  maxAccounts: 10000,
+  maxCampaigns: 10000,
+  maxMonitors: 1000,
+  unlimited: true,
+});
 const PLAN_LIMITS = Object.freeze({
   starter: { label: 'Starter', maxAccounts: 15, maxCampaigns: 20, maxMonitors: 5 },
   pro: { label: 'Pro', maxAccounts: 100, maxCampaigns: 250, maxMonitors: 30 },
   agency: { label: 'Agency', maxAccounts: 1000, maxCampaigns: 2500, maxMonitors: 200 },
 });
+
+function isPrivilegedActor(scope, runtime = {}) {
+  const rt = runtime && typeof runtime === 'object' ? runtime : {};
+  const user = rt.user && typeof rt.user === 'object' ? rt.user : {};
+  if (rt.isAdmin === true || rt.isOwner === true || user.isAdmin === true || user.isOwner === true) return true;
+  const role = String(rt.role || user.role || (scope && scope.role) || '').trim().toLowerCase();
+  if (role === 'admin' || role === 'owner' || role === 'superadmin') return true;
+  const email = String(rt.email || user.email || (scope && (scope.email || scope.userEmail)) || '').trim();
+  if (email && isPlatformAdminEmail(email)) return true;
+  const plan = String(rt.plan || user.plan || '').trim().toLowerCase();
+  if (plan === 'enterprise' || plan === 'unlimited') return true;
+  return false;
+}
 const DEFAULT_SETTINGS = Object.freeze({
   activeHoursStart: '00:00', activeHoursEnd: '23:59', timeZone: 'UTC', staggerMinutes: 15,
   approvalDefault: true, plan: 'starter', defaultDailyCap: 3,
@@ -95,7 +116,8 @@ function settingsOf(state) {
   return { ...DEFAULT_SETTINGS, ...(state.settings && typeof state.settings === 'object' ? state.settings : {}) };
 }
 
-function planLimits(state) {
+function planLimits(state, runtime = {}, scope = null) {
+  if (isPrivilegedActor(scope, runtime)) return ADMIN_UNLIMITED_LIMITS;
   return PLAN_LIMITS[settingsOf(state).plan] || PLAN_LIMITS.starter;
 }
 
@@ -211,7 +233,7 @@ function applyStatus(acc, requested, isNew) {
   return acc;
 }
 
-function listAccounts(scope, query = {}) {
+function listAccounts(scope, query = {}, runtime = {}) {
   const state = loadState(scope);
   let list = state.accounts;
   const q = query || {};
@@ -222,14 +244,14 @@ function listAccounts(scope, query = {}) {
   if (q.status) list = list.filter((a) => a.status === String(q.status));
   if (q.brandGroupId) list = list.filter((a) => a.brandGroupId === String(q.brandGroupId));
   if (q.q) { const s = String(q.q).toLowerCase(); list = list.filter((a) => (a.name + ' ' + a.handle).toLowerCase().includes(s)); }
-  return { ok: true, total: list.length, accounts: list.map(publicAccount), limits: planLimits(state) };
+  return { ok: true, total: list.length, accounts: list.map(publicAccount), limits: planLimits(state, runtime, scope) };
 }
 
 function createAccount(scope, input = {}, runtime = {}) {
   const body = guardInput(input);
   const state = loadState(scope);
   os_.assertWritable(scope, state, runtime);
-  const limits = planLimits(state);
+  const limits = planLimits(state, runtime, scope);
   if (state.accounts.length >= limits.maxAccounts) throw createHttpError(409, 'PLAN_LIMIT_ACCOUNTS', 'Plan limit reached: ' + limits.maxAccounts + ' accounts');
   const acc = normalizeAccountInput(body);
   if (acc.brandGroupId) os_.findOwned(scope, state, 'groups', acc.brandGroupId, 'brandGroupId');
@@ -290,7 +312,7 @@ function importAccounts(scope, input = {}, runtime = {}) {
   else throw createHttpError(400, 'IMPORT_REQUIRED', 'Provide accounts[], csv, or json');
   if (!Array.isArray(rows)) throw createHttpError(400, 'INVALID_IMPORT', 'Import must be a list of accounts');
   if (rows.length > 1000) throw createHttpError(413, 'IMPORT_TOO_LARGE', 'Import is limited to 1000 accounts per request');
-  const limits = planLimits(state);
+  const limits = planLimits(state, runtime, scope);
   const created = [];
   const errors = [];
   const planned = [];
@@ -391,7 +413,7 @@ function deleteGroup(scope, groupId, input = {}, runtime = {}) {
 module.exports = {
   ACCOUNT_STATUSES, DRAFT_STATUSES, RECURRENCES, OFFICIAL_CONNECTORS, AI_TEAM_ROLES, DIRECTIONS, FORMATS, PLAN_LIMITS, DEFAULT_SETTINGS,
   SOCIAL_HOSTS, SCENE_OUTFITS, SCENE_SETTINGS, BUILTIN_PERSONAS, BUILTIN_PLAYBOOKS,
-  clean, intIn, hhmmOk, guardInput, settingsOf, planLimits, audit, platformCaps, csvCell, parseCsv, loadState,
+  ADMIN_UNLIMITED_LIMITS, isPrivilegedActor, clean, intIn, hhmmOk, guardInput, settingsOf, planLimits, audit, platformCaps, csvCell, parseCsv, loadState,
   listAccounts, createAccount, getAccount, updateAccount, deleteAccount, importAccounts, exportAccounts,
   listGroups, saveGroup, deleteGroup,
 };

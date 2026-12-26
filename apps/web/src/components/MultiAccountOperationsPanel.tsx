@@ -14,7 +14,11 @@ import { operationsApi, type OpsOverview, type OpsAccount, type OpsCampaign, typ
 type Surface = 'campaign-manager' | 'scheduler' | 'account-hub' | 'dashboard' | 'content-hub' | 'settings';
 type Tab = 'overview' | 'accounts' | 'groups' | 'drafts' | 'campaigns' | 'queue' | 'runs' | 'spintax' | 'personas' | 'blueprints' | 'reader' | 'ledger';
 
-interface GroupRow { id: string; name: string; brand?: string; category?: string | null; accountCount: number; readyCount: number; accountIds?: string[] }
+interface GroupRow { id: string; name: string; brand?: string; category?: string | null; niche?: string; accountCount: number; readyCount: number; accountIds?: string[] }
+const EMPTY_GROUP_FORM = { name: '', brand: '', category: '', niche: '', accountIds: [] as string[] };
+function makeEmptyGroupForm() {
+  return { name: '', brand: '', category: '', niche: '', accountIds: [] as string[] };
+}
 interface PersonaRow { id: string; name: string; voice: string; audience?: string; builtin?: boolean }
 interface BlueprintRow { id: string; name: string; recurrence: string; staggerMinutes: number; templateCategory?: string | null }
 interface RunRow { id: string; campaignId: string; accountId: string | null; status: string; message: string; at: string }
@@ -73,7 +77,22 @@ export function MultiAccountOperationsPanel({ surface = 'campaign-manager' }: { 
 
   const [acctForm, setAcctForm] = useState({ name: '', handle: '', platform: 'instagram', group: '', market: 'US', language: 'English', dailyCap: '3' });
   const [importText, setImportText] = useState('');
-  const [groupForm, setGroupForm] = useState({ name: '', category: '', accountIds: [] as string[] });
+  const [groupForm, setGroupForm] = useState(() => makeEmptyGroupForm());
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const resetGroupEditor = useCallback(() => {
+    setEditingGroupId(null);
+    setGroupForm(makeEmptyGroupForm());
+  }, []);
+  const startEditGroup = useCallback((g: GroupRow) => {
+    setEditingGroupId(g.id);
+    setGroupForm({
+      name: g.name || '',
+      brand: g.brand || '',
+      category: g.category || '',
+      niche: g.niche || '',
+      accountIds: Array.isArray(g.accountIds) ? [...new Set(g.accountIds)] : [],
+    });
+  }, []);
   const [draftForm, setDraftForm] = useState({ title: '', body: '' });
   const [campForm, setCampForm] = useState({ name: '', accountIds: [] as string[], brandGroupIds: [] as string[], draftIds: [] as string[], when: '', recurrence: 'once', staggerMinutes: '15', topic: '', templateCategory: '' });
   const [spinText, setSpinText] = useState('{Hi|Hello} {team|everyone}');
@@ -121,6 +140,17 @@ export function MultiAccountOperationsPanel({ surface = 'campaign-manager' }: { 
   }, [surface, tab]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    if (tab !== 'groups') resetGroupEditor();
+  }, [tab, resetGroupEditor]);
+  useEffect(() => {
+    if (!editingGroupId) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') resetGroupEditor();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingGroupId, resetGroupEditor]);
 
   const act = useCallback(async (key: string, fn: () => Promise<{ message?: string } | unknown>, okMsg?: string) => {
     setBusy(key);
@@ -236,18 +266,100 @@ export function MultiAccountOperationsPanel({ surface = 'campaign-manager' }: { 
       {surface !== 'dashboard' && tab === 'groups' && (
         <div style={{ marginTop: 12, display: 'grid', gap: 10 }}>
           <div style={card}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: 13 }}>{editingGroupId ? 'Edit brand group' : 'Create brand group'}</strong>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <span style={muted}>{groupForm.accountIds.length} account(s) selected</span>
+                {groupForm.accountIds.length > 0 && (
+                  <button type="button" style={btn} disabled={busy !== null} onClick={() => setGroupForm((prev) => ({ ...prev, accountIds: [] }))}>Clear selection</button>
+                )}
+                {editingGroupId && (
+                  <button type="button" style={btn} disabled={busy !== null} onClick={resetGroupEditor}>Cancel edit</button>
+                )}
+              </div>
+            </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <input aria-label="Brand group name" placeholder="Brand group name" style={input} value={groupForm.name} onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })} />
+              <input aria-label="Brand label" placeholder="Brand (optional)" style={input} value={groupForm.brand} onChange={(e) => setGroupForm({ ...groupForm, brand: e.target.value })} />
               <input aria-label="Template category" placeholder="Template category (e.g. sports)" style={input} value={groupForm.category} onChange={(e) => setGroupForm({ ...groupForm, category: e.target.value })} />
+              <input aria-label="Niche" placeholder="Niche (optional)" style={input} value={groupForm.niche} onChange={(e) => setGroupForm({ ...groupForm, niche: e.target.value })} />
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
               {accounts.map((a) => (
-                <label key={a.id} style={{ ...btn, display: 'inline-flex', gap: 4 }}><input type="checkbox" checked={groupForm.accountIds.includes(a.id)} onChange={() => setGroupForm({ ...groupForm, accountIds: toggle(groupForm.accountIds, a.id) })} />{a.name}</label>
+                <label key={a.id} style={{ ...btn, display: 'inline-flex', gap: 4 }}>
+                  <input type="checkbox" checked={groupForm.accountIds.includes(a.id)} onChange={() => setGroupForm((prev) => ({ ...prev, accountIds: toggle(prev.accountIds, a.id) }))} />
+                  {a.name}
+                </label>
               ))}
+              {!accounts.length && <span style={muted}>Add accounts in Account Matrix first to assign them to a brand group.</span>}
             </div>
-            <button type="button" style={{ ...primary, marginTop: 6 }} disabled={!groupForm.name.trim() || busy !== null} onClick={() => void act('group', () => operationsApi.createGroup(groupForm), 'Brand group saved')}>Create brand group</button>
+            <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                style={primary}
+                disabled={!groupForm.name.trim() || busy !== null}
+                onClick={() => void act(
+                  editingGroupId ? 'edit-group-' + editingGroupId : 'group',
+                  async () => {
+                    const payload = {
+                      name: groupForm.name.trim(),
+                      brand: groupForm.brand.trim(),
+                      category: groupForm.category.trim(),
+                      niche: groupForm.niche.trim(),
+                      accountIds: [...new Set(groupForm.accountIds)],
+                    };
+                    if (editingGroupId) {
+                      await operationsApi.updateGroup(editingGroupId, payload);
+                    } else {
+                      await operationsApi.createGroup(payload);
+                    }
+                    resetGroupEditor();
+                    return { message: editingGroupId ? 'Brand group updated' : 'Brand group created' };
+                  },
+                  editingGroupId ? 'Brand group updated' : 'Brand group created',
+                )}
+              >
+                {editingGroupId ? 'Save changes' : 'Create brand group'}
+              </button>
+              <button type="button" style={btn} disabled={busy !== null} onClick={resetGroupEditor}>Reset form</button>
+            </div>
           </div>
-          {groups.map((g) => <div key={g.id} style={card}><strong>{g.name}</strong> <span style={muted}>{g.accountCount} account(s), {g.readyCount} ready{g.category ? ` · category ${g.category}` : ''}</span></div>)}
+          {groups.map((g) => (
+            <div key={g.id} style={{ ...card, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
+              <div>
+                <strong>{g.name}</strong>{' '}
+                <span style={muted}>
+                  {g.accountCount} account(s), {g.readyCount} ready
+                  {g.brand ? ` · brand ${g.brand}` : ''}
+                  {g.category ? ` · category ${g.category}` : ''}
+                  {g.niche ? ` · niche ${g.niche}` : ''}
+                </span>
+                {Array.isArray(g.accountIds) && g.accountIds.length > 0 && (
+                  <div style={{ ...muted, marginTop: 4 }}>
+                    Members: {g.accountIds.map((id) => accounts.find((a) => a.id === id)?.name || id).join(', ')}
+                  </div>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button type="button" style={btn} disabled={busy !== null} onClick={() => startEditGroup(g)}>Edit</button>
+                <button
+                  type="button"
+                  style={danger}
+                  disabled={busy !== null}
+                  onClick={() => {
+                    if (!window.confirm(`Delete brand group "${g.name}"? Member accounts will remain in the account matrix.`)) return;
+                    void act('del-group-' + g.id, async () => {
+                      await operationsApi.deleteGroup(g.id);
+                      if (editingGroupId === g.id) resetGroupEditor();
+                      return { message: `Deleted brand group "${g.name}"` };
+                    });
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
           {!groups.length && <p style={muted}>No brand groups yet.</p>}
         </div>
       )}

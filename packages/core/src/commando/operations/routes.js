@@ -11,12 +11,12 @@ const desk = require('./desk');
 
 const OPS_ROUTES = [
   // overview / catalog
-  { method: 'get', path: '/overview', channel: 'commando-ops-overview', write: false, fn: (s) => desk.overview(s) },
+  { method: 'get', path: '/overview', channel: 'commando-ops-overview', write: false, fn: (s, _a, rt) => desk.overview(s, rt) },
   { method: 'get', path: '/windows', channel: 'commando-ops-windows', write: false, fn: () => desk.windowsCatalog() },
   { method: 'get', path: '/connectors', channel: 'commando-ops-connectors', write: false, fn: (s) => desk.connectors(s) },
   { method: 'get', path: '/openapi.json', channel: 'commando-ops-openapi', write: false, fn: () => desk.openapi() },
   // account matrix
-  { method: 'get', path: '/accounts', channel: 'commando-ops-accounts-list', write: false, fn: (s, a) => base.listAccounts(s, a.query) },
+  { method: 'get', path: '/accounts', channel: 'commando-ops-accounts-list', write: false, fn: (s, a, rt) => base.listAccounts(s, a.query, rt) },
   { method: 'post', path: '/accounts', channel: 'commando-ops-account-create', write: true, status: 201, fn: (s, a, rt) => base.createAccount(s, a.body, rt) },
   { method: 'post', path: '/accounts/import', channel: 'commando-ops-accounts-import', write: false, fn: (s, a, rt) => base.importAccounts(s, a.body, rt) },
   { method: 'post', path: '/accounts/export', channel: 'commando-ops-accounts-export', write: false, fn: (s, a) => base.exportAccounts(s, { ...a.query, ...a.body }) },
@@ -71,7 +71,7 @@ const OPS_ROUTES = [
   { method: 'post', path: '/reader', channel: 'commando-ops-reader', write: true, status: 201, fn: (s, a, rt) => desk.readDesk(s, a.body, rt) },
   { method: 'get', path: '/reader', channel: 'commando-ops-readings-list', write: false, fn: (s) => desk.listReadings(s) },
   // monitors + inbox
-  { method: 'get', path: '/monitors', channel: 'commando-ops-monitors-list', write: false, fn: (s) => desk.listMonitors(s) },
+  { method: 'get', path: '/monitors', channel: 'commando-ops-monitors-list', write: false, fn: (s, _a, rt) => desk.listMonitors(s, rt) },
   { method: 'post', path: '/monitors', channel: 'commando-ops-monitor-create', write: true, status: 201, fn: (s, a, rt) => desk.createMonitor(s, a.body, rt) },
   { method: 'delete', path: '/monitors/:monitorId', channel: 'commando-ops-monitor-delete', write: true, fn: (s, a, rt) => desk.deleteMonitor(s, a.params.monitorId || a.body.monitorId || a.body.id, { ...a.query, ...a.body }, rt) },
   { method: 'post', path: '/monitors/:monitorId/poll', channel: 'commando-ops-monitor-poll', write: true, fn: (s, a, rt) => desk.pollMonitor(s, a.params.monitorId || a.body.monitorId || a.body.id, a.body, rt) },
@@ -82,7 +82,7 @@ const OPS_ROUTES = [
   { method: 'post', path: '/workers', channel: 'commando-ops-worker-save', write: true, status: 201, fn: (s, a, rt) => desk.saveWorker(s, a.body, rt) },
   { method: 'post', path: '/workers/:workerId/ping', channel: 'commando-ops-worker-ping', write: true, fn: (s, a, rt) => desk.pingWorker(s, a.params.workerId || a.body.workerId || a.body.id, a.body, rt) },
   // settings + emergency freeze
-  { method: 'get', path: '/settings', channel: 'commando-ops-settings-get', write: false, fn: (s) => desk.getSettings(s) },
+  { method: 'get', path: '/settings', channel: 'commando-ops-settings-get', write: false, fn: (s, _a, rt) => desk.getSettings(s, rt) },
   { method: 'patch', path: '/settings', channel: 'commando-ops-settings-update', write: true, fn: (s, a, rt) => desk.updateSettings(s, a.body, rt) },
   { method: 'post', path: '/freeze', channel: 'commando-ops-freeze', write: false, fn: (s, a, rt) => desk.setEmergencyFreeze(s, true, a.body, rt) },
   { method: 'post', path: '/unfreeze', channel: 'commando-ops-unfreeze', write: false, fn: (s, a, rt) => desk.setEmergencyFreeze(s, false, a.body, rt) },
