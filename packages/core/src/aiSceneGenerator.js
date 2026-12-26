@@ -247,7 +247,9 @@ async function generateAiStoryboardFrames({
 
 /**
  * Animates generated AI scene frames into a single smooth MP4 backdrop using
- * alternating Ken Burns camera motion (`zoompan`) and optional genre color grading.
+ * a 4-mode virtual camera rig (`zoompan` push-in, pull-out, diagonal crane drift,
+ * and lateral pan), smooth `xfade` cross-dissolves between scenes, micro-sharpening,
+ * cinematic vignette, and genre color grading.
  */
 async function buildAiFramesBackdrop({
   ffmpegBin,
@@ -263,25 +265,49 @@ async function buildAiFramesBackdrop({
     return { ok: false, clipsUsed: 0, providers: [] };
   }
   const workDir = path.dirname(outputPath);
-  const segDur = Math.max(2.5, durationSec / frames.length);
+  const fadeDur = frames.length > 1 ? 0.45 : 0;
+  const segDur = Math.max(2.5, durationSec / frames.length + fadeDur);
   const segFrames = Math.max(30, Math.round(segDur * 30));
   const segPaths = [];
   const providers = [...new Set(frames.map((f) => f.provider))];
 
   for (let i = 0; i < frames.length; i += 1) {
     const segOut = path.join(workDir, `ai-seg-${i}.mp4`);
-    // Alternate smooth zoom-in and zoom-out/pan so every beat has cinematic motion
-    const zoomExpr = i % 2 === 0
-      ? `min(zoom+0.0014,1.18)`
-      : `if(lte(on,1),1.16,max(1.0,zoom-0.0013))`;
-    const xExpr = i % 3 === 0 ? `iw/2-(iw/zoom/2)` : `(iw-iw/zoom)*(${i % 2 === 0 ? 'on/' + segFrames : '1-on/' + segFrames})`;
-    const yExpr = `ih/2-(ih/zoom/2)`;
+    // 4-mode virtual cinema camera rig (no two adjacent shots move identically)
+    const mode = i % 4;
+    let zoomExpr;
+    let xExpr;
+    let yExpr;
+    if (mode === 0) {
+      // Smooth slow dolly push-in (hero reveal)
+      zoomExpr = `min(zoom+0.0012,1.16)`;
+      xExpr = `iw/2-(iw/zoom/2)`;
+      yExpr = `ih/2-(ih/zoom/2)`;
+    } else if (mode === 1) {
+      // Gentle crane pull-out (scale & context)
+      zoomExpr = `if(lte(on,1),1.15,max(1.0,zoom-0.0011))`;
+      xExpr = `iw/2-(iw/zoom/2)`;
+      yExpr = `(ih-ih/zoom)*(0.35+0.25*on/${segFrames})`;
+    } else if (mode === 2) {
+      // Cinematic lateral pan left -> right
+      zoomExpr = `1.12`;
+      xExpr = `(iw-iw/zoom)*(on/${segFrames})`;
+      yExpr = `ih/2-(ih/zoom/2)`;
+    } else {
+      // Diagonal drift right -> left with slight push
+      zoomExpr = `min(zoom+0.0008,1.14)`;
+      xExpr = `(iw-iw/zoom)*(1-on/${segFrames})`;
+      yExpr = `(ih-ih/zoom)*(0.6-0.2*on/${segFrames})`;
+    }
+
     const vf = [
       `scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase`,
       `crop=${width * 2}:${height * 2}`,
       `zoompan=z='${zoomExpr}':x='${xExpr}':y='${yExpr}':d=${segFrames}:s=${width}x${height}:fps=30`,
       'setsar=1',
-      colorGrade || 'eq=contrast=1.06:saturation=1.08',
+      'unsharp=3:3:0.45:3:3:0.0',
+      colorGrade || 'eq=contrast=1.08:saturation=1.10',
+      'vignette=PI/4.5',
     ].filter(Boolean).join(',');
 
     const args = [
@@ -294,7 +320,7 @@ async function buildAiFramesBackdrop({
       '-c:v', 'libx264',
       '-preset', 'superfast',
       '-threads', '2',
-      '-crf', '22',
+      '-crf', '21',
       '-pix_fmt', 'yuv420p',
       '-an',
       segOut,
@@ -314,6 +340,40 @@ async function buildAiFramesBackdrop({
     return { ok: true, clipsUsed: 1, providers };
   }
 
+  // Smooth xfade cross-dissolve chain across all scenes (falls back to concat if xfade fails)
+  const inputs = segPaths.flatMap((p) => ['-i', p]);
+  const filterParts = [];
+  let prevLabel = '[0:v]';
+  const stepDur = segDur - fadeDur;
+  for (let i = 1; i < segPaths.length; i += 1) {
+    const outLabel = i === segPaths.length - 1 ? '[vout]' : `[x${i}]`;
+    const offset = Math.max(0.1, i * stepDur).toFixed(2);
+    const transition = i % 2 === 1 ? 'fade' : 'smoothleft';
+    filterParts.push(`${prevLabel}[${i}:v]xfade=transition=${transition}:duration=${fadeDur}:offset=${offset}${outLabel}`);
+    prevLabel = outLabel;
+  }
+  const xfadeArgs = [
+    '-y',
+    ...inputs,
+    '-filter_complex', filterParts.join(';'),
+    '-map', '[vout]',
+    '-t', durationSec.toFixed(3),
+    '-r', '30',
+    '-c:v', 'libx264',
+    '-preset', 'superfast',
+    '-threads', '2',
+    '-crf', '21',
+    '-pix_fmt', 'yuv420p',
+    '-movflags', '+faststart',
+    '-an',
+    outputPath,
+  ];
+  const xfadeRes = await runFfmpeg(ffmpegBin, xfadeArgs, workDir, 150_000);
+  if (xfadeRes.code === 0 && fs.existsSync(outputPath)) {
+    return { ok: true, clipsUsed: segPaths.length, providers };
+  }
+
+  // Safe fallback: fast stream-copy concat
   const listPath = path.join(workDir, 'ai-concat.txt');
   fs.writeFileSync(
     listPath,

@@ -86,7 +86,7 @@ function resolveEnvKey(names = []) {
 }
 
 function getGeminiKey() {
-  return resolveEnvKey(['GEMINI_API_KEY', 'GOOGLE_API_KEY']);
+  return resolveEnvKey(['GEMINI_BROLL_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY']);
 }
 
 function getOpenRouterKey() {
