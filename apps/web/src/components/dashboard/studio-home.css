@@ -304,6 +304,17 @@
   font-family: inherit;
 }
 
+.si-sh-select {
+  color-scheme: dark;
+  cursor: pointer;
+}
+
+.si-sh-select option,
+.si-sh-select optgroup {
+  background-color: #0b1326;
+  color: #f8fafc;
+}
+
 .si-sh-select:focus,
 .si-sh-input:focus {
   outline: none;

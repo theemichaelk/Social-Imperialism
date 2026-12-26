@@ -747,8 +747,8 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           presetReport?: { aiScriptEngine?: string; voiceEngine?: string; formatLabel?: string; genreLabel?: string; platformsPassed?: number };
         }>(
             isDocFormat
-              ? { mode: 'animated-doc', topic: kw, styleMode: docStyle, aspectRatio: '9:16', durationSec: 60, templateId: tplId }
-              : { mode: 'script', topic: kw, formatId: fmt, templateId: tplId, durationSec: 60, aspectRatio: '9:16' }
+              ? { mode: 'animated-doc', topic: kw, styleMode: docStyle, aspectRatio: '9:16', durationSec: 60, templateId: tplId, genreId: scriptGenreId || undefined }
+              : { mode: 'script', topic: kw, formatId: fmt, templateId: tplId, genreId: scriptGenreId || undefined, durationSec: 60, aspectRatio: '9:16' }
           , setStatusMsg);
         if (res?.ok === false) throw new Error(res.error || `Could not render ${fmt} video.`);
         await loadRecentVideos();
@@ -1042,6 +1042,41 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   <option value="v_french_host">Voice: French Host (FR)</option>
                 </select>
               </div>
+
+              {scriptGenreId && (
+                <div
+                  className="si-sh-row"
+                  style={{
+                    fontSize: '0.74rem',
+                    color: '#7dd3fc',
+                    background: 'rgba(14, 165, 233, 0.1)',
+                    border: '1px solid rgba(56, 189, 248, 0.3)',
+                    borderRadius: 9,
+                    padding: '6px 10px',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <span>
+                    Active genre preset: <strong>{scriptGenreId.replace(/_/g, ' ')}</strong>
+                    {scriptGenreId === 'clay_sculpting_asmr' ? ' • No Music (ASMR)' : ''}
+                    {scriptGenreId === 'news' ? ' • 0% Paid AI' : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setScriptGenreId('')}
+                    style={{
+                      background: 'transparent',
+                      border: 0,
+                      color: '#bae6fd',
+                      cursor: 'pointer',
+                      fontSize: '0.72rem',
+                      textDecoration: 'underline',
+                    }}
+                  >
+                    Reset to Auto
+                  </button>
+                </div>
+              )}
 
               <input
                 type="text"
