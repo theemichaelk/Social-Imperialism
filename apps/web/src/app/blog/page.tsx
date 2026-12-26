@@ -4,13 +4,17 @@ import Image from 'next/image';
 import { NavAnchor } from '@/components/NavAnchor';
 import { HomeFooter } from '@/components/HomeFooter';
 import { HomePublicNav } from '@/components/HomePublicNav';
+import { AuthorByline } from '@/components/AuthorByline';
+import { SiteJsonLd } from '@/components/SiteJsonLd';
 import {
   BLOG_SILOS,
   getPublishedPosts,
   getScheduledPosts,
   type BlogSilo,
 } from '@/lib/blogPosts';
+import { BLOG_CATEGORY_LIST, getCategoryPath, getPrimaryCategoryForPost } from '@/lib/blogCategories';
 import { getArticleDiscoveryCoverage, getPublicDiscoveryStats } from '@/lib/publicSiteFeed';
+import { blogIndexGraph } from '@/lib/seoGraph';
 import { SITE_BRAND } from '@/lib/siteBlueprint';
 import { useMemo, useState, useEffect } from 'react';
 
@@ -19,6 +23,7 @@ export default function BlogIndexPage() {
   const [q, setQ] = useState('');
   const published = useMemo(() => getPublishedPosts(), []);
   const scheduled = useMemo(() => getScheduledPosts(), []);
+  const featured = published.slice(0, 3);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -47,6 +52,7 @@ export default function BlogIndexPage() {
 
   return (
     <div className="home-page blog-index-page">
+      <SiteJsonLd data={blogIndexGraph()} />
       <div className="home-bg-grid" aria-hidden />
       <div className="home-floating-orb home-orb-1" aria-hidden />
       <div className="home-floating-orb home-orb-2" aria-hidden />
@@ -57,17 +63,14 @@ export default function BlogIndexPage() {
         <div className="home-container">
           <span className="home-section-eyebrow">Insights · AEO / GEO</span>
           <h1>{SITE_BRAND.name} Blog</h1>
-          <p className="blog-index-lead">
+          <p className="blog-index-lead aeo-speakable">
             {articleCount} live SEO guides engineered for answer engines and generative overviews — automation,
             platforms, growth, and analytics. {scheduled.length > 0 && (
               <span>{scheduled.length} more drip-scheduled weekly through {scheduled[scheduled.length - 1]?.publishedAt}.</span>
             )}
           </p>
-          <form
-            className="blog-index-search"
-            role="search"
-            onSubmit={(e) => e.preventDefault()}
-          >
+          <AuthorByline />
+          <form className="blog-index-search" role="search" onSubmit={(e) => e.preventDefault()}>
             <label className="sr-only" htmlFor="blog-index-q">Search posts</label>
             <input
               id="blog-index-q"
@@ -77,6 +80,13 @@ export default function BlogIndexPage() {
               placeholder="Search posts by keyword…"
             />
           </form>
+          <div className="blog-category-pills">
+            {BLOG_CATEGORY_LIST.map((c) => (
+              <NavAnchor key={c.slug} href={getCategoryPath(c.slug)} className="blog-category-pill">
+                {c.label}
+              </NavAnchor>
+            ))}
+          </div>
           <div className="blog-silo-tabs">
             <button type="button" className={`tab ${filter === 'all' ? 'active' : ''}`} onClick={() => setFilter('all')}>
               All ({published.length})
@@ -94,6 +104,32 @@ export default function BlogIndexPage() {
           </div>
         </div>
       </section>
+
+      {filter === 'all' && !q && (
+        <section className="home-section">
+          <div className="home-container">
+            <span className="home-section-eyebrow">Featured</span>
+            <h2>Start with these guides</h2>
+            <div className="blog-featured-grid">
+              {featured.map((post) => (
+                <article key={post.slug} className="home-glass-panel blog-card blog-card--featured">
+                  <NavAnchor href={`/blog/${post.slug}`} className="blog-card-link">
+                    <div className="blog-card-thumb">
+                      <Image src={post.headerImage} alt={post.title} width={800} height={420} unoptimized className="blog-card-img" />
+                      <span className="blog-card-silo">{getPrimaryCategoryForPost(post).label}</span>
+                    </div>
+                    <div className="blog-card-body">
+                      <h2>{post.title}</h2>
+                      <p>{post.excerpt}</p>
+                      <span className="blog-card-cta">Read featured guide →</span>
+                    </div>
+                  </NavAnchor>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="home-section">
         <div className="home-container blog-grid">

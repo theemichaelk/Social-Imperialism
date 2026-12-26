@@ -10,7 +10,7 @@ type Props = {
   links?: { href: string; label: string }[];
 };
 
-const DISCOVERY_HREFS = new Set(['/sitemap.html', '/sitemap.xml', '/feed.xml', '/rss']);
+const DISCOVERY_HREFS = new Set(['/sitemap.html', '/sitemap.xml', '/feed.xml', '/rss', '/llms.txt', '/llms-full.txt']);
 
 export function HomeFooter({ links }: Props) {
   const items = links ?? [...FOOTER_LINKS];
@@ -29,7 +29,7 @@ export function HomeFooter({ links }: Props) {
       </div>
       <div className="home-footer-discovery" aria-label="Site discovery feeds">
         {discovery.length ? discovery.map((l) => (
-          l.href.endsWith('.xml') ? (
+          l.href.endsWith('.xml') || l.href.endsWith('.txt') ? (
             <a key={l.href + l.label} href={l.href}>{l.label}</a>
           ) : (
             <NavAnchor key={l.href + l.label} href={l.href}>{l.label}</NavAnchor>
