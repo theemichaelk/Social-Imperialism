@@ -31,6 +31,7 @@ import {
   type StudioHandoffAsset,
 } from '@/lib/studioHandoff';
 import { VideoEngineeringPanel } from '@/components/knowledge/VideoEngineeringPanel';
+import { VideoCommandFlow } from '@/components/studio/VideoCommandFlow';
 
 function PanelSlot({ label }: { label: string }) {
   return (
@@ -125,6 +126,7 @@ function VideoStudioInner() {
   const [campaignChangedBanner, setCampaignChangedBanner] = useState<{ newCampaignId: string | null } | null>(null);
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
   const [incomingBrief, setIncomingBrief] = useState<QuickPromptToVideoStudioHandoff | null>(null);
+  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
 
   // Sync URL query params whenever deep-linked from /dashboard, /content-hub, /content-library, or /browse-posts
   useEffect(() => {
@@ -534,43 +536,31 @@ function VideoStudioInner() {
         </div>
       )}
 
-      {/* Mode Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {[
-          { id: 'videos', label: 'Videos Pipeline (Editing → Ready → Scheduled → Published)' },
-          { id: 'editor', label: 'Video Editor (Timeline NLE)' },
-          { id: 'templates', label: `Templates Studio (${STUDIO_TEMPLATE_CATALOG.length}+ Animated)` },
-          { id: 'director', label: '5-Agent Viral Director & Originality Gate (Manual / Auto)' },
-          { id: 'explainer', label: 'Code-Motion Explainer Studio (24 Styles · $0 60fps)' },
-          { id: 'lab', label: 'AI Video Lab (Talking-Head, Avatars, URL-to-Ad, Outliers)' },
-          { id: 'viral-spy', label: 'Live Viral & Ad Spy Feed' },
-          { id: 'analytics', label: 'Video Hook-Rate & Retention Analytics' },
-          { id: 'pipelines', label: '12 AI Production Pipelines' },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => selectTab(t.id as VideoStudioTab)}
-            className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
-              tab === t.id
-                ? 'bg-sky-500 text-slate-950 border-sky-400'
-                : 'bg-[#071124]/95 text-slate-300 border-slate-800 hover:border-sky-400'
-            }`}
-            style={{ minHeight: 38 }}
-          >
-            {t.label}
-          </button>
-        ))}
-        {tab === 'editor' && (
-          <button
-            type="button"
-            onClick={() => setShowEditorHeader((v) => !v)}
-            className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-700 bg-slate-900 text-sky-300 hover:border-sky-400 ml-auto"
-          >
-            {showEditorHeader ? 'Hide Studio Header' : 'Show Studio Header'}
-          </button>
-        )}
-      </div>
+      {/* Unified 5-Stage Video Command Flow combining all 9 Studio Modules */}
+      <VideoCommandFlow
+        activeTab={tab}
+        templateCount={STUDIO_TEMPLATE_CATALOG.length}
+        draftTopic={draftTopic}
+        activeFormulaCount={activeFormulaTemplates.length}
+        activeProjectId={activeProjectId}
+        selectedGoalId={selectedGoalId}
+        onSelectGoal={(goal) => {
+          setSelectedGoalId(goal.id);
+          setStatusMsg(`Switched to "${goal.label}" workflow: ${goal.summary}`);
+        }}
+        onSelectTab={(nextTab) => selectTab(nextTab)}
+        extraRightControl={
+          tab === 'editor' ? (
+            <button
+              type="button"
+              onClick={() => setShowEditorHeader((v) => !v)}
+              className="px-3 py-1.5 rounded-lg text-[11px] font-bold border border-slate-700 bg-slate-900 text-sky-300 hover:border-sky-400"
+            >
+              {showEditorHeader ? 'Hide Studio Header' : 'Show Studio Header'}
+            </button>
+          ) : undefined
+        }
+      />
 
       {tab === 'templates' && (
         <section className="rounded-2xl border border-slate-800 bg-[#071124]/90 p-5 space-y-4">
