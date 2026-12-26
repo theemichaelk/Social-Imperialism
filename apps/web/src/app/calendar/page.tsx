@@ -8,7 +8,6 @@ import { IntelligenceRecommendations } from '@/components/IntelligenceRecommenda
 import { useIntelligence } from '@/hooks/useIntelligence';
 import { displayBestTime, normalizeProfile } from '@/lib/intelligenceProfile';
 import { CalendarGrid } from '@/components/CalendarGrid';
-import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { AccountSelectField } from '@/components/AccountSelectField';
 import Link from 'next/link';
 
@@ -180,18 +179,7 @@ export default function CalendarPage() {
 
   return (
     <div>
-      <PageShell
-        title="Calendar"
-        actions={
-          <>
-            <Link href="/content-hub?tab=studio" className="btn primary">Create Content →</Link>
-            <Link href="/scheduler" className="btn">Scheduler</Link>
-            <Link href="/content-hub?tab=queue" className="btn">Review Queue</Link>
-          </>
-        }
-      />
-
-      <SectionLivePanel section="calendar" />
+      <PageShell title="Calendar" />
 
       {(dueNow != null || upcoming != null) && (
         <div className="card" style={{ marginBottom: '1rem' }}>

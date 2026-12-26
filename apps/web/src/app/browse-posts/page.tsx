@@ -450,7 +450,7 @@ export default function BrowsePostsPage() {
         title="Browse Posts"
         actions={
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn" onClick={() => loadFeed(false)} disabled={loading}>Quick Refresh</button>
+            <button className="btn" onClick={() => loadFeed(false)} disabled={loading}>Refresh</button>
             <button className="btn primary" onClick={() => loadFeed(true)} disabled={loading}>
               {loading ? 'Scanning…' : 'Full Scan'}
             </button>
@@ -470,7 +470,10 @@ export default function BrowsePostsPage() {
         focusTabIds={['discover', 'engage', 'monitors']}
       />
 
-      <BrowsePostsLivePanel feedCount={filtered.length} feedPosts={filtered} />
+      <details className="page-stats">
+        <summary>Feed stats</summary>
+        <BrowsePostsLivePanel feedCount={filtered.length} feedPosts={filtered} />
+      </details>
 
       <div className="card" style={{ marginBottom: '1rem' }}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

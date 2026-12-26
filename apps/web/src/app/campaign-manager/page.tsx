@@ -38,8 +38,6 @@ function CampaignManagerPageInner() {
   return (
     <PageShell
       title="Campaign Manager"
-      subtitle="Your active campaign controls keywords, accounts, schedules, and verified nodes across the app"
-      eyebrow="Campaign Manager"
       focusStats={tab === 'campaigns' ? {
         Campaigns: focusStats.campaigns,
         Active: focusStats.active,

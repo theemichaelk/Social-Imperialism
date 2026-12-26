@@ -6,7 +6,6 @@ import { NavAnchor } from '@/components/NavAnchor';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { auth, invoke, logout, clearSession } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
-import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { IntegrationKeyForm } from '@/components/IntegrationKeyForm';
 import { SettingsHealthPanel } from '@/components/SettingsHealthPanel';
 import { BarChart, chartShortLabel, DataPanel, MetricTile, RingChart, SparkRow } from '@/components/DashboardViz';
@@ -296,10 +295,7 @@ function SettingsContent() {
       <PageShell
         title="Settings"
         actions={
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <CampaignSwitcher onSwitch={() => refresh()} />
-            <button className="btn" onClick={() => refresh()} disabled={loading}>Refresh</button>
-          </div>
+          <button className="btn" onClick={() => refresh()} disabled={loading}>Refresh</button>
         }
         focusStats={{ Campaigns: campaigns.length, Plan: billing.planName || 'Starter', Keys: `${keysSet}/${keysTotal}` }}
         onFocusTab={(t) => { if (TABS.some((x) => x.id === t)) setTabAndUrl(t as TabId); }}
@@ -334,12 +330,6 @@ function SettingsContent() {
               <MetricTile label="Env Keys" value={keySources.envKeyCount ?? 0} sub={keySources.isAdminEnv ? 'admin' : 'none'} />
             </div>
           </div>
-        </div>
-        <div className="settings-quick-links">
-          <button type="button" className="btn primary" onClick={() => setTabAndUrl('site-tracking')}>Site & Tracking</button>
-          <button type="button" className="btn" onClick={() => setTabAndUrl('api-keys')}>API Keys</button>
-          <button type="button" className="btn" onClick={() => setTabAndUrl('live-probes')}>Live Audit →</button>
-          <Link href="/campaign-manager" className="btn">Campaign Manager</Link>
         </div>
         <div className="grid grid-2">
           <DataPanel title="Key Coverage by Group" live>

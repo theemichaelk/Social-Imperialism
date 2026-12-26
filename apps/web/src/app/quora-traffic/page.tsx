@@ -273,18 +273,9 @@ export default function QuoraTrafficPage() {
 
   return (
     <div className="quora-traffic-page">
-      <PageShell title="Quora Traffic Ops" />
+      <PageShell title="Quora Ops" />
 
       <SectionLivePanel section="quora-traffic" accountPlatform="Quora" />
-
-      <div className="quora-hero card">
-        <div className="feature-pills">
-          <span className="feature-pill">Views & upvotes upfront</span>
-          <span className="feature-pill">Brand angles + CTAs</span>
-          <span className="feature-pill">Website & YouTube modes</span>
-          <span className="feature-pill">4 answer frameworks</span>
-        </div>
-      </div>
 
       <div className="status-bar" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
         {statusChips.map((c, i) => (

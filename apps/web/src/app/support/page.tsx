@@ -31,10 +31,7 @@ export default function SupportPage() {
 
   return (
     <div className="page support-page">
-      <PageShell
-        title="Imperialism Brain"
-        subtitle="Setup, troubleshooting, SEO intelligence, and growth guidance"
-      />
+      <PageShell title="Imperialism Brain" />
 
       <div className="support-layout">
         <div className="support-sidebar-col">

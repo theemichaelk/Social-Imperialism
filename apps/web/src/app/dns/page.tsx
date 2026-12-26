@@ -272,11 +272,8 @@ export default function DnsPage() {
   return (
     <div className="page-stack">
       <PageShell
-        title="DNS Management"
-        useFocusSubtitle={false}
-        subtitle={isAdmin
-          ? 'Admin view — all platform sites, Quantum Pages, and every client campaign domain'
-          : 'Manage DNS records for your sites'}
+        title="DNS"
+        subtitle={isAdmin ? 'All platform sites and campaign domains' : undefined}
       />
 
       <SectionLivePanel section="dns" showAccounts={false} />

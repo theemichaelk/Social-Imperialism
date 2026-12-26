@@ -50,7 +50,7 @@ export function CampaignSwitcher({ onSwitch }: { onSwitch?: (id: string) => void
 
   return (
     <div className="campaign-switcher">
-      <span className="campaign-switcher-label">Working on</span>
+      <span className="campaign-switcher-label">Campaign</span>
       <select
         className="input campaign-switcher-select"
         value={activeId}

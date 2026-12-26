@@ -8,7 +8,6 @@ export default function VideoStudioPage() {
   return (
     <PageShell
       title="Video Studio"
-      subtitle="Start from a reference video · Backlot living storyboard · 12 pipelines · 52 tools · 620+ skills."
     >
       <details className="ivs-grok-collapsible card">
         <summary>Grok clips — desktop app or localhost only</summary>
