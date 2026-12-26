@@ -1043,6 +1043,7 @@ module.exports = {
   setRuntimeProviderKeys,
   getProviderStatus,
   geminiGenerateText,
+  parseJsonFromAi,
   openRouterGenerateText,
   geminiGenerateImage,
   falGenerateImage,
