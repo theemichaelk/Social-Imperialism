@@ -1,7 +1,35 @@
 User-agent: *
 Allow: /
 
+# Search engines
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+# AI crawlers and answer engines — public marketing, blog, videos, and author pages
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
 # Public discovery — blog articles + marketing pages (not private app modules)
 Sitemap: https://www.socialimperialism.com/sitemap.xml
 
 # RSS (all published articles): https://www.socialimperialism.com/feed.xml
+# Generative engine briefs: https://www.socialimperialism.com/llms.txt
+# Full brief: https://www.socialimperialism.com/llms-full.txt

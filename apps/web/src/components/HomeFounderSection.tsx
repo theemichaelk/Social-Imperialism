@@ -28,7 +28,7 @@ export function HomeFounderSection() {
           </div>
 
           <div className="home-founder-copy home-glass-panel">
-            <h3>{FOUNDER.name}</h3>
+            <h3>Michael K (Michael Kaswatuka)</h3>
             <p className="home-founder-role">{FOUNDER.title} · {FOUNDER.role}</p>
             <p className="home-founder-tagline">{FOUNDER.tagline}</p>
             <p className="home-founder-bio-short">
@@ -36,6 +36,7 @@ export function HomeFounderSection() {
             </p>
             <div className="home-hero-cta">
               <Link href="/founder" className="btn primary home-cta-lg home-btn-glow">Read Full Bio →</Link>
+              <Link href="/author/michael-k" className="btn home-cta-lg home-btn-glass">Author page</Link>
               <a href={FOUNDER.github} target="_blank" rel="noopener noreferrer" className="btn home-cta-lg home-btn-glass">GitHub</a>
             </div>
           </div>

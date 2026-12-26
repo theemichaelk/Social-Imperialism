@@ -5,10 +5,25 @@ import { FounderPortrait } from '@/components/FounderPortrait';
 import { HomeFooter } from '@/components/HomeFooter';
 import { HomePublicNav } from '@/components/HomePublicNav';
 import { FOUNDER } from '@/lib/founder';
+import { AUTHOR } from '@/lib/authorProfile';
+import { SiteJsonLd } from '@/components/SiteJsonLd';
+import { buildSiteGraph } from '@/lib/seoGraph';
 
 export default function FounderPage() {
   return (
     <div className="home-page founder-page">
+      <SiteJsonLd
+        data={buildSiteGraph({
+          path: '/founder',
+          name: `${AUTHOR.displayName} — Founder`,
+          description: FOUNDER.tagline,
+          breadcrumbs: [
+            { name: 'Home', path: '/' },
+            { name: 'Founder', path: '/founder' },
+          ],
+          videos: [],
+        })}
+      />
       <div className="home-bg-grid" aria-hidden />
       <div className="home-floating-orb home-orb-1" aria-hidden />
       <div className="home-floating-orb home-orb-2" aria-hidden />
@@ -22,7 +37,7 @@ export default function FounderPage() {
           </div>
           <div className="founder-hero-copy">
             <span className="home-section-eyebrow">Author & Founder</span>
-            <h1>{FOUNDER.name}</h1>
+            <h1>{AUTHOR.displayName}</h1>
             <p className="founder-hero-role">{FOUNDER.title}</p>
             <p className="founder-hero-tagline">{FOUNDER.tagline}</p>
             <div className="founder-hero-stats">
@@ -41,7 +56,7 @@ export default function FounderPage() {
       <section className="home-section">
         <div className="home-container home-split">
           <div className="home-glass-panel founder-bio-panel">
-            <h2>About Michael K</h2>
+            <h2>About {AUTHOR.displayName}</h2>
             {FOUNDER.bio.split('\n\n').map((para) => (
               <p key={para.slice(0, 40)} className="founder-bio-para">{para}</p>
             ))}
@@ -83,6 +98,7 @@ export default function FounderPage() {
           <p>Start automating social growth with the platform he designed from the ground up.</p>
           <div className="home-hero-cta center">
             <NavAnchor href="/subscribe" className="btn primary home-cta-lg home-btn-glow">Subscribe</NavAnchor>
+            <NavAnchor href={AUTHOR.path} className="btn home-cta-lg home-btn-glass">Author page</NavAnchor>
             <NavAnchor href="/" className="btn home-cta-lg home-btn-glass">← Back to Home</NavAnchor>
           </div>
         </div>

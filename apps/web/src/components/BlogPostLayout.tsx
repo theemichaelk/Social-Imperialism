@@ -4,6 +4,8 @@ import { HomeFooter } from '@/components/HomeFooter';
 import { HomePublicNav } from '@/components/HomePublicNav';
 import { BlogArticleSidebar } from '@/components/BlogArticleSidebar';
 import { BlogInlineSiloLinks } from '@/components/BlogInlineSiloLinks';
+import { AuthorByline } from '@/components/AuthorByline';
+import { SiteJsonLd } from '@/components/SiteJsonLd';
 import type { BlogPostMeta } from '@/lib/blogPosts';
 import type { BlogArticleBody } from '@/content/blog/articles';
 import {
@@ -12,7 +14,11 @@ import {
   getPostsBySilo,
   type BlogSilo,
 } from '@/lib/blogPosts';
+import { getCategoryPath, getPrimaryCategoryForPost, siloToCategorySlug } from '@/lib/blogCategories';
+import { AUTHOR } from '@/lib/authorProfile';
+import { buildSiteGraph } from '@/lib/seoGraph';
 import { SITE_BRAND } from '@/lib/siteBlueprint';
+import { resolvePlayableVideoUrl } from '@/lib/publicVideos';
 
 type Props = {
   post: BlogPostMeta & { body: BlogArticleBody };
@@ -20,6 +26,10 @@ type Props = {
 };
 
 /** Deterministic mid-body image slots from slug (2 images placed within article). */
+export function headingId(heading: string): string {
+  return heading.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'section';
+}
+
 function midImageSlots(slug: string, sectionCount: number): [number, number] {
   let h = 0;
   for (let i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) >>> 0;
@@ -50,6 +60,10 @@ export function BlogPostLayout({ post, loggedIn = false }: Props) {
   const otherSilos = (Object.keys(BLOG_SILOS) as BlogSilo[]).filter((s) => s !== post.silo).slice(0, 3);
   const midSection = Math.floor(post.body.sections.length / 2);
   const lateSection = Math.max(midSection + 1, post.body.sections.length - 2);
+  const takeaways = (post.geoPoints && post.geoPoints.length > 0)
+    ? post.geoPoints
+    : [post.aeoAnswer || post.excerpt];
+  const category = getPrimaryCategoryForPost(post);
 
   return (
     <div className="home-page blog-page si-blog-page">
@@ -66,7 +80,7 @@ export function BlogPostLayout({ post, loggedIn = false }: Props) {
             <span aria-hidden> / </span>
             <NavAnchor href="/blog">Blog</NavAnchor>
             <span aria-hidden> / </span>
-            <NavAnchor href={`/blog?silo=${post.silo}`}>{post.siloLabel}</NavAnchor>
+            <NavAnchor href={getCategoryPath(siloToCategorySlug(post.silo))}>{category.label}</NavAnchor>
             <span aria-hidden> / </span>
             <span className="si-breadcrumbs__current">{post.title}</span>
           </nav>
@@ -74,11 +88,12 @@ export function BlogPostLayout({ post, loggedIn = false }: Props) {
           <article className="si-article" itemScope itemType="https://schema.org/BlogPosting">
             <header className="si-article-header">
               <div className="si-article-category">
-                <NavAnchor href={`/blog?silo=${post.silo}`}>{post.siloLabel}</NavAnchor>
+                <NavAnchor href={getCategoryPath(category.slug)}>{category.label}</NavAnchor>
               </div>
               <h1 itemProp="headline">{post.title}</h1>
+              <AuthorByline />
               <div className="si-article-meta">
-                <span>By <span itemProp="author">Michael Kaswatuka</span></span>
+                <span>By <span itemProp="author">{AUTHOR.displayName}</span></span>
                 <time dateTime={post.publishedAt} itemProp="datePublished">
                   {new Date(post.publishedAt).toLocaleDateString('en-US', {
                     year: 'numeric',
@@ -93,11 +108,33 @@ export function BlogPostLayout({ post, loggedIn = false }: Props) {
             <nav className="si-silo-crosslinks" aria-label="Related topics">
               <span className="si-silo-crosslinks__label">Also explore:</span>
               {otherSilos.map((s) => (
-                <NavAnchor key={s} href={`/blog?silo=${s}`} className="si-silo-crosslink" rel="related">
+                <NavAnchor key={s} href={getCategoryPath(siloToCategorySlug(s))} className="si-silo-crosslink" rel="related">
                   {BLOG_SILOS[s].label}
                 </NavAnchor>
               ))}
             </nav>
+
+            {post.body.sections.length > 2 && (
+              <nav className="si-toc home-glass-panel" aria-label="Table of contents">
+                <div className="si-aeo-answer__label">On this page</div>
+                <ol>
+                  {post.body.sections.map((section) => (
+                    <li key={section.heading}>
+                      <a href={`#${headingId(section.heading)}`}>{section.heading}</a>
+                    </li>
+                  ))}
+                </ol>
+              </nav>
+            )}
+
+            <aside className="si-key-takeaways home-glass-panel" data-speakable>
+              <div className="si-aeo-answer__label">Key Takeaways (AEO)</div>
+              <ul>
+                {takeaways.map((item) => (
+                  <li key={item.slice(0, 48)}>{item}</li>
+                ))}
+              </ul>
+            </aside>
 
             {(post.aeoAnswer || post.geoLead) && (
               <>
@@ -147,7 +184,7 @@ export function BlogPostLayout({ post, loggedIn = false }: Props) {
             <div className="si-article-body" itemProp="articleBody">
               {post.body.sections.map((section, idx) => (
                 <div key={`${post.slug}-sec-${idx}`}>
-                  <section className="home-glass-panel blog-section si-article-section">
+                  <section className="home-glass-panel blog-section si-article-section" id={headingId(section.heading)}>
                     <h2>{section.heading}</h2>
                     {section.paragraphs.map((para, pIdx) => (
                       <p key={`${post.slug}-p-${idx}-${pIdx}`} className="blog-para">{para}</p>
@@ -192,7 +229,7 @@ export function BlogPostLayout({ post, loggedIn = false }: Props) {
                   {idx === midSection && post.videoUrl && (
                     <figure className="blog-video-embed">
                       <video
-                        src={post.videoUrl}
+                        src={resolvePlayableVideoUrl(post.videoUrl)}
                         controls
                         playsInline
                         preload="metadata"
@@ -216,8 +253,8 @@ export function BlogPostLayout({ post, loggedIn = false }: Props) {
                       More from {post.siloLabel} and adjacent growth systems
                     </p>
                   </div>
-                  <NavAnchor href={`/blog?silo=${post.silo}`} className="si-article-related__all">
-                    View all {post.siloLabel} →
+                  <NavAnchor href={getCategoryPath(category.slug)} className="si-article-related__all">
+                    View all {category.label} →
                   </NavAnchor>
                 </header>
                 <div className="si-related-grid">
@@ -259,37 +296,20 @@ export function BlogPostLayout({ post, loggedIn = false }: Props) {
   );
 }
 
-export function BlogJsonLd({ post, baseUrl }: { post: BlogPostMeta; baseUrl: string }) {
-  const json = {
-    '@context': 'https://schema.org',
-    '@type': 'BlogPosting',
-    headline: post.title,
+export function BlogJsonLd({ post }: { post: BlogPostMeta; baseUrl?: string }) {
+  const category = getPrimaryCategoryForPost(post);
+  const json = buildSiteGraph({
+    path: `/blog/${post.slug}`,
+    name: post.title,
     description: post.description,
-    image: [
-      `${baseUrl}${post.headerImage}`,
-      `${baseUrl}${post.midImage1 || post.thumbnail}`,
-      `${baseUrl}${post.midImage2 || post.bottomImage}`,
+    post,
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Blog', path: '/blog' },
+      { name: category.label, path: getCategoryPath(category.slug) },
+      { name: post.title, path: `/blog/${post.slug}` },
     ],
-    datePublished: post.publishedAt,
-    dateModified: post.updatedAt,
-    author: {
-      '@type': 'Person',
-      name: 'Michael Kaswatuka',
-      jobTitle: 'Founder & Editor-in-Chief',
-      url: `${baseUrl}/founder`,
-    },
-    publisher: { '@type': 'Organization', name: SITE_BRAND.name, url: baseUrl },
-    mainEntityOfPage: `${baseUrl}/blog/${post.slug}`,
-    keywords: post.keywords.join(', '),
-    speakable: {
-      '@type': 'SpeakableSpecification',
-      cssSelector: ['.si-aeo-answer', '.si-geo-summary'],
-    },
-  };
-  return (
-    <script
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(json) }}
-    />
-  );
+    videos: [],
+  });
+  return <SiteJsonLd data={json} />;
 }

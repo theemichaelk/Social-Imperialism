@@ -4,13 +4,21 @@ import { SiteTrackingHead } from '@/components/SiteTrackingHead';
 import { SiteTrackingBody } from '@/components/SiteTrackingBody';
 
 export const metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_WEB_URL || 'https://www.socialimperialism.com'),
   title: 'Social Imperialism — AI Social Media Automation',
-  description: 'Discover, engage, publish, and automate across 14+ platforms from one mission control dashboard.',
+  description: 'Discover, engage, publish, and automate across 14+ platforms from one mission control dashboard. Founded and authored by Michael K (Michael Kaswatuka).',
   icons: { icon: '/logo.png', apple: '/logo.png' },
   alternates: {
     types: {
       'application/rss+xml': [{ url: '/feed.xml', title: 'Social Imperialism RSS' }],
     },
+  },
+  openGraph: {
+    title: 'Social Imperialism — AI Social Media Automation',
+    description: 'Mission-control social automation, publishing, and growth — with public guides by Michael K.',
+    url: 'https://www.socialimperialism.com',
+    siteName: 'Social Imperialism',
+    type: 'website',
   },
 };
 

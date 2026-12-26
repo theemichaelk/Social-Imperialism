@@ -1,4 +1,5 @@
 import { BLOG_POSTS, getPublishedPosts } from '@/lib/blogPosts';
+import { BLOG_CATEGORY_LIST, getCategoryPath } from '@/lib/blogCategories';
 import { FOOTER_LEGAL_LINKS, PUBLIC_NAV_ROUTES, SITE_BRAND } from '@/lib/siteBlueprint';
 
 /**
@@ -10,10 +11,14 @@ import { FOOTER_LEGAL_LINKS, PUBLIC_NAV_ROUTES, SITE_BRAND } from '@/lib/siteBlu
 const PUBLIC_MARKETING_PATHS = [
   '/',
   '/blog',
+  '/videos',
+  '/author/michael-k',
   '/download',
   '/founder',
   '/about',
   '/contact',
+  '/llms.txt',
+  '/llms-full.txt',
   '/privacy',
   '/terms',
   '/account-deletion',
@@ -57,6 +62,12 @@ function blogLastmod(slug: string): string {
 function pathLabel(path: string): string {
   if (path === '/') return 'Home';
   if (path === '/blog') return 'Blog index';
+  if (path === '/videos') return 'Videos';
+  if (path === '/author/michael-k') return 'Author — Michael K';
+  if (path === '/llms.txt') return 'llms.txt';
+  if (path === '/llms-full.txt') return 'llms-full.txt';
+  const category = BLOG_CATEGORY_LIST.find((c) => path === getCategoryPath(c.slug));
+  if (category) return category.label;
   if (path === '/sitemap.html') return 'HTML sitemap';
   if (path === '/sitemap.xml') return 'XML sitemap';
   if (path === '/feed.xml') return 'RSS feed';
@@ -71,6 +82,7 @@ function pathLabel(path: string): string {
 
 function pathGroup(path: string): SitemapEntry['group'] {
   if (path.startsWith('/blog')) return 'blog';
+  if (path === '/llms.txt' || path === '/llms-full.txt') return 'discovery';
   if (FOOTER_LEGAL_LINKS.some((l) => l.href === path)) return 'legal';
   if (path === '/sitemap.html' || path === '/sitemap.xml' || path === '/feed.xml') return 'discovery';
   return 'marketing';
@@ -86,6 +98,7 @@ export function buildSitemapEntries(): SitemapEntry[] {
     ...FOOTER_LEGAL_LINKS.map((l) => l.href),
     ...PUBLIC_NAV_ROUTES.map((r) => r.href),
     ...published.map((p) => `/blog/${p.slug}`),
+    ...BLOG_CATEGORY_LIST.map((c) => getCategoryPath(c.slug)),
   ]);
 
   return [...paths]
@@ -253,6 +266,8 @@ export function renderSitemapHtml(): string {
       <nav>
         <a href="/">Home</a>
         <a href="/blog">Blog</a>
+        <a href="/videos">Videos</a>
+        <a href="/author/michael-k">Author</a>
         <a href="/sitemap.xml">XML sitemap</a>
         <a href="/feed.xml">RSS feed</a>
         <a href="/subscribe">Subscribe</a>
