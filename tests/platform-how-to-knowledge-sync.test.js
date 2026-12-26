@@ -97,6 +97,7 @@ test('Surface 2 (Imperialism Brain): plannerGrounding, omniBrainPlanner, and fas
   const barTsx = read('apps/web/src/components/ImperialismBrainPromptBar.tsx');
   assert.match(barTsx, /\/api\/knowledge\/how-to/);
   assert.match(barTsx, /PLATFORM_HOW_TO_PLAYBOOK\.md/);
+  assert.ok(!barTsx.includes('<CommandoQuickPrompts'), 'ImperialismBrainPromptBar must not render removed CommandoQuickPrompts bar');
 });
 
 test('Surface 3 (THEE_MICHAEL): manifest, generated docs, and runtime capability summarizers', () => {

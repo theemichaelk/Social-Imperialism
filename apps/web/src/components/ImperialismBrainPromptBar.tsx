@@ -36,7 +36,6 @@ import {
   type WorkflowBlueprint,
 } from '@/lib/omniBrainPlanner';
 import { ImperialismBrainAvatar } from '@/components/ImperialismBrainAvatar';
-import { CommandoQuickPrompts } from '@/components/CommandoQuickPrompts';
 
 export function ImperialismBrainPromptBar() {
   const router = useRouter();
@@ -362,7 +361,6 @@ export function ImperialismBrainPromptBar() {
 
   return (
     <div className={`imperialism-brain-bar ${expanded ? 'imperialism-brain-expanded' : ''}`}>
-      <CommandoQuickPrompts />
       <form className="imperialism-brain-form" onSubmit={onSubmit}>
         <div className="imperialism-brain-badge" title="Imperialism Brain">
           <ImperialismBrainAvatar size="sm" />

@@ -8,7 +8,6 @@ import {
   type CosCommandResponse,
 } from '@/lib/chiefOfStaffApi';
 import { apiFetch } from '@/lib/api';
-import { CommandoQuickPrompts } from '@/components/CommandoQuickPrompts';
 
 interface QuickPlaybookItem {
   id: string;
@@ -509,7 +508,6 @@ export function ChiefOfStaffCommandModal({
         padding: 16,
       }}
     >
-      <CommandoQuickPrompts />
       {content}
     </div>
   );
