@@ -105,7 +105,7 @@ async function ownVideo(req) {
   return { project, existing };
 }
 
-async function completeLabRender(project, existing) {
+async function completeLabRender(project, existing, onStage = null) {
   const filename = `imperial_${existing.id}.mp4`;
   const rawTranscript = safeJsonParse(existing.transcriptJson, []);
   const meta = readMeta(existing);
@@ -141,6 +141,7 @@ async function completeLabRender(project, existing) {
     formatPreset,
     genrePreset,
     beats: Array.isArray(meta.beats) ? meta.beats : null,
+    onStage,
   });
   if (!rendered.ok) {
     return {
@@ -595,6 +596,7 @@ router.get('/video/jobs', async (req, res) => {
 });
 
 router.get('/video/jobs/:jobId', async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   try {
     const project = await getProject(req);
     const job = await prisma.job.findFirst({ where: { id: req.params.jobId, projectId: project.id, type: 'lab-render' } });
@@ -1570,8 +1572,8 @@ async function runProduceModeJob({ project, body, onStage }) {
         }),
       },
     });
-    report("Synthesizing Sovereign Neural Voice, zero-repeat HD B-roll & mastering -14 LUFS MP4…", 58);
-    const outcome = await completeLabRender(project, created);
+    report("Synthesizing Sovereign Neural Voice, zero-repeat HD B-roll & mastering -14 LUFS MP4…", 34);
+    const outcome = await completeLabRender(project, created, report);
     return res.status(outcome.status).json({
       ...outcome.body,
       mode: 'script',
@@ -1662,12 +1664,18 @@ router.post('/video/produce-mode', async (req, res) => {
 });
 
 router.get('/video/produce-mode/jobs/:jobId', async (req, res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
   try {
     const project = await getProject(req);
     const job = PRODUCE_MODE_JOBS.get(String(req.params.jobId || ''));
     if (!job || (job.projectId !== project.id && job.orgId !== project.organizationId)) {
       return res.status(404).json({ ok: false, error: 'Video production job not found or expired.' });
     }
+    const now = Date.now();
+    const elapsedSec = Math.max(0, Math.round((now - job.createdAt) / 1000));
+    const idleSec = Math.max(0, Math.round((now - job.updatedAt) / 1000));
     return res.json({
       ok: true,
       job: {
@@ -1679,6 +1687,8 @@ router.get('/video/produce-mode/jobs/:jobId', async (req, res) => {
         topic: job.topic,
         createdAt: job.createdAt,
         updatedAt: job.updatedAt,
+        elapsedSec,
+        stale: (job.status === 'running' || job.status === 'queued') && idleSec > 180,
         httpStatus: job.httpStatus,
         error: job.error,
         result: job.status === 'completed' || job.status === 'failed' ? job.result : null,

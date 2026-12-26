@@ -376,40 +376,63 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       onStage(start.stage + (typeof start.progress === 'number' ? ' (' + start.progress + '%)' : ''));
     }
     const jobId = start.jobId;
+    const startedAt = Date.now();
     let consecutiveErrors = 0;
-    const maxPolls = 300;
+    const maxPolls = 300; // up to 10 minutes for long HD multi-clip FFmpeg renders
     for (let i = 0; i < maxPolls; i++) {
       await new Promise((r) => setTimeout(r, 2000));
+      let poll: {
+        ok?: boolean;
+        job?: {
+          status?: string;
+          progress?: number;
+          stage?: string;
+          elapsedSec?: number;
+          stale?: boolean;
+          error?: string | null;
+          result?: T | null;
+        };
+      } | null = null;
       try {
-        const poll = await studioFetch<{
+        poll = await studioFetch<{
           ok?: boolean;
           job?: {
             status?: string;
             progress?: number;
             stage?: string;
+            elapsedSec?: number;
+            stale?: boolean;
             error?: string | null;
             result?: T | null;
           };
-        }>('/video/produce-mode/jobs/' + encodeURIComponent(jobId));
+        }>('/video/produce-mode/jobs/' + encodeURIComponent(jobId), { cache: 'no-store' });
         consecutiveErrors = 0;
-        const job = poll?.job;
-        if (!job) continue;
-        if (job.stage && onStage) {
-          onStage(job.stage + (typeof job.progress === 'number' ? ' (' + job.progress + '%)' : ''));
-        }
-        if (job.status === 'completed' && job.result) {
-          return job.result;
-        }
-        if (job.status === 'failed') {
-          throw new Error(job.error || job.result?.error || 'Video studio render failed.');
-        }
       } catch (err: any) {
         if (err?.status === 401 || err?.authExpired || err?.status === 404) throw err;
         consecutiveErrors += 1;
-        if (consecutiveErrors >= 5) throw err;
+        if (consecutiveErrors >= 6) throw err;
+        continue;
+      }
+      const job = poll?.job;
+      if (!job) continue;
+      const elapsed =
+        typeof job.elapsedSec === 'number'
+          ? job.elapsedSec
+          : Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+      if (job.stage && onStage) {
+        const pct = typeof job.progress === 'number' ? ` (${job.progress}%)` : '';
+        const staleNote = job.stale ? ' — still encoding heavy video, hang tight' : '';
+        onStage(`${job.stage}${pct} · ${elapsed}s${staleNote}`);
+      }
+      if (job.status === 'completed' && job.result) {
+        return job.result;
+      }
+      if (job.status === 'failed') {
+        throw new Error(job.error || job.result?.error || 'Video studio render failed.');
       }
     }
-    throw new Error('Video studio render is taking longer than expected. Check Recent Videos in a moment.');
+    void loadRecentVideos();
+    throw new Error(`Video studio render is still running after 10 minutes (job ${jobId}). Check Recent Videos shortly — it will appear automatically once encoding finishes.`);
   };
 
   const handleScriptToVideo = async () => {
