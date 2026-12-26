@@ -7,7 +7,6 @@ import { checkPlatformAdmin } from '@/lib/adminAccess';
 
 import { PageShell } from '@/components/PageShell';
 import { InvokePanel } from '@/components/InvokePanel';
-import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { BarChart, DataPanel, RingChart, SparkRow, platformBreakdown } from '@/components/DashboardViz';
 import { IntelligenceRecommendations } from '@/components/IntelligenceRecommendations';
 import { useIntelligence } from '@/hooks/useIntelligence';
@@ -16,7 +15,6 @@ import { PostExplorerModal } from '@/components/PostExplorerModal';
 import { FetchProfileFilters } from '@/lib/fetchProfiles';
 import { QaSettingsPanel } from '@/components/QaSettingsPanel';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
-import { PredictiveMotivationPanel } from '@/components/PredictiveMotivationPanel';
 import { CampaignMasteryPanel } from '@/components/CampaignMasteryPanel';
 import { AdminTrafficPanel } from '@/components/AdminTrafficPanel';
 import { useSiEvents } from '@/hooks/useSiEvents';
@@ -501,8 +499,7 @@ function DashboardPageInner() {
         useFocusSubtitle={false}
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <CampaignSwitcher onSwitch={() => refresh(false)} />
-            <button className="btn" onClick={() => refresh(false)} disabled={loading}>Quick Refresh</button>
+            <button className="btn" onClick={() => refresh(false)} disabled={loading}>Refresh</button>
             <button className="btn primary" onClick={() => refresh(true)} disabled={loading || feedLoading}>
               {feedLoading ? 'Scanning…' : 'Full Scan'}
             </button>
@@ -518,7 +515,6 @@ function DashboardPageInner() {
         }}
         onFocusTab={setTabAndUrl}
       />
-      <PredictiveMotivationPanel status={setup as Record<string, unknown>} />
       <CampaignMasteryPanel />
 
       <ManageableTabNav
@@ -551,7 +547,7 @@ function DashboardPageInner() {
 
       {tab === 'overview' && (
         <>
-        <SectionLivePanel section="dashboard" className="dash-section-live" />
+        <SectionLivePanel section="dashboard" className="dash-section-live" showAccounts={false} />
 
         {isSurfaceEnabled('dashboard') && accounts[0] && (
           <div className="card" style={{ marginBottom: '1rem' }}>

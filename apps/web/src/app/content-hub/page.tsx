@@ -17,7 +17,6 @@ import { SocialPostCard } from '@/components/SocialPostCard';
 import { enrichGeneratedItem } from '@/lib/imperialContentTemplates';
 import { AutoContentSettingsPanel } from '@/components/AutoContentSettingsPanel';
 
-import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { AccountSelectField } from '@/components/AccountSelectField';
 import { GrokToolbar } from '@/components/GrokToolbar';
 import { ThumbnailStudioPanel } from '@/components/ThumbnailStudioPanel';
@@ -187,20 +186,7 @@ function ContentHubContent() {
 
   return (
     <div>
-      <PageShell
-        title="Create"
-        actions={
-          <>
-            <Link href="/calendar" className="btn primary">Calendar</Link>
-            <Link href="/content-library" className="btn">Library</Link>
-            <Link href="/brand" className="btn">Brand</Link>
-          </>
-        }
-        focusStats={{ Queue: hubStats.queue, Scheduled: hubStats.scheduled, Library: hubStats.library }}
-        onFocusTab={(t) => setTabAndUrl(t as TabId)}
-      />
-
-      <SectionLivePanel section="content-hub" showAccounts={false} />
+      <PageShell title="Create" />
 
       <ContentHubTabNav
         tabs={[...TABS]}

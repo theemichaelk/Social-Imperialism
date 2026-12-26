@@ -4,9 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import { DataPanel } from '@/components/DashboardViz';
-import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { BackgroundRunPanel } from '@/components/BackgroundRunPanel';
-import Link from 'next/link';
 
 type ScheduledPost = {
   id: string;
@@ -118,17 +116,7 @@ export default function SchedulerPage() {
 
   return (
     <div>
-      <PageShell
-        title="Scheduler"
-        actions={
-          <>
-            <Link href="/calendar" className="btn primary">Calendar →</Link>
-            <Link href="/rules" className="btn">Auto-Rules</Link>
-            <Link href="/automations" className="btn">Automations</Link>
-          </>
-        }
-      />
-      <SectionLivePanel section="scheduler" />
+      <PageShell title="Scheduler" />
 
       {msg && (
         <div className="card" style={{ marginBottom: 12, borderColor: msgIsError ? '#f59e0b' : '#10b981' }}>
@@ -157,7 +145,6 @@ export default function SchedulerPage() {
             <button type="button" className="btn primary" onClick={processDue} disabled={processing}>
               {processing ? 'Processing…' : 'Process Due Posts'}
             </button>
-            <Link href="/calendar" className="btn">Open Calendar →</Link>
           </div>
           {posts.length === 0 ? (
             <p className="settings-panel-desc">No scheduled posts. Use Content Hub or Calendar to schedule.</p>

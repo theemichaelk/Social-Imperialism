@@ -17,9 +17,9 @@ export function resolveLegacyTab<T extends string>(
 
 /** Content Hub — 15 tabs → 6 intelligent groups */
 export const CONTENT_HUB_TABS = [
-  { id: 'studio', label: 'Generate', group: "Today's Focus", locked: true },
-  { id: 'queue', label: 'Review Queue', group: "Today's Focus" },
-  { id: 'compose', label: 'Compose & Publish', group: "Today's Focus" },
+  { id: 'studio', label: 'Generate', group: "Main", locked: true },
+  { id: 'queue', label: 'Review Queue', group: "Main" },
+  { id: 'compose', label: 'Compose & Publish', group: "Main" },
   { id: 'automation', label: 'Automation', group: 'Pipeline' },
   { id: 'media', label: 'Media & Visuals', group: 'Create' },
   { id: 'tools', label: 'More Tools', group: 'Advanced' },
@@ -48,10 +48,10 @@ export const CONTENT_HUB_COLLAPSE_GROUPS = ['Advanced', 'Pipeline'];
 
 /** Settings — focused tabs (module hubs live in sidebar nav) */
 export const SETTINGS_TABS = [
-  { id: 'overview', label: 'Overview', group: "Today's Focus", locked: true },
-  { id: 'campaigns', label: 'Campaigns', group: "Today's Focus" },
-  { id: 'api-keys', label: 'API Keys', group: "Today's Focus" },
-  { id: 'guardian-api', label: 'Guardian & API', group: "Today's Focus" },
+  { id: 'overview', label: 'Overview', group: "Main", locked: true },
+  { id: 'campaigns', label: 'Campaigns', group: "Main" },
+  { id: 'api-keys', label: 'API Keys', group: "Main" },
+  { id: 'guardian-api', label: 'Guardian & API', group: "Main" },
   { id: 'billing', label: 'Billing', group: 'Account' },
   { id: 'site-tracking', label: 'Site & Tracking', group: 'Advanced' },
   /** Live connection audit + API health (only surface for full API health UI). */
@@ -80,8 +80,8 @@ export const SETTINGS_COLLAPSE_GROUPS = ['Advanced'];
 
 /** Integrations — 6 tabs → 4 */
 export const INTEGRATIONS_TABS = [
-  { id: 'connections', label: 'Connections', group: "Today's Focus", locked: true },
-  { id: 'probes', label: 'Live Probes', group: "Today's Focus" },
+  { id: 'connections', label: 'Connections', group: "Main", locked: true },
+  { id: 'probes', label: 'Live Probes', group: "Main" },
   { id: 'email-campaigns', label: 'Email Campaigns', group: 'Outreach' },
   { id: 'partner', label: 'Partner & Webhooks', group: 'Advanced' },
   { id: 'plugins', label: 'Plugins & Extensions', group: 'Advanced' },
@@ -102,9 +102,9 @@ export const INTEGRATIONS_COLLAPSE_GROUPS = ['Advanced'];
 
 /** Dashboard — merge Q&A into Growth */
 export const DASHBOARD_TABS = [
-  { id: 'overview', label: 'Overview', group: "Today's Focus", locked: true },
-  { id: 'feed', label: 'Live Feed', group: "Today's Focus" },
-  { id: 'growth', label: 'Growth & Q&A', group: "Today's Focus" },
+  { id: 'overview', label: 'Overview', group: "Main", locked: true },
+  { id: 'feed', label: 'Live Feed', group: "Main" },
+  { id: 'growth', label: 'Growth & Q&A', group: "Main" },
   { id: 'worker', label: 'Worker', group: 'Advanced' },
   { id: 'analytics', label: 'Analytics', group: 'Advanced' },
 ] as const;
@@ -125,8 +125,8 @@ export const DASHBOARD_SILOED_TAB_ROUTES: Record<string, string> = {
 
 /** Browse Posts — drop redundant Intelligence tab (lives in Discover) */
 export const BROWSE_VIEW_TABS = [
-  { id: 'discover', label: 'Discover', group: "Today's Focus", locked: true },
-  { id: 'engage', label: 'Draft & Engage', group: "Today's Focus" },
+  { id: 'discover', label: 'Discover', group: "Main", locked: true },
+  { id: 'engage', label: 'Draft & Engage', group: "Main" },
   { id: 'monitors', label: 'Monitors', group: 'Watch' },
 ] as const;
 
@@ -134,8 +134,8 @@ export const BROWSE_LEGACY_TAB_MAP: Record<string, string> = { intelligence: 'di
 
 /** AI Replies — drop Insights (charts always visible) */
 export const HISTORY_VIEW_TABS = [
-  { id: 'pending', label: 'Pending Review', group: "Today's Focus", locked: true },
-  { id: 'published', label: 'Published', group: "Today's Focus" },
+  { id: 'pending', label: 'Pending Review', group: "Main", locked: true },
+  { id: 'published', label: 'Published', group: "Main" },
   { id: 'archive', label: 'All Replies', group: 'Browse' },
 ] as const;
 

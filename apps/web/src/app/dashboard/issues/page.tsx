@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@/lib/api';
 import { checkPlatformAdmin } from '@/lib/adminAccess';
@@ -98,14 +97,11 @@ export default function DashboardIssuesPage() {
   return (
     <div>
       <PageShell
-        title="Issue Control Plane"
-        subtitle="THEE_MICHAEL Web-Augmented GitOps — Approve, deny, edit, or delete runtime repair tickets"
-        eyebrow="Dashboard / Issues"
+        title="Issue Control"
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn primary" onClick={runGuardianScan} disabled={loading}>Run Guardian Scan</button>
             <button type="button" className="btn" onClick={() => refresh()} disabled={loading}>Refresh</button>
-            <Link href="/settings?tab=guardian-api" className="btn">Guardian Settings</Link>
           </div>
         }
       />

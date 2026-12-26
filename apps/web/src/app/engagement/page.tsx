@@ -2,7 +2,6 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
-import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { AccountSelectField } from '@/components/AccountSelectField';
 
 type EngList = { id: string; name: string; type?: string; autoEngage?: boolean; profileUrls?: string[]; supporterCount?: number };
@@ -41,6 +40,7 @@ export default function EngagementPage() {
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [postMeta, setPostMeta] = useState<Record<number, { tone: string; type: string; custom: string }>>({});
   const [linkedInAccountId, setLinkedInAccountId] = useState('');
+  const [creating, setCreating] = useState(false);
 
   async function refreshLists() {
     const data = await invoke<EngList[]>('get-engagement-lists');
@@ -83,6 +83,7 @@ export default function EngagementPage() {
     await invoke('save-engagement-list', { name: newName.trim(), profileUrls, type: newType, autoEngage: false });
     setNewName('');
     setNewUrls('');
+    setCreating(false);
     await refreshLists();
   }
 
@@ -155,116 +156,124 @@ Keep it under 300 characters, human, and compliant with LinkedIn norms. Return o
   }
 
   const topSupporters = lists.find((l) => l.id === 'top_commenters' || l.name?.toLowerCase().includes('supporter'));
+  const selectedList = lists.find((l) => l.id === selectedId);
 
   return (
-    <div>
-      <PageShell title="Engagement CRM" />
+    <div className="engagement-page">
+      <PageShell
+        title="Engagement"
+        actions={
+          <div className="engagement-header-actions">
+            <AccountSelectField value={linkedInAccountId} onChange={setLinkedInAccountId} label="LinkedIn account" platformFilter="LinkedIn" />
+            <button type="button" className="btn" onClick={() => setCreating((v) => !v)}>
+              {creating ? 'Cancel' : 'New list'}
+            </button>
+          </div>
+        }
+      />
 
-      <SectionLivePanel section="engagement" />
+      {creating && (
+        <div className="card engagement-create-card">
+          <h3>New list</h3>
+          <div className="engagement-create-grid">
+            <input className="input" placeholder="List name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+            <select className="input" value={newType} onChange={(e) => setNewType(e.target.value)}>
+              {LIST_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+          </div>
+          <textarea className="input" placeholder="LinkedIn profile URLs, one per line" value={newUrls} onChange={(e) => setNewUrls(e.target.value)} rows={3} />
+          <button className="btn primary" onClick={createList}>Save list</button>
+        </div>
+      )}
 
-      <div className="card" style={{ marginBottom: '1rem' }}>
-        <AccountSelectField value={linkedInAccountId} onChange={setLinkedInAccountId} label="LinkedIn account for comments" platformFilter="LinkedIn" />
-      </div>
-
-      <div className="grid grid-2">
-        <div className="card">
-          <h3>Engagement Lists ({lists.length})</h3>
+      <div className="engagement-layout">
+        <aside className="card engagement-lists">
+          <div className="engagement-lists-head">
+            <h3>Lists</h3>
+            <span className="badge">{lists.length}</span>
+          </div>
           {topSupporters && (
-            <div className="post-card" style={{ borderColor: '#a78bfa' }}>
+            <button
+              type="button"
+              className={`engagement-list-item ${selectedId === topSupporters.id ? 'active' : ''}`}
+              onClick={() => setSelectedId(topSupporters.id)}
+            >
               <strong>Top Supporters</strong>
-              <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '4px 0' }}>System list — auto-tracked commenters</p>
-              <button className="btn" onClick={() => setSelectedId(topSupporters.id)}>View Feed</button>
-            </div>
+              <span>Auto-tracked commenters</span>
+            </button>
           )}
           {lists.filter((l) => l.id !== topSupporters?.id).map((l) => (
-            <div key={l.id} className="post-card" style={{ cursor: 'pointer', borderColor: selectedId === l.id ? 'var(--accent)' : undefined }} onClick={() => setSelectedId(l.id)}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div key={l.id} className={`engagement-list-item ${selectedId === l.id ? 'active' : ''}`}>
+              <button type="button" className="engagement-list-select" onClick={() => setSelectedId(l.id)}>
                 <strong>{l.name}</strong>
-                <span className="badge">{l.type || 'Custom'}</span>
-              </div>
-              <div className="post-meta">
-                {l.profileUrls?.length || l.supporterCount || 0} profiles
-                {!(l.profileUrls?.length || l.supporterCount) && (
-                  <span style={{ color: '#f59e0b', marginLeft: 6 }}>— add LinkedIn URLs</span>
-                )}
-              </div>
-              {l.id !== 'top_commenters' && (
-                <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
-                  <label style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 4 }}>
+                <span>
+                  {l.profileUrls?.length || l.supporterCount || 0} profiles
+                  {l.type ? ` · ${l.type}` : ''}
+                </span>
+              </button>
+              {l.id !== 'top_commenters' && selectedId === l.id && (
+                <div className="engagement-list-tools">
+                  <label>
                     <input type="checkbox" checked={!!l.autoEngage} onChange={(e) => toggleAuto(l.id, e.target.checked)} />
                     Auto-engage
                   </label>
-                  <button className="btn" onClick={() => deleteList(l.id)}>Delete</button>
+                  <button type="button" className="btn" onClick={() => deleteList(l.id)}>Delete</button>
                 </div>
               )}
             </div>
           ))}
-        </div>
+          {!lists.length && <p className="settings-panel-desc">Create a list to start scanning profiles.</p>}
+        </aside>
 
-        <div className="card">
-          <h3>Create List</h3>
-          <input className="input" placeholder="List name" value={newName} onChange={(e) => setNewName(e.target.value)} style={{ marginBottom: 8 }} />
-          <select className="input" value={newType} onChange={(e) => setNewType(e.target.value)} style={{ marginBottom: 8 }}>
-            {LIST_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-          </select>
-          <textarea className="input" placeholder="LinkedIn profile URLs (one per line)" value={newUrls} onChange={(e) => setNewUrls(e.target.value)} rows={4} />
-          <button className="btn primary" style={{ marginTop: 8 }} onClick={createList}>Save List</button>
-        </div>
-      </div>
-
-      <div className="card">
-        <h3>List Feed {loading && '…'}</h3>
-        {feedError && <p style={{ color: '#f59e0b' }}>{feedError}</p>}
-        {feed.map((p, idx) => (
-          <div key={idx} className="post-card engagement-feed-card">
-            <div className="engagement-feed-header">
-              <div>
-                <strong>{p.author || 'LinkedIn User'}</strong>
-                {p.authorTitle && <span style={{ fontSize: '0.75rem', color: '#64748b', marginLeft: 8 }}>{p.authorTitle}</span>}
-                {p.time && <div style={{ fontSize: '0.7rem', color: '#64748b' }}>{p.time}</div>}
-              </div>
-              {p.url && <a href={p.url} target="_blank" rel="noreferrer" style={{ fontSize: '0.8rem' }}>View on LinkedIn →</a>}
-            </div>
-            <div style={{ margin: '12px 0' }}>{p.content}</div>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-              <button className="btn" onClick={() => quickLike(p)}>Quick Like</button>
-              <button className="btn" onClick={() => selectedId && toggleAuto(selectedId, true)}>Auto-Engage (List)</button>
-            </div>
-            <div className="grid grid-2" style={{ marginBottom: 8 }}>
-              <div>
-                <label style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Tone</label>
-                <select className="input" value={getMeta(idx).tone} onChange={(e) => setMeta(idx, { tone: e.target.value })} style={{ margin: 0 }}>
-                  {TONES.map((t) => <option key={t}>{t}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Comment Type</label>
-                <select className="input" value={getMeta(idx).type} onChange={(e) => setMeta(idx, { type: e.target.value })} style={{ margin: 0 }}>
-                  {COMMENT_TYPES.map((t) => <option key={t}>{t}</option>)}
-                </select>
-              </div>
-            </div>
-            <input className="input" placeholder="Custom instructions (optional)" value={getMeta(idx).custom} onChange={(e) => setMeta(idx, { custom: e.target.value })} style={{ marginBottom: 8 }} />
-            <button className="btn primary" style={{ width: '100%', marginBottom: 8 }} onClick={() => generateComment(idx)}>Generate AI Comment</button>
-            {drafts[idx] && (
-              <div className="comment-draft-box">
-                <div style={{ fontWeight: 600, marginBottom: 6, color: '#38bdf8', fontSize: '0.85rem' }}>AI Generated Draft</div>
-                <textarea className="input" rows={3} value={drafts[idx]} onChange={(e) => setDrafts((prev) => ({ ...prev, [idx]: e.target.value }))} />
-                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                  <button className="btn" onClick={() => generateComment(idx)}>Regenerate</button>
-                  <button className="btn primary" onClick={() => postComment(idx)}>Post Direct to LinkedIn</button>
-                </div>
-              </div>
-            )}
+        <section className="card engagement-feed">
+          <div className="engagement-feed-toolbar">
+            <h3>{selectedList?.name || 'Feed'}{loading ? '…' : ''}</h3>
           </div>
-        ))}
-        {!selectedId && !loading && <p style={{ color: '#94a3b8' }}>Select a list to load posts.</p>}
-        {selectedId && !feed.length && !loading && !feedError && (
-          <p style={{ color: '#94a3b8' }}>
-            No posts yet — add LinkedIn profile URLs to this list, then refresh the feed.
-          </p>
-        )}
-        {status && <p style={{ marginTop: 8, color: '#94a3b8' }}>{status}</p>}
+          {feedError && <p style={{ color: '#f59e0b' }}>{feedError}</p>}
+          {feed.map((p, idx) => (
+            <article key={idx} className="post-card engagement-feed-card">
+              <div className="engagement-feed-header">
+                <div>
+                  <strong>{p.author || 'LinkedIn User'}</strong>
+                  {p.authorTitle && <span className="engagement-author-title">{p.authorTitle}</span>}
+                  {p.time && <div className="engagement-post-time">{p.time}</div>}
+                </div>
+                {p.url && <a href={p.url} target="_blank" rel="noreferrer">Open</a>}
+              </div>
+              <div className="engagement-post-body">{p.content}</div>
+              <div className="engagement-post-actions">
+                <button className="btn" onClick={() => quickLike(p)}>Like</button>
+                <button className="btn primary" onClick={() => generateComment(idx)}>Draft comment</button>
+              </div>
+              <details className="page-disclosure">
+                <summary>Comment options</summary>
+                <div className="engagement-post-actions">
+                  <select className="input" value={getMeta(idx).tone} onChange={(e) => setMeta(idx, { tone: e.target.value })} aria-label="Tone">
+                    {TONES.map((t) => <option key={t}>{t}</option>)}
+                  </select>
+                  <select className="input" value={getMeta(idx).type} onChange={(e) => setMeta(idx, { type: e.target.value })} aria-label="Comment type">
+                    {COMMENT_TYPES.map((t) => <option key={t}>{t}</option>)}
+                  </select>
+                </div>
+                <input className="input" placeholder="Optional instructions" value={getMeta(idx).custom} onChange={(e) => setMeta(idx, { custom: e.target.value })} />
+              </details>
+              {drafts[idx] && (
+                <div className="comment-draft-box">
+                  <textarea className="input" rows={3} value={drafts[idx]} onChange={(e) => setDrafts((prev) => ({ ...prev, [idx]: e.target.value }))} />
+                  <div className="engagement-draft-actions">
+                    <button className="btn" onClick={() => generateComment(idx)}>Regenerate</button>
+                    <button className="btn primary" onClick={() => postComment(idx)}>Post to LinkedIn</button>
+                  </div>
+                </div>
+              )}
+            </article>
+          ))}
+          {!selectedId && !loading && <p className="settings-panel-desc">Select a list to load posts.</p>}
+          {selectedId && !feed.length && !loading && !feedError && (
+            <p className="settings-panel-desc">No posts yet. Add LinkedIn profile URLs to this list, then refresh.</p>
+          )}
+          {status && <p className="engagement-status">{status}</p>}
+        </section>
       </div>
     </div>
   );

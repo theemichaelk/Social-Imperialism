@@ -35,11 +35,7 @@ export default function DashboardAdminPage() {
 
   return (
     <>
-      <PageShell
-        title="Admin Directory"
-        subtitle="Platform-wide view — traffic (GSC + GA4), users, organizations, and campaigns"
-        eyebrow="Dashboard / Admin"
-      />
+      <PageShell title="Admin" />
       <SectionLivePanel section="dashboard-admin" />
       <LiveGuideRedirectPanel />
       <div style={{ marginBottom: 20 }}>

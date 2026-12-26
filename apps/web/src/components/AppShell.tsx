@@ -2,7 +2,6 @@
 import { Suspense, useLayoutEffect, useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Sidebar } from './Sidebar';
-import { FooterCredit } from './FooterCredit';
 import { LiveSupportPanel } from './LiveSupportPanel';
 import { ImperialismBrainPromptBar } from './ImperialismBrainPromptBar';
 import { BrainNavigatorHost } from './BrainNavigatorHost';
@@ -15,8 +14,6 @@ import { LeadCaptureModal } from './LeadCaptureModal';
 import { CampaignMasteryBanner } from './CampaignMasteryBanner';
 import { CampaignSwitcher } from './CampaignSwitcher';
 import { SiteTrackingInjector } from './SiteTrackingInjector';
-
-const BUILD_STAMP = process.env.NEXT_PUBLIC_BUILD_SHA || 'dev';
 
 const PUBLIC_PATHS = new Set([
   '/', '/login', '/subscribe', '/setup-account', '/forgot-password', '/reset-password',
@@ -103,13 +100,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="app-shell">
-      <div className="dash-bg-grid" aria-hidden />
-      <div className="hex-mesh" aria-hidden />
-      <div className="dash-orb dash-orb-1" aria-hidden />
-      <div className="dash-orb dash-orb-2" aria-hidden />
-      <div className="dash-orb dash-orb-3" aria-hidden />
-      <div className="dash-scanlines" aria-hidden />
-      <div className="data-stream" aria-hidden />
       {mobileNavOpen && (
         <button
           type="button"
@@ -133,21 +123,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
           <span className="mobile-top-title">Social Imperialism</span>
         </div>
-        <div className="app-campaign-bar">
-          <CampaignSwitcher onSwitch={() => router.refresh()} />
+        <div className="app-topbar">
+          <div className="app-campaign-bar">
+            <CampaignSwitcher onSwitch={() => router.refresh()} />
+          </div>
+          {!isSupportWorkspace && <ImperialismBrainPromptBar />}
         </div>
-        {!isSupportWorkspace && <ImperialismBrainPromptBar />}
         <SiteTrackingInjector />
         <CampaignMasteryBanner />
         <SovereignThreatBanner />
         <OverlordInterventionBanner />
         {children}
-        <FooterCredit className="app-footer-credit" />
         {!isSupportWorkspace && <LiveSupportPanel />}
         <BrainNavigatorHost />
         <OverlordProtocolHost />
         <GuideExecutorHost />
-        <div className="build-stamp" title={`Deployed build ${BUILD_STAMP}`}>v{BUILD_STAMP.slice(0, 7)}</div>
       </main>
     </div>
   );

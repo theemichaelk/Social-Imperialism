@@ -5,7 +5,6 @@ import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { getSeoToolForm, SeoToolResults } from '@/components/SeoToolResults';
-import Link from 'next/link';
 
 type SeoTool = { id: string; name: string; desc?: string; needsSerp?: boolean };
 
@@ -92,16 +91,7 @@ export default function SeoToolsPage() {
 
   return (
     <div>
-      <PageShell
-        title="SEO Tools"
-        actions={
-          <>
-            <Link href="/keywords" className="btn primary">Add Keywords →</Link>
-            <Link href="/quora-traffic" className="btn">Quora Ops</Link>
-            <Link href="/browse-posts" className="btn">Browse Posts</Link>
-          </>
-        }
-      />
+      <PageShell title="SEO Tools" />
 
       <SectionLivePanel section="seo-tools" showAccounts={false} />
 

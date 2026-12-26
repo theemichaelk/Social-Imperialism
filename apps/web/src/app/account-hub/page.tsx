@@ -9,7 +9,6 @@ import { IntelligenceRecommendations } from '@/components/IntelligenceRecommenda
 import { AccountConnectionDetails } from '@/components/AccountConnectionDetails';
 import { useIntelligence } from '@/hooks/useIntelligence';
 import { normalizeProfile } from '@/lib/intelligenceProfile';
-import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { ALL_PLATFORMS } from '@/lib/platforms';
 import { connectHintFor } from '@/lib/connectHints';
 
@@ -637,27 +636,7 @@ export default function AccountHubPage() {
 
   return (
     <div>
-      <PageShell title="Account Hub" />
-
-      <SectionLivePanel section="account-hub" />
-
-      <div className="card" style={{ marginBottom: '1rem' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', fontSize: '0.85rem', alignItems: 'center' }}>
-          {['Twitter', 'LinkedIn', 'Facebook', 'Reddit', 'YouTube'].map((p) => (
-            <span key={p} className={`badge ${oauthReady[p] ? 'status-ok' : pk[p] ? '' : ''}`} style={{ opacity: oauthReady[p] || pk[p] ? 1 : 0.5 }} title={oauthReady[p] ? 'OAuth ready' : pk[p] ? 'Token/API key present' : 'Not configured'}>
-              {oauthReady[p] ? '● OAuth' : pk[p] ? '◐ Key' : '○'} {p}
-            </span>
-          ))}
-          <Link href="/integrations" className="btn" style={{ fontSize: '0.8rem', marginLeft: 'auto' }}>Integrations →</Link>
-        </div>
-      </div>
-
-      <div className="grid grid-4">
-        <div className="card kpi"><div className="kpi-val">{accounts.length}</div><div className="kpi-label">Linked</div></div>
-        <div className="card kpi"><div className="kpi-val">{linkedPlatformCount}</div><div className="kpi-label">Platforms live</div></div>
-        <div className="card kpi"><div className="kpi-val">{keysConfigured}</div><div className="kpi-label">API keys ready</div></div>
-        <div className="card kpi"><div className="kpi-val">{oauthConfigured}</div><div className="kpi-label">OAuth apps ready</div></div>
-      </div>
+      <PageShell title="Accounts" />
 
       <div className="grid grid-2">
         <div className="card">

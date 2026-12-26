@@ -3,12 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
-import { BarChart, DataPanel, LivePulse, SparkRow } from '@/components/DashboardViz';
+import { BarChart, DataPanel } from '@/components/DashboardViz';
 import { ALL_PLATFORMS, INTENT_TAGS, platformDisplayName } from '@/lib/platforms';
 import { QuantumPagesPanel } from '@/components/QuantumPagesPanel';
-import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { PromptVaultPicker } from '@/components/PromptVaultPicker';
-import Link from 'next/link';
 import { parseGenerateKeywordsResponse } from '@/lib/keywordSuggestions';
 import { SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 
@@ -221,34 +219,13 @@ export default function KeywordsPage() {
 
   return (
     <div className="keywords-page">
-      <PageShell
-        title="Keywords"
-        actions={
-          <>
-            <Link href="/browse-posts" className="btn primary">Browse Posts →</Link>
-            <Link href="/rules" className="btn">Auto-Rules</Link>
-            <Link href="/seo-tools" className="btn">SEO Tools</Link>
-            <Link href="/prompt-vault" className="btn">Prompt Vault</Link>
-            <LivePulse label="TRACKING" />
-          </>
-        }
-      />
-
-      <SectionLivePanel section="keywords" showAccounts={false} />
+      <PageShell title="Keywords" />
 
       {msg && (
         <div className="card" style={{ marginBottom: 12, borderColor: msgIsError ? '#f59e0b' : '#10b981' }}>
           <p style={{ margin: 0, fontSize: '0.9rem' }}>{msg}</p>
         </div>
       )}
-
-      <div className="dash-hero" style={{ marginBottom: '1.25rem' }}>
-        <SparkRow items={[
-          { label: 'Keywords', value: keywords.length, status: keywords.length ? 'ok' : 'warn' },
-          { label: 'Platforms', value: defaultPlatforms.length },
-          { label: 'With Prompts', value: keywords.filter((k) => k.customPrompt?.trim()).length },
-        ]} />
-      </div>
 
       <div className="grid grid-2">
         <DataPanel title="Add Keywords" live>
@@ -263,16 +240,21 @@ export default function KeywordsPage() {
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
             <button type="button" className="btn primary" onClick={addKeyword} disabled={loading}>Add Keyword</button>
-            <button type="button" className="btn" onClick={suggest} disabled={loading}>AI Suggest</button>
-            <button type="button" className="btn" onClick={generateGlobalPrompt} disabled={loading}>Generate Global Prompt</button>
-            {globalPrompt.trim() && (
-              <button type="button" className="btn" onClick={saveGlobalPrompt} disabled={loading}>Save Global Prompt</button>
-            )}
           </div>
-          <PromptVaultPicker feature="keywords" compact onLoad={(text) => { setGlobalPrompt(text); setMsg('Vault prompt loaded — save to persist'); }} />
-          {globalPrompt && (
-            <textarea className="input" rows={4} value={globalPrompt} onChange={(e) => setGlobalPrompt(e.target.value)} placeholder="Global override for all AI replies…" style={{ marginTop: 12 }} />
-          )}
+          <details className="page-disclosure" style={{ marginTop: 12 }}>
+            <summary>More keyword tools</summary>
+            <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+              <button type="button" className="btn" onClick={suggest} disabled={loading}>AI Suggest</button>
+              <button type="button" className="btn" onClick={generateGlobalPrompt} disabled={loading}>Generate Global Prompt</button>
+              {globalPrompt.trim() && (
+                <button type="button" className="btn" onClick={saveGlobalPrompt} disabled={loading}>Save Global Prompt</button>
+              )}
+            </div>
+            <PromptVaultPicker feature="keywords" compact onLoad={(text) => { setGlobalPrompt(text); setMsg('Vault prompt loaded — save to persist'); }} />
+            {globalPrompt && (
+              <textarea className="input" rows={4} value={globalPrompt} onChange={(e) => setGlobalPrompt(e.target.value)} placeholder="Global override for all AI replies…" style={{ marginTop: 12 }} />
+            )}
+          </details>
         </DataPanel>
 
         <DataPanel title="Coverage by Platform" live>
@@ -322,7 +304,10 @@ export default function KeywordsPage() {
         {research != null && <pre style={{ fontSize: '0.75rem', marginTop: 12, overflow: 'auto' }}>{JSON.stringify(research, null, 2)}</pre>}
       </DataPanel>
 
-      <QuantumPagesPanel keywords={keywords} />
+      <details className="page-disclosure">
+        <summary>Quantum Pages SEO</summary>
+        <QuantumPagesPanel keywords={keywords} />
+      </details>
     </div>
   );
 }

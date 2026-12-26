@@ -151,19 +151,19 @@ function buildNavCatalog(): NavEntry[] {
 
   type ExtraAlias = { match: string[]; entry: Partial<NavEntry> & { href: string; label: string } };
   const extraAliases: ExtraAlias[] = [
-    { match: ['mission control', 'live feed', 'home dashboard', 'open mission control'], entry: { id: 'dashboard', label: 'Mission Control', href: '/dashboard', sectionId: 'mission' } },
+    { match: ['mission control', 'live feed', 'home dashboard', 'open mission control'], entry: { id: 'dashboard', label: 'Mission Control', href: '/dashboard', sectionId: 'home' } },
     { match: ['content hub', 'create content', 'create post', 'content studio'], entry: { id: 'content-hub', label: 'Create', href: '/content-hub', sectionId: 'create' } },
-    { match: ['integrations hub', 'api connection', 'api keys'], entry: { id: 'integrations', label: 'Integrations', href: '/integrations', sectionId: 'system' } },
-    { match: ['connect platform', 'connect a platform', 'oauth', 'link account', 'account hub'], entry: { id: 'account-hub', label: 'Account Hub', href: '/account-hub', sectionId: 'accounts' } },
-    { match: ['ai replies', 'reply engine', 'engagement queue', 'pending replies'], entry: { id: 'history', label: 'AI Replies', href: '/history', sectionId: 'discovery' } },
-    { match: ['setup wizard', 'onboarding', 'go live checklist', 'research my brand', 'auto-fill brand', 'intelligent setup'], entry: { id: 'onboarding', label: 'Setup Wizard', href: '/onboarding', sectionId: 'create' } },
-    { match: ['growth lab', 'reddit lab', 'reddit ai', 'reddit growth strategist', 'reddit strategist'], entry: { id: 'reddit-ai', label: 'Growth Lab', href: '/reddit-ai', sectionId: 'labs' } },
-    { match: ['auto rules', 'auto-rules', 'keyword triggers'], entry: { id: 'rules', label: 'Auto-Rules', href: '/rules', sectionId: 'automation' } },
-    { match: ['campaign command', 'campaign manager', 'verified nodes'], entry: { id: 'campaign-manager', label: 'Campaign Manager', href: '/campaign-manager', sectionId: 'system' } },
-    { match: ['imperialism brain', 'live support', 'help chat'], entry: { id: 'support', label: 'Imperialism Brain', href: '/support', sectionId: 'system' } },
-    { match: ['download app', 'desktop app', 'windows installer'], entry: { id: 'download', label: 'Download Desktop App', href: '/download', sectionId: 'system' } },
-    { match: ['my account', 'account settings', 'profile'], entry: { id: 'dashboard-users', label: 'My Account', href: '/dashboard/users', sectionId: 'system' } },
-    { match: ['thee_michael', 'issue control', 'gitops'], entry: { id: 'dashboard-issues', label: 'Issue Control', href: '/dashboard/issues', sectionId: 'system' } },
+    { match: ['integrations hub', 'api connection', 'api keys'], entry: { id: 'integrations', label: 'Integrations', href: '/integrations', sectionId: 'workspace' } },
+    { match: ['connect platform', 'connect a platform', 'oauth', 'link account', 'account hub'], entry: { id: 'account-hub', label: 'Account Hub', href: '/account-hub', sectionId: 'workspace' } },
+    { match: ['ai replies', 'reply engine', 'engagement queue', 'pending replies'], entry: { id: 'history', label: 'AI Replies', href: '/history', sectionId: 'engage' } },
+    { match: ['setup wizard', 'onboarding', 'go live checklist', 'research my brand', 'auto-fill brand', 'intelligent setup'], entry: { id: 'onboarding', label: 'Setup Wizard', href: '/onboarding', sectionId: 'more' } },
+    { match: ['growth lab', 'reddit lab', 'reddit ai', 'reddit growth strategist', 'reddit strategist'], entry: { id: 'reddit-ai', label: 'Growth Lab', href: '/reddit-ai', sectionId: 'more' } },
+    { match: ['auto rules', 'auto-rules', 'keyword triggers'], entry: { id: 'rules', label: 'Auto-Rules', href: '/rules', sectionId: 'automate' } },
+    { match: ['campaign command', 'campaign manager', 'verified nodes'], entry: { id: 'campaign-manager', label: 'Campaign Manager', href: '/campaign-manager', sectionId: 'more' } },
+    { match: ['imperialism brain', 'live support', 'help chat'], entry: { id: 'support', label: 'Imperialism Brain', href: '/support', sectionId: 'more' } },
+    { match: ['download app', 'desktop app', 'windows installer'], entry: { id: 'download', label: 'Download Desktop App', href: '/download', sectionId: 'more' } },
+    { match: ['my account', 'account settings', 'profile'], entry: { id: 'dashboard-users', label: 'My Account', href: '/dashboard/users', sectionId: 'more' } },
+    { match: ['thee_michael', 'issue control', 'gitops'], entry: { id: 'dashboard-issues', label: 'Issue Control', href: '/dashboard/issues', sectionId: 'more' } },
   ];
 
   for (const extra of extraAliases) {
