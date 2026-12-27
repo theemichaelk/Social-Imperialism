@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   description: 'Long-form Social Imperialism guides on AI social automation, AEO and GEO visibility, multi-platform publishing, video repurposing, and brand growth — authored by Michael K.',
   alternates: {
     types: {
-      'application/rss+xml': [{ url: '/feed.xml', title: 'Social Imperialism RSS' }],
+      'application/rss+xml': [{ url: '/rss.xml', title: 'Social Imperialism RSS Feed' }],
     },
   },
 };

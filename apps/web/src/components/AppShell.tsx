@@ -20,7 +20,7 @@ const PUBLIC_PATHS = new Set([
   '/founder', '/about', '/contact', '/privacy', '/terms', '/account-deletion', '/delete-account', '/download', '/blog',
   '/videos', '/author/michael-k', '/rss', '/llms.txt', '/llms-full.txt',
   '/oauth/callback', '/billing/success', '/billing/cancel',
-  '/sitemap.html', '/sitemap.xml', '/feed.xml',
+  '/sitemap.html', '/sitemap.xml', '/feed.xml', '/rss.xml',
 ]);
 
 function isPublicPath(pathname: string) {

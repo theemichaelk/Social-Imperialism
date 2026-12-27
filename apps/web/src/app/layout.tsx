@@ -10,7 +10,7 @@ export const metadata = {
   icons: { icon: '/logo.png', apple: '/logo.png' },
   alternates: {
     types: {
-      'application/rss+xml': [{ url: '/feed.xml', title: 'Social Imperialism RSS' }],
+      'application/rss+xml': [{ url: '/rss.xml', title: 'Social Imperialism RSS Feed' }],
     },
   },
   openGraph: {
