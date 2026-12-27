@@ -1,0 +1,46 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { FORMAT_PREVIEW_FALLBACK, formatPreviewAlt } from '@/lib/formatPreviewImages';
+
+type Props = {
+  src: string;
+  label: string;
+  className?: string;
+};
+
+export function FormatPreviewImage({ src, label, className }: Props) {
+  const [currentSrc, setCurrentSrc] = useState(src);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setCurrentSrc(src);
+    setFailed(false);
+  }, [src]);
+
+  return (
+    <span className={`si-format-preview ${failed ? 'is-fallback' : ''} ${className || ''}`.trim()}>
+      {!failed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={currentSrc}
+          alt={formatPreviewAlt(label)}
+          className="si-format-preview-img"
+          loading="eager"
+          decoding="async"
+          onError={() => {
+            if (currentSrc !== FORMAT_PREVIEW_FALLBACK) {
+              setCurrentSrc(FORMAT_PREVIEW_FALLBACK);
+              return;
+            }
+            setFailed(true);
+          }}
+        />
+      ) : (
+        <span className="si-format-preview-fallback" aria-hidden>
+          {label.slice(0, 1)}
+        </span>
+      )}
+    </span>
+  );
+}

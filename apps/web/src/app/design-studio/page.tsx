@@ -9,6 +9,7 @@ import { enrichGeneratedItem } from '@/lib/imperialContentTemplates';
 import Link from 'next/link';
 import { GrokToolbar } from '@/components/GrokToolbar';
 import { DesignStudioCompositor } from '@/components/DesignStudioCompositor';
+import { StartFromFormatGallery } from '@/components/StartFromFormatGallery';
 
 type DesignTemplate = {
   id: string;
@@ -19,6 +20,14 @@ type DesignTemplate = {
   accent: string;
   builtin?: boolean;
 };
+
+const BUILTIN_DESIGN_TEMPLATES: DesignTemplate[] = [
+  { id: 'promo-bold', label: 'Bold Promo', layout: 'headline-image-cta', slots: ['headline', 'image', 'body', 'cta'], gradient: ['#1e3a5f', '#2563eb'], accent: '#38bdf8', builtin: true },
+  { id: 'quote-card', label: 'Quote Card', layout: 'quote-overlay', slots: ['quote', 'attribution', 'image'], gradient: ['#312e81', '#6366f1'], accent: '#818cf8', builtin: true },
+  { id: 'edu-carousel', label: 'Educational Slide', layout: 'title-bullets', slots: ['headline', 'bullet1', 'bullet2', 'bullet3', 'image'], gradient: ['#134e4a', '#0d9488'], accent: '#2dd4bf', builtin: true },
+  { id: 'testimonial', label: 'Testimonial', layout: 'testimonial-image', slots: ['quote', 'name', 'image'], gradient: ['#0c4a6e', '#0284c7'], accent: '#7dd3fc', builtin: true },
+  { id: 'thought-leader', label: 'Thought Leadership', layout: 'text-only', slots: ['headline', 'body'], gradient: ['#1e293b', '#334155'], accent: '#94a3b8', builtin: true },
+];
 
 type Asset = {
   id: string;
@@ -41,9 +50,9 @@ type FormatTemplate = {
 };
 
 export default function DesignStudioPage() {
-  const [templates, setTemplates] = useState<DesignTemplate[]>([]);
+  const [templates, setTemplates] = useState<DesignTemplate[]>(BUILTIN_DESIGN_TEMPLATES);
   const [assets, setAssets] = useState<Asset[]>([]);
-  const [selectedTpl, setSelectedTpl] = useState('');
+  const [selectedTpl, setSelectedTpl] = useState(BUILTIN_DESIGN_TEMPLATES[0].id);
   const [selectedAssets, setSelectedAssets] = useState<string[]>([]);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
@@ -63,7 +72,7 @@ export default function DesignStudioPage() {
       if (tplRes && typeof tplRes === 'object' && 'success' in tplRes && tplRes.success === false) {
         throw new Error(tplRes.error || 'Failed to load templates');
       }
-      const tpls = tplRes.templates || [];
+      const tpls = (tplRes.templates && tplRes.templates.length) ? tplRes.templates : BUILTIN_DESIGN_TEMPLATES;
       const fmts = fmtRes.templates || [];
       setTemplates(tpls);
       setAssets(libRes.assets || []);
@@ -71,6 +80,8 @@ export default function DesignStudioPage() {
       setSelectedTpl((prev) => prev || tpls[0]?.id || '');
       setSelectedFormat((prev) => prev || fmts[0]?.id || '');
     } catch (e) {
+      setTemplates((prev) => (prev.length ? prev : BUILTIN_DESIGN_TEMPLATES));
+      setSelectedTpl((prev) => prev || BUILTIN_DESIGN_TEMPLATES[0].id);
       setMsg((e as Error).message);
     }
   }, []);
@@ -176,6 +187,23 @@ export default function DesignStudioPage() {
         onMsg={setMsg}
       />
 
+      <div className="card" style={{ marginBottom: '1rem' }}>
+        <h3>Start from a format</h3>
+        <p className="settings-panel-desc" style={{ marginBottom: 12 }}>
+          Pick a visual starting point. Each format shows the kind of post it creates.
+        </p>
+        <StartFromFormatGallery
+          items={(templates.length ? templates : BUILTIN_DESIGN_TEMPLATES).map((t) => ({
+            id: t.id,
+            label: t.label,
+            description: t.builtin ? 'Built-in layout' : 'Your saved template',
+            accent: t.accent,
+          }))}
+          selectedId={selectedTpl}
+          onSelect={onTemplateChange}
+        />
+      </div>
+
       {!templates.length && (
         <div className="card" style={{ marginBottom: '1rem' }}>
           <p className="settings-panel-desc">No templates loaded — refresh the page or check your connection.</p>
@@ -189,21 +217,23 @@ export default function DesignStudioPage() {
           <p className="settings-panel-desc" style={{ marginBottom: 12 }}>
             Recreate original post formats for your brand by keyword or automation.
           </p>
-          <div className="grid grid-2">
+          <StartFromFormatGallery
+            items={formatTemplates.map((f) => ({
+              id: f.id,
+              label: f.label,
+              description: f.category,
+              sourceImageUrl: f.sourceImageUrl,
+            }))}
+            selectedId={selectedFormat}
+            onSelect={setSelectedFormat}
+          />
+          <div className="grid grid-2" style={{ marginTop: 12 }}>
             <div>
               <select className="input" value={selectedFormat} onChange={(e) => setSelectedFormat(e.target.value)}>
                 {formatTemplates.map((f) => (
                   <option key={f.id} value={f.id}>{f.label} ({f.category})</option>
                 ))}
               </select>
-              {formatTemplates.find((f) => f.id === selectedFormat)?.sourceImageUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={formatTemplates.find((f) => f.id === selectedFormat)?.sourceImageUrl}
-                  alt=""
-                  style={{ maxWidth: '100%', maxHeight: 120, borderRadius: 8, marginTop: 8 }}
-                />
-              )}
             </div>
             <div>
               <label className="form-group">Keyword or topic</label>

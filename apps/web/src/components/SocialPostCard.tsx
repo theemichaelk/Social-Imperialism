@@ -1,6 +1,7 @@
 'use client';
 
 import { IMPERIAL_TEMPLATES, GeneratedPost, TemplateCategory } from '@/lib/imperialContentTemplates';
+import { StartFromFormatGallery } from '@/components/StartFromFormatGallery';
 
 type Props = {
   post: GeneratedPost;
@@ -80,20 +81,18 @@ export function TemplatePicker({
   }
 
   return (
-    <div className="si-template-picker">
-      {IMPERIAL_TEMPLATES.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          className={`si-template-chip ${selected.includes(t.id) ? 'active' : ''}`}
-          style={{ '--chip-accent': t.accent } as React.CSSProperties}
-          onClick={() => toggle(t.id)}
-          title={t.description}
-        >
-          <span className="si-template-chip-dot" style={{ background: t.accent }} />
-          {t.label}
-        </button>
-      ))}
+    <div className="si-template-picker si-template-picker-visual">
+      <StartFromFormatGallery
+        multi
+        items={IMPERIAL_TEMPLATES.map((t) => ({
+          id: t.id,
+          label: t.label,
+          description: t.description,
+          accent: t.accent,
+        }))}
+        selectedIds={selected}
+        onToggle={toggle}
+      />
     </div>
   );
 }
