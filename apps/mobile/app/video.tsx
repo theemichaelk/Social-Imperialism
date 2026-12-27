@@ -48,9 +48,17 @@ function VideoBody() {
     setBusy(true);
     setResult('');
     try {
+      const checked = await invoke<{ retention?: { script?: string } }>('evaluate-video-compliance', {
+        script: brief.trim(),
+        durationSec: 30,
+        aspectRatio: '9:16',
+        watermark: false,
+      }).catch(() => null);
+      const cleaned = checked?.retention?.script || brief.trim();
+      if (cleaned !== brief) setBrief(cleaned);
       const res = await invoke('run-imperial-video-pipeline', {
         pipelineId: 'social-explainer',
-        brief: brief.trim(),
+        brief: cleaned,
         brandName: activeBrand?.brandName || activeBrand?.name,
         quick: true,
       });

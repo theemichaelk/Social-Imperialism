@@ -4611,6 +4611,8 @@ textarea.input { min-height: 100px; resize: vertical; }
   color: #8b93a7;
   font-size: 0.85rem;
 }
+.ivs-skill-row, .ivs-format-row, .ivs-edit-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.ivs-edit-row label { display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; color: var(--muted); min-width: 120px; }
 .app-shell .engagement-layout { gap: 1.25rem; }
 .app-shell .engagement-feed-card { padding: 1rem 0; border: 0; background: transparent; }
 .app-shell .engagement-list-item { background: transparent; }

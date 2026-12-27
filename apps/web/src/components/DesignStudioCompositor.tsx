@@ -287,6 +287,21 @@ export function DesignStudioCompositor({
           <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn" onClick={() => exportSubtitles('vtt')} disabled={loading}>Export VTT</button>
             <button type="button" className="btn" onClick={() => exportSubtitles('srt')} disabled={loading}>Export SRT</button>
+            <button
+              type="button"
+              className="btn"
+              disabled={loading}
+              onClick={async () => {
+                const checked = await invoke<{ retention?: { script?: string }; universalScore?: number; gatePassed?: boolean }>(
+                  'evaluate-video-compliance',
+                  { script: subtitleText, durationSec: 30, aspectRatio: '9:16', watermark: false },
+                );
+                if (checked.retention?.script) setSubtitleText(checked.retention.script);
+                onMsg?.(`Captions tightened · platform score ${checked.universalScore} · ${checked.gatePassed ? '7/7 pass' : 'needs review'}`);
+              }}
+            >
+              Tighten captions
+            </button>
           </div>
           {subtitleExport && (
             <pre style={{ marginTop: 12, padding: 12, background: '#0f172a', borderRadius: 8, fontSize: '0.72rem', maxHeight: 160, overflow: 'auto' }}>

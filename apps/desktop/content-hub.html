@@ -421,6 +421,8 @@ h1 { margin: 0; color: #f1f5f9; text-shadow: 0 0 15px rgba(255,255,255,0.1); fon
       
       <div class="toolbar">
         <button class="tool-btn generate" onclick="enhanceVideoCaption()"><i class="fas fa-magic"></i> AI Write Caption</button>
+        <button class="tool-btn generate" onclick="tightenVideoCaption()"><i class="fas fa-check"></i> Check platforms</button>
+        <button class="tool-btn generate" onclick="renderSkillVideo()"><i class="fas fa-film"></i> Render video</button>
         <button class="tool-btn generate" onclick="window.social_api.grokVideo()"><i class="fas fa-video"></i> Grok Video (Keywords + Extend)</button>
       </div>
 
@@ -2140,6 +2142,50 @@ window.addRssFeed = async function() {
     switchTab('standard');
   } catch (e) {
     showToast('RSS curate error: ' + e.message, 'error');
+  }
+};
+
+window.tightenVideoCaption = async function() {
+  const ta = document.getElementById('videoCaption');
+  if (!ta?.value.trim()) return showToast('Enter caption draft', 'error');
+  try {
+    const checked = await ipcRenderer.invoke('evaluate-video-compliance', {
+      script: ta.value, durationSec: 30, aspectRatio: document.getElementById('videoFormatSelect')?.value || '9:16', watermark: false,
+    });
+    if (checked?.retention?.script) ta.value = checked.retention.script;
+    showToast(`Platform score ${checked?.universalScore ?? '—'} · ${checked?.gatePassed ? '7/7 pass' : 'needs review'}`, 'success');
+  } catch (e) {
+    showToast('Platform check failed: ' + e.message, 'error');
+  }
+};
+
+window.renderSkillVideo = async function() {
+  const ta = document.getElementById('videoCaption');
+  const topic = ta?.value.trim();
+  if (!topic) return showToast('Enter a caption or topic first', 'error');
+  showToast('Rendering video…', 'success');
+  try {
+    const started = await ipcRenderer.invoke('render-video-production', {
+      topic, script: topic, aspectRatio: document.getElementById('videoFormatSelect')?.value || '9:16', preview: true,
+    });
+    if (!started?.jobId) throw new Error(started?.error || 'Render did not start');
+    for (let i = 0; i < 40; i += 1) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const job = await ipcRenderer.invoke('get-video-production-job', { jobId: started.jobId });
+      if (job?.status === 'complete' && job.outputPath) {
+        const preview = document.getElementById('videoPreviewElement');
+        if (preview) {
+          preview.src = 'file://' + job.outputPath.replace(/\\/g, '/');
+          preview.style.display = 'block';
+        }
+        showToast('Video rendered', 'success');
+        return;
+      }
+      if (job?.status === 'error') throw new Error(job.error || 'Render failed');
+    }
+    showToast('Render is still running', 'success');
+  } catch (e) {
+    showToast('Render failed: ' + e.message, 'error');
   }
 };
 

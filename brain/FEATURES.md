@@ -111,7 +111,7 @@ Persistent requirement for all past, current, and future modules — every actio
 | Welcome email drip | `leadCaptureService` + scheduler | — |
 | Predictive motivation | — | `PredictiveMotivationPanel` on dashboard |
 
-**IPC handlers:** **427** (verify via `npm run audit:accuracy`)
+**IPC handlers:** **440** (verify via `npm run audit:accuracy`)
 
 ## Imperialism Brain extensions (July 2026)
 
@@ -158,8 +158,11 @@ Does **not** remove SerpAPI keys or THEE_MICHAEL SEO REST routes — additive pr
 | 7-stage production flow | `run-imperial-video-pipeline` | Production board |
 | Approval gates | THEE_MICHAEL notification ledger | Script/assets gates |
 | Compose & publish | `run-imperial-video-compose` | → Content Hub Media |
+| Production skills | `docs/skills/` + `get-video-production-skill` | Video → Production |
+| Video Creator | `plan-video-production`, `render-video-production` | Video → Creator |
+| Video Editor controls | silence trim, captions, camera, music, export | Video Studio production board |
 
-**IPC handlers:** **427** (verify via `npm run audit:accuracy`)
+**IPC handlers:** **440** (verify via `npm run audit:accuracy`)
 
 ## Design Studio — Imperialism Design Compositor (July 2026)
 
