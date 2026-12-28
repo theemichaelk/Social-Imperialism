@@ -69,6 +69,7 @@ export const PUBLIC_NAV_ANCHORS = [
 
 export const PUBLIC_NAV_ROUTES = [
   { id: 'blog', label: 'Blog', href: '/blog' },
+  { id: 'videos', label: 'Videos', href: '/videos' },
   { id: 'download', label: 'Download', href: '/download' },
   { id: 'founder', label: 'Founder', href: '/founder' },
 ] as const;
@@ -104,9 +105,13 @@ export const FOOTER_LEGAL_LINKS = [
 export const FOOTER_LINKS = [
   { href: '/subscribe', label: 'Get Started' },
   { href: '/blog', label: 'Blog' },
+  { href: '/videos', label: 'Videos' },
   { href: '/login', label: 'Sign In' },
   { href: '/download', label: 'Download Desktop' },
   { href: '/founder', label: 'Founder' },
+  { href: '/author/michael-k', label: 'Author' },
+  { href: '/llms.txt', label: 'llms.txt' },
+  { href: '/llms-full.txt', label: 'llms-full.txt' },
   { href: '/sitemap.html', label: 'HTML Sitemap' },
   { href: '/sitemap.xml', label: 'XML Sitemap' },
   { href: '/feed.xml', label: 'RSS Feed' },

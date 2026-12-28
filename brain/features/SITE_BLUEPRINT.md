@@ -21,7 +21,11 @@ When nav, features, or brain docs change, **do not hand-edit** home page stats â
 | Surface | Blueprint export |
 |---------|------------------|
 | Demo, Features, Platforms, How It Works, Pricing | `PUBLIC_NAV_ANCHORS` |
-| Founder nav link | `PUBLIC_NAV_ROUTES` |
+| Founder, Blog, Videos nav links | `PUBLIC_NAV_ROUTES` |
+| Author page | `/author/michael-k` |
+| Video hub | `/videos` |
+| Blog categories | `/blog/category/[slug]` |
+| GEO briefs | `/llms.txt`, `/llms-full.txt` |
 | Sign In, Open Dashboard | `getPublicNavActions()` |
 | Footer: Sign In, Dashboard, Integrations, Settings, Founder | `FOOTER_LINKS` |
 | Â© + Powered By TSB Michael K | `SITE_FOOTER` + `FooterCredit` |

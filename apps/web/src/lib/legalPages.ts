@@ -43,7 +43,7 @@ export function getAboutPageContent(): StaticPageContent {
       {
         title: 'Built by',
         paragraphs: [
-          `${SITE_BRAND.name} is created by ${FOUNDER.name} (${FOUNDER.role}). Learn more on the Founder page or reach us through Contact.`,
+          `${SITE_BRAND.name} is created by Michael K (Michael Kaswatuka), ${FOUNDER.role}. Learn more on the Author and Founder pages, or reach us through Contact.`,
         ],
       },
     ],

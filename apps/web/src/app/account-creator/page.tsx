@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
-import { CampaignSwitcher } from '@/components/CampaignSwitcher';
 import { BarChart, chartShortLabel, DataPanel, LivePulse, MetricTile, RingChart, SparkRow } from '@/components/DashboardViz';
 
 import {
@@ -556,10 +555,9 @@ export default function AccountCreatorPage() {
   return (
     <div className="account-creator-page">
       <PageShell
-        title="Social Profile Account Creator"
+        title="Account Creator"
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <CampaignSwitcher onSwitch={() => refresh()} />
             <button className="btn" onClick={() => refresh()} disabled={loading}>Refresh</button>
             <button className="btn primary" onClick={runFeatureQa} disabled={loading}>Run QA</button>
           </div>

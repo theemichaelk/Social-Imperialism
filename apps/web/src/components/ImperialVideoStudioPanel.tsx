@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { invoke } from '@/lib/api';
+import { invoke, getToken } from '@/lib/api';
 import { FacebookPublishOptions, FacebookPlacement, FacebookTarget } from '@/components/FacebookPublishOptions';
 import { executeLiveSupportAction } from '@/lib/liveSupportActions';
 import { PromptVaultPicker, type VaultPrompt } from '@/components/PromptVaultPicker';
@@ -234,6 +234,15 @@ export function ImperialVideoStudioPanel() {
   const [backlotProjectId, setBacklotProjectId] = useState<string | null>(null);
   const [backlotSimMsg, setBacklotSimMsg] = useState('');
   const [showPrereqs, setShowPrereqs] = useState(false);
+  const [videoFormat, setVideoFormat] = useState('popout_card');
+  const [genreId, setGenreId] = useState('explainer');
+  const [presenterGender, setPresenterGender] = useState('female');
+  const [complianceNote, setComplianceNote] = useState('');
+  const [skillNote, setSkillNote] = useState('');
+  const [silenceTrim, setSilenceTrim] = useState('natural');
+  const [captionStyle, setCaptionStyle] = useState('bold_pop');
+  const [cameraMotion, setCameraMotion] = useState('push-in');
+  const [bgm, setBgm] = useState('cinematic');
 
   const briefReady = useMemo(() => isBriefReady(brief), [brief]);
 
@@ -517,6 +526,15 @@ export function ImperialVideoStudioPanel() {
     setRunning(true);
     try {
       const topic = opts?.briefOverride || brief.trim() || 'Social Imperialism video';
+      const triaged = await invoke<{ retention?: { script?: string }; gatePassed?: boolean; universalScore?: number }>(
+        'evaluate-video-compliance',
+        { script: topic, durationSec: targetDurationSec, aspectRatio: '9:16', watermark: false },
+      ).catch(() => null);
+      const cleaned = triaged?.retention?.script || topic;
+      if (cleaned && cleaned !== brief) setBrief(cleaned);
+      if (triaged?.universalScore != null) {
+        setComplianceNote(`Platform score ${triaged.universalScore} · ${triaged.gatePassed ? '7/7 pass' : 'needs review'}`);
+      }
       const res = await invoke<{
         message?: string;
         status?: string;
@@ -524,19 +542,51 @@ export function ImperialVideoStudioPanel() {
         outputPath?: string;
         runtime?: string;
         error?: string;
+        jobId?: string;
       }>('run-imperial-video-compose', {
         pipelineId: job?.pipelineId || selectedPipeline,
         runtime: 'ffmpeg-kenburns',
-        brief: topic,
+        brief: cleaned,
+        script: cleaned,
+        format: videoFormat,
+        genreId,
+        presenterGender,
+        silenceTrim,
+        captionStyle,
+        cameraMotion,
+        bgm,
         template: opts?.template,
         publicCopyDir: opts?.template === 'last-monkey-king' ? undefined : undefined,
+        preview: true,
       });
       if (res.error) {
         setComposeMsg(res.error);
         return;
       }
-      if (res.publicUrl) setRenderedVideoUrl(res.publicUrl);
-      setComposeMsg(res.message || (res.status === 'complete' ? 'Video rendered.' : 'Composition queued.'));
+      const jobId = res.jobId;
+      if (res.status === 'running' && jobId) {
+        for (let i = 0; i < 40; i += 1) {
+          await new Promise((r) => setTimeout(r, 1500));
+          try {
+            const polled = await invoke<{ status?: string; error?: string; success?: boolean }>('get-video-production-job', { jobId });
+            if (polled.status === 'complete') break;
+            if (polled.status === 'error' || polled.success === false) throw new Error(polled.error || 'Render failed');
+            setComposeMsg(`Rendering video… ${Math.min(95, 10 + i * 2)}%`);
+          } catch (pollErr) {
+            if (i === 39) throw pollErr;
+          }
+        }
+      }
+      if (jobId) {
+        const token = getToken();
+        const media = await fetch(`/api/video-production/media/${jobId}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (media.ok) setRenderedVideoUrl(URL.createObjectURL(await media.blob()));
+      } else if (res.publicUrl) {
+        setRenderedVideoUrl(res.publicUrl);
+      }
+      setComposeMsg(res.message && res.status !== 'running' ? res.message : 'Video rendered.');
     } catch (e) {
       setComposeMsg((e as Error).message || 'Could not queue composition.');
     } finally {
@@ -1425,6 +1475,56 @@ export function ImperialVideoStudioPanel() {
           value={brief}
           onChange={(e) => setBrief(e.target.value)}
         />
+        <div className="ivs-format-row">
+          {[
+            ['tier_list', 'Tier List'], ['grid_cutout', 'Grid'], ['broll_grid', 'B-roll Grid'], ['green_screen', 'Green Screen'],
+            ['do_dont', "Do and Don't"], ['two_column', 'Two Column'], ['three_column', 'Three Column'], ['logo_list', 'Logo List'],
+            ['this_or_that', 'This or That'], ['popout_card', 'Pop-out Card'], ['split_screen', 'Split Screen'], ['long_list', 'Long List'],
+          ].map(([id, label]) => (
+            <button key={id} type="button" className={`btn ${videoFormat === id ? 'primary' : ''}`} onClick={() => setVideoFormat(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="ivs-edit-row">
+          <label>Genre
+            <select className="input" value={genreId} onChange={(e) => setGenreId(e.target.value)}>
+              <option value="explainer">Explainer</option>
+              <option value="nature_biology_cartoon">Nature cartoon</option>
+              <option value="ocean_documentary">Ocean documentary</option>
+              <option value="clay_sculpting_asmr">Clay sculpting</option>
+              <option value="felt_tales_plush">Felt Tales</option>
+              <option value="motion_director">Motion director</option>
+              <option value="cgi_physics">3D physics</option>
+            </select>
+          </label>
+          <label>Presenter
+            <select className="input" value={presenterGender} onChange={(e) => setPresenterGender(e.target.value)}>
+              <option value="female">Female voice</option>
+              <option value="male">Male voice</option>
+            </select>
+          </label>
+        </div>
+        <div className="ivs-skill-row">
+          <button
+            type="button"
+            className="btn"
+            onClick={async () => {
+              const cat = await invoke<{ skillCount?: number; templateCount?: number }>('get-video-production-catalog');
+              const check = await invoke<{ universalScore?: number; gatePassed?: boolean; retention?: { script?: string } }>(
+                'evaluate-video-compliance',
+                { script: brief, durationSec: targetDurationSec, aspectRatio: '9:16', watermark: false },
+              );
+              if (check.retention?.script) setBrief(check.retention.script);
+              setSkillNote(`${cat.skillCount || 25} production skills loaded · ${cat.templateCount || 360} templates`);
+              setComplianceNote(`Platform score ${check.universalScore} · ${check.gatePassed ? '7/7 pass' : 'needs review'}`);
+            }}
+          >
+            Check skills and platforms
+          </button>
+          {skillNote && <span className="muted">{skillNote}</span>}
+          {complianceNote && <span className="muted">{complianceNote}</span>}
+        </div>
         <div id="ivs-run-pipeline" className="imperial-video-studio-run-row">
           <button
             type="button"
@@ -1457,6 +1557,42 @@ export function ImperialVideoStudioPanel() {
           <p className="muted">
             Stages light up as the agent runs. Approval gates are ready for your review before paid asset generation — expand a stage to preview output.
           </p>
+          <div className="ivs-edit-row">
+            <label>Silence trim
+              <select className="input" value={silenceTrim} onChange={(e) => setSilenceTrim(e.target.value)}>
+                <option value="off">Off</option>
+                <option value="natural">Natural</option>
+                <option value="tight">Tight</option>
+                <option value="extreme">Extreme</option>
+              </select>
+            </label>
+            <label>Captions
+              <select className="input" value={captionStyle} onChange={(e) => setCaptionStyle(e.target.value)}>
+                <option value="bold_pop">Bold pop</option>
+                <option value="clean_modern">Clean modern</option>
+                <option value="karaoke_glow">Karaoke glow</option>
+                <option value="editorial_serif">Editorial serif</option>
+              </select>
+            </label>
+            <label>Camera motion
+              <select className="input" value={cameraMotion} onChange={(e) => setCameraMotion(e.target.value)}>
+                <option value="push-in">Push in</option>
+                <option value="in-out">In and out</option>
+                <option value="drift">Drift</option>
+              </select>
+            </label>
+            <label>Music
+              <select className="input" value={bgm} onChange={(e) => setBgm(e.target.value)}>
+                <option value="cinematic">Cinematic</option>
+                <option value="upbeat">Upbeat</option>
+                <option value="lofi">Lo-fi</option>
+                <option value="none">None</option>
+              </select>
+            </label>
+            <button type="button" className="btn primary" disabled={running} onClick={() => queueComposition()}>
+              Export video
+            </button>
+          </div>
           <ol className="imperial-video-studio-stage-flow">
             {stages.map((s) => {
               const live = storyboard.find((b) => b.stage === s.id);

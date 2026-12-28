@@ -169,16 +169,13 @@ export function ManageableTabNav({
   return (
     <div className={`mtab-nav ${grouped ? 'mtab-nav-grouped' : ''} ${className}`.trim()}>
       <div className="mtab-toolbar">
-        {focusTabIds && focusTabIds.length > 0 && (
-          <span className="mtab-focus-badge" title="Showing focus tabs first — use + Add tab to reveal more">
-            Focus mode
-          </span>
+        {layout.navCollapsed && (
+          <button type="button" className="mtab-tool" onClick={toggleNavCollapse} title="Expand tabs">
+            ▸ Tabs
+          </button>
         )}
-        <button type="button" className="mtab-tool" onClick={toggleNavCollapse} title={layout.navCollapsed ? 'Expand tabs' : 'Collapse tabs'}>
-          {layout.navCollapsed ? '▸ Tabs' : '▾ Tabs'}
-        </button>
         <div className="mtab-add-wrap" ref={addRef}>
-          <button type="button" className="mtab-tool primary" onClick={() => setAddOpen((o) => !o)}>+ Add tab</button>
+          <button type="button" className="mtab-tool" onClick={() => setAddOpen((o) => !o)} title="Add or restore tabs">+</button>
           {addOpen && (
             <div className="mtab-add-menu">
               {hiddenTabs.length > 0 && (
@@ -193,20 +190,20 @@ export function ManageableTabNav({
               )}
               <p className="mtab-add-heading">New shortcut</p>
               <button type="button" className="mtab-add-item" onClick={promptCustomTab}>Create named shortcut…</button>
+              <button type="button" className="mtab-add-item" onClick={() => { resetLayout(); setAddOpen(false); }}>Reset layout</button>
               {hiddenTabs.length === 0 && (
                 <p className="mtab-add-hint">All built-in tabs are visible. Add a shortcut or close tabs to restore later.</p>
               )}
             </div>
           )}
         </div>
-        <button type="button" className="mtab-tool" onClick={resetLayout} title="Reset tab order and visibility">Reset layout</button>
       </div>
 
       {!layout.navCollapsed && (
         <div className={grouped ? 'ch-tab-nav' : 'tabs mtab-strip'}>
           {groupedTabs.map(({ group, tabs }) => (
             <div key={group} className={grouped ? 'ch-tab-group' : 'mtab-flat-group'}>
-              {grouped && (
+              {grouped && group && group !== 'Main' && (
                 <button type="button" className="ch-tab-group-label mtab-group-toggle" onClick={() => toggleGroupCollapse(group)}>
                   {layout.collapsedGroups.includes(group) ? '▸' : '▾'} {group}
                 </button>

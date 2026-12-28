@@ -7,12 +7,24 @@
 <link rel="stylesheet" href="sidebar-nav.css">
 <link rel="stylesheet" href="futuristic-shell.css">
 <link rel="stylesheet" href="grok-integrate.css">
+<style>
+.si-format-gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:12px; }
+.si-format-card { display:flex; flex-direction:column; padding:0; overflow:hidden; text-align:left; border-radius:14px; border:1px solid rgba(148,163,184,.28); background:rgba(8,15,32,.88); color:#e2e8f0; cursor:pointer; }
+.si-format-card.is-selected { border-color:#00d4ff; box-shadow:0 0 0 1px #00d4ff; }
+.si-format-card img { width:100%; aspect-ratio:4/3; object-fit:cover; display:block; background:#0b1220; }
+.si-format-card strong { display:block; padding:10px; font-size:.82rem; }
+</style>
 </head>
 <body class="app-shell">
 <aside id="app-sidebar"></aside>
 <main class="main-content" style="padding:1.5rem 2rem;">
   <div id="neoPageHeader" class="neo-page-header"></div>
   <div id="neoToast" class="neo-toast" style="display:none"></div>
+  <div class="neo-card" style="margin-bottom:1rem">
+    <h3><i class="fas fa-th-large"></i> Start from a format</h3>
+    <p style="color:#8ba3c7;font-size:0.85rem;margin:0 0 12px">Pick a visual starting point. Each format shows the kind of post it creates.</p>
+    <div id="formatGallery" class="si-format-gallery"></div>
+  </div>
   <div class="neo-grid">
     <div class="neo-card">
       <h3><i class="fas fa-palette"></i> Template</h3>
@@ -47,6 +59,33 @@
 <script>
 const { ipcRenderer } = require('electron');
 let templates = [], assets = [], selectedTpl = '', selectedAssets = [];
+const FORMAT_PREVIEWS = {
+  'promo-bold': 'formats/promo-bold.jpg',
+  'quote-card': 'formats/quote-card.jpg',
+  'edu-carousel': 'formats/edu-carousel.jpg',
+  testimonial: 'formats/testimonial.jpg',
+  'thought-leader': 'formats/thought-leader.jpg',
+};
+function formatPreviewSrc(id) {
+  return FORMAT_PREVIEWS[id] || 'formats/custom-format.jpg';
+}
+function renderFormatGallery() {
+  const gallery = document.getElementById('formatGallery');
+  if (!gallery) return;
+  gallery.innerHTML = templates.map((t) => `
+    <button type="button" class="si-format-card ${selectedTpl === t.id ? 'is-selected' : ''}" onclick="selectFormat('${t.id}')">
+      <img src="${formatPreviewSrc(t.id)}" alt="${escapeHtml(t.label)} format preview" onerror="this.onerror=null;this.src='formats/custom-format.jpg'">
+      <strong>${escapeHtml(t.label)}</strong>
+    </button>
+  `).join('');
+}
+window.selectFormat = function(id) {
+  selectedTpl = id;
+  const sel = document.getElementById('templateSelect');
+  if (sel) sel.value = id;
+  onTemplateChange();
+  renderFormatGallery();
+};
 
 async function refresh() {
   const [tplRes, libRes] = await Promise.all([
@@ -60,6 +99,7 @@ async function refresh() {
   if (!selectedTpl && templates[0]) selectedTpl = templates[0].id;
   sel.value = selectedTpl || templates[0]?.id || '';
   onTemplateChange();
+  renderFormatGallery();
   document.getElementById('assetPick').innerHTML = assets.filter((a) => a.url).map((a) => `
     <label class="neo-asset-card" style="cursor:pointer">
       <input type="checkbox" value="${a.id}" onchange="toggleAsset('${a.id}', this.checked)" ${selectedAssets.includes(a.id) ? 'checked' : ''}>
@@ -75,6 +115,7 @@ function toggleAsset(id, on) {
 
 function onTemplateChange() {
   selectedTpl = document.getElementById('templateSelect').value;
+  renderFormatGallery();
   const tpl = templates.find((t) => t.id === selectedTpl);
   const fields = tpl?.slots || ['headline', 'body'];
   document.getElementById('fieldInputs').innerHTML = fields.map((f) => `

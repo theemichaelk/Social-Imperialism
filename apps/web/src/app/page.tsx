@@ -7,6 +7,12 @@ import { HomeMotionEffects } from '@/components/HomeMotionEffects';
 import { HomeKineticCanvas } from '@/components/HomeKineticCanvas';
 import { HomeTopInteractiveBand } from '@/components/HomeTopIsland';
 import { HomeModuleFilterGrid } from '@/components/HomeModuleFilterGrid';
+import { HomeVideoSpotlight } from '@/components/HomeVideoSpotlight';
+import { FaqBlock } from '@/components/FaqBlock';
+import { SiteJsonLd } from '@/components/SiteJsonLd';
+import { HOME_FAQS } from '@/lib/publicFaqs';
+import { buildSiteGraph } from '@/lib/seoGraph';
+import { BLOG_CATEGORY_LIST, getCategoryPath } from '@/lib/blogCategories';
 import {
   BILLING_PLANS,
   getAllModuleFeatures,
@@ -36,6 +42,14 @@ export default function HomePage() {
 
   return (
     <div className="home-page">
+      <SiteJsonLd
+        data={buildSiteGraph({
+          path: '/',
+          name: 'Social Imperialism — AI Social Media Automation',
+          description: 'Discover, engage, publish, and automate social growth from one mission control dashboard.',
+          faqs: HOME_FAQS,
+        })}
+      />
       <a href="#main-content" className="si-skip-link">
         Skip to main content
       </a>
@@ -50,6 +64,23 @@ export default function HomePage() {
 
       <main id="main-content">
         <HomeTopInteractiveBand capabilities={capabilities} />
+
+        <HomeVideoSpotlight />
+
+        <section className="home-section">
+          <div className="home-container">
+            <span className="home-section-eyebrow" data-reveal="up">Editorial pillars</span>
+            <h2 data-reveal="up">Guides organized the way operators work</h2>
+            <p className="home-section-sub">Five public categories covering automation, visibility, publishing, video, and growth.</p>
+            <div className="blog-category-pills home-category-pills">
+              {BLOG_CATEGORY_LIST.map((c) => (
+                <NavAnchor key={c.slug} href={getCategoryPath(c.slug)} className="blog-category-pill">
+                  {c.label}
+                </NavAnchor>
+              ))}
+            </div>
+          </div>
+        </section>
 
         <section id="platforms" className="home-section home-section-media">
           <div className="home-section-bg-img" style={{ backgroundImage: 'url(/hero/slide-02.jpg)' }} aria-hidden />
@@ -232,6 +263,12 @@ export default function HomePage() {
         </section>
 
         <HomeFounderSection />
+
+        <section className="home-section">
+          <div className="home-container">
+            <FaqBlock faqs={HOME_FAQS} title="Straight answers about Social Imperialism" />
+          </div>
+        </section>
 
         <section className="home-cta-band home-cta-video">
           <div

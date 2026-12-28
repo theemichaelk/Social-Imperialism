@@ -37,6 +37,7 @@ Desktop (Electron) and web/SaaS share IPC channel parity. This catalog is the br
 - Grok bar on: `content-hub`, `design-studio`, `brand`, `integrations`, `content-library`, `video-studio` — **web `GrokToolbar` on creative surfaces only** (not DNS — Route53 has no Grok workflow)
 - **Web tabs added:** Media/Video, Repurpose, Q&A Composer, Comments inbox, Post Analytics, Content Utilities
 - **Desktop tabs unchanged** — full tab set already in `content-hub.html`
+- **Start from a format:** Design Studio and Create show a visual gallery so each post format has a matching preview image (`apps/web/public/formats/`)
 
 ## Settings parity (June 2026)
 
@@ -68,7 +69,7 @@ Public marketing pages (`/`, `/founder`, footer, nav) self-update from `apps/web
 
 | Surface | Coverage |
 |---------|----------|
-| `PageShell` + `PageFocusRail` | **28** authenticated module routes in `pageFocus.ts` |
+| `PageShell` compact header | **29** authenticated module routes in `pageFocus.ts` (`PageFocusRail` retained, not rendered) |
 | `ManageableTabNav` focus mode | **7** tab-heavy pages: Dashboard, Browse Posts, History, Settings, Integrations, Content Library, Account Creator |
 | `ContentHubTabNav` focus mode | Content Hub (dedicated tab catalog) |
 | Sidebar hints | All nav items in `nav.ts` |
@@ -157,6 +158,9 @@ Does **not** remove SerpAPI keys or THEE_MICHAEL SEO REST routes — additive pr
 | 7-stage production flow | `run-imperial-video-pipeline` | Production board |
 | Approval gates | THEE_MICHAEL notification ledger | Script/assets gates |
 | Compose & publish | `run-imperial-video-compose` | → Content Hub Media |
+| Production skills | `docs/skills/` + `get-video-production-skill` | Video → Production |
+| Video Creator | `plan-video-production`, `render-video-production` | Video → Creator |
+| Video Editor controls | silence trim, captions, camera, music, export | Video Studio production board |
 
 **IPC handlers:** **444** (verify via `npm run audit:accuracy`)
 

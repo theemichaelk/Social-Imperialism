@@ -8,7 +8,8 @@
 
 | Mechanism | Count | Pages / routes |
 |-----------|-------|----------------|
-| `PageShell` + `PageFocusRail` | **28** | All authenticated module routes in `pageFocus.ts` |
+| `PageShell` compact header | **29** | All authenticated module routes in `pageFocus.ts` |
+| `PageFocusRail` | retained in code, not rendered | Duplicate outcome copy, growth-path nav, and cross-page buttons removed from module pages |
 | `ManageableTabNav` focus mode | **7** | dashboard, browse-posts, history, settings, integrations, content-library, account-creator |
 | `ContentHubTabNav` focus mode | **1** | content-hub |
 | Sidebar hints | **all nav items** | `apps/web/src/lib/nav.ts` |

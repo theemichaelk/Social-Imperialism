@@ -101,17 +101,18 @@ function kenBurnsClip(imagePath, outPath, durationSec = 8, caption = '') {
   if (caption && font) {
     vf.push(`drawtext=fontfile='${font.replace(/\\/g, '/')}':text='${escapeDrawtext(caption)}':fontsize=42:fontcolor=white:borderw=3:bordercolor=black@0.6:x=(w-text_w)/2:y=h-120`);
   }
+  // FFmpeg law: never pass -loop 1 into zoompan. Feed the still directly.
   let res = runFfmpeg([
-    '-y', '-loop', '1', '-i', imagePath,
-    '-vf', vf.join(','),
+    '-y', '-i', imagePath,
+    '-vf', `${vf.join(',')},format=yuv420p`,
     '-t', String(d), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an',
     outPath,
   ]);
   if (res.status !== 0) {
     res = runFfmpeg([
-      '-y', '-loop', '1', '-i', imagePath,
-      '-vf', 'scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080',
-      '-t', String(d), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an',
+      '-y', '-loop', '1', '-t', String(d), '-i', imagePath,
+      '-vf', 'scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuv420p',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an',
       outPath,
     ]);
   }
@@ -381,26 +382,22 @@ async function composeImperialVideo(payload = {}, deps = {}) {
   }
 
   const brief = payload.brief || payload.topic || 'Social Imperialism video';
-  const projectId = slugify(payload.projectId || brief);
-  const base = path.join(SI_PROJECTS_ROOT, projectId);
-  ensureDir(path.join(base, 'renders'));
-
-  const placeholder = path.join(base, 'renders', 'compose-queued.json');
-  fs.writeFileSync(placeholder, JSON.stringify({
-    brief,
-    pipelineId: payload.pipelineId,
-    runtime: payload.runtime || 'ffmpeg-kenburns',
-    status: 'needs_asset_generation',
-    hint: 'Run full pipeline then compose with template last-monkey-king, or add FAL_KEY for scene images',
-  }, null, 2), 'utf8');
-
+  const { renderProduction } = require('./videoProduction/videoRenderer');
+  const rendered = await renderProduction({
+    topic: brief,
+    script: payload.script || brief,
+    format: payload.format,
+    genreId: payload.genreId,
+    aspectRatio: payload.aspectRatio || '9:16',
+    brandName: payload.brandName,
+    preview: payload.preview !== false,
+  }, deps.store);
   return {
-    success: true,
-    status: 'queued',
-    runtime: payload.runtime || 'design-compositor',
-    projectPath: base,
-    message: 'Composition project initialized. Use template "last-monkey-king" or the character-short pipeline for MP4 output; add FAL_KEY for Last Banana-quality motion clips.',
-    outputPath: null,
+    ...rendered,
+    runtime: rendered.success ? 'si-production-ffmpeg' : (payload.runtime || 'ffmpeg'),
+    message: rendered.success
+      ? 'Rendered a mixed-media MP4 with Social Imperialism production rules.'
+      : (rendered.error || 'Composition failed'),
   };
 }
 

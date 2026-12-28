@@ -166,7 +166,7 @@ export function CampaignSwitcher({ onSwitch, variant = 'bar', onNavigate }: Camp
 
   return (
     <div className="campaign-switcher">
-      <span className="campaign-switcher-label">Working on</span>
+      <span className="campaign-switcher-label">Campaign</span>
       <select
         className="input campaign-switcher-select"
         aria-label="Active campaign"

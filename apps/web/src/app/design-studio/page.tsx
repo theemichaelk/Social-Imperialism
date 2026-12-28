@@ -6,6 +6,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { PageShell } from '@/components/PageShell';
 import { ViralDeconstructorPanel } from '@/components/ViralDeconstructorPanel';
+import { Palette } from '@/components/ui/app-dashboard-shell-utils/icons';
 import { BarChart3, Mic, Rocket, Video, PenLine } from '@/components/ui/app-dashboard-shell-utils/icons';
 
 function PanelSlot({ label }: { label: string }) {
@@ -37,7 +38,12 @@ const FreeformCanvasPanel = dynamic(
   { ssr: false, loading: () => <PanelSlot label="Opening the freeform canvas…" /> },
 );
 
-const DESIGN_TABS = ['infographic', 'audio', 'video', 'website', 'freeform', 'wizard'] as const;
+const DesignCompositorWorkspace = dynamic(
+  () => import('@/components/studio/DesignCompositorWorkspace').then((m) => m.DesignCompositorWorkspace),
+  { ssr: false, loading: () => <PanelSlot label="Opening the compositor and format gallery…" /> },
+);
+
+const DESIGN_TABS = ['infographic', 'audio', 'video', 'website', 'freeform', 'wizard', 'compositor'] as const;
 type DesignTab = (typeof DESIGN_TABS)[number];
 
 function DesignStudioInner() {
@@ -56,6 +62,7 @@ function DesignStudioInner() {
     { id: 'website' as const, label: 'Website → 30-Day Branded Posts', Icon: Rocket },
     { id: 'freeform' as const, label: 'Freeform Canvas', Icon: PenLine },
     { id: 'wizard' as const, label: 'AI Campaign Wizard', Icon: Rocket },
+    { id: 'compositor' as const, label: 'Compositor & Format Gallery', Icon: Palette },
   ];
 
   return (
@@ -95,6 +102,7 @@ function DesignStudioInner() {
       {tab === 'website' && <WebsiteCampaignWizardPanel />}
       {tab === 'freeform' && <FreeformCanvasPanel />}
       {tab === 'wizard' && <ImperialAiWizardPanel entryMode="design" />}
+      {tab === 'compositor' && <DesignCompositorWorkspace />}
 
       <ViralDeconstructorPanel surface="design-studio" />
     </div>

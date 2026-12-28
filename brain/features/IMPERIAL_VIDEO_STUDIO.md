@@ -123,8 +123,9 @@ Each pipeline is a complete production workflow, from idea to finished video. Pi
 |-----------|------|
 | Video Studio page | `apps/web/src/app/video-studio/page.tsx` |
 | Studio panel | `apps/web/src/components/ImperialVideoStudioPanel.tsx` |
+| Production skills | `docs/skills/` (25 runtime rulebooks) wired into brief, pipeline, and compose |
 | Grok toolbar | `GrokToolbar` pageId=`video-studio` |
-| Nav | `nav.ts` → Create & Publish → Video Studio |
+| Nav | `nav.ts` → Video |
 
 ---
 

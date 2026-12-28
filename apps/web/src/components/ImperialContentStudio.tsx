@@ -263,7 +263,10 @@ export function ImperialContentStudio() {
 
   return (
     <div className="imperial-content-studio">
-      <ContentStudioLivePanel />
+      <details className="page-stats">
+        <summary>Studio stats</summary>
+        <ContentStudioLivePanel />
+      </details>
 
       <div className="card ics-panel" style={{ marginBottom: 16 }}>
         <h3 style={{ margin: '0 0 6px' }}>Imperialism Center Pipelines</h3>
@@ -375,7 +378,7 @@ export function ImperialContentStudio() {
           <textarea className="input" rows={2} value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="marketing automation, brand growth, …" />
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-            <label className="ac-label" style={{ margin: 0 }}>Designer template styles (Grok generates visuals for image/video/carousel types)</label>
+            <label className="ac-label" style={{ margin: 0 }}>Start from a format (Grok generates visuals for image/video/carousel types)</label>
             <button type="button" className="btn" style={{ fontSize: '0.75rem' }} onClick={() => setSelectedTemplates(ALL_TEMPLATE_IDS)}>Select all</button>
           </div>
           <TemplatePicker selected={selectedTemplates} onChange={setSelectedTemplates} />

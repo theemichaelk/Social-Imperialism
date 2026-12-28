@@ -203,7 +203,7 @@ export default function RulesPage() {
 
   return (
     <div className="rules-page">
-      <PageShell title="Auto-Rules Engine" />
+      <PageShell title="Auto-Rules" />
 
       <SectionLivePanel section="rules" />
 

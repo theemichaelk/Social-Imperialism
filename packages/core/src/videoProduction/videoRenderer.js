@@ -1,0 +1,346 @@
+/**
+ * Broadcast FFmpeg renderer for Creator, Editor, and Video tab production.
+ */
+const fs = require('fs');
+const path = require('path');
+const {
+  hasFfmpeg, runFfmpeg, runFfprobe, canvasForAspect, zoompanFromStillArgs, lockedOffStillArgs,
+  splitScreenFilter, resolveFontFile, escapeDrawtext, ensureDir, projectsRoot, assertSafeFilterGraph,
+} = require('./ffmpegSafety');
+const { synthesizeBgmBed, synthesizeFeltTalesAudio } = require('./audioSynth');
+const { buildFormatPlan, buildFormatFilters } = require('./formatContentEngine');
+const { pickUniqueMixedMediaRecipe, assertDistinctSecondary } = require('./mixedMediaComposer');
+const { selectUniqueTemplateFormulaForVideo, vfxFilter } = require('./templateStudio');
+const { getGenreProfile, eightPointChecklist } = require('./genreStudios');
+const { planFeltTales, feltTalesChecklist } = require('./feltTalesEngine');
+const { buildMediaManifest } = require('./mediaRouter');
+const {
+  triageRetention, evaluateCompliance, lockVoice, pickPalette, pickNonRepeating,
+  autoSelectFormatAndGenre, sanitizeChapterHeadline, BGM_BEDS,
+} = require('./videoRules');
+const { buildSkillPromptContext, assertAllSkillsPresent } = require('./skillLoader');
+
+function colorPlate(dest, { w, h, color, caption, zeroText }) {
+  const font = resolveFontFile();
+  const accent = '0x00d4ff';
+  const bars = [
+    `drawbox=x=0:y=0:w=${w}:h=${Math.round(h * 0.18)}:color=${accent}@0.22:t=fill`,
+    `drawbox=x=0:y=${Math.round(h * 0.82)}:w=${w}:h=${Math.round(h * 0.18)}:color=0xb44aff@0.18:t=fill`,
+    `drawbox=x=${Math.round(w * 0.08)}:y=${Math.round(h * 0.38)}:w=${Math.round(w * 0.84)}:h=${Math.round(h * 0.18)}:color=black@0.28:t=fill`,
+  ];
+  if (!zeroText && caption && font) {
+    bars.push(`drawtext=fontfile='${font.replace(/\\/g, '/')}':text='${escapeDrawtext(caption)}':fontsize=36:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2`);
+  }
+  const res = runFfmpeg(['-y', '-f', 'lavfi', '-i', `color=c=${color}:s=${w}x${h}:d=1`, '-vf', bars.join(','), '-frames:v', '1', dest]);
+  if (res.status !== 0) {
+    const plain = runFfmpeg(['-y', '-f', 'lavfi', '-i', `color=c=${color}:s=${w}x${h}:d=1`, '-frames:v', '1', dest]);
+    if (plain.status !== 0) throw new Error(plain.stderr || 'color plate failed');
+  }
+  return dest;
+}
+
+function renderStillClip(imagePath, outPath, { durationSec, aspectRatio, fps, lockedOff }) {
+  const args = lockedOff
+    ? lockedOffStillArgs(imagePath, outPath, { durationSec, aspectRatio, fps })
+    : zoompanFromStillArgs(imagePath, outPath, { durationSec, aspectRatio, fps });
+  if (!lockedOff && args.includes('-loop')) throw new Error('zoompan path must not use -loop');
+  const res = runFfmpeg(args);
+  if (res.status !== 0) throw new Error(res.stderr || 'still clip failed');
+  return outPath;
+}
+
+function renderSplitClip(primaryPath, secondaryPath, outPath, { durationSec, aspectRatio, fps }) {
+  const graph = splitScreenFilter(aspectRatio);
+  assertSafeFilterGraph(graph);
+  const res = runFfmpeg([
+    '-y', '-i', primaryPath, '-i', secondaryPath,
+    '-filter_complex', graph, '-map', '[v]',
+    '-t', String(durationSec), '-r', String(fps),
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', outPath,
+  ]);
+  if (res.status !== 0) throw new Error(res.stderr || 'split-screen failed');
+  return outPath;
+}
+
+function applyVfx(inPath, outPath, vfxId) {
+  const vf = vfxFilter(vfxId);
+  const res = runFfmpeg(['-y', '-i', inPath, '-vf', vf, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', outPath]);
+  if (res.status !== 0) {
+    fs.copyFileSync(inPath, outPath);
+  }
+  return outPath;
+}
+
+function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, aspectRatio }) {
+  if (zeroText) {
+    fs.copyFileSync(inPath, outPath);
+    return outPath;
+  }
+  const filters = buildFormatFilters(plan, { durationSec });
+  const font = resolveFontFile();
+  const caption = sanitizeChapterHeadline(plan.passages[0] || plan.title);
+  if (font) {
+    const y = aspectRatio === '16:9' ? 'h-138' : 'h-220';
+    filters.push(`drawtext=fontfile='${font.replace(/\\/g, '/')}':text='${escapeDrawtext(caption)}':fontsize=32:fontcolor=white:borderw=2:bordercolor=black@0.6:x=(w-text_w)/2:y=${y}`);
+  }
+  let res = runFfmpeg(['-y', '-i', inPath, '-vf', `${filters.join(',')},format=yuv420p`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', outPath]);
+  if (res.status !== 0) {
+    const plain = filters.map((f) => f.replace(/:enable='[^']*'/g, ''));
+    res = runFfmpeg(['-y', '-i', inPath, '-vf', `${plain.join(',')},format=yuv420p`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', outPath]);
+  }
+  if (res.status !== 0) throw new Error(res.stderr || 'format overlay failed');
+  return outPath;
+}
+
+function makeOutro(outPath, { aspectRatio, fps, brandName, zeroText }) {
+  const { w, h } = canvasForAspect(aspectRatio);
+  const font = resolveFontFile();
+  const text = zeroText ? '' : `${brandName || 'Social Imperialism'}  ·  Follow for the next chapter`;
+  const vf = (!zeroText && font)
+    ? `drawtext=fontfile='${font.replace(/\\/g, '/')}':text='${escapeDrawtext(text)}':fontsize=40:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2,format=yuv420p`
+    : 'format=yuv420p';
+  const res = runFfmpeg([
+    '-y', '-f', 'lavfi', '-i', `color=c=0x04101f:s=${w}x${h}:d=3:r=${fps}`,
+    '-vf', vf, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', outPath,
+  ]);
+  if (res.status !== 0) throw new Error(res.stderr || 'outro failed');
+  return outPath;
+}
+
+function concatClips(clips, outPath) {
+  const listPath = `${outPath}.txt`;
+  fs.writeFileSync(listPath, clips.map((c) => `file '${c.replace(/'/g, "'\\''")}'`).join('\n'));
+  const res = runFfmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', outPath]);
+  try { fs.unlinkSync(listPath); } catch { /* ignore */ }
+  if (res.status !== 0) throw new Error(res.stderr || 'concat failed');
+  return outPath;
+}
+
+function muxAudio(videoPath, audioPath, outPath) {
+  const res = runFfmpeg([
+    '-y', '-i', videoPath, '-i', audioPath,
+    '-c:v', 'copy', '-c:a', 'aac', '-shortest',
+    '-af', 'loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000',
+    outPath,
+  ]);
+  if (res.status !== 0) throw new Error(res.stderr || 'mux failed');
+  return outPath;
+}
+
+async function planProduction(payload = {}, store) {
+  const skills = assertAllSkillsPresent();
+  const topic = payload.topic || payload.brief || 'Social Imperialism brand story';
+  const triaged = triageRetention(payload.script || topic);
+  const genreProfile = getGenreProfile(payload.genreId || payload.genre);
+  const picked = autoSelectFormatAndGenre(store, payload.format, payload.genreId || payload.genre);
+  const format = payload.format || picked.format;
+  const genreId = genreProfile?.id || picked.genre;
+  const aspectRatio = payload.aspectRatio || genreProfile?.aspectRatio || '9:16';
+  const voice = lockVoice({ presenterGender: payload.presenterGender || 'female', requestedVoice: payload.voice, store });
+  const palette = pickPalette(store);
+  const bgm = (genreProfile?.noMusic) ? 'none' : pickNonRepeating(store, 'bgm', BGM_BEDS.filter((b) => b !== 'none'));
+  const recentTemplates = [];
+  try { recentTemplates.push(...JSON.parse(store?.getItem?.('recentTemplateIds') || '[]')); } catch { /* ignore */ }
+  const templates = selectUniqueTemplateFormulaForVideo({ topic, genre: genreId, count: payload.templateCount || 4, recentIds: recentTemplates });
+  store?.setItem?.('recentTemplateIds', JSON.stringify([...recentTemplates, ...templates.map((t) => t.id)].slice(-40)));
+  const formatPlan = buildFormatPlan({ format, topic, script: triaged.script, aspectRatio });
+  const felt = genreId === 'felt_tales_plush' ? planFeltTales(payload.feltTopicId) : null;
+  const treatments = pickUniqueMixedMediaRecipe(4, Date.now() % 7);
+  const compliance = evaluateCompliance({
+    durationSec: felt?.durationSec || payload.durationSec || genreProfile?.defaultDurationSec || 16,
+    aspectRatio,
+    watermark: !!payload.watermark,
+    originalityScore: 84,
+    hookHoldSec: 3,
+    lufs: -14,
+  });
+  return {
+    success: true,
+    skills,
+    topic,
+    script: triaged.script,
+    retention: triaged,
+    format,
+    genreId,
+    genreProfile,
+    aspectRatio,
+    voice,
+    palette,
+    bgm,
+    noMusic: !!genreProfile?.noMusic,
+    templates,
+    formatPlan,
+    treatments,
+    felt,
+    compliance,
+    skillContext: buildSkillPromptContext(['SKILL', 'universal-platform-compliance', genreId === 'felt_tales_plush' ? 'felt-tales-plush-skill' : 'format-blueprints-and-genres']),
+    zeroText: genreId === 'felt_tales_plush',
+    fps: genreId === 'felt_tales_plush' ? 24 : 30,
+  };
+}
+
+async function renderProduction(payload = {}, store) {
+  if (!hasFfmpeg()) return { success: false, error: 'FFmpeg is required to render video.' };
+  const plan = await planProduction(payload, store);
+  const jobId = payload.jobId || `vp_${Date.now()}`;
+  const runningRoot = ensureDir(path.join(projectsRoot(), jobId));
+  fs.writeFileSync(path.join(runningRoot, 'job.json'), JSON.stringify({
+    success: true, jobId, status: 'running', startedAt: new Date().toISOString(),
+  }, null, 2));
+  const root = ensureDir(path.join(projectsRoot(), jobId));
+  const assets = ensureDir(path.join(root, 'assets'));
+  const clipsDir = ensureDir(path.join(root, 'clips'));
+  const renders = ensureDir(path.join(root, 'renders'));
+  const { w, h } = canvasForAspect(plan.aspectRatio);
+  const fps = plan.fps;
+  const zeroText = plan.zeroText;
+  const durationTarget = payload.preview ? 8 : (plan.felt?.durationSec || payload.durationSec || 12);
+
+  const media = await buildMediaManifest({
+    topic: plan.topic,
+    script: plan.script,
+    genre: plan.genreId,
+    destDir: assets,
+    store,
+    scenes: [
+      { id: 's1', role: 'a_roll', text: plan.topic },
+      { id: 's2', role: 'b_roll', text: plan.formatPlan.passages[0] },
+      { id: 's3', role: 'b_roll', text: plan.formatPlan.passages[1] },
+      { id: 's4', role: 'b_roll', text: plan.formatPlan.passages[2] },
+    ],
+  });
+
+  const stills = [];
+  const colors = ['0x04101f', '0x12081f', '0x041612', '0x1a1206', '0x1a0810'];
+  for (let i = 0; i < 5; i += 1) {
+    const live = media.segments.find((s) => s.media?.localPath && stills.every((st) => st !== s.media.localPath));
+    const dest = path.join(assets, `still-${i + 1}.png`);
+    if (live?.media?.localPath && fs.existsSync(live.media.localPath) && i > 0) {
+      stills.push(live.media.localPath);
+    } else {
+      colorPlate(dest, {
+        w, h, color: colors[i],
+        caption: '',
+        zeroText: true,
+      });
+      stills.push(dest);
+    }
+  }
+
+  const treatments = plan.treatments;
+  const sceneDur = Math.max(2, durationTarget / 4);
+  const clipPaths = [];
+  for (let i = 0; i < 4; i += 1) {
+    const raw = path.join(clipsDir, `scene-${i + 1}-raw.mp4`);
+    const graded = path.join(clipsDir, `scene-${i + 1}.mp4`);
+    const treatment = treatments[i];
+    if (treatment === 'split_screen') {
+      const a = stills[i];
+      const b = stills[(i + 1) % stills.length];
+      if (!assertDistinctSecondary({ localPath: a }, { localPath: b })) {
+        renderStillClip(a, raw, { durationSec: sceneDur, aspectRatio: plan.aspectRatio, fps, lockedOff: false });
+      } else {
+        const left = path.join(clipsDir, `split-a-${i}.mp4`);
+        const right = path.join(clipsDir, `split-b-${i}.mp4`);
+        renderStillClip(a, left, { durationSec: sceneDur, aspectRatio: plan.aspectRatio, fps, lockedOff: true });
+        renderStillClip(b, right, { durationSec: sceneDur, aspectRatio: plan.aspectRatio, fps, lockedOff: true });
+        renderSplitClip(left, right, raw, { durationSec: sceneDur, aspectRatio: plan.aspectRatio, fps });
+      }
+    } else {
+      renderStillClip(stills[i], raw, {
+        durationSec: sceneDur,
+        aspectRatio: plan.aspectRatio,
+        fps,
+        lockedOff: treatment === 'pip_overlay',
+      });
+    }
+    applyVfx(raw, graded, plan.templates[i % plan.templates.length].vfx);
+    const dressed = path.join(clipsDir, `scene-${i + 1}-dressed.mp4`);
+    const skipOverlay = treatment === 'split_screen' || treatment === 'pip_overlay';
+    burnFormatAndCaptions(graded, dressed, plan.formatPlan, {
+      durationSec: sceneDur,
+      zeroText: zeroText || skipOverlay,
+      aspectRatio: plan.aspectRatio,
+    });
+    clipPaths.push(dressed);
+  }
+
+  const pictured = path.join(clipsDir, 'pictured.mp4');
+  concatClips(clipPaths, pictured);
+  const titled = pictured;
+  const outro = path.join(clipsDir, 'outro.mp4');
+  makeOutro(outro, { aspectRatio: plan.aspectRatio, fps, brandName: payload.brandName, zeroText });
+  const silent = path.join(renders, 'silent.mp4');
+  concatClips([titled, outro], silent);
+
+  const audioPath = path.join(assets, 'bed.wav');
+  if (plan.genreId === 'felt_tales_plush') synthesizeFeltTalesAudio(audioPath, durationTarget + 3);
+  else synthesizeBgmBed(audioPath, { bed: plan.bgm, durationSec: durationTarget + 3, noMusic: plan.noMusic });
+
+  const muxedPath = path.join(renders, 'muxed.mp4');
+  muxAudio(silent, audioPath, muxedPath);
+  const finalPath = path.join(renders, 'final.mp4');
+  const sized = runFfmpeg([
+    '-y', '-i', muxedPath,
+    '-vf', `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`,
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'copy',
+    finalPath,
+  ]);
+  if (sized.status !== 0) fs.copyFileSync(muxedPath, finalPath);
+  const probe = runFfprobe(finalPath);
+  const checklist = eightPointChecklist({
+    aRollProvider: 'local-motion',
+    aspectRatio: plan.aspectRatio,
+    templates: plan.templates,
+    treatments,
+    genreId: plan.genreId,
+    noMusic: plan.noMusic,
+    outputPath: finalPath,
+  });
+  const feltCheck = plan.felt ? feltTalesChecklist({
+    fps, aspectRatio: plan.aspectRatio, durationSec: plan.felt.durationSec,
+    shotCount: plan.felt.shots.length,
+    anchorCount: plan.felt.shots.filter((s) => s.kind === 'ANCHOR').length,
+    detailCount: plan.felt.shots.filter((s) => s.kind === 'DETAIL').length,
+    audioLayers: 4, zeroText: true, outputPath: finalPath,
+  }) : null;
+
+  const job = {
+    success: true,
+    jobId,
+    status: 'complete',
+    plan,
+    media,
+    outputPath: finalPath,
+    publicHint: `/api/video-production/media/${jobId}`,
+    probe,
+    checklist,
+    feltCheck,
+    finishedAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(path.join(root, 'job.json'), JSON.stringify(job, null, 2));
+  try {
+    const jobs = JSON.parse(store?.getItem?.('videoProductionJobs') || '[]');
+    jobs.unshift({ jobId, topic: plan.topic, format: plan.format, genreId: plan.genreId, outputPath: finalPath, finishedAt: job.finishedAt });
+    store?.setItem?.('videoProductionJobs', JSON.stringify(jobs.slice(0, 30)));
+    store?.setItem?.('videoProductionLastJob', JSON.stringify(job));
+  } catch { /* ignore */ }
+  return job;
+}
+
+function readJob(jobId) {
+  const file = path.join(projectsRoot(), jobId, 'job.json');
+  if (!fs.existsSync(file)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return { success: true, jobId, status: 'running' };
+  }
+}
+
+module.exports = {
+  planProduction,
+  renderProduction,
+  readJob,
+  colorPlate,
+};

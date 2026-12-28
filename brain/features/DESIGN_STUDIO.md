@@ -170,6 +170,9 @@ SaaS runtime uses campaign-scoped local store; schema above is the cloud backup 
 - `GET/POST/PATCH/DELETE /api/studio/layouts` — Admin management & custom layout rule creation
 
 See [BRAND_CONTENT_LAYOUT_RULES.md](../rules/BRAND_CONTENT_LAYOUT_RULES.md) for the full 27-layout internal rulebook.
+| Start from a format gallery | `StartFromFormatGallery` with local previews in `apps/web/public/formats/` |
+| Compositor panel | `apps/web/src/components/DesignStudioCompositor.tsx` |
+| Grok toolbar | `GrokToolbar` pageId=`design-studio` |
 
 ---
 

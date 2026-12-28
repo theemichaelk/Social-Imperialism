@@ -256,6 +256,9 @@ async function registerAllHandlers(store, deps = {}) {
   const { registerImperialVideoStudioHandlers } = require('./imperialVideoStudio');
   registerImperialVideoStudioHandlers({ ipcMain, generateAI, store });
 
+  const { registerVideoProductionHandlers } = require('./videoProduction/registerVideoProductionHandlers');
+  registerVideoProductionHandlers({ ipcMain, store });
+
   const { registerPineconeHandlers } = require('./pineconeMemory');
   registerPineconeHandlers({ ipcMain, store, resolveKeys });
 

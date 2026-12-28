@@ -573,6 +573,16 @@ app.get('/api/events/stream', requireAuth, requireActiveSubscription, async (req
   }
 });
 
+app.get('/api/video-production/media/:jobId', requireAuth, (req, res) => {
+  const fs = require('fs');
+  const jobId = String(req.params.jobId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const file = path.join(__dirname, '../../../data/video-projects', jobId, 'renders', 'final.mp4');
+  if (!jobId || !fs.existsSync(file)) return res.status(404).json({ error: 'Video not found' });
+  res.setHeader('Content-Type', 'video/mp4');
+  res.setHeader('Cache-Control', 'private, max-age=60');
+  fs.createReadStream(file).pipe(res);
+});
+
 app.get('/api/s3/status', requireAuth, (req, res) => {
   res.json(s3.getS3Status());
 });
