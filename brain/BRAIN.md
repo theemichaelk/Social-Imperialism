@@ -42,6 +42,7 @@ This folder is the **internal intelligence layer** for Social Imperialism deskto
 | [FEATURES.md](./FEATURES.md) | Master feature catalog (desktop + web parity) |
 | [GROK.md](./GROK.md) | Grok Engine session, credentials, Edge profile, IPC |
 | [skills/grok-imagine/SKILL.md](./skills/grok-imagine/SKILL.md) | Skill: generate images via Grok Imagine in native Edge |
+| [skills/full-platform-campaign-setup-audit/SKILL.md](./skills/full-platform-campaign-setup-audit/SKILL.md) | **Full-Platform Campaign Setup & Audit** — 32-module setup blueprints, live readiness audit, where-am-I, accounts inventory, token presence by name only, secure token entry. Guide: [../docs/FULL_PLATFORM_CAMPAIGN_SETUP_GUIDE.md](../docs/FULL_PLATFORM_CAMPAIGN_SETUP_GUIDE.md) |
 | `../API_REFERENCE.md` | Platform API integrations |
 | `../PRD.md` | Product blueprint — check before adding/removing features |
 | `../MEMORY.md` | Persistent agent memory |

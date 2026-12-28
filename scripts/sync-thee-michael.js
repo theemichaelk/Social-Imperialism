@@ -28,6 +28,9 @@ const DOC_TARGETS = ['brain/THEE_MICHAEL_OVERLORD.md', 'brain/features/THEE_MICH
 const START = '<!-- THEE_MICHAEL_CAPABILITIES:START (auto-managed by scripts/sync-thee-michael.js; do not edit) -->';
 const END = '<!-- THEE_MICHAEL_CAPABILITIES:END -->';
 const UNTRACKED_ALLOW = [
+  /^packages\/core\/src\/campaignSetup\//,
+  /^apps\/api\/src\/routes\/campaignSetup\.js$/,
+  /^docs\/FULL_PLATFORM_CAMPAIGN_SETUP_GUIDE\.md$/,
   /^packages\/core\/src\/commando\//,
   /^apps\/api\/src\/routes\/commando\.js$/,
   /^apps\/api\/src\/routes\/commandoExtensionCapture\.js$/,

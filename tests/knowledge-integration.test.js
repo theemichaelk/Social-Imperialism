@@ -219,7 +219,7 @@ test('THEE_MICHAEL: eight draft-first knowledge intents and unrelated prompts un
 
 test('CLI: 73 commands including the nine knowledge commands, and they run', async () => {
   const { CLI_COMMANDS, executeCliCommand } = require(path.join(ROOT, 'packages/cli/commandRegistry.js'));
-  assert.equal(CLI_COMMANDS.length, 73);
+  assert.equal(CLI_COMMANDS.length, 78);
   for (const name of ['video_pacing', 'video_genres', 'video_platforms', 'video_components', 'video_shot_sheet', 'video_triage', 'video_pass_everywhere', 'knowledge', 'campaign_matrix']) {
     assert.ok(CLI_COMMANDS.some((c) => (c.name || c.command || c.id) === name), name);
   }

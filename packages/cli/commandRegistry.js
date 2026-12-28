@@ -506,6 +506,41 @@ const CLI_COMMANDS = [
     argsSchema: { op: 'list|show|diff|import', target: 'string (pack name or file path)' },
   },
   {
+    name: 'campaign_setup_audit',
+    cli: 'si run campaign_setup_audit [--route </path>] [--campaignId <id>]',
+    category: 'Brand & Campaigns',
+    description: 'Full-platform campaign setup audit across all 32 sidebar modules: % readiness, per-module status (complete | partial | missing | blocked), current position, prioritized next actions, accounts inventory (OAuth vs Browser Backup) and missing tokens by name only. Read-only, draft-first.',
+    argsSchema: { route: 'string (optional current page path)', campaignId: 'string (optional)' },
+  },
+  {
+    name: 'where_am_i',
+    cli: 'si run where_am_i [--route </path>]',
+    category: 'Brand & Campaigns',
+    description: 'Where am I at / what needs to be done: current module, its setup status, readiness % and the top next actions for the active campaign.',
+    argsSchema: { route: 'string (optional current page path)', campaignId: 'string (optional)' },
+  },
+  {
+    name: 'token_vault_status',
+    cli: 'si run token_vault_status [--campaignId <id>]',
+    category: 'Brand & Campaigns',
+    description: 'Token and integration key presence by public name only (present | missing). Never accepts, returns or logs token values; enter tokens only in the secure Integrations / Vault / Settings input.',
+    argsSchema: { campaignId: 'string (optional)' },
+  },
+  {
+    name: 'accounts_inventory',
+    cli: 'si run accounts_inventory [--campaignId <id>]',
+    category: 'Brand & Campaigns',
+    description: 'Inventory of created and connected accounts per platform with delivery mode (OAuth vs Browser Backup, Standing Rule 6). No credentials are returned.',
+    argsSchema: { campaignId: 'string (optional)' },
+  },
+  {
+    name: 'module_setup_guide',
+    cli: 'si run module_setup_guide [--module <id|route|label>] [--resources <query>]',
+    category: 'Brand & Campaigns',
+    description: 'Setup and campaign blueprint for one of the 32 modules (steps, prerequisites, tokens by name, official resources, campaign wiring, audit checks, next-action rules), or the list of all modules. With --resources, looks up the official internet resource directory.',
+    argsSchema: { module: 'string (optional module id, route or label)', resources: 'string (optional resource query)' },
+  },
+  {
     name: 'campaign_matrix',
     cli: 'si campaign matrix --brief "..." [--channels a,b,c] [--pillars "p1|p2"]',
     category: 'Brand & Campaigns',
@@ -985,8 +1020,28 @@ async function executeCliCommand(name, args = {}, apiCall) {
     case 'video_triage':
     case 'video_pass_everywhere':
     case 'knowledge':
+      return runKnowledgeCliCommand(name, args || {});
     case 'campaign_matrix':
       return runKnowledgeCliCommand(name, args || {});
+    case 'campaign_setup_audit':
+    case 'where_am_i':
+    case 'token_vault_status':
+    case 'accounts_inventory':
+    case 'module_setup_guide': {
+      const secretArg = Object.keys(args || {}).find((k) => /(secret|token|password|api_?key|client_?id|credential|^value$)/i.test(k));
+      if (secretArg) throw new Error('Secrets are not accepted as CLI arguments. Enter tokens only in the secure Integrations / Vault / Settings input.');
+      const setup = require('../core/src/campaignSetup');
+      if (name === 'module_setup_guide') {
+        if (args.resources !== undefined) return { ...setup.resourceLookup(args.resources === true ? '' : args.resources), source: 'local_registry' };
+        return { ...setup.moduleSetupGuide(args.module || args.target || ''), source: 'local_registry' };
+      }
+      const params = new URLSearchParams();
+      if (typeof args.route === 'string' && args.route) params.set('route', args.route);
+      if (typeof args.campaignId === 'string' && args.campaignId) params.set('campaignId', args.campaignId);
+      const qs = params.toString() ? '?' + params.toString() : '';
+      const endpoint = { campaign_setup_audit: '/api/campaign-setup/audit', where_am_i: '/api/campaign-setup/where-am-i', token_vault_status: '/api/campaign-setup/tokens', accounts_inventory: '/api/campaign-setup/accounts' }[name];
+      return apiCall(endpoint + qs, 'GET');
+    }
     default:
       throw new Error(`Unknown CLI command: ${name}`);
   }

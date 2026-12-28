@@ -4,18 +4,18 @@
   "product": "Social Imperialism",
   "counts": {
     "platforms": 23,
-    "cliCommands": 73,
+    "cliCommands": 78,
     "ipcHandlers": 714,
-    "apiMounts": 34,
-    "apiEndpoints": 469,
+    "apiMounts": 35,
+    "apiEndpoints": 479,
     "commandoRestEndpoints": 187,
     "commandoIpcChannels": 157,
     "commandoCliCommands": 16,
     "sidebarModules": 32,
     "sidebarCommandoEntries": 33,
     "expectedSidebarModules": 32,
-    "skills": 28,
-    "brainDocs": 64,
+    "skills": 29,
+    "brainDocs": 65,
     "viralTemplates": 30,
     "viralTemplateCategories": 14
   },
@@ -114,10 +114,12 @@
     }
   ],
   "cliCommands": [
+    "accounts_inventory",
     "analyze_local_maps_leads",
     "ask_imperialism_brain",
     "audit_all_isolated_profiles",
     "campaign_matrix",
+    "campaign_setup_audit",
     "check_video_compliance",
     "cmo_calendar_plan",
     "commando_analytics",
@@ -162,6 +164,7 @@
     "live_data_enrich",
     "live_data_seo",
     "live_data_status",
+    "module_setup_guide",
     "oauth_audit",
     "oauth_discover",
     "oauth_refresh",
@@ -178,6 +181,7 @@
     "run_seo_war_room_specialist",
     "schedule_post_with_ai_disclosure",
     "search_free_stock_media",
+    "token_vault_status",
     "url_to_video_ad",
     "video_components",
     "video_genres",
@@ -186,7 +190,8 @@
     "video_platforms",
     "video_shot_sheet",
     "video_triage",
-    "webdav_encrypted_sync"
+    "webdav_encrypted_sync",
+    "where_am_i"
   ],
   "ipcHandlers": [
     "add-background-run-slot",
@@ -982,6 +987,22 @@
         "PATCH /api/brand-groups/:id",
         "POST /api/brand-groups",
         "POST /api/brand-groups/discover"
+      ]
+    },
+    {
+      "mount": "/api/campaign-setup",
+      "auth": true,
+      "endpoints": [
+        "GET /api/campaign-setup/accounts",
+        "GET /api/campaign-setup/audit",
+        "GET /api/campaign-setup/modules",
+        "GET /api/campaign-setup/modules/:moduleId",
+        "GET /api/campaign-setup/resources",
+        "GET /api/campaign-setup/tokens",
+        "GET /api/campaign-setup/tokens/targets",
+        "GET /api/campaign-setup/where-am-i",
+        "POST /api/campaign-setup/support-answer",
+        "POST /api/campaign-setup/tokens"
       ]
     },
     {
@@ -2290,6 +2311,7 @@
     ".agents/skills/si-viral-video-engineering",
     ".agents/skills/social-imperialism-superpowers",
     "brain/skills/felt-tales-7-gate",
+    "brain/skills/full-platform-campaign-setup-audit",
     "brain/skills/local-maps-intelligence",
     "brain/skills/oauth-first-browser-backup-posting",
     "brain/skills/reddit-to-personal-brand-viral-post-pipeline",
@@ -2354,6 +2376,7 @@
     "brain/rules/MULTI_ACCOUNT_ISOLATION_AND_APPROVAL_RULES.md",
     "brain/rules/VIDEO_ORIGINALITY_AND_NLE_RULES.md",
     "brain/skills/felt-tales-7-gate/SKILL.md",
+    "brain/skills/full-platform-campaign-setup-audit/SKILL.md",
     "brain/skills/local-maps-intelligence/SKILL.md",
     "brain/skills/oauth-first-browser-backup-posting/SKILL.md",
     "brain/skills/reddit-to-personal-brand-viral-post-pipeline/SKILL.md",

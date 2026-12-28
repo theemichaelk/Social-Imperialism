@@ -95,6 +95,38 @@ const KNOWLEDGE_NODE_ACTIONS = new Set([
   'campaign.brief_to_matrix',
 ]);
 
+/** Full-platform campaign setup & audit intents (read-only, draft-first). */
+const CAMPAIGN_SETUP_NODE_ACTIONS = new Set([
+  'campaign.setup_audit',
+  'campaign.where_am_i',
+  'campaign.setup_plan',
+  'campaign.token_status',
+  'campaign.accounts_inventory',
+  'campaign.resource_lookup',
+]);
+
+function classifyCampaignSetupIntent(lower) {
+  try { return require('../campaignSetup').classifySetupIntent(lower); } catch (_) { return null; }
+}
+
+async function executeCampaignSetupNode(scope, node, runtimeOpts = {}) {
+  const setup = require('../campaignSetup');
+  const text = String(node.description || node.title || '');
+  let snapshot = null;
+  let store = runtimeOpts && runtimeOpts.store;
+  if (!store && scope && scope.projectId && scope.organizationId) {
+    try {
+      const { createPrismaStore } = require('../prismaStore');
+      store = await createPrismaStore({ projectId: scope.projectId, organizationId: scope.organizationId });
+    } catch (_) { store = null; }
+  }
+  if (store) {
+    try {
+      snapshot = setup.buildSnapshot({ store, scope, campaignId: scope && scope.campaignId && scope.campaignId !== 'default' ? scope.campaignId : null, route: (runtimeOpts && runtimeOpts.route) || null, hasUser: true });
+    } catch (_) { snapshot = null; }
+  }
+  return setup.runSetupIntent(node.action, text, snapshot);
+}
 /** Video engineering knowledge intents (draft-first, approval-gated). */
 function classifyKnowledgeIntent(lower) {
   const l = String(lower || '');
@@ -262,6 +294,10 @@ function inferStepSpec(clause, idx, defaultModule = 'support') {
   } else if (/\b(billing|role|permission)\b/.test(lower) && /\b(change|modify|update|upgrade)\b/.test(lower)) {
     action = lower.includes('billing') ? 'modify_billing' : 'modify_roles';
     moduleId = 'settings';
+  } else if (classifyCampaignSetupIntent(lower)) {
+    const csi = classifyCampaignSetupIntent(lower);
+    action = csi.action;
+    moduleId = csi.moduleId;
   } else if (classifyKnowledgeIntent(lower)) {
     const ki = classifyKnowledgeIntent(lower);
     action = ki.action;
@@ -515,6 +551,11 @@ class ChiefOfStaffOrchestrator {
       let contentSourcing = null;
       try { contentSourcing = rules.overview(scope, runtimeOpts); } catch (_) { contentSourcing = null; }
       const result = { executed: false, planned: true, action: node.action, moduleId: node.moduleId, draftFirst: true, contentSourcing, summary: 'Content Sourcing & Publishing: analyze profile links, poll RSS/Atom feeds, and manage Auto-Source & Publish rules (Approval Queue by default)', endpoint: 'GET /api/commando/sourcing/overview' };
+      return { startedAt, completedAt: new Date().toISOString(), result: redactSecrets(result) };
+    }
+
+    if (CAMPAIGN_SETUP_NODE_ACTIONS.has(node.action)) {
+      const result = await executeCampaignSetupNode(scope, node, runtimeOpts);
       return { startedAt, completedAt: new Date().toISOString(), result: redactSecrets(result) };
     }
 
@@ -798,6 +839,8 @@ module.exports = {
   OAUTH_NODE_ACTIONS,
   classifyCommandoIntent,
   classifyKnowledgeIntent,
+  classifyCampaignSetupIntent,
+  CAMPAIGN_SETUP_NODE_ACTIONS,
   KNOWLEDGE_NODE_ACTIONS,
   COMMANDO_NODE_ACTIONS,
   commandoCrossModuleTargets,

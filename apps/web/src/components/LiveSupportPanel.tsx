@@ -273,6 +273,17 @@ export function LiveSupportPanel({
     setInput('');
     setLoading(true);
 
+    // Full-platform campaign setup & audit: deterministic answer for where-am-I / setup / token status / accounts / resources.
+    try {
+      const setupAnswer = await apiFetch('/api/campaign-setup/support-answer', { method: 'POST', body: JSON.stringify({ question: trimmed.slice(0, 1000), route: typeof window !== 'undefined' ? window.location.pathname : undefined }) }) as { matched?: boolean; answer?: string; openIn?: { label: string; href: string } | null };
+      if (setupAnswer?.matched && setupAnswer.answer) {
+        const link = setupAnswer.openIn ? '\n\nOpen in ' + setupAnswer.openIn.label + ': ' + setupAnswer.openIn.href : '';
+        setMessages((prev) => [...prev, { role: 'assistant', content: setupAnswer.answer + link, ts: new Date().toISOString() }]);
+        setLoading(false);
+        return;
+      }
+    } catch { /* fall through to the knowledge lookup */ }
+
     // Unified knowledge & platform how-to playbooks: deterministic rule lookup, retention diagnosis, feature guides, guardrails.
     try {
       const knowledge = await apiFetch('/api/knowledge/support-answer', { method: 'POST', body: JSON.stringify({ question: trimmed.slice(0, 1000) }) }) as { matched?: boolean; answer?: string; openIn?: { label: string; href: string } | null };

@@ -167,6 +167,10 @@ router.post('/support-answer', handler(async (scope) => {
   }
   const howTo = playbooks.answerFeatureHowTo(q);
   if (howTo) return { matched: true, ...howTo };
+  try {
+    const setupAnswer = require('@si/core/src/campaignSetup').answerSetupSupportQuestion(q, null);
+    if (setupAnswer) return { matched: true, ...setupAnswer };
+  } catch (_) { /* setup knowledge optional */ }
   return { matched: false };
 }));
 

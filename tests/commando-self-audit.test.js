@@ -27,7 +27,7 @@ test('Self-audit: 23 unique platforms, 20 unique commando IPC channels, 60 uniqu
   assert.equal(new Set(COMMANDO_CHANNELS).size, 20);
   assert.ok(COMMANDO_CHANNELS.every((c) => c.startsWith('commando-')));
   const names = CLI_COMMANDS.map((c) => c.name);
-  assert.equal(names.length, 73);
+  assert.equal(names.length, 78);
   assert.equal(new Set(names).size, names.length);
   assert.equal(routines.listCommandoRoutineTemplates().length, 3);
 });

@@ -446,6 +446,11 @@ export function resolveApprovalTicket(
   return tickets[idx];
 }
 
+/** Full-platform campaign setup & audit guidance for Live Support (Imperialism Brain). */
+const LIVE_SUPPORT_SETUP_GUIDANCE = "Full-Platform Campaign Setup & Audit: every one of the 32 sidebar modules has a setup and campaign blueprint (route, steps, prerequisites, tokens by name, official resources, campaign wiring, audit checks, next actions). For \"where am I at\" / \"what needs to be done\", use GET /api/campaign-setup/audit or /where-am-i: report % readiness, per-module status (complete | partial | missing | blocked), current module, prioritized next actions, accounts inventory (OAuth vs Browser Backup per Standing Rule 6), and missing tokens by name only. Secure token entry: tokens go only into the secure Integrations / Vault / Settings input (POST /api/campaign-setup/tokens routes to the encrypted campaign vault or existing settings key storage). Never ask users to paste tokens in chat; never repeat, log or display token values. Guide: docs/FULL_PLATFORM_CAMPAIGN_SETUP_GUIDE.md. Skill: brain/skills/full-platform-campaign-setup-audit/SKILL.md. CLI: si run campaign_setup_audit | where_am_i | token_vault_status | accounts_inventory | module_setup_guide.";
+
+export const CAMPAIGN_SETUP_AUDIT_APPEND = '\n\n' + LIVE_SUPPORT_SETUP_GUIDANCE + '\n';
+
 export function buildSupportPrompt(
   messages: SupportMessage[],
   userMessage: string,
@@ -465,7 +470,7 @@ export function buildSupportPrompt(
   const lostPage = context?.pathname === '/404' || context?.pathname?.includes('not-found')
     ? '\nUser is on a 404 / lost page — prioritize finding the right module and [[NAV:...]] routing.'
     : '';
-  return `${LIVE_SUPPORT_SYSTEM_PROMPT}${productBlock}${THEE_MICHAEL_SEO_EXPERT_APPEND}${SELF_HEAL_EXPERT_APPEND}${ONBOARDING_EXPERT_APPEND}${MASTERY_EXPERT_APPEND}${OVERLORD_SYSTEM_APPEND}${THEE_MICHAEL_CAPABILITY_APPEND}${ctx}${lostPage}${seoBlock}${healBlock}${onboardBlock}${masteryBlock}${knowledgeBlock}
+  return `${LIVE_SUPPORT_SYSTEM_PROMPT}${productBlock}${THEE_MICHAEL_SEO_EXPERT_APPEND}${SELF_HEAL_EXPERT_APPEND}${ONBOARDING_EXPERT_APPEND}${MASTERY_EXPERT_APPEND}${OVERLORD_SYSTEM_APPEND}${THEE_MICHAEL_CAPABILITY_APPEND}${CAMPAIGN_SETUP_AUDIT_APPEND}${ctx}${lostPage}${seoBlock}${healBlock}${onboardBlock}${masteryBlock}${knowledgeBlock}
 
 Conversation:
 ${history}

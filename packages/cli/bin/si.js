@@ -503,6 +503,21 @@ async function main() {
     return;
   }
 
+  // Full-platform campaign setup & audit (read-only; secrets are never accepted as arguments)
+  {
+    const setupNames = ['campaign_setup_audit', 'where_am_i', 'token_vault_status', 'accounts_inventory', 'module_setup_guide'];
+    const dashed = String(cmd).replace(/-/g, '_');
+    if (setupNames.includes(dashed)) {
+      const secretFlag = Object.keys(flags).find((k) => /(secret|password|api-?key|client-?id|credential|^value$|^token$)/i.test(k));
+      if (secretFlag) throw new Error('Secrets are not accepted as CLI arguments. Enter tokens only in the secure Integrations / Vault / Settings input.');
+      const a = { ...flags };
+      if (sub && !a.module && dashed === 'module_setup_guide') a.module = sub;
+      if (sub && !a.route && dashed === 'where_am_i') a.route = sub;
+      console.log(JSON.stringify(await executeCliCommand(dashed, a, apiCall), null, 2));
+      return;
+    }
+  }
+
   throw new Error(`Unknown command: ${positional.join(' ')}. Run "si help" to view all ${CLI_COMMANDS.length} commands.`);
 }
 
