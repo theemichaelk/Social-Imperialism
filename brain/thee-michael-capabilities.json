@@ -6,8 +6,8 @@
     "platforms": 23,
     "cliCommands": 78,
     "ipcHandlers": 727,
-    "apiMounts": 35,
-    "apiEndpoints": 479,
+    "apiMounts": 36,
+    "apiEndpoints": 485,
     "commandoRestEndpoints": 187,
     "commandoIpcChannels": 157,
     "commandoCliCommands": 16,
@@ -1390,6 +1390,18 @@
       ]
     },
     {
+      "mount": "/api/qp-rss",
+      "auth": true,
+      "endpoints": [
+        "GET /api/qp-rss/exclusions",
+        "GET /api/qp-rss/status",
+        "PATCH /api/qp-rss/campaigns/:campaignId/settings",
+        "POST /api/qp-rss/backfill/tick",
+        "POST /api/qp-rss/register",
+        "PUT /api/qp-rss/exclusions"
+      ]
+    },
+    {
       "mount": "/api/self-heal",
       "auth": true,
       "endpoints": [
@@ -1813,6 +1825,7 @@
       "sourcing/handlers.js",
       "sourcing/index.js",
       "sourcing/profileAnalyzer.js",
+      "sourcing/qpRssAutoPost.js",
       "sourcing/rssPipeline.js",
       "sourcing/ruleEngine.js",
       "sourcing/safeFetch.js",
@@ -2890,6 +2903,7 @@
       "sourcing/handlers.js",
       "sourcing/index.js",
       "sourcing/profileAnalyzer.js",
+      "sourcing/qpRssAutoPost.js",
       "sourcing/rssPipeline.js",
       "sourcing/ruleEngine.js",
       "sourcing/safeFetch.js",

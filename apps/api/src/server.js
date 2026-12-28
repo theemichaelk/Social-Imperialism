@@ -432,6 +432,7 @@ app.use('/api/chief-of-staff', requireAuth, require('./routes/chiefOfStaff'));
 // Video engineering knowledge layer (packs, pacing, triage, pass-everywhere, approval-gated import)
 app.use('/api/knowledge', requireAuth, require('./routes/knowledgeApi'));
 app.use('/api/campaign-setup', requireAuth, require('./routes/campaignSetup'));
+app.use('/api/qp-rss', requireAuth, require('./routes/qpRssAutoPost'));
 // Engagement Commando (23-platform first-comment radar, QuantumBus hooks, onboarding pipeline)
 app.use('/api/commando/sourcing/extension', require('./routes/commandoExtensionCapture'));
 app.use('/api/commando', requireAuth, require('./routes/commando'));
