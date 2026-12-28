@@ -768,7 +768,82 @@ async function finishBrowserPlatformConnect({
     encryptedPassword = encryptCredential(password);
   }
 
-  // Always auto-link every discovered profile/page/channel
+  // Facebook/Instagram re-link from a campaign that already has Meta records:
+  // refresh only the records already attached to this campaign. Newly discovered
+  // Pages are offered as an opt-in selection instead of being auto-imported.
+  const relinkScope = require('./facebookRelinkScope');
+  const { getLinkedAccounts, saveLinkedAccounts } = require('./accountAutomation');
+  let relinkPlan = null;
+  if (relinkScope.isMetaConnectPlatform(platform)) {
+    relinkPlan = relinkScope.planCampaignRelink(getLinkedAccounts(store, targetCampaignId), withProxy, platform);
+  }
+  if (relinkPlan && relinkPlan.relink) {
+    let refreshed = [];
+    if (relinkPlan.matched.length) {
+      const linkRes = await linkAllDiscoveredAccounts({
+        store,
+        integrations,
+        keys,
+        discovered: relinkPlan.matched,
+        campaignId: targetCampaignId,
+        meta: {
+          campaignId: targetCampaignId,
+          loginEmail,
+          connectionId: relinkPlan.matched[0].connectionId,
+          encryptedPassword,
+          proxyId: (useProxy || flow.useProxy) ? (proxyId || flow.proxyId) : null,
+        },
+      });
+      refreshed = linkRes.linked || [];
+      const collapsed = relinkScope.collapseMetaDuplicates(getLinkedAccounts(store, targetCampaignId));
+      if (collapsed.removed > 0) saveLinkedAccounts(store, targetCampaignId, collapsed.accounts);
+    }
+    const missingNames = relinkPlan.missing.map((a) => a.handle || a.displayName || a.id).filter(Boolean);
+    const safeRefreshed = refreshed.map(relinkScope.publicAccount);
+    const optIn = relinkPlan.fresh.map((a) => ({ ...a, campaignId: targetCampaignId, optIn: true }));
+    // Keep token material server-side for the opt-in step: store the fresh accounts on the flow
+    // and give the browser only public fields plus a selection token id.
+    const messageParts = [
+      `Re-linked ${refreshed.length} existing ${platform} account(s) in this campaign.`,
+    ];
+    if (relinkPlan.fresh.length) {
+      messageParts.push(`${relinkPlan.fresh.length} other account(s) were found and were not imported. Select any you want to add to this campaign.`);
+    }
+    if (missingNames.length) {
+      messageParts.push(`Facebook did not return ${missingNames.length} account(s) already in this campaign (${missingNames.slice(0, 5).join(', ')}). Their stored tokens were left unchanged.`);
+    }
+    const finalResult = {
+      success: true,
+      linked: refreshed.length,
+      refreshed: refreshed.length,
+      accounts: optIn.length ? optIn : safeRefreshed,
+      refreshedAccounts: safeRefreshed,
+      autoLinked: optIn.length === 0,
+      needsSelection: optIn.length > 0,
+      optInSelection: optIn.length > 0,
+      browserConnect: true,
+      relink: true,
+      platform,
+      campaignId: targetCampaignId,
+      missingAccounts: missingNames,
+      message: messageParts.join(' '),
+    };
+    if (optIn.length) {
+      await oauthFlowStore.updateFlow(state, {
+        pendingSelection: relinkPlan.fresh,
+        campaignId: targetCampaignId,
+      }).catch(() => {});
+    } else {
+      await oauthFlowStore.updateFlow(state, {
+        status: 'linked',
+        tokens: null,
+        linkedResult: finalResult,
+      }).catch(() => {});
+    }
+    return finalResult;
+  }
+
+  // Always auto-link every discovered profile/page/channel on a first connect
   if (autoLinkAll || withProxy.length === 1) {
     const linkRes = await linkAllDiscoveredAccounts({
       store,

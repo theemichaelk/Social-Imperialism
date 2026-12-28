@@ -1098,18 +1098,48 @@ window.refreshGroups = async function() {
 document.getElementById('refreshSubAccountsBtn').addEventListener('click', refreshGroups);
 document.getElementById('refreshProfileBtn').addEventListener('click', () => refreshAccountData({ silent: false }));
 
+function askDisconnectScope() {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;z-index:9999;';
+    overlay.innerHTML = `
+      <div style="background:#1a1d2e;color:#e8eaed;border:1px solid #ef4444;border-radius:12px;padding:1.25rem;max-width:440px;width:90%;">
+        <h3 style="margin:0 0 0.5rem;">Disconnect this account?</h3>
+        <p style="color:#9aa0b8;font-size:0.85rem;">By default this removes the account from the current campaign only. Other campaigns that still use it are left unchanged.</p>
+        <label style="display:flex;gap:8px;margin:8px 0;"><input type="radio" name="disconnect-scope" value="campaign" checked> Remove from this campaign only</label>
+        <label style="display:flex;gap:8px;margin:8px 0 14px;"><input type="radio" name="disconnect-scope" value="all"> Remove from every campaign</label>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" id="disconnectCancelBtn">Cancel</button>
+          <button type="button" id="disconnectConfirmBtn" style="background:#ef4444;color:#fff;border:0;border-radius:6px;padding:0.45rem 0.8rem;">Confirm disconnect</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const done = (value) => { overlay.remove(); resolve(value); };
+    overlay.querySelector('#disconnectCancelBtn').addEventListener('click', () => done(null));
+    overlay.querySelector('#disconnectConfirmBtn').addEventListener('click', () => {
+      const chosen = overlay.querySelector('input[name="disconnect-scope"]:checked');
+      done(chosen && chosen.value === 'all' ? 'all' : 'campaign');
+    });
+  });
+}
+
 document.getElementById('disconnectBtn').addEventListener('click', async () => {
   if (!currentAccountId) return;
-  
-  if (confirm("Are you sure you want to completely disconnect this account from this Campaign?")) {
-    try {
-      await ipcRenderer.invoke('unlink-account', currentAccountId);
-      currentAccountId = null;
-      document.querySelector('.workspace').style.display = 'none';
-      loadAccounts();
-    } catch (e) {
-      showToast('Failed to disconnect account.', 'error');
+  const scope = await askDisconnectScope();
+  if (!scope) return;
+  try {
+    const res = await ipcRenderer.invoke('unlink-account', { accountId: currentAccountId, scope, confirmed: true });
+    if (!res || res.success === false) {
+      showToast((res && res.error) || 'Failed to disconnect account.', 'error');
+      return;
     }
+    currentAccountId = null;
+    document.querySelector('.workspace').style.display = 'none';
+    loadAccounts();
+  } catch (e) {
+    showToast('Failed to disconnect account.', 'error');
   }
 });
 

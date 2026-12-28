@@ -298,6 +298,7 @@ function registerIndexHandlers(deps) {
         proxyId: useProxy ? (a.proxyId || proxyId) : null,
       })),
       meta: { loginEmail, connectionId, proxyId: useProxy ? proxyId : null },
+      campaignId: selectedAccounts[0]?.campaignId || null,
     });
     return { success: true, linked: linked.length, profileAccountId };
   });
