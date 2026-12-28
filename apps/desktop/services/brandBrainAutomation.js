@@ -2630,7 +2630,15 @@ async function handleBridgePublish(store, rawBody, headers, deps = {}, options =
     };
     return { statusCode: 200, body: { ok: true, duplicate: true, ...stored } };
   }
-  // The bridge may only auto-publish when the owner opted the Brand Group recipe into publish mode.
+  // Quantum Pages AI per-site RSS feed registration / update hook
+  if (job.trigger_type === 'feed_registered' || job.trigger_type === 'feed_updated') {
+    const qpRssAutoPost = require('../../../packages/core/src/commando/sourcing/qpRssAutoPost');
+    const regResult = qpRssAutoPost.registerQpFeed(store, job, { brandBrainService: module.exports });
+    const response = { trigger_type: job.trigger_type, ...regResult };
+    rememberBridgeKey(store, verdict.idempotencyKey, { at: Date.now(), body_hash: bodyHash, response });
+    return { statusCode: 200, body: response };
+  }
+    // The bridge may only auto-publish when the owner opted the Brand Group recipe into publish mode.
   let modeNote = null;
   if (job.mode === 'publish' && options.trustPublishMode !== true) {
     const recipe = getRecipe(store, String(job.brand_group || ''), 'new_content_omnichannel_blast');

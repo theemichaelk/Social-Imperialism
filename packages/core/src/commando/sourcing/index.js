@@ -6,6 +6,7 @@ const sourcing = {
   sourcingStore: require('./sourcingStore'),
   profileAnalyzer: require('./profileAnalyzer'),
   rssPipeline: require('./rssPipeline'),
+  qpRssAutoPost: require('./qpRssAutoPost'),
   ruleEngine: require('./ruleEngine'),
   extensionBridge: require('./extensionBridge'),
   handlers: require('./handlers'),
