@@ -159,6 +159,8 @@ export default function AccountHubPage() {
   const { settings, isSurfaceEnabled } = useIntelligence();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selected, setSelected] = useState<Account | null>(null);
+  const [disconnectTarget, setDisconnectTarget] = useState<Account | null>(null);
+  const [disconnectScope, setDisconnectScope] = useState<'campaign' | 'all'>('campaign');
   const [hubStatus, setHubStatus] = useState<HubStatus>({});
   const [targets, setTargets] = useState<AutomationTarget[]>([]);
   const [connectPlatform, setConnectPlatform] = useState('LinkedIn');
@@ -323,6 +325,7 @@ export default function AccountHubPage() {
     linked?: number;
     autoLinked?: boolean;
     needsSelection?: boolean;
+    optInSelection?: boolean;
     discovered?: Account[];
     useBrowserConnect?: boolean;
     openUrl?: string;
@@ -356,9 +359,13 @@ export default function AccountHubPage() {
     if (discovered.length > 1 || res.needsSelection) {
       const withProxy = attachProxyMeta(discovered as Account[]);
       setPendingSelection(withProxy);
-      setSelectionChecked(Object.fromEntries(withProxy.map((a) => [a.id, true])));
+      // Re-link opt-in: new Pages start unchecked so they are not imported by accident.
+      const optIn = res.optInSelection === true;
+      setSelectionChecked(Object.fromEntries(withProxy.map((a) => [a.id, !optIn])));
       setShowSelection(true);
-      setMsg(`Found ${withProxy.length} account(s) — select which to link`);
+      setMsg(optIn
+        ? (res.message || `Found ${withProxy.length} new account(s) — select any to add to this campaign`)
+        : `Found ${withProxy.length} account(s) — select which to link`);
       return;
     }
     if (discovered.length === 1) {
@@ -777,7 +784,7 @@ export default function AccountHubPage() {
                   {a.linkedAt && <span>linked {new Date(a.linkedAt).toLocaleDateString()}</span>}
                 </div>
               </div>
-              <button className="btn" onClick={async (e) => { e.stopPropagation(); await invoke('unlink-account', a.id); refresh(); }}>Disconnect</button>
+              <button className="btn" onClick={(e) => { e.stopPropagation(); setDisconnectScope('campaign'); setDisconnectTarget(a); }}>Disconnect</button>
             </div>
           ))}
           {!accounts.length && <p style={{ color: '#94a3b8' }}>No accounts linked. Connect a platform below.</p>}
@@ -1051,6 +1058,43 @@ export default function AccountHubPage() {
                 <button className="btn primary" onClick={saveTargets}>Save Automation Targets</button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {disconnectTarget && (
+        <div role="dialog" aria-modal="true" aria-labelledby="disconnect-title" className="card" style={{ position: 'fixed', inset: 0, margin: 'auto', maxWidth: 460, height: 'fit-content', zIndex: 50, border: '1px solid #ef4444', background: '#0f172a', padding: '1rem' }}>
+          <h3 id="disconnect-title">Disconnect {disconnectTarget.displayName || disconnectTarget.handle || 'this account'}?</h3>
+          <p style={{ color: '#94a3b8', fontSize: '0.85rem' }}>By default this removes the account from the current campaign only. Other campaigns that still use it are left unchanged.</p>
+          <label style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+            <input type="radio" name="disconnect-scope" checked={disconnectScope === 'campaign'} onChange={() => setDisconnectScope('campaign')} />
+            <span>Remove from this campaign only</span>
+          </label>
+          <label style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <input type="radio" name="disconnect-scope" checked={disconnectScope === 'all'} onChange={() => setDisconnectScope('all')} />
+            <span>Remove from every campaign</span>
+          </label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn" type="button" onClick={() => setDisconnectTarget(null)}>Cancel</button>
+            <button
+              className="btn"
+              type="button"
+              onClick={async () => {
+                const target = disconnectTarget;
+                setDisconnectTarget(null);
+                const res = await invoke<{ success?: boolean; error?: string; removedFrom?: string[] }>('unlink-account', {
+                  accountId: target.id,
+                  scope: disconnectScope,
+                  confirmed: true,
+                });
+                setMsg(res.success
+                  ? (disconnectScope === 'all'
+                    ? `Disconnected from ${res.removedFrom?.length || 0} campaign(s).`
+                    : 'Disconnected from this campaign only.')
+                  : (res.error || 'Disconnect failed'));
+                refresh();
+              }}
+            >Confirm disconnect</button>
           </div>
         </div>
       )}

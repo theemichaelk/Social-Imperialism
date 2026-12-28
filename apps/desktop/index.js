@@ -1465,6 +1465,7 @@ ipcMain.handle('use-selected-accounts', async (event, selectedAccounts) => {
       connectionId,
       sharedTokens,
     },
+    campaignId: selectedAccounts[0]?.campaignId || null,
   });
 
   return { success: true, linked: linked.length, profileAccountId };
@@ -1484,17 +1485,9 @@ ipcMain.handle('link-account', async (event, payload) => {
   return integrations.discoverAccounts(credentials, keys, (url) => openOAuthUrl(url));
 });
 
-ipcMain.handle('unlink-account', (event, accountId) => {
-  const activeCampaignId = store.getItem('activeCampaignId') || 'default';
-  let accounts = [];
-  const data = store.getItem('linkedAccounts_' + activeCampaignId);
-  if (data) {
-    try { accounts = JSON.parse(data); } catch(e) {}
-  }
-  
-  accounts = accounts.filter(a => a.id !== accountId);
-  store.setItem('linkedAccounts_' + activeCampaignId, JSON.stringify(accounts));
-  return { success: true };
+ipcMain.handle('unlink-account', (event, payload) => {
+  const { disconnectAccount } = require('./services/accountDisconnect');
+  return disconnectAccount(store, payload);
 });
 
 ipcMain.handle('publish-post', async (event, postData) => {
@@ -3419,8 +3412,8 @@ async function completeDesktopOAuthCallback(url) {
   if (!state) return;
   const flow = await oauthFlowStore.getFlow(state);
   if (!flow || flow.status === 'complete') return;
-  if (parsed.error) {
-    await oauthFlowStore.markError(state, parsed.error);
+  if (parsed.error || parsed.providerError) {
+    await oauthFlowStore.markError(state, parsed.providerError || parsed.error);
     return;
   }
   if (!parsed.code) return;

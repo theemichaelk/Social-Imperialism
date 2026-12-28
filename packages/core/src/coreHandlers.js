@@ -1189,15 +1189,9 @@ Return JSON array: [{ "platform": "...", "headline": "...", "audience": "...", "
 
   // Account hub
   ipcMain.handle('get-account-hub-status', () => integrations.getAccountHubStatus(store));
-  ipcMain.handle('unlink-account', (event, accountId) => {
-    const activeId = store.getItem('activeCampaignId') || 'default';
-    let accounts = [];
-    try { accounts = JSON.parse(store.getItem(`linkedAccounts_${activeId}`) || '[]'); } catch (e) {}
-    const proxyManager = require(path.join(desktopServicesPath, 'proxyManager'));
-    proxyManager.releaseProxyForAccount(store, accountId);
-    accounts = accounts.filter((a) => a.id !== accountId);
-    store.setItem(`linkedAccounts_${activeId}`, JSON.stringify(accounts));
-    return { success: true };
+  ipcMain.handle('unlink-account', (event, payload) => {
+    const { disconnectAccount } = require(path.join(desktopServicesPath, 'accountDisconnect'));
+    return disconnectAccount(store, payload);
   });
   ipcMain.handle('link-account', async (event, payload) => {
     const creds = typeof payload === 'string' ? { platform: payload } : (payload || {});

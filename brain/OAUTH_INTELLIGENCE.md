@@ -70,3 +70,12 @@ Generated from the canonical platform registry. See brain/OAUTH_INTELLIGENCE.md 
 | Flickr | https://www.flickr.com/services/apps/create/ | OAuth 1.0a app | `https://www.socialimperialism.com/oauth/callback`<br>`https://socialimperialism.com/oauth/callback` | `write` | `FLICKR_API_KEY`, `FLICKR_API_SECRET` | none | none_oauth1_tokens_do_not_expire |
 
 <!-- OAUTH-REGISTRY:END -->
+
+## Facebook re-link and disconnect (Account Hub)
+
+- A Facebook callback that returns an error, including `error_reason=user_denied`, is reported to the user. A callback with no state is not treated as success.
+- Facebook cancel and error responses include `error_reason` and `error_description` in the Account Hub message.
+- Re-linking Facebook from one campaign refreshes tokens on that campaign's existing Page records. Other Pages the Facebook user manages are offered as an opt-in selection and are not auto-imported.
+- A successful re-link updates existing Page records instead of creating duplicates.
+- Disconnect asks for confirmation. The default removes the account from the current campaign only. Removing it from every campaign requires an explicit choice.
+- Cleanup of Pages imported into the wrong campaign is dry-run by default: `scripts/cleanup-tsbr-facebook-relink-imports.js`.

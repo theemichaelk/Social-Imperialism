@@ -704,23 +704,69 @@ function waitForOAuthCallback(state, timeoutMs = 120000) {
   });
 }
 
+function callbackParams(parsed) {
+  const params = new URLSearchParams(parsed.searchParams);
+  // Some providers (and some Facebook cancel paths) return the result in the URL fragment.
+  const hash = String(parsed.hash || '').replace(/^#/, '');
+  if (hash && /(^|&)(code|state|error|error_reason|error_description)=/.test(hash)) {
+    const frag = new URLSearchParams(hash);
+    for (const [k, v] of frag.entries()) {
+      if (!params.has(k)) params.set(k, v);
+    }
+  }
+  return params;
+}
+
+/**
+ * Human-readable provider error. Facebook cancel returns error=access_denied plus
+ * error_reason=user_denied and error_description; include every part that is present
+ * so Account Hub can show why the connection did not complete.
+ */
+function describeProviderCallbackError(params) {
+  const error = (params.get('error') || '').trim();
+  const reason = (params.get('error_reason') || '').trim();
+  const description = (params.get('error_description') || '').trim();
+  const code = (params.get('error_code') || '').trim();
+  if (!error && !reason && !description) return '';
+  const head = error || reason || 'authorization_failed';
+  const details = [];
+  if (reason && reason !== head) details.push(reason);
+  if (description && description !== head && description !== reason) details.push(description);
+  if (code) details.push('code ' + code);
+  let msg = details.length ? `${head}: ${details.join(' — ')}` : head;
+  if (/user_denied/i.test(reason) || /denied/i.test(description)) {
+    msg += ' (Facebook login was cancelled or permissions were not granted)';
+  }
+  return redactOauthText(msg).slice(0, 300);
+}
+
 function parseCallbackUrl(url) {
   const parsed = new URL(url);
+  const params = callbackParams(parsed);
   return {
-    code: parsed.searchParams.get('code'),
-    state: parsed.searchParams.get('state'),
-    error: parsed.searchParams.get('error'),
-    errorDescription: parsed.searchParams.get('error_description'),
+    code: params.get('code'),
+    state: params.get('state'),
+    error: params.get('error'),
+    errorDescription: params.get('error_description'),
+    errorReason: params.get('error_reason'),
+    providerError: describeProviderCallbackError(params) || null,
   };
 }
 
 function handleOAuthCallback(url) {
   try {
-    const { code, state, error, errorDescription } = parseCallbackUrl(url);
-    if (!state) return null;
+    const parsedCb = parseCallbackUrl(url);
+    const { code, state } = parsedCb;
+    const error = parsedCb.providerError;
+    // A provider error with no state (Facebook sometimes drops state on cancel) must still
+    // be reported. Previously this returned null and the API redirected as oauth=success.
+    if (!state && !error && !code) {
+      return { error: 'Authorization did not complete — Facebook returned no code and no error. Start Connect again.', state: null, incomplete: true };
+    }
+    if (!state && !error) return null;
 
     if (error) {
-      const msg = errorDescription ? `${error}: ${errorDescription}` : error;
+      const msg = error;
       if (pendingFlows.has(state)) {
         pendingFlows.get(state).reject(new Error(msg));
         pendingFlows.delete(state);
@@ -787,6 +833,7 @@ module.exports = {
   buildAuthUrl,
   exchangeToken,
   parseCallbackUrl,
+  describeProviderCallbackError,
   handleOAuthCallback,
   prepareOAuthFlow,
   startOAuthFlow,

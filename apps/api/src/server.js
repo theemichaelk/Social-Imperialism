@@ -353,10 +353,11 @@ app.get('/api/oauth/callback', async (req, res) => {
       return res.redirect(302, base + '/account-hub?' + q.toString());
     };
 
-    if (result?.error) {
-      const redirected = await oauthErrorRedirect(result.state, result.error);
+    if (!result || result.error) {
+      const reason = (result && result.error) || 'Authorization did not complete — no authorization code was returned. Start Connect again.';
+      const redirected = await oauthErrorRedirect(result && result.state, reason);
       if (redirected) return redirected;
-      return res.status(400).type('html').send(oauth.oauthErrorHtml(result.error));
+      return res.status(400).type('html').send(oauth.oauthErrorHtml(reason));
     }
 
     let callbackFlow = null;
