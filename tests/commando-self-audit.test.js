@@ -88,7 +88,7 @@ test('Self-audit: no raw secret logging in Commando core; API redacts responses 
 test('Self-audit: sidebar module count stays 32 and IPC expectation is 651', () => {
   const audit = fs.readFileSync(path.join(ROOT, 'apps/api/_audit-accuracy-check.js'), 'utf8');
   assert.ok(audit.includes('const EXPECTED_MODULES = 32;'));
-  assert.ok(audit.includes('const EXPECTED_HANDLERS = 714;'));
+  assert.ok(audit.includes('const EXPECTED_HANDLERS = 727;'));
 });
 
 test('Self-audit regression: bare token=/secret= assignments are redacted in ideas, leads and Commando events', () => {

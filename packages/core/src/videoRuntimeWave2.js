@@ -380,12 +380,13 @@ async function resolveAudioInput(input) {
 }
 
 async function transcribeWordTimestamps(input = {}) {
+  // Validate the audio source (SSRF guard) before reporting provider configuration, so unsafe URLs are always rejected.
+  const src = await resolveAudioInput(input);
+  if (src.error) return src.error;
   const key = hostedMediaKey();
   if (!key) {
     return { ok: false, status: 503, code: 'provider_not_configured', provider: 'Imperial Hosted Media & Voice Engine', error: 'Provider not configured: hosted word-level caption timing needs the hosted media engine key. No timestamps were generated.' };
   }
-  const src = await resolveAudioInput(input);
-  if (src.error) return src.error;
   const payload = { audio_url: src.audioUrl, task: 'transcribe', chunk_level: 'word' };
   const lang = cleanText(input.language, 16).toLowerCase();
   if (lang && lang !== 'auto') payload.language = lang;
