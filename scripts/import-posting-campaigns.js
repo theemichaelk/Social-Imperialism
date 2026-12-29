@@ -27,6 +27,12 @@
  *
  * Usage (from repo root, DATABASE_URL pointing at the SI database):
  *   node scripts/import-posting-campaigns.js --file <payload.json> [--project <projectId>] [--dry-run]
+ *
+ * Full brand campaigns (payload has campaignPlans):
+ *   Writes campaigns (new ones Paused; existing keep identity and status, blank fields filled),
+ *   campaignPlan_<id>, brandGuidelines_<id>, keywords and Brand Brain profiles.
+ *   Posts are queued only with --include-posts, and only when rendered (mediaUrl) unless
+ *   --allow-unrendered. Owner-held brands are skipped unless --include-held.
  */
 const fs = require('fs');
 const path = require('path');
@@ -136,10 +142,197 @@ function assertHeld(post) {
   }
 }
 
+
+function normDomain(v) {
+  return String(v || '').trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').split(/[/?#]/)[0].replace(/^www\./, '').replace(/\.+$/, '');
+}
+function normName(v) { return String(v || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function isBlank(v) {
+  if (v == null) return true;
+  if (typeof v === 'string') return !v.trim();
+  if (Array.isArray(v)) return !v.length;
+  if (typeof v === 'object') return !Object.keys(v).length;
+  return false;
+}
+
+const PROTECTED_FIELDS = ['id', 'brandName', 'name', 'domain', 'status', 'createdAt', 'targets'];
+
+/**
+ * Merge full campaign records. Existing campaigns keep their identity and status;
+ * only blank fields are filled unless overwrite is set. Returns idMap payloadId -> storedId.
+ */
+function mergeCampaigns(existing, incoming, opts = {}) {
+  const campaigns = Array.isArray(existing) ? existing.slice() : [];
+  const res = { campaigns, added: [], updated: [], idMap: {} };
+  const noDomain = new Set(opts.noDomainMatch || []);
+  const claimed = new Set((incoming || []).map((c) => c.id));
+  for (const c of incoming || []) {
+    let idx = campaigns.findIndex((x) => x && x.id === c.id);
+    if (idx < 0 && !noDomain.has(c.id) && normDomain(c.domain)) {
+      idx = campaigns.findIndex((x) => x && !claimed.has(x.id) && normDomain(x.domain) === normDomain(c.domain));
+    }
+    if (idx < 0) idx = campaigns.findIndex((x) => x && !claimed.has(x.id) && normName(x.brandName) && normName(x.brandName) === normName(c.brandName));
+    if (idx >= 0) {
+      const cur = campaigns[idx];
+      const next = { ...cur };
+      for (const [k, v] of Object.entries(c)) {
+        if (PROTECTED_FIELDS.includes(k)) { if (isBlank(next[k]) && k !== 'id' && !isBlank(v)) next[k] = v; continue; }
+        if (k === 'campaignPlanKey' || k === 'campaignReadiness') { next[k] = v; continue; }
+        if (opts.overwrite || isBlank(next[k])) next[k] = v;
+      }
+      next.campaignPlanKey = 'campaignPlan_' + cur.id;
+      campaigns[idx] = next;
+      res.updated.push(cur.id);
+      res.idMap[c.id] = cur.id;
+      claimed.add(cur.id);
+    } else {
+      const rec = { ...c, status: 'Paused', autoPost: false, approvalMode: true, approvalRequired: true, campaignPlanKey: 'campaignPlan_' + c.id };
+      campaigns.push(rec);
+      res.added.push(c.id);
+      res.idMap[c.id] = c.id;
+      claimed.add(c.id);
+    }
+  }
+  return res;
+}
+
+function mergeKeywords(existing, campaignId, incoming) {
+  const list = Array.isArray(existing) ? existing.slice() : [];
+  let added = 0;
+  for (const kw of incoming || []) {
+    const term = String(kw.term || '').trim();
+    if (!term) continue;
+    if (list.some((k) => k && k.campaignId === campaignId && String(k.term || '').toLowerCase() === term.toLowerCase())) continue;
+    list.push({
+      id: 'kw_' + campaignId + '_' + normName(term).slice(0, 40),
+      campaignId, term,
+      platforms: kw.platforms || ['Facebook', 'Twitter', 'LinkedIn', 'Reddit'],
+      customPrompt: '', intent: kw.intent || 'mentions',
+      metrics: { searchVolume: null, momentum: null, redditPosts: null, twitterPosts: null, liveSignals: null, source: 'si-brand-campaign-builder' },
+    });
+    added += 1;
+  }
+  return { keywords: list, added };
+}
+
+function guidelinesFor(c, prev = {}, now) {
+  const g = c.brandGuidelines || {};
+  return {
+    ...prev,
+    brandName: c.brandName || '', domain: c.domain || '',
+    voice: c.tone || c.description || '', description: c.description || '',
+    tone: c.tone || '', audience: c.audience || '',
+    doList: g.doList || '', dontList: g.dontList || '',
+    sampleMessages: c.sampleMessages || '', disallowedTopics: c.disallowedTopics || '',
+    affiliateLinks: c.affiliateLinks || '', updatedAt: now,
+  };
+}
+
+const BRAIN_FIELDS = ['summary', 'target_audience', 'offers_and_products', 'voice_and_tone', 'content_pillars', 'hashtags', 'default_ctas', 'visual_rules'];
+
+/**
+ * Upsert a Brand Brain profile by domain. New profiles get no feed_sources, so no
+ * listener starts generating drafts. Existing profiles keep feeds, group and owner edits.
+ */
+function mergeBrandBrain(existing, incoming, now) {
+  const brains = Array.isArray(existing) ? existing.slice() : [];
+  if (!incoming || !incoming.domain) return { brains, action: 'skipped' };
+  const dom = normDomain(incoming.domain);
+  const idx = brains.findIndex((b) => b && (normDomain(b.domain) === dom || b.site_id === incoming.site_id));
+  if (idx >= 0) {
+    const cur = brains[idx];
+    const owned = new Set(cur.owner_edited_fields || []);
+    const next = { ...cur };
+    for (const f of BRAIN_FIELDS) if (!owned.has(f) && !isBlank(incoming[f])) next[f] = incoming[f];
+    if (!owned.has('social_targets') && incoming.social_targets && incoming.social_targets.length) next.social_targets = incoming.social_targets;
+    if (cur.live_fetch_status && cur.live_fetch_status.status === 'fetch_failed') next.live_fetch_status = { status: 'ok', http_status: 200, checked_at: now, note: 'Refreshed by si-brand-campaign-builder' };
+    next.updated_at = now;
+    brains[idx] = next;
+    return { brains, action: 'updated' };
+  }
+  brains.push({
+    ...incoming, domain: dom, feed_sources: [],
+    social_targets: incoming.social_targets || [],
+    live_fetch_status: { status: 'not_checked' }, observed: null, seeded: false, owner_edited_fields: [],
+    created_at: now, updated_at: now,
+  });
+  return { brains, action: 'added' };
+}
+
+function resolveAccountId(accounts, post) {
+  if (post.accountId || !post.accountLabel || !Array.isArray(accounts)) return post.accountId || null;
+  const want = normName(post.accountLabel.split(' (')[0]);
+  const plat = normName(post.platform);
+  const same = (a) => { const p = normName(a.platform); return p === plat || (plat === 'x' && p === 'twitter'); };
+  const hit = accounts.find((a) => a && same(a) && [a.name, a.username, a.pageName, a.handle].some((n) => n && normName(n) === want));
+  return hit ? String(hit.id) : null;
+}
+
+async function importFullCampaigns(prisma, projectId, payload, opts = {}) {
+  const now = opts.now || new Date().toISOString();
+  const plans = (payload.campaignPlans || []).filter((p) => opts.includeHeld || !p.held);
+  const held = (payload.campaignPlans || []).filter((p) => p.held && !opts.includeHeld).map((p) => p.campaignId);
+  const allowed = new Set(plans.map((p) => p.campaignId));
+  const summary = { projectId, dryRun: DRY, mode: 'full-campaigns', heldSkipped: held, campaignsAdded: [], campaignsUpdated: [], plansWritten: 0, keywordsAdded: 0, brainsAdded: 0, brainsUpdated: 0, missingEnrichTargets: [], postsQueued: 0, postsHeldUnrendered: 0 };
+
+  const existing = parseJson(await readSetting(prisma, projectId, 'campaigns'), []);
+  const incoming = (payload.campaigns || []).filter((c) => allowed.has(c.id));
+  const merged = mergeCampaigns(existing, incoming, { overwrite: opts.overwrite, noDomainMatch: plans.filter((p) => p.matchDomain === false).map((p) => p.campaignId) });
+  summary.campaignsAdded = merged.added;
+  summary.campaignsUpdated = merged.updated;
+
+  for (const p of plans.filter((x) => x.enrichOnly)) {
+    const idx = merged.campaigns.findIndex((c) => c.id === p.campaignId);
+    if (idx < 0) { summary.missingEnrichTargets.push(p.campaignId); continue; }
+    const next = { ...merged.campaigns[idx] };
+    for (const [k, v] of Object.entries(p.fields || {})) if (isBlank(next[k])) next[k] = v;
+    next.campaignPlanKey = 'campaignPlan_' + next.id;
+    next.campaignReadiness = p.plan.readiness;
+    merged.campaigns[idx] = next;
+    merged.idMap[p.campaignId] = next.id;
+    summary.campaignsUpdated.push(next.id);
+  }
+  await writeSetting(prisma, projectId, 'campaigns', JSON.stringify(merged.campaigns));
+
+  let keywords = parseJson(await readSetting(prisma, projectId, 'keywords'), []);
+  let brains = parseJson(await readSetting(prisma, projectId, 'brandBrainAutomation_brand_brains'), []);
+  const accountsBy = {};
+  for (const p of plans) {
+    const id = merged.idMap[p.campaignId];
+    if (!id) continue;
+    const c = merged.campaigns.find((x) => x.id === id);
+    await writeSetting(prisma, projectId, 'campaignPlan_' + id, JSON.stringify({ campaignId: id, ...p.plan }));
+    summary.plansWritten += 1;
+    const prevG = parseJson(await readSetting(prisma, projectId, 'brandGuidelines_' + id), {});
+    await writeSetting(prisma, projectId, 'brandGuidelines_' + id, JSON.stringify(guidelinesFor(c, prevG, now)));
+    const km = mergeKeywords(keywords, id, p.keywords);
+    keywords = km.keywords; summary.keywordsAdded += km.added;
+    if (p.brandBrain && brains.length) {
+      const bm = mergeBrandBrain(brains, p.brandBrain, now);
+      brains = bm.brains;
+      if (bm.action === 'added') summary.brainsAdded += 1;
+      if (bm.action === 'updated') summary.brainsUpdated += 1;
+    }
+    accountsBy[id] = parseJson(await readSetting(prisma, projectId, 'linkedAccounts_' + id), []);
+  }
+  await writeSetting(prisma, projectId, 'keywords', JSON.stringify(keywords));
+  if (summary.brainsAdded || summary.brainsUpdated) await writeSetting(prisma, projectId, 'brandBrainAutomation_brand_brains', JSON.stringify(brains));
+
+  const candidates = (payload.posts || []).filter((p) => merged.idMap[p.campaignId]).map((p) => {
+    assertHeld(p);
+    const campaignId = merged.idMap[p.campaignId];
+    return { ...p, campaignId, accountId: resolveAccountId(accountsBy[campaignId], p) };
+  });
+  const queue = opts.includePosts ? candidates.filter((p) => p.mediaUrl || opts.allowUnrendered) : [];
+  summary.postsHeldUnrendered = candidates.length - queue.length;
+  summary.postsQueued = queue.length;
+  return { summary, queue, campaigns: merged.campaigns.filter((c) => Object.values(merged.idMap).includes(c.id)) };
+}
+
 async function main() {
   const file = arg('--file');
   if (!file) throw new Error('--file <payload.json> is required');
-  const payload = JSON.parse(fs.readFileSync(path.resolve(file), 'utf8'));
+  let payload = JSON.parse(fs.readFileSync(path.resolve(file), 'utf8'));
   const prisma = loadPrisma();
 
   let projectId = arg('--project');
@@ -147,6 +340,18 @@ async function main() {
     const active = await prisma.project.findMany({ where: { isActive: true }, orderBy: { createdAt: 'asc' }, select: { id: true }, take: 2 });
     if (active.length !== 1) throw new Error('Pass --project <projectId>: could not pick a single active project');
     projectId = active[0].id;
+  }
+
+  if (Array.isArray(payload.campaignPlans)) {
+    const full = await importFullCampaigns(prisma, projectId, payload, {
+      includeHeld: process.argv.includes('--include-held'),
+      includePosts: process.argv.includes('--include-posts'),
+      allowUnrendered: process.argv.includes('--allow-unrendered'),
+      overwrite: process.argv.includes('--overwrite'),
+    });
+    console.log(JSON.stringify(full.summary, null, 2));
+    if (!full.queue.length) { await prisma.$disconnect(); return; }
+    payload = { campaigns: full.campaigns.map((c) => ({ id: c.id, brandName: c.brandName })), posts: full.queue };
   }
 
   const summary = { projectId, dryRun: DRY, campaignsAdded: [], campaignsUpdated: [], postsAdded: 0, postsUpdated: 0, postsSkippedLocked: 0, duplicatesRemoved: 0, outboxAdded: 0, tableRows: 0, tableDuplicatesRemoved: 0 };
@@ -265,7 +470,7 @@ async function main() {
   await prisma.$disconnect();
 }
 
-module.exports = { naturalKey, mergeScheduledPosts, isLocked };
+module.exports = { naturalKey, mergeScheduledPosts, isLocked, mergeCampaigns, mergeKeywords, mergeBrandBrain, guidelinesFor, resolveAccountId, importFullCampaigns };
 
 if (require.main === module) {
   main().catch((e) => { console.error(e.message || e); process.exit(1); });
