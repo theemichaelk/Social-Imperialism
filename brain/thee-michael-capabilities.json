@@ -14,8 +14,8 @@
     "sidebarModules": 32,
     "sidebarCommandoEntries": 33,
     "expectedSidebarModules": 32,
-    "skills": 29,
-    "brainDocs": 65,
+    "skills": 30,
+    "brainDocs": 66,
     "viralTemplates": 30,
     "viralTemplateCategories": 14
   },
@@ -2341,6 +2341,7 @@
     "brain/skills/local-maps-intelligence",
     "brain/skills/oauth-first-browser-backup-posting",
     "brain/skills/reddit-to-personal-brand-viral-post-pipeline",
+    "brain/skills/si-posting-campaign-import",
     "brain/skills/sovereign-imagine",
     "brain/skills/ui-ux-pro-max",
     "brain/skills/video-studio"
@@ -2406,6 +2407,7 @@
     "brain/skills/local-maps-intelligence/SKILL.md",
     "brain/skills/oauth-first-browser-backup-posting/SKILL.md",
     "brain/skills/reddit-to-personal-brand-viral-post-pipeline/SKILL.md",
+    "brain/skills/si-posting-campaign-import/SKILL.md",
     "brain/skills/sovereign-imagine/SKILL.md",
     "brain/skills/ui-ux-pro-max/SKILL.md",
     "brain/skills/video-studio/INDEX.md",

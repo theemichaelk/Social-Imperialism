@@ -51,3 +51,7 @@ When nav, features, or brain docs change, **do not hand-edit** home page stats â
 ## Audit accuracy rule (mandatory)
 
 Before any past/current/future update, comply with [AUDIT_ACCURACY_RULE.md](./AUDIT_ACCURACY_RULE.md): verify claims against code, run `node apps/api/_audit-accuracy-check.js`, run production QA, update Brain docs if counts change.
+
+## Posting Campaign Import
+
+External posting campaigns are registered inside Social Imperialism (see [../../docs/POSTING_CAMPAIGN_IMPORT.md](../../docs/POSTING_CAMPAIGN_IMPORT.md) and skill brain/skills/si-posting-campaign-import). Campaign Manager (/campaign-manager), Brand Brain Bridge & Outbox (/brand-brain), Calendar (/calendar) and Content Hub Posts Board (/content-hub?tab=posts) are the surfaces that show them. This adds no public page and changes no blueprint counts.

@@ -1,0 +1,38 @@
+# Posting Campaign Import (external pipelines -> Social Imperialism)
+
+Script: `scripts/import-posting-campaigns.js` · Skill: `brain/skills/si-posting-campaign-import/SKILL.md` · Test: `tests/import-posting-campaigns.test.js`
+
+## Purpose
+
+Michael's Facebook puzzle series and daily r/technology personal-brand posts are produced by routines outside Social Imperialism. This import puts them inside SI as campaigns with approval-gated drafts, so they are approved and published from SI and their results show up in SI.
+
+## Campaigns loaded on production (project `cmxmys36h0008filhynlyh6i7`)
+
+| Campaign id | Name | Drafts |
+|-------------|------|--------|
+| `camp_fb_puzzles_personal` | Facebook Puzzles (Personal) | 35 Facebook posts, Dec 29 2026 - Jan 4 2027, 5 per day |
+| `camp_reddit_tech_personal_daily` | r/technology Personal Brand Daily | 25 posts: 5 each for Facebook, Instagram, LinkedIn, Pinterest, X |
+
+Images are served from `/api/studio-media/campaigns/puzzles/` and `/api/studio-media/campaigns/reddit/`.
+
+## Where each store is read
+
+- `campaigns`: Campaign Manager `/campaign-manager` (invoke `get-settings-status`, `get-campaign-details`).
+- `scheduled_posts`: Campaign Manager scheduled-post list and stats, Brand Brain outbox approval (`brand-brain-approve-draft` looks up `post_ids` here), and the due-post scheduler (`process-due-scheduled-posts`, which skips `draft`).
+- `brandBrainAutomation_si_outbox`: `/brand-brain` > Bridge & Outbox. One row per campaign per day.
+- `ScheduledPost` table: `/calendar` planner (`GET /api/suite/planner/posts`, first 250 by `scheduledFor` ascending), Content Hub Posts Board (`/content-hub?tab=posts`, first 1000), and the reports summary (`GET /api/suite/reports/summary`, latest 200 by `scheduledFor` descending).
+
+## Approval flow
+
+1. Drafts sit with `status: draft`, `approvalStatus: pending`.
+2. In Brand Brain > Bridge & Outbox, **Approve** sets the row's posts to `approvalStatus: approved`, `status: approved`. **Approve & Publish** publishes them immediately. **Reject** marks them rejected.
+3. Approved posts are no longer drafts, so the due-post scheduler publishes them when their time comes, through `publish-post`.
+4. `publish-post` adds a `postHistory` entry (stats start at 0), which the dashboard stats read. Published posts are removed from the `scheduled_posts` queue.
+
+## Known limitation (production, Dec 29 2026)
+
+The API keeps ProjectSetting values in an in-memory cache per project (handler cache TTL 30 minutes). A direct database write to `scheduled_posts` was overwritten about 1 minute later by an in-process save of that key, which wrote back the cached list of 1363 Brand Brain drafts. The campaigns, outbox rows and `ScheduledPost` table rows stayed. Until the import goes through the running API (or the API reloads its cache right after the write), the `scheduled_posts` copy of these drafts does not persist, and outbox approval cannot find the posts.
+
+## Dedup
+
+Posts match by `id` or by `campaignId | platform | scheduleTime | mediaUrl` (title if no media). Re-runs update in place. Duplicates already stored for the imported campaigns are collapsed, keeping an approved or published copy.

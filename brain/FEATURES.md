@@ -279,3 +279,10 @@ grok-close-browser, grok-build-prompt-preview
 - **Single Source of Truth:** `packages/core/src/knowledge/platformFeaturePlaybooks.js` (12 white-labeled, step-by-step How-To playbooks covering 6-Mode Edit Your Video Studio, Setup Wizard 30-Day Brand Flow, Live Data Gateway & 251k Shared Credit Pool, Viral Format Deconstructor & 24 Character Vaults, Commando 23-Platform Engagement, Video Engineering Knowledge Hub, Multi-Account OAuth & Calendar, Cloud S3 + Offline Local Sandbox, Design Studio & Notebook Infographics, 10-Specialist SEO War Room & Local Maps, Chief of Staff Command Prompt `Ctrl+K`, and Imperialism Brain + Live Support).
 - **Synced Surfaces:** Live Support (`POST /api/knowledge/support-answer`, `GET /api/knowledge/playbooks`, `POST /api/knowledge/how-to`, `FeatureHowToPlaybookHub` on `/support`), Imperialism Brain (`plannerGrounding`, `omniBrainPlanner.ts`), THEE_MICHAEL (`brain/thee-michael-capabilities.json`, `brain/THEE_MICHAEL_OVERLORD.md`), and Command Prompt (`Ctrl+K` `knowledge.how_to_playbook` DAG node + CLI `si knowledge howto [topic]`).
 - **Generated Doc:** `docs/knowledge/PLATFORM_HOW_TO_PLAYBOOK.md` (synced via `node scripts/sync-knowledge-docs.js`).
+
+## Posting Campaign Import (December 2026)
+
+- scripts/import-posting-campaigns.js loads external posting campaigns into SI as campaigns with draft + pending-approval posts, writing the campaigns, scheduled_posts, linkedAccounts_<id> and brandBrainAutomation_si_outbox settings plus the ScheduledPost table.
+- Idempotent: posts match by id or by campaignId | platform | scheduleTime | mediaUrl; approved or published posts are never downgraded.
+- Production campaigns: camp_fb_puzzles_personal (35 Facebook drafts) and camp_reddit_tech_personal_daily (25 drafts across Facebook, Instagram, LinkedIn, Pinterest, X).
+- Skill: brain/skills/si-posting-campaign-import/SKILL.md. Doc: docs/POSTING_CAMPAIGN_IMPORT.md.
