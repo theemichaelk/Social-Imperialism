@@ -168,6 +168,19 @@ describe('full campaign import', () => {
     assert.deepEqual(db.get('linkedAccounts_camp_michael_personal_brand').map((a) => a.id).sort(), ['2437613727054544', 'acc_twitter_my6ur81k']);
   });
 
+  it('does not merge Dad Humour into an unrelated campaign with the inferred id', async () => {
+    const s = seed();
+    s.campaigns.push({ id: 'camp_1798246558136', brandName: 'Something Else', domain: 'else.com', status: 'Active' });
+    const db = fakePrisma(s);
+    const r = await m.importFullCampaigns(db, 'p', payload, { now: 't' });
+    assert.deepEqual(r.summary.identityMismatch, ['camp_1798246558136']);
+    const cs = db.get('campaigns');
+    assert.equal(cs.find((c) => c.id === 'camp_1798246558136').audience, undefined);
+    assert.equal(cs.find((c) => c.id === 'camp_dad_humour').status, 'Paused');
+    const again = await m.importFullCampaigns(db, 'p', payload, { now: 't' });
+    assert.equal(again.summary.campaignsAdded.length, 0);
+  });
+
   it('resolves linked accounts by label', () => {
     const id = m.resolveAccountId([{ id: '123', platform: 'Facebook', name: 'Boxing Results' }], { platform: 'Facebook', accountLabel: 'Boxing Results' });
     assert.equal(id, '123');

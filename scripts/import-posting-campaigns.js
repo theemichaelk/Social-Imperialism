@@ -163,11 +163,22 @@ const PROTECTED_FIELDS = ['id', 'brandName', 'name', 'domain', 'status', 'create
  */
 function mergeCampaigns(existing, incoming, opts = {}) {
   const campaigns = Array.isArray(existing) ? existing.slice() : [];
-  const res = { campaigns, added: [], updated: [], idMap: {} };
+  const res = { campaigns, added: [], updated: [], idMap: {}, identityMismatch: [] };
   const noDomain = new Set(opts.noDomainMatch || []);
   const claimed = new Set((incoming || []).map((c) => c.id));
-  for (const c of incoming || []) {
+  for (let c of incoming || []) {
+    const payloadId = c.id;
     let idx = campaigns.findIndex((x) => x && x.id === c.id);
+    const guard = (opts.verifyIdentity || {})[c.id];
+    if (idx >= 0 && guard) {
+      const cur = campaigns[idx];
+      const seen = normName([cur.brandName, cur.name, cur.domain].join(' '));
+      if (!seen.includes(normName(guard))) {
+        idx = -1;
+        res.identityMismatch.push(c.id);
+        c = { ...c, id: c.fallbackId || c.id + '_new' };
+      }
+    }
     if (idx < 0 && !noDomain.has(c.id) && normDomain(c.domain)) {
       idx = campaigns.findIndex((x) => x && !claimed.has(x.id) && normDomain(x.domain) === normDomain(c.domain));
     }
@@ -177,19 +188,21 @@ function mergeCampaigns(existing, incoming, opts = {}) {
       const next = { ...cur };
       for (const [k, v] of Object.entries(c)) {
         if (PROTECTED_FIELDS.includes(k)) { if (isBlank(next[k]) && k !== 'id' && !isBlank(v)) next[k] = v; continue; }
+        if (k === 'fallbackId') continue;
         if (k === 'campaignPlanKey' || k === 'campaignReadiness') { next[k] = v; continue; }
         if (opts.overwrite || isBlank(next[k])) next[k] = v;
       }
       next.campaignPlanKey = 'campaignPlan_' + cur.id;
       campaigns[idx] = next;
       res.updated.push(cur.id);
-      res.idMap[c.id] = cur.id;
+      res.idMap[payloadId] = cur.id;
       claimed.add(cur.id);
     } else {
-      const rec = { ...c, status: 'Paused', autoPost: false, approvalMode: true, approvalRequired: true, campaignPlanKey: 'campaignPlan_' + c.id };
+      const { fallbackId, ...clean } = c;
+      const rec = { ...clean, status: 'Paused', autoPost: false, approvalMode: true, approvalRequired: true, campaignPlanKey: 'campaignPlan_' + c.id };
       campaigns.push(rec);
       res.added.push(c.id);
-      res.idMap[c.id] = c.id;
+      res.idMap[payloadId] = c.id;
       claimed.add(c.id);
     }
   }
@@ -299,7 +312,8 @@ async function importFullCampaigns(prisma, projectId, payload, opts = {}) {
 
   const existing = parseJson(await readSetting(prisma, projectId, 'campaigns'), []);
   const incoming = (payload.campaigns || []).filter((c) => allowed.has(c.id));
-  const merged = mergeCampaigns(existing, incoming, { overwrite: opts.overwrite, noDomainMatch: plans.filter((p) => p.matchDomain === false).map((p) => p.campaignId) });
+  const merged = mergeCampaigns(existing, incoming, { overwrite: opts.overwrite, noDomainMatch: plans.filter((p) => p.matchDomain === false).map((p) => p.campaignId), verifyIdentity: Object.fromEntries(plans.filter((p) => p.verifyIdentity).map((p) => [p.campaignId, p.verifyIdentity])) });
+  summary.identityMismatch = merged.identityMismatch;
   summary.campaignsAdded = merged.added;
   summary.campaignsUpdated = merged.updated;
 

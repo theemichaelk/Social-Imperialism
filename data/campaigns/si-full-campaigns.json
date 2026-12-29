@@ -1100,7 +1100,8 @@
    ],
    "campaignPlanKey": "campaignPlan_camp_1798246558136",
    "campaignReadiness": "blocked_site_offline",
-   "createdAt": "2026-12-29T16:30:00.000Z"
+   "createdAt": "2026-12-29T16:30:00.000Z",
+   "fallbackId": "camp_dad_humour"
   },
   {
    "id": "camp_all_amazed_construction",
@@ -10114,7 +10115,8 @@
       "account_id": "Dad humour"
      }
     ]
-   }
+   },
+   "verifyIdentity": "dadhum"
   },
   {
    "campaignId": "camp_all_amazed_construction",
