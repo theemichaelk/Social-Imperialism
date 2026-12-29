@@ -126,27 +126,113 @@ function cutEffect(fx, { width, height, palette, at = 0 }) {
   }
 }
 
+/** Cached PNG for a frame treatment, so the same mask is drawn once. */
+function cachedArt(key, draw) {
+  const dir = path.join(os.tmpdir(), 'si-video-frames');
+  const file = path.join(dir, require('crypto').createHash('sha1').update(key).digest('hex').slice(0, 20) + '.png');
+  if (fs.existsSync(file)) return file;
+  fs.mkdirSync(dir, { recursive: true });
+  try {
+    const old = fs.readdirSync(dir);
+    if (old.length > 60) for (const f of old) { const fp = path.join(dir, f); if (Date.now() - fs.statSync(fp).mtimeMs > 6 * 3600e3) fs.unlinkSync(fp); }
+  } catch { /* best effort */ }
+  const tmp = file + '.' + process.pid + '.' + Math.random().toString(36).slice(2) + '.png';
+  draw().save(tmp);
+  try { fs.renameSync(tmp, file); } catch { try { fs.unlinkSync(tmp); } catch { /* ignore */ } }
+  return file;
+}
+
+function backdropArt(g, width, height, p) {
+  const { Canvas, linear, mix } = require('./raster');
+  const cv = new Canvas(width, height);
+  const u = g.u;
+  const pic = g.picture;
+  if (g.backdrop === 'gradient') {
+    cv.rrect(0, 0, width, height, 0, linear(0, 0, width, height, p.bg, mix(p.bg, p.accent, p.light ? 0.12 : 0.22)));
+    cv.glow(width * 0.85, height * 0.12, Math.min(width, height) * 0.6, p.accent, p.light ? 0.18 : 0.28);
+    cv.glow(width * 0.1, height * 0.9, Math.min(width, height) * 0.55, p.accent2, p.light ? 0.14 : 0.2);
+    cv.shadow(pic.x, pic.y + 18 * u, pic.w, pic.h, g.radius, 34 * u, 0.45);
+    cv.rrect(pic.x - 6 * u, pic.y - 6 * u, pic.w + 12 * u, pic.h + 12 * u, g.radius + 6 * u, linear(pic.x, pic.y, pic.x + pic.w, pic.y + pic.h, p.accent, p.accent2), 0.9);
+  } else if (g.backdrop === 'paper') {
+    const paper = p.light ? p.bg : mix(p.bg, p.surface, 0.6);
+    cv.rrect(0, 0, width, height, 0, linear(0, 0, width * 0.4, height, paper, mix(paper, p.accent2, 0.14)));
+    const step = Math.round(46 * u);
+    for (let y = step / 2; y < height; y += step) for (let x = step / 2; x < width; x += step) cv.circle(x, y, 2.2 * u, p.text, 0.08);
+    // Collage sheets peeking out behind the polaroid.
+    const m = 26 * u; const foot = g.caption.h + 70 * u;
+    const sheet = (angle, color, dx, dy) => {
+      const sw = pic.w + m * 2; const sh = pic.h + m + foot;
+      const s = new Canvas(sw, sh); s.rrect(0, 0, sw, sh, 10 * u, color);
+      cv.image(s, pic.x - m + dx, pic.y - m + dy, sw, sh, { angle });
+    };
+    if (g.portrait) {
+      // A soft collage accent below the caption safe zone.
+      cv.glow(width * 0.2, height * 0.9, width * 0.45, p.accent, 0.22);
+      cv.glow(width * 0.85, height * 0.82, width * 0.4, p.accent2, 0.18);
+      cv.ring(width * 0.9, height * 0.93, 110 * u, 8 * u, p.accent2, 0.35);
+      cv.circle(width * 0.1, height * 0.92, 22 * u, p.accent, 0.5);
+    }
+    sheet(-0.07, p.accent, -30 * u, 10 * u);
+    sheet(0.05, p.accent2, 34 * u, -6 * u);
+    cv.shadow(pic.x - m, pic.y - m + 16 * u, pic.w + m * 2, pic.h + m + foot, 10 * u, 26 * u, 0.4);
+    cv.rrect(pic.x - m, pic.y - m, pic.w + m * 2, pic.h + m + foot, 10 * u, '#FBF8F2');
+  } else {
+    cv.rrect(0, 0, width, height, 0, linear(0, 0, 0, height, p.bg, p.surface));
+    if (g.kind === 'split') {
+      if (g.portrait) {
+        cv.glow(width * 0.8, height * 0.88, width * 0.5, p.accent, 0.18);
+        for (let i = 0; i < 6; i += 1) cv.rrect(width * 0.11 + i * 60 * u, height * 0.92, 36 * u, 8 * u, 4 * u, i % 2 ? p.accent2 : p.accent, 0.6);
+      }
+      if (g.portrait) cv.rrect(0, pic.y + pic.h, width, 10 * u, 0, linear(0, 0, width, 0, p.accent, p.accent2));
+      else cv.rrect(pic.x - 10 * u, 0, 10 * u, height, 0, linear(0, 0, 0, height, p.accent, p.accent2));
+    }
+    if (g.kind === 'sidebar') {
+      cv.rrect(0, 0, g.bar.w, height, 0, linear(0, 0, 0, height, p.accent, mix(p.accent, p.bg, 0.35)));
+      cv.rrect(g.bar.w - 8 * u, 0, 8 * u, height, 0, p.accent2);
+    }
+  }
+  cv.cut(pic.x, pic.y, pic.w, pic.h, g.radius);
+  if (g.backdrop === 'paper') {
+    // Tape on top of the polaroid.
+    const tw = 170 * u; const th = 46 * u;
+    const t = new Canvas(tw, th); t.rrect(0, 0, tw, th, 4 * u, mix(p.accent2, '#FFFFFF', 0.35), 0.85);
+    cv.image(t, pic.x + pic.w / 2 - tw / 2, pic.y - 50 * u, tw, th, { angle: -0.06 });
+  }
+  return cv;
+}
+
+function scrimArt(g, width, height, p) {
+  const { Canvas, linear } = require('./raster');
+  const cv = new Canvas(width, height);
+  const dark = p.light ? '#0B0B0F' : p.bg;
+  if (g.scrim === 'bottom') cv.rrect(0, height * 0.3, width, height * 0.7, 0, linear(0, height * 0.3, 0, height * 0.75, dark, dark, 0, 0.78));
+  if (g.scrim === 'top') {
+    cv.rrect(0, 0, width, height * 0.38, 0, linear(0, 0, 0, height * 0.38, dark, dark, 0.72, 0));
+    cv.rrect(0, height * 0.45, width, height * 0.55, 0, linear(0, height * 0.45, 0, height * 0.8, dark, dark, 0, 0.6));
+  }
+  if (g.scrim === 'center') cv.rrect(0, 0, width, height, 0, dark, 0.38);
+  if (g.scrim === 'dim') cv.rrect(0, 0, width, height, 0, linear(0, 0, width, height, dark, p.light ? '#1A1A2E' : p.surface, 0.62, 0.72));
+  return cv;
+}
+
 /** Frame treatments that reshape the picture itself. */
 function frameFilter(layout, { width, height, palette }) {
+  const { geometry } = require('./layouts');
+  const { spritesEnabled, moviePath } = require('./sprites');
+  if (!layout.structure) return '';
+  const g = geometry(layout, width, height);
   const bg = ff(palette.bg);
-  const m = even(Math.min(width, height) * 0.05);
-  if (layout.frame === 'window') {
-    const w = even(width - m * 2); const h = even(height - m * 2);
-    return 'scale=' + w + ':' + h + ',setsar=1,pad=' + width + ':' + height + ':' + m + ':' + m + ':color=' + bg;
+  const pic = g.picture;
+  const key = ['v5', layout.structure, width, height, palette.bg, palette.surface, palette.accent, palette.accent2, palette.text].join('|');
+  const place = 'scale=' + pic.w + ':' + pic.h + ':force_original_aspect_ratio=increase,crop=' + pic.w + ':' + pic.h + ',setsar=1,pad=' + width + ':' + height + ':' + pic.x + ':' + pic.y + ':color=' + bg;
+  const over = (file) => 'null[fa];movie=' + moviePath(file) + ',format=rgba,loop=loop=-1:size=1,setpts=N/30/TB[fb];[fa][fb]overlay=0:0:shortest=1';
+  if (g.backdrop !== 'none') {
+    if (spritesEnabled()) { try { return place + ',' + over(cachedArt('b' + key, () => backdropArt(g, width, height, palette))); } catch { /* plain frame */ } }
+    return place;
   }
-  if (layout.frame === 'panel') {
-    const portrait = height > width;
-    if (portrait) {
-      const top = even(height * 0.34);
-      const h = height - top;
-      return 'crop=' + width + ':' + h + ':0:(ih-' + h + ')/2,pad=' + width + ':' + height + ':0:' + top + ':color=' + bg + ',drawbox=x=0:y=' + top + ':w=' + width + ':h=' + Math.max(4, even(height * 0.005)) + ':color=' + ff(palette.accent) + ':t=fill';
-    }
-    const w = even(width * 0.7);
-    return 'crop=' + w + ':' + height + ':(iw-' + w + ')/2:0,pad=' + width + ':' + height + ':' + (width - w) + ':0:color=' + bg + ',drawbox=x=' + (width - w) + ':y=0:w=' + Math.max(4, even(width * 0.005)) + ':h=' + height + ':color=' + ff(palette.accent) + ':t=fill';
-  }
-  if (layout.frame === 'rail') {
-    const r = even(Math.min(width, height) * 0.025);
-    return 'drawbox=x=0:y=0:w=' + r + ':h=ih:color=' + ff(palette.accent) + ':t=fill';
+  if (g.scrim) {
+    if (spritesEnabled()) { try { return over(cachedArt('s' + key, () => scrimArt(g, width, height, palette))); } catch { /* plain scrim */ } }
+    return 'eq=brightness=-0.12';
   }
   return '';
 }
@@ -220,9 +306,10 @@ async function buildProceduralBackdrop({ ffmpegBin, outputPath, width, height, d
     const r1 = await runFfmpeg(ffmpegBin, ['-y', '-f', 'lavfi', '-i', 'color=c=' + bg + ':s=' + W + 'x' + H, '-vf', art, '-frames:v', '1', still], path.dirname(outputPath), 30000);
     if (r1.code !== 0) return { ok: false };
     const frames = Math.max(1, Math.round(durationSec * 30));
-    const vf = 'zoompan=z=1.25:x=' + q('(iw-iw/zoom)*(on/' + frames + ')') + ':y=' + q('(ih-ih/zoom)*(0.5-0.4*on/' + frames + ')') + ':d=' + frames + ':s=' + width + 'x' + height + ':fps=30,vignette=PI/5,format=yuv420p';
+    const frame = frameFilter(recipe.style.layout, { width, height, palette: p });
+    const vf = 'zoompan=z=1.25:x=' + q('(iw-iw/zoom)*(on/' + frames + ')') + ':y=' + q('(ih-ih/zoom)*(0.5-0.4*on/' + frames + ')') + ':d=' + frames + ':s=' + width + 'x' + height + ':fps=30,vignette=PI/5,' + (frame ? frame + ',' : '') + 'format=yuv420p';
     const r2 = await runFfmpeg(ffmpegBin, ['-y', '-i', still, '-vf', vf, '-t', durationSec.toFixed(3), '-r', '30', '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '2', '-crf', '24', '-pix_fmt', 'yuv420p', '-an', outputPath], path.dirname(outputPath), 90000);
-    return { ok: r2.code === 0 && fs.existsSync(outputPath), path: outputPath };
+    return { ok: r2.code === 0 && fs.existsSync(outputPath), path: outputPath, framed: !!frame };
   } finally {
     try { fs.unlinkSync(still); } catch { /* ignore */ }
   }
@@ -291,7 +378,7 @@ function externalizeFilter(bin, args, file) {
 }
 
 module.exports = {
-  externalizeFilter,
+  externalizeFilter, cachedArt,
   cameraSequence, aiCameraModes, videoMoveFilter, stillMoveFilter, supportedXfades, transitionFor,
   cutEffect, frameFilter, buildVariedBackdrop, buildProceduralBackdrop, detectBeats, snapCuts,
 };

@@ -845,6 +845,8 @@ async function renderStudioMp4({
   varietyMemory = null,
   captionStyleChosen = false,
   musicPath = '',
+  beatMusicPath = '',
+  musicVolume = 0.16,
 }) {
   const reportStage = (stage, progress) => {
     if (typeof onStage === 'function') {
@@ -869,7 +871,7 @@ async function renderStudioMp4({
   if (varietyEngine.isVarietyEnabled(variety)) {
     try {
       vMemory = varietyMemory || varietyEngine.createMemory();
-      recipe = varietyEngine.createRecipe({ videoId: videoId || filename || title, topic: topic || title, script: scriptText, genre: genrePreset?.id || genrePreset?.label || '', memory: vMemory, brandColor, captionStyle: captionStyleChosen ? captionStyle : null });
+      recipe = varietyEngine.reserveRecipe({ videoId: videoId || filename || title, topic: topic || title, script: scriptText, genre: genrePreset?.id || genrePreset?.label || '', memory: vMemory, brandColor, captionStyle: captionStyleChosen ? captionStyle : null });
     } catch { recipe = null; }
   }
   const vBroll = recipe ? require('./videoVariety/broll') : null;
@@ -960,8 +962,17 @@ async function renderStudioMp4({
   };
   let usedClipIds = [];
   let motionInfo = null;
-  let beatsForCuts = recipe && musicPath ? vMotion.detectBeats(musicPath) : [];
+  const beatLib = require('./videoVariety/beats');
+  const hasMusic = !!(musicPath && fs.existsSync(musicPath));
+  const beatSource = hasMusic ? musicPath : (beatMusicPath && fs.existsSync(beatMusicPath) ? beatMusicPath : '');
+  const musicInfo = recipe && beatSource ? beatLib.musicBeats(beatSource, duration, bin.path) : { beats: [], bpm: 0 };
+  let beatsForCuts = musicInfo.beats;
   if (recipe && !beatsForCuts.length && audioPath) beatsForCuts = vMotion.detectBeats(audioPath);
+  let framed = false;
+  // Presets with a fixed on-screen structure keep the full picture; the rest join the variety layout.
+  const fixedHud = !!formatPreset && (!!formatPreset.splitScreen || ['versus', 'pip_frame', 'tier_list', 'split'].includes(formatPreset.hudKind));
+  const frameRecipe = recipe && fixedHud ? { ...recipe, style: { ...recipe.style, layout: { frame: 'none' } } } : recipe;
+  let cutList = [];
   const composeClips = async (buildMultiClipBackdrop, clips) => {
     const opts = { ffmpegBin: bin.path, clips, outputPath: backdropMp4, width: cw, height: ch, durationSec: duration, grade: 'cinema', colorGrade: genrePreset?.colorGrade || '', splitScreen: !!formatPreset?.splitScreen, runFfmpeg };
     if (recipe) {
@@ -969,8 +980,8 @@ async function renderStudioMp4({
       usedClipIds = unique.map(vBroll.clipKey);
       if (!opts.splitScreen) {
         try {
-          const varied = await vMotion.buildVariedBackdrop({ ffmpegBin: bin.path, clips: unique, outputPath: backdropMp4, width: cw, height: ch, durationSec: duration, recipe, gradeFilter: opts.colorGrade, runFfmpeg, cutTimes: vMotion.snapCuts(unique.length, duration, beatsForCuts) });
-          if (varied.ok) { motionInfo = { moves: varied.moves, transitions: varied.transitions }; return { ...varied, providers: [...new Set(unique.map((c) => c.provider))] }; }
+          const varied = await vMotion.buildVariedBackdrop({ ffmpegBin: bin.path, clips: unique, outputPath: backdropMp4, width: cw, height: ch, durationSec: duration, recipe: frameRecipe, gradeFilter: opts.colorGrade, runFfmpeg, cutTimes: vMotion.snapCuts(unique.length, duration, beatsForCuts) });
+          if (varied.ok) { framed = !fixedHud; cutList = varied.cuts || []; motionInfo = { moves: varied.moves, transitions: varied.transitions, cuts: cutList }; return { ...varied, providers: [...new Set(unique.map((c) => c.provider))] }; }
         } catch { /* fall back to the standard backdrop */ }
       }
       opts.clips = unique;
@@ -1023,7 +1034,8 @@ async function renderStudioMp4({
           colorGrade: genrePreset?.colorGrade || '',
           runFfmpeg,
         };
-        let aiComposed = await buildAiFramesBackdrop({ ...aiOpts, recipe });
+        let aiComposed = await buildAiFramesBackdrop({ ...aiOpts, recipe: frameRecipe, cutTimes: recipe ? vMotion.snapCuts(aiFrames.length, duration, beatsForCuts) : null });
+        if (aiComposed.ok && recipe) { framed = !fixedHud; cutList = aiComposed.cuts || []; }
         if (!aiComposed.ok && recipe) aiComposed = await buildAiFramesBackdrop(aiOpts);
         if (aiComposed.ok && fs.existsSync(backdropMp4)) {
           hasRealBackdrop = true;
@@ -1152,20 +1164,40 @@ async function renderStudioMp4({
   let videoFilter = [studioChrome, titleFilter, captionFilter].filter(Boolean).join(',');
   let varietyLayers = null;
   let proceduralBackdrop = false;
+  let sprites = null;
+  let overlayOpts = null;
+  let faceAnalysis = null;
   if (recipe && bin.drawtext) {
     try {
       if (!hasRealBackdrop) {
-        const pb = await vMotion.buildProceduralBackdrop({ ffmpegBin: bin.path, outputPath: backdropMp4, width: cw, height: ch, durationSec: duration, recipe, runFfmpeg });
+        const pb = await vMotion.buildProceduralBackdrop({ ffmpegBin: bin.path, outputPath: backdropMp4, width: cw, height: ch, durationSec: duration, recipe: frameRecipe, runFfmpeg });
         proceduralBackdrop = !!pb.ok;
+        framed = !!pb.framed;
       }
-      const hud = formatHudFilters.length && formatPreset
+      const hud = formatHudFilters.length && fixedHud
         ? require('./presetVideoDirector').buildFormatOverlayFilters({ formatPreset: { ...formatPreset, accentHex: varietyEngine.ff(recipe.style.palette.accent) }, beats: Array.isArray(beats) ? beats : [], width: cw, height: ch, durationSec: duration, fontFile: varietyEngine.fontFile(recipe.style.fonts.body) || fontFile })
         : [];
-      varietyLayers = vOverlay.buildOverlayLayers({
+      overlayOpts = {
         recipe, width: cw, height: ch, duration, title: burnTitle ? title : '', kicker: brandName || genrePreset?.label || '',
-        cues, topic: videoTopic, lowerThird: genrePreset?.label || relevance.topKeywords(videoTopic, 3).join(' '), lowerSub: brandName || '', fallbackFont: fontFile, hud,
-      });
-    } catch { varietyLayers = null; }
+        cues, topic: videoTopic, lowerThird: genrePreset?.label || String(videoTopic || '').split(/\s+/).slice(0, 3).join(' '), lowerSub: brandName || '', fallbackFont: fontFile, hud,
+        beats: musicInfo.beats, unframed: !framed,
+        format: formatPreset ? {
+          kind: formatPreset.hudKind || 'broll_grid', label: formatPreset.label || '',
+          beats: Array.isArray(beats) && beats.length ? beats : (formatPreset.defaultBadges || []).map((badge) => ({ badge })),
+          pops: !formatPreset.splitScreen && formatPreset.hudKind !== 'versus' && formatPreset.hudKind !== 'pip_frame',
+        } : null,
+      };
+      sprites = require('./videoVariety/sprites').createSprites({ ffmpegBin: bin.path });
+      try {
+        varietyLayers = vOverlay.buildOverlayLayers({ ...overlayOpts, sprites });
+        if (sprites) sprites.flush();
+      } catch (err) {
+        faceLog.log('sprite_fallback', { error: String(err && err.message).slice(0, 160) });
+        if (sprites) sprites.dispose();
+        sprites = null;
+        varietyLayers = vOverlay.buildOverlayLayers(overlayOpts);
+      }
+    } catch { varietyLayers = null; if (sprites) { sprites.dispose(); sprites = null; } }
   }
   const useBackdrop = hasRealBackdrop || proceduralBackdrop;
   if (varietyLayers) {
@@ -1175,9 +1207,10 @@ async function renderStudioMp4({
       reportStage('Keeping captions and overlays clear of faces…', 76);
       const { analyzeFaces } = require('./videoSafety/faceAnalyzer');
       const analysis = await analyzeFaces({ ffmpegBin: bin.path, inputPath: backdropMp4, width: cw, height: ch, durationSec: duration });
+      faceAnalysis = analysis;
       joined = joinLayout(applyFaceSafeLayout({ layers: varietyLayers, analysis, width: cw, height: ch, enabled: true, logger: faceLog, stableCaptions: true }));
     } else {
-      joined = varietyLayers.flatMap((l) => l.filters).join(',');
+      joined = require('./videoVariety/sprites').expandSprites(varietyLayers.flatMap((l) => l.filters)).join(',');
     }
     videoFilter = ['fps=30,setsar=1', joined, vOverlay.introFilter(recipe)].filter(Boolean).join(',');
   } else if (hasRealBackdrop && isFaceSafeEnabled(faceSafeOverlays)) {
@@ -1220,14 +1253,25 @@ async function renderStudioMp4({
   const args = useBackdrop
     ? ['-y', '-i', backdropMp4]
     : ['-y', '-f', 'lavfi', '-i', 'color=c=0x071124:s=' + size + ':r=30:d=' + duration.toFixed(3)];
-  if (audioPath) args.push('-i', audioPath);
+  let mixedAudio = null;
+  if (hasMusic) {
+    const mixed = path.join(work, 'mix.wav');
+    const vol = Math.min(0.5, Math.max(0.05, Number(musicVolume) || 0.16));
+    const mixArgs = audioPath
+      ? ['-y', '-i', audioPath, '-stream_loop', '-1', '-i', musicPath, '-filter_complex', '[0:a]aformat=sample_rates=44100:channel_layouts=stereo[v];[1:a]aformat=sample_rates=44100:channel_layouts=stereo,volume=' + vol.toFixed(3) + '[m];[v][m]amix=inputs=2:duration=first:dropout_transition=0,volume=2[a]', '-map', '[a]', '-t', duration.toFixed(3), mixed]
+      : ['-y', '-stream_loop', '-1', '-i', musicPath, '-af', 'aformat=sample_rates=44100:channel_layouts=stereo,afade=t=out:st=' + Math.max(0, duration - 0.8).toFixed(2) + ':d=0.8', '-t', duration.toFixed(3), mixed];
+    const mr = await runFfmpeg(bin.path, mixArgs, work, 60000);
+    if (mr.code === 0 && fs.existsSync(mixed)) mixedAudio = mixed;
+  }
+  if (mixedAudio) args.push('-i', mixedAudio);
+  else if (audioPath) args.push('-i', audioPath);
   else args.push('-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo:d=' + duration.toFixed(3));
   const filterScriptPath = path.join(work, 'video_filter.txt');
   if (videoFilter) {
     // Pass -vf directly (compatible across FFmpeg 4, 5, 6, 7, and 8+, where legacy -filter_script:v was removed)
     args.push('-vf', videoFilter);
   }
-  if (audioPath) {
+  if (audioPath || mixedAudio) {
     // C-10 Broadcast Vocal Chain: 80 Hz HPF + -14 LUFS / -1 dBTP Loudness Master, locked to 44.1 kHz stereo
     args.push('-af', 'highpass=f=80,loudnorm=I=-14:TP=-1:LRA=11,aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo');
   } else {
@@ -1255,6 +1299,19 @@ async function renderStudioMp4({
 
   const renderTimeoutMs = Math.max(240000, Math.round(duration * 3000));
   let result = await runFfmpeg(bin.path, varietyLayers ? vMotion.externalizeFilter(bin.path, args, filterScriptPath) : args, work, renderTimeoutMs);
+  if (varietyLayers && sprites && result.code !== 0 && !result.missing && !result.timedOut) {
+    // Retry with the simpler variety graphics before giving up on the style.
+    faceLog.log('sprite_fallback', { error: String(result.stderr || '').slice(-160) });
+    sprites.dispose(); sprites = null;
+    const { applyFaceSafeLayout, joinLayout } = require('./videoSafety/faceSafeFilters');
+    const simple = vOverlay.buildOverlayLayers(overlayOpts);
+    const joined = faceAnalysis
+      ? joinLayout(applyFaceSafeLayout({ layers: simple, analysis: faceAnalysis, width: cw, height: ch, enabled: true, logger: faceLog, stableCaptions: true }))
+      : simple.flatMap((l) => l.filters).join(',');
+    args[args.indexOf('-vf') + 1] = ['fps=30,setsar=1', joined, vOverlay.introFilter(recipe)].filter(Boolean).join(',');
+    varietyLayers = simple;
+    result = await runFfmpeg(bin.path, vMotion.externalizeFilter(bin.path, args, filterScriptPath), work, renderTimeoutMs);
+  }
   if (varietyLayers && result.code !== 0 && !result.missing && !result.timedOut) {
     // Retry without the variety styling rather than failing the export.
     faceLog.log('variety_fallback', { error: String(result.stderr || '').slice(-160) });
@@ -1271,7 +1328,8 @@ async function renderStudioMp4({
     result = await runFfmpeg(bin.path, args, work, renderTimeoutMs);
   }
   const cleanup = () => {
-    for (const file of [rawWav, fittedWav, srtPath, filterScriptPath, backdropMp4, tempMp4, outroMp4, concatList, finalMp4]) {
+    if (sprites) sprites.dispose();
+    for (const file of [rawWav, fittedWav, srtPath, filterScriptPath, backdropMp4, tempMp4, outroMp4, concatList, finalMp4, mixedAudio].filter(Boolean)) {
       try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch { /* ignore */ }
     }
     try { fs.rmdirSync(work); } catch { /* ignore */ }
@@ -1344,9 +1402,9 @@ async function renderStudioMp4({
     title,
     durationSec: Number(totalDuration.toFixed(2)),
     captionCues: cues.length,
-    audio: audioKind,
+    audio: audioKind === 'silent' && mixedAudio ? 'music' : audioKind,
     voiceEngine,
-    lufsTarget: audioKind === 'speech' ? -14 : null,
+    lufsTarget: audioKind === 'speech' || mixedAudio ? -14 : null,
     aspectRatio: aspectRatio || '9:16',
     footageSource: hasRealBackdrop ? 'real_stock_video' : 'studio_backdrop',
     footageClipsCount,
@@ -1355,7 +1413,7 @@ async function renderStudioMp4({
     genreApplied: genrePreset?.label || null,
     faceSafety: { enabled: isFaceSafeEnabled(faceSafeOverlays), decisions: faceLog.entries.slice(0, 80) },
     topicRelevance: { enabled: strictRelevance, decisions: relevanceLog.entries.slice(0, 80) },
-    variety: recipe ? { enabled: true, applied: !!varietyLayers, recipe: varietyEngine.summarize(recipe), motion: motionInfo, beatSync: beatsForCuts.length > 0 } : { enabled: false },
+    variety: recipe ? { enabled: true, applied: !!varietyLayers, recipe: varietyEngine.summarize(recipe), motion: motionInfo, beatSync: beatsForCuts.length > 0, music: { synced: musicInfo.beats.length > 0, bpm: musicInfo.bpm, mixed: !!mixedAudio, cuts: cutList }, sprites: !!sprites } : { enabled: false },
   };
 }
 

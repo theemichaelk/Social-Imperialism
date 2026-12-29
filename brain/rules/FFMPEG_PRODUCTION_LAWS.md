@@ -35,6 +35,11 @@ Every video composition pipeline, pre-render linter, and Live Support diagnostic
 - **Legibility:** palettes keep text at 7:1 or better and accents at 4.5:1 or better; fonts are bundled SIL Open Font License files. Captions stay at 1–3 words inside the safe zone.
 - **Motion:** each shot gets its own camera move with no two adjacent shots sharing one; cuts use `xfade` transitions plus a short cut effect and snap to detected audio onsets when available. Camera moves and cut effects are applied before face detection.
 - **Face safety:** titles, lower thirds, pop-outs, stickers and captions all pass through the face-safe layout, and captions keep one stable position for the whole video.
+- **Distinct layouts:** the ten templates differ in structure (editorial, minimal big type, framed card, split screen, news ticker, kinetic type, polaroid collage, stacked quote cards, magazine cover, sidebar). Picture framing and text placement share `videoVariety/layouts.js`; captions stay inside the 9:16 safe zone. Format-preset badges are drawn as rounded pills inside the chosen layout; split-screen, versus, picture-in-picture and tier-list presets keep their own fixed HUD.
+- **Pre-rendered graphics:** rounded cards, pills, gradients and soft shadows are drawn by a dependency-free JavaScript rasterizer and composited as alpha overlays after the face-safe layout has placed them. `SI_VIDEO_SPRITES=0` falls back to plain drawbox graphics.
+- **Emoji pops:** topic-keyword pop-outs use bundled Twemoji graphics (CC BY 4.0, attribution in `videoVariety/emoji/ATTRIBUTION.txt`) with a scale-bounce entrance, and are face-safe.
+- **Music beats:** when music is supplied or selected for export, `videoVariety/beats.js` detects the beat and snaps cuts and pop-outs to it in Video Studio and the production renderer.
+- **Parallel renders:** a recipe is reserved in memory under a lock when a render starts.
 - **Fallback:** if a styled render fails, the export is retried with the standard styling. Disable only with `SI_VIDEO_VARIETY=0` or `variety: false` on a render request.
 
 ## Consumers

@@ -368,7 +368,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
           const vb = require('./videoVariety/broll');
           const unique = vb.dedupeClips(clips);
           vs.clipIds = unique.map(vb.clipKey);
-          const varied = await vm.buildVariedBackdrop({ ffmpegBin: ffmpeg, clips: unique, outputPath: backdropMp4, width, height, durationSec: dur, recipe: { ...recipe, style: { ...recipe.style, layout: { frame: 'none' } } }, gradeFilter: 'eq=brightness=-0.24:contrast=1.12:saturation=1.08', runFfmpeg, cutTimes: vm.snapCuts(unique.length, dur, vm.detectBeats(wavPath)) }).catch(() => ({ ok: false }));
+          const varied = await vm.buildVariedBackdrop({ ffmpegBin: ffmpeg, clips: unique, outputPath: backdropMp4, width, height, durationSec: dur, recipe: { ...recipe, style: { ...recipe.style, layout: { frame: 'none' } } }, gradeFilter: 'eq=brightness=-0.24:contrast=1.12:saturation=1.08', runFfmpeg, cutTimes: vm.snapCuts(unique.length, dur, (() => { const mb = require('./videoVariety/beats').musicBeats(wavPath, dur, ffmpeg).beats; return mb.length ? mb : vm.detectBeats(wavPath); })()) }).catch(() => ({ ok: false }));
           if (varied.ok && fs.existsSync(backdropMp4)) hasRealBackdrop = true;
         }
         if (clips.length && !hasRealBackdrop) {
@@ -435,11 +435,43 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
         });
       });
     }
+    let spriteStore = null;
+    let pops = [];
+    if (recipe) {
+      const inkHex = vEng.ff(vp.text);
+      const fix = (f) => {
+        let o = f.replace(/fontcolor=white/, 'fontcolor=' + inkHex);
+        if (vp.light) o = o.replace(/boxcolor=black@[\d.]+/, 'boxcolor=' + surfaceHex + '@0.92').replace(/color=0x1e293b@/, 'color=' + surfaceHex + '@');
+        return o;
+      };
+      filters.splice(0, filters.length, ...filters.map(fix));
+      captionFilters.splice(0, captionFilters.length, ...captionFilters.map(fix));
+      if (vp.light) {
+        filters[1] = filters[1].replace(/@[\d.]+:t=fill/, '@0.92:t=fill');
+        if (filters[5] && filters[5].startsWith('drawtext=')) filters[5] += ':box=1:boxcolor=' + surfaceHex + '@0.9:boxborderw=10';
+      }
+      const sec = require('./videoVariety/secondary');
+      spriteStore = require('./videoVariety/sprites').createSprites({ ffmpegBin: ffmpeg });
+      if (spriteStore) {
+        try {
+          const beats = require('./videoVariety/beats').musicBeats(wavPath, dur, ffmpeg).beats;
+          filters[1] = sec.roundPanels([filters[1]], recipe, spriteStore, width, height)[0];
+          if (filters[1].startsWith('sisprite=')) filters[2] = `drawbox=x=${padX + 30}:y=${cardY + 14}:w=${Math.round((width - padX * 2) * 0.25)}:h=6:color=${primaryHex}@1:t=fill`;
+          const popS = Math.round(170 * Math.min(width, height) / 1080);
+          const badgeY = isPortrait ? 120 : 72;
+          if (cardY - popS - 12 > badgeY + 40) pops = sec.emojiPops(spriteStore, recipe, { topic: payload.topic || storyboard.title || '', width, height, duration: dur, beats, y: cardY - popS - 12 });
+          spriteStore.flush();
+        } catch {
+          spriteStore.dispose(); spriteStore = null; pops = [];
+          filters[1] = `drawbox=x=${padX}:y=${cardY}:w=${width - padX * 2}:h=${cardH}:color=${surfaceHex}@${vp.light ? '0.92' : cardAlpha}:t=fill`;
+        }
+      }
+    }
     if (hasRealBackdrop && isFaceSafeEnabled(payload.faceSafeOverlays)) {
       const { faceSafeOverlays } = require('./videoSafety/faceSafeFilters');
       const laid = await faceSafeOverlays({
         media: { ffmpegBin: ffmpeg, inputPath: backdropMp4, durationSec: dur },
-        layers: [{ filters: filters.slice(), kind: 'decor', label: 'card' }, { filters: captionFilters, kind: 'caption', label: 'captions' }],
+        layers: [{ filters: filters.slice(), kind: 'decor', label: 'card' }, { filters: pops, kind: 'decor', label: 'stickers' }, { filters: captionFilters, kind: 'caption', label: 'captions' }],
         width, height, enabled: true, logger: faceLog,
       });
       const cardLost = laid.band || (laid.decisions || []).some((d) => d.event === 'overlay_dropped' && d.layer === 'card' && d.reason !== 'edge chrome or scrim touches a face');
@@ -455,8 +487,9 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
       }
       if (!filters.length) filters.push('null');
     } else {
-      filters.push(...captionFilters);
+      filters.push(...pops, ...captionFilters);
     }
+    if (spriteStore) filters.splice(0, filters.length, ...require('./videoVariety/sprites').expandSprites(filters));
     const bgArgs = hasRealBackdrop
       ? ['-i', backdropMp4]
       : ['-f', 'lavfi', '-i', `color=c=${bgHex}:s=${width}x${height}:r=${fps}:d=${dur}`];
@@ -493,7 +526,14 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
           '-shortest',
           mp4Path,
         ];
-    const ff = spawnSync(ffmpeg, ffArgs, { encoding: 'utf8', windowsHide: true, timeout: 150000 });
+    let ff = spawnSync(ffmpeg, ffArgs, { encoding: 'utf8', windowsHide: true, timeout: 150000 });
+    if (spriteStore) spriteStore.dispose();
+    if (ff.status !== 0 && spriteStore && !ff.error) {
+      // Retry with plain panels if the styled graphics could not be composited.
+      const plain = filters.map((f) => (f.startsWith('null[b') ? require('./videoVariety/sprites').plainFallback(f) : f)).join(',');
+      const retry = ffArgs.map((a) => (a === filters.join(',') ? plain : a.replace(filters.join(','), () => plain)));
+      ff = spawnSync(ffmpeg, retry, { encoding: 'utf8', windowsHide: true, timeout: 150000 });
+    }
     if (ff.status === 0 && fs.existsSync(mp4Path)) {
       captureMode = hasVoice ? 'ffmpeg_kinetic_scene_voice_foley_mp4' : 'ffmpeg_kinetic_scene_mastered_mp4';
       storyboard.durationSec = dur;

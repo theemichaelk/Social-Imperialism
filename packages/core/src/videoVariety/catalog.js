@@ -6,16 +6,16 @@
  */
 
 const LAYOUTS = [
-  { id: 'editorial_left', title: 'left', titleStyle: 'rule', capY: 0.55, titleDrop: 0, capAlign: 'left', frame: 'none', moods: ['calm', 'pro', 'warm'] },
-  { id: 'center_stage', title: 'center', titleStyle: 'block', capY: 0.54, titleDrop: 0.03, capAlign: 'center', frame: 'none', moods: ['hype', 'bold', 'playful'] },
-  { id: 'framed_card', title: 'left', titleStyle: 'card', capY: 0.56, titleDrop: 0.01, capAlign: 'center', frame: 'border', moods: ['pro', 'calm'] },
-  { id: 'split_panel', title: 'left', titleStyle: 'panel', capY: 0.53, titleDrop: 0, capAlign: 'left', frame: 'panel', moods: ['pro', 'tech', 'warm'] },
-  { id: 'newsroom', title: 'left', titleStyle: 'ticker', capY: 0.55, titleDrop: 0, capAlign: 'center', frame: 'none', moods: ['pro', 'bold', 'dark'] },
-  { id: 'poster', title: 'center', titleStyle: 'poster', capY: 0.56, titleDrop: 0.05, capAlign: 'center', frame: 'none', moods: ['hype', 'bold', 'dark'] },
-  { id: 'corner_marks', title: 'right', titleStyle: 'tag', capY: 0.54, titleDrop: 0.02, capAlign: 'center', frame: 'corners', moods: ['tech', 'dark', 'hype'] },
-  { id: 'floating_window', title: 'center', titleStyle: 'pill', capY: 0.55, titleDrop: 0.02, capAlign: 'center', frame: 'window', moods: ['playful', 'warm', 'calm'] },
-  { id: 'magazine', title: 'left', titleStyle: 'magazine', capY: 0.55, titleDrop: 0, capAlign: 'right', frame: 'none', moods: ['warm', 'calm', 'bold'] },
-  { id: 'side_rail', title: 'left', titleStyle: 'rail', capY: 0.54, titleDrop: 0.04, capAlign: 'left', frame: 'rail', moods: ['tech', 'pro', 'hype'] },
+  { id: 'editorial_left', structure: 'editorial', title: 'left', titleStyle: 'rule', titleSize: 92, capY: 0.17, capAlign: 'left', frame: 'none', moods: ['calm', 'pro', 'warm'] },
+  { id: 'center_stage', structure: 'minimal', title: 'center', titleStyle: 'poster', titleSize: 128, capY: 0.44, capAlign: 'center', frame: 'none', moods: ['hype', 'bold', 'playful'] },
+  { id: 'framed_card', structure: 'card', title: 'center', titleStyle: 'plain', titleSize: 84, capY: 0.57, capAlign: 'center', frame: 'card', moods: ['pro', 'calm'] },
+  { id: 'split_panel', structure: 'split', title: 'left', titleStyle: 'panel', titleSize: 66, capY: 0.555, capAlign: 'left', frame: 'panel', moods: ['pro', 'tech', 'warm'] },
+  { id: 'newsroom', structure: 'news', title: 'left', titleStyle: 'ticker', titleSize: 54, capY: 0.43, capAlign: 'center', frame: 'none', moods: ['pro', 'bold', 'dark'] },
+  { id: 'poster', structure: 'kinetic', title: 'center', titleStyle: 'pill', titleSize: 40, capY: 0.36, capAlign: 'center', frame: 'none', moods: ['hype', 'bold', 'dark'] },
+  { id: 'corner_marks', structure: 'polaroid', title: 'center', titleStyle: 'plain', titleSize: 76, capY: 0.595, capAlign: 'center', frame: 'polaroid', moods: ['tech', 'dark', 'hype'] },
+  { id: 'floating_window', structure: 'stack', title: 'left', titleStyle: 'stack', titleSize: 52, capY: 0.495, capAlign: 'left', frame: 'window', moods: ['playful', 'warm', 'calm'] },
+  { id: 'magazine', structure: 'magazine', title: 'center', titleStyle: 'magazine', titleSize: 150, capY: 0.56, capAlign: 'right', frame: 'none', moods: ['warm', 'calm', 'bold'] },
+  { id: 'side_rail', structure: 'sidebar', title: 'left', titleStyle: 'rail', titleSize: 72, capY: 0.555, capAlign: 'left', frame: 'rail', moods: ['tech', 'pro', 'hype'] },
 ];
 
 // bg: canvas/scrim, surface: cards, text: on surface, accent: highlight, onAccent: text on accent, accent2: secondary

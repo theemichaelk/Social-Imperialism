@@ -87,7 +87,7 @@ function applyVfx(inPath, outPath, vfxId, safety = {}) {
   return outPath;
 }
 
-function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, aspectRatio, faceSafeOverlays, logger, recipe = null }) {
+function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, aspectRatio, faceSafeOverlays, logger, recipe = null, beats = [], index = 0 }) {
   if (zeroText) {
     fs.copyFileSync(inPath, outPath);
     return outPath;
@@ -100,11 +100,14 @@ function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, a
     const y = aspectRatio === '16:9' ? 'h-138' : 'h-220';
     captions.push(`drawtext=fontfile='${font.replace(/\\/g, '/')}':text='${escapeDrawtext(caption)}':fontsize=32:fontcolor=white:borderw=2:bordercolor=black@0.6:x=(w-text_w)/2:y=${y}`);
   }
+  let store = null;
   if (recipe && font) {
     try {
       const { w, h } = canvasForAspect(aspectRatio);
       const ov = require('../videoVariety/overlays');
-      filters = ov.restyleFilters(filters, recipe, font, w);
+      const styledSet = require('../videoVariety/secondary').polish(filters, recipe, { font, width: w, height: h, ffmpegBin: ffmpegBin(), topic: plan.topic || plan.title, duration: durationSec, beats, offset: index, popY: Math.round(h * 0.46) });
+      store = styledSet.store;
+      filters = [...styledSet.filters, ...styledSet.pops];
       const c = ov.context(recipe, w, h, font);
       if (ov.needsSystemFont(caption)) { c.display = font; c.body = font; c.dId = 'system'; c.bId = 'system'; }
       const words = String(caption || '').split(/\s+/).filter(Boolean);
@@ -114,7 +117,10 @@ function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, a
       const step = durationSec / Math.max(1, chunks.length);
       const styled = ov.captionLayer(c, chunks.map((text, i) => ({ text, start: i * step, end: (i + 1) * step })), { y: h - (aspectRatio === '16:9' ? 150 : 230), scale: 0.7 });
       if (styled.length) captions.splice(0, captions.length, ...styled);
-    } catch { /* keep the standard styling */ }
+    } catch {
+      /* keep the standard styling */
+      if (store) { store.dispose(); store = null; filters = buildFormatFilters(plan, { durationSec }); }
+    }
   }
   if (isFaceSafeEnabled(faceSafeOverlays)) {
     const { w, h } = canvasForAspect(aspectRatio);
@@ -126,13 +132,16 @@ function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, a
     });
     filters = [laid.prefix, ...laid.layers.flat()].filter(Boolean);
     if (!filters.length) {
+      if (store) store.dispose();
       fs.copyFileSync(inPath, outPath);
       return outPath;
     }
   } else {
     filters.push(...captions);
   }
+  if (store) filters = require('../videoVariety/sprites').expandSprites(filters);
   let res = runFfmpeg(['-y', '-i', inPath, '-vf', `${filters.join(',')},format=yuv420p`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', outPath]);
+  if (store) store.dispose();
   if (res.status !== 0 && isFaceSafeEnabled(faceSafeOverlays) && logger?.entries?.some((e) => e.event === 'faces_detected')) {
     const { w, h } = canvasForAspect(aspectRatio);
     const { applyFaceSafeLayout } = require('../videoSafety/faceSafeFilters');
@@ -181,7 +190,7 @@ function concatClips(clips, outPath) {
   return outPath;
 }
 
-function transitionClips(clips, outPath, { recipe, sceneDur, fps, vMotion }) {
+function transitionClips(clips, outPath, { recipe, sceneDur, fps, vMotion, durs = null }) {
   if (clips.length < 2) return false;
   const fade = 0.3;
   const supported = vMotion.supportedXfades(ffmpegBin());
@@ -190,7 +199,7 @@ function transitionClips(clips, outPath, { recipe, sceneDur, fps, vMotion }) {
   let prev = '[v0]';
   for (let i = 1; i < clips.length; i += 1) {
     const label = i === clips.length - 1 ? '[vout]' : '[x' + i + ']';
-    parts.push(prev + '[v' + i + ']xfade=transition=' + vMotion.transitionFor(recipe, i, supported) + ':duration=' + fade + ':offset=' + (sceneDur * i).toFixed(3) + label);
+    parts.push(prev + '[v' + i + ']xfade=transition=' + vMotion.transitionFor(recipe, i, supported) + ':duration=' + fade + ':offset=' + (durs ? durs.slice(0, i).reduce((a, b) => a + b, 0) : sceneDur * i).toFixed(3) + label);
     prev = label;
   }
   const res = runFfmpeg(['-y', ...clips.flatMap((c) => ['-i', c]), '-filter_complex', parts.join(';'), '-map', '[vout]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', String(fps), '-an', outPath]);
@@ -339,11 +348,32 @@ async function renderProduction(payload = {}, store) {
   }
 
   const treatments = plan.treatments;
-  const sceneDur = Math.max(2, durationTarget / 4);
+  const baseDur = Math.max(2, durationTarget / 4);
   const clipPaths = [];
   const vMotion = recipe ? require('../videoVariety/motion') : null;
   const moves = vMotion ? vMotion.cameraSequence(recipe, 4) : [];
+
+  // Build the music first so scene cuts and pops can land on its beats.
+  const audioPath = path.join(assets, 'bed.wav');
+  const beatLib = require('../videoVariety/beats');
+  const userMusic = payload.musicPath && fs.existsSync(payload.musicPath) && !plan.noMusic && !zeroText ? payload.musicPath : null;
+  if (plan.genreId === 'felt_tales_plush') synthesizeFeltTalesAudio(audioPath, durationTarget + 3);
+  else if (userMusic) {
+    const r = runFfmpeg(['-y', '-stream_loop', '-1', '-i', userMusic, '-t', String(durationTarget + 3), '-vn', '-ar', '48000', '-ac', '2', audioPath]);
+    if (r.status !== 0) synthesizeBgmBed(audioPath, { bed: plan.bgm, durationSec: durationTarget + 3, noMusic: plan.noMusic });
+  } else if (recipe && !plan.noMusic && plan.bgm !== 'none') {
+    const bedId = { upbeat: 'upbeat', lofi: 'lofi', cinematic: 'cinematic', pulse: 'tech_minimal', warm: 'lofi' }[plan.bgm] || 'cinematic';
+    const loop = beatLib.synthBed(path.join(assets, 'beat.wav'), bedId, 4);
+    const r = runFfmpeg(['-y', '-stream_loop', '-1', '-i', loop, '-t', String(durationTarget + 3), '-af', 'lowpass=f=5000,loudnorm=I=-14:TP=-1.5:LRA=9,aresample=48000', audioPath]);
+    if (r.status !== 0) synthesizeBgmBed(audioPath, { bed: plan.bgm, durationSec: durationTarget + 3, noMusic: plan.noMusic });
+  } else synthesizeBgmBed(audioPath, { bed: plan.bgm, durationSec: durationTarget + 3, noMusic: plan.noMusic });
+  const music = recipe && !plan.noMusic ? beatLib.musicBeats(audioPath, baseDur * 4, ffmpegBin()) : { beats: [], bpm: 0 };
+  const durs = beatLib.snapDurations(4, baseDur * 4, music.beats).map((d) => Math.round(d * fps) / fps);
+  let sceneStart = 0;
   for (let i = 0; i < 4; i += 1) {
+    const sceneDur = durs[i];
+    const localBeats = music.beats.filter((b) => b >= sceneStart && b < sceneStart + sceneDur).map((b) => Number((b - sceneStart).toFixed(3)));
+    sceneStart += sceneDur;
     const raw = path.join(clipsDir, `scene-${i + 1}-raw.mp4`);
     const graded = path.join(clipsDir, `scene-${i + 1}.mp4`);
     const treatment = treatments[i];
@@ -381,21 +411,20 @@ async function renderProduction(payload = {}, store) {
       faceSafeOverlays: payload.faceSafeOverlays,
       logger: faceLog,
       recipe,
+      beats: localBeats,
+      index: i,
     });
     clipPaths.push(dressed);
   }
 
   const pictured = path.join(clipsDir, 'pictured.mp4');
-  if (!(vMotion && transitionClips(clipPaths, pictured, { recipe, sceneDur, fps, vMotion }))) concatClips(clipPaths, pictured);
+  if (!(vMotion && transitionClips(clipPaths, pictured, { recipe, sceneDur: baseDur, fps, vMotion, durs }))) concatClips(clipPaths, pictured);
   const titled = pictured;
   const outro = path.join(clipsDir, 'outro.mp4');
   makeOutro(outro, { aspectRatio: plan.aspectRatio, fps, brandName: payload.brandName, zeroText, recipe });
   const silent = path.join(renders, 'silent.mp4');
   concatClips([titled, outro], silent);
 
-  const audioPath = path.join(assets, 'bed.wav');
-  if (plan.genreId === 'felt_tales_plush') synthesizeFeltTalesAudio(audioPath, durationTarget + 3);
-  else synthesizeBgmBed(audioPath, { bed: plan.bgm, durationSec: durationTarget + 3, noMusic: plan.noMusic });
 
   const muxedPath = path.join(renders, 'muxed.mp4');
   muxAudio(silent, audioPath, muxedPath);
@@ -438,7 +467,7 @@ async function renderProduction(payload = {}, store) {
     feltCheck,
     faceSafety: { enabled: isFaceSafeEnabled(payload.faceSafeOverlays), decisions: faceLog.entries.slice(0, 80) },
     topicRelevance: { enabled: isRelevanceEnabled(payload.topicRelevance), decisions: relevanceLog.entries.slice(0, 80) },
-    variety: vs ? (vs.commit(media.segments.map((s) => s.media?.localPath && s.media.id)), vs.summary()) : null,
+    variety: vs ? (vs.commit(media.segments.map((s) => s.media?.localPath && s.media.id)), { ...vs.summary(), beatSync: music.beats.length > 0, bpm: music.bpm, sceneDurations: durs }) : null,
     finishedAt: new Date().toISOString(),
   };
   fs.writeFileSync(path.join(root, 'job.json'), JSON.stringify(job, null, 2));

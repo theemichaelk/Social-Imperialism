@@ -93,6 +93,26 @@ function memorySize() {
   return Number.isFinite(n) && n >= 2 ? Math.min(100, Math.round(n)) : 12;
 }
 
+const sleepCell = new Int32Array(new SharedArrayBuffer(4));
+const pause = (ms) => Atomics.wait(sleepCell, 0, 0, ms);
+
+/** Run fn while holding an exclusive lock file next to the memory file. */
+function withLock(file, fn) {
+  if (!file) return fn();
+  const lock = file + '.lock';
+  let held = false;
+  const deadline = Date.now() + 5000;
+  try { fs.mkdirSync(path.dirname(file), { recursive: true }); } catch { return fn(); }
+  while (!held && Date.now() < deadline) {
+    try { fs.closeSync(fs.openSync(lock, 'wx')); held = true; } catch (err) {
+      if (err.code !== 'EEXIST' && err.code !== 'EPERM') break;
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > 10000) fs.unlinkSync(lock); } catch { /* released meanwhile */ }
+      pause(5 + Math.floor(Math.random() * 10));
+    }
+  }
+  try { return fn(); } finally { if (held) { try { fs.unlinkSync(lock); } catch { /* ignore */ } } }
+}
+
 function createMemory(file = memoryPath(), limit = memorySize()) {
   let fallback = [];
   const load = () => {
@@ -107,27 +127,52 @@ function createMemory(file = memoryPath(), limit = memorySize()) {
     if (!file) return;
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = file + '.' + process.pid + '.tmp';
+      const tmp = file + '.' + process.pid + '.' + Math.random().toString(36).slice(2) + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify({ version: 1, recent: fallback }));
-      fs.renameSync(tmp, file);
+      for (let i = 0; ; i += 1) {
+        try { fs.renameSync(tmp, file); break; } catch (err) { if (i >= 5) throw err; pause(10); }
+      }
     } catch { /* keep in-process memory */ }
   };
   return {
     recent: load,
+    lock(fn) { return withLock(file, fn); },
     record(recipe, clipIds = []) {
-      const list = load().filter((r) => r.videoId !== recipe.videoId);
-      list.push({ videoId: recipe.videoId, seed: recipe.seed, picks: recipe.picks, clips: [...new Set(clipIds.filter(Boolean).map(String))] });
+      withLock(file, () => {
+        const clips = [...new Set(clipIds.filter(Boolean).map(String))];
+        const cur = load();
+        const held = cur.find((r) => r.videoId === recipe.videoId && r.reserved);
+        if (held) {
+          // Finish a reservation in place so the order of parallel renders is kept.
+          held.picks = recipe.picks; held.seed = recipe.seed;
+          held.clips = [...new Set([...(held.clips || []), ...clips])];
+          delete held.reserved;
+          save(cur);
+          return;
+        }
+        const list = cur.filter((r) => r.videoId !== recipe.videoId);
+        list.push({ videoId: recipe.videoId, seed: recipe.seed, picks: recipe.picks, clips });
+        save(list);
+      });
+    },
+    reserve(recipe) {
+      const cur = load();
+      const prev = cur.find((r) => r.videoId === recipe.videoId);
+      const list = cur.filter((r) => r.videoId !== recipe.videoId);
+      list.push({ videoId: recipe.videoId, seed: recipe.seed, picks: recipe.picks, clips: prev ? prev.clips || [] : [], reserved: true });
       save(list);
     },
     recordClips(clipIds = []) {
-      const known = new Set(load().flatMap((r) => r.clips || []));
-      const fresh = [...new Set(clipIds.filter(Boolean).map(String))].filter((id) => !known.has(id));
-      if (!fresh.length) return;
-      const list = load();
-      const last = list[list.length - 1];
-      if (last) last.clips = [...(last.clips || []), ...fresh].slice(-200);
-      else list.push({ videoId: 'clips_' + hashSeed(fresh.join(',')), clips: fresh });
-      save(list);
+      withLock(file, () => {
+        const known = new Set(load().flatMap((r) => r.clips || []));
+        const fresh = [...new Set(clipIds.filter(Boolean).map(String))].filter((id) => !known.has(id));
+        if (!fresh.length) return;
+        const list = load();
+        const last = list[list.length - 1];
+        if (last) last.clips = [...(last.clips || []), ...fresh].slice(-200);
+        else list.push({ videoId: 'clips_' + hashSeed(fresh.join(',')), clips: fresh });
+        save(list);
+      });
     },
     recentClips(exceptVideoId) {
       const out = new Set();
@@ -180,7 +225,7 @@ function fontFile(id) {
   const f = FONTS[id];
   if (!f) return null;
   const p = path.join(__dirname, 'fonts', f.file);
-  return fs.existsSync(p) ? p : null;
+  return fs.existsSync(p) ? require('./sprites').diskAsset(p) : null;
 }
 
 function pickDimension(dim, rand, history, moods, darkOnly) {
@@ -271,12 +316,23 @@ function summarize(recipe) {
   return recipe ? { videoId: recipe.videoId, seed: recipe.seed, mood: recipe.mood, ...recipe.picks, minDistance: recipe.minDistance } : null;
 }
 
+/** Pick a recipe and claim it in memory at once, so renders running side by side differ. */
+function reserveRecipe({ memory, ...opts }) {
+  const mem = memory || createMemory();
+  const claim = () => {
+    const recipe = createRecipe({ ...opts, memory: mem });
+    if (mem.reserve) mem.reserve(recipe); else mem.record(recipe);
+    return recipe;
+  };
+  return mem.lock ? mem.lock(claim) : claim();
+}
+
 /** Start a variety session for a render. Returns null when disabled or unavailable. */
-function beginVariety({ enabled, videoId, topic, script, genre, memory, brandColor } = {}) {
+function beginVariety({ enabled, videoId, topic, script, genre, memory, brandColor, darkOnly = false } = {}) {
   if (!isVarietyEnabled(enabled)) return null;
   try {
     const mem = memory || createMemory();
-    const recipe = createRecipe({ videoId, topic, script, genre, memory: mem, brandColor, darkOnly: true });
+    const recipe = reserveRecipe({ videoId, topic, script, genre, memory: mem, brandColor, darkOnly });
     return {
       recipe,
       memory: mem,
@@ -288,7 +344,7 @@ function beginVariety({ enabled, videoId, topic, script, genre, memory, brandCol
 }
 
 module.exports = {
-  beginVariety,
+  beginVariety, reserveRecipe, withLock,
   isVarietyEnabled, hashSeed, rng, contrast, luminance, ff, paletteIssues, detectMood,
   createMemory, memoryPath, recipeDistance, createRecipe, summarize, fontFile, DIMENSIONS, STRICT_DIMS,
 };

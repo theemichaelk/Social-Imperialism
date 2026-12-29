@@ -322,13 +322,16 @@ async function buildAiFramesBackdrop({
   colorGrade = '',
   runFfmpeg,
   recipe = null,
+  cutTimes = null,
 }) {
   if (!Array.isArray(frames) || !frames.length) {
     return { ok: false, clipsUsed: 0, providers: [] };
   }
   const workDir = path.dirname(outputPath);
   const fadeDur = frames.length > 1 ? 0.45 : 0;
-  const segDur = Math.max(2.5, durationSec / frames.length + fadeDur);
+  const snap = recipe && Array.isArray(cutTimes) && cutTimes.length === frames.length - 1 ? [0, ...cutTimes, durationSec] : null;
+  const longest = snap ? Math.max(...snap.slice(1).map((b, i) => b - snap[i])) : 0;
+  const segDur = Math.max(2.5, (snap ? longest : durationSec / frames.length) + fadeDur);
   const segFrames = Math.max(30, Math.round(segDur * 30));
   const segPaths = [];
   const providers = [...new Set(frames.map((f) => f.provider))];
@@ -451,7 +454,8 @@ async function buildAiFramesBackdrop({
   const stepDur = segDur - fadeDur;
   for (let i = 1; i < segPaths.length; i += 1) {
     const outLabel = i === segPaths.length - 1 ? '[vout]' : `[x${i}]`;
-    const offset = Math.max(0.1, i * stepDur).toFixed(2);
+    const useSnap = snap && segPaths.length === frames.length;
+    const offset = Math.max(0.1, useSnap ? snap[i] : i * stepDur).toFixed(useSnap ? 3 : 2);
     const transition = vMotion ? vMotion.transitionFor(recipe, i, vMotion.supportedXfades(ffmpegBin)) : (i % 2 === 1 ? 'fade' : 'smoothleft');
     filterParts.push(`${prevLabel}[${i}:v]xfade=transition=${transition}:duration=${fadeDur}:offset=${offset}${outLabel}`);
     prevLabel = outLabel;
@@ -474,7 +478,7 @@ async function buildAiFramesBackdrop({
   ];
   const xfadeRes = await runFfmpeg(ffmpegBin, xfadeArgs, workDir, 150_000);
   if (xfadeRes.code === 0 && fs.existsSync(outputPath)) {
-    return { ok: true, clipsUsed: segPaths.length, providers };
+    return { ok: true, clipsUsed: segPaths.length, providers, cuts: snap && segPaths.length === frames.length ? snap.slice(1, -1) : [] };
   }
 
   // Safe fallback: fast stream-copy concat

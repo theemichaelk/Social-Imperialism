@@ -125,7 +125,11 @@ async function completeLabRender(project, existing, onStage = null) {
   const effectiveTitle = String(pipelineSettings.textOverlay || existing.title || '').trim();
   const genrePreset = meta.genrePreset || resolveGenrePreset(pipelineSettings.genre || meta.studioSpec?.genreId || '');
   const formatPreset = meta.formatPreset || resolveFormatPreset(meta.studioSpec?.formatId || existing.formatTemplate || '');
+  const varietyOn = require('@si/core/src/videoVariety/recipe').isVarietyEnabled(pipelineSettings.variety ?? meta.variety);
+  const exportMusicId = meta.musicId || (pipelineSettings.musicBed && pipelineSettings.musicBed !== 'none' ? (varietyOn && require('@si/core/src/videoVariety/beats').BEDS[pipelineSettings.musicBed] ? pipelineSettings.musicBed : 'soft-pad') : undefined);
+  const beatMusicPath = varietyOn && ((exportMusicId && exportMusicId !== 'none') || meta.musicPath) ? steps.resolveExportBed({ musicId: exportMusicId, musicPath: meta.musicPath }, BEDS_DIR) : null;
   const rendered = await renderStudioMp4({
+    beatMusicPath: beatMusicPath || '',
     outputDir: MEDIA_OUT_DIR,
     filename,
     title: effectiveTitle || existing.title,
@@ -162,7 +166,8 @@ async function completeLabRender(project, existing, onStage = null) {
   }
   const effectiveMeta = {
     ...meta,
-    musicId: meta.musicId || (pipelineSettings.musicBed && pipelineSettings.musicBed !== 'none' ? 'soft-pad' : undefined),
+    musicId: exportMusicId,
+    musicVolume: meta.musicVolume ?? pipelineSettings.musicVolume,
   };
   const finished = await steps.applyExportExtras({
     videoPath: rendered.path,
@@ -676,14 +681,15 @@ router.post('/video/url-to-ad/finish', async (req, res) => {
       photoPath = saveDataUrl(req.body.photoDataUrl, `product-${Date.now()}.png`);
     }
     const musicId = req.body?.musicId || 'none';
-    const musicNote = musicId && musicId !== 'none' && musicId !== 'soft-pad'
+    const knownBed = musicId === 'soft-pad' || !!require('@si/core/src/videoVariety/beats').BEDS[musicId];
+    const musicNote = musicId && musicId !== 'none' && !knownBed
       ? 'That music bed is missing. The voice will still render.'
       : null;
     const script = scripts.variations?.[0]?.script || scripts.title;
     const transcript = buildTranscriptFromScript(script);
     const meta = {
       productId: product.id,
-      musicId: musicId === 'soft-pad' ? 'soft-pad' : 'none',
+      musicId: knownBed ? musicId : 'none',
       musicNote,
       overlayPath: photoPath,
       burnTitle: true,
@@ -1045,7 +1051,8 @@ router.post('/video/projects/:id/bed', async (req, res) => {
     const musicId = String(req.body?.musicId || 'none');
     const meta = readMeta(existing);
     meta.musicId = musicId;
-    meta.musicNote = musicId !== 'none' && musicId !== 'soft-pad'
+    const beatBed = !!require('@si/core/src/videoVariety/beats').BEDS[musicId];
+    meta.musicNote = beatBed ? 'Built-in beat. It is generated, not a licensed song.' : musicId !== 'none' && musicId !== 'soft-pad'
       ? 'That music file is missing. The voice will still render.'
       : (musicId === 'soft-pad' ? 'Built-in soft pad. It is a generated tone stack, not a licensed song.' : null);
     const updated = await prisma.videoStudioProject.update({
@@ -1608,7 +1615,9 @@ async function runProduceModeJob({ project, body, onStage }) {
           beats: plan.beats,
           visualQueries: plan.visualQueries,
           presetReport,
-          musicId: plan.genrePreset.useMusic ? 'soft-pad' : 'none',
+          musicId: !plan.genrePreset.useMusic ? 'none' : require('@si/core/src/videoVariety/recipe').isVarietyEnabled(b.variety)
+            ? require('@si/core/src/videoVariety/beats').bedForMood(require('@si/core/src/videoVariety/recipe').detectMood(topic, plan.genrePreset.id || '', plan.scriptText || '')[0])
+            : 'soft-pad',
           musicVolume: plan.genrePreset.useMusic ? 0.14 : 0,
           burnTitle: true,
         }),

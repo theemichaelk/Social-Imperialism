@@ -30,7 +30,7 @@ function unquote(v) {
 function parseFilter(raw) {
   const eq = raw.indexOf('=');
   const name = eq > 0 ? raw.slice(0, eq) : raw;
-  if (name !== 'drawbox' && name !== 'drawtext') return { raw, name, overlay: false };
+  if (name !== 'drawbox' && name !== 'drawtext' && name !== 'sisprite') return { raw, name, overlay: false };
   const opts = splitTop(raw.slice(eq + 1), ':').map((o) => {
     const i = o.indexOf('=');
     return i < 0 ? { k: '', v: o } : { k: o.slice(0, i), v: o.slice(i + 1) };
@@ -98,6 +98,19 @@ function fontTextWidth(f, text, size) {
 
 function measure(f, width, height) {
   const vars = { w: width, h: height, iw: width, ih: height };
+  if (f.name === 'sisprite') {
+    const x = Number(f.get('x')); const y = Number(f.get('y')); const w = Number(f.get('w')); const h = Number(f.get('h'));
+    if (![x, y, w, h].every(Number.isFinite)) return null;
+    const it = require('../videoVariety/sprites').lookup(f.get('id'));
+    // Entrance motion starts a little away from the resting place.
+    const k = it ? h / Math.max(1, it.h) : 1;
+    const travel = it ? (it.meta.travel || 36) * k : 0;
+    const anim = it ? it.anim : 'none';
+    const down = anim === 'rise' ? travel : anim === 'quick' ? travel / 2 : 0;
+    const left = anim === 'slide' ? travel * 2 : 0;
+    const right = anim === 'slide_r' ? travel * 2 : 0;
+    return { x: x - left, y, w: w + left + right, h: h + down, ox: x, oy: y, sw: w, sh: h };
+  }
   if (f.name === 'drawbox') {
     const x = evalExpr(f.get('x') ?? '0', vars);
     const y = evalExpr(f.get('y') ?? '0', vars);
@@ -139,7 +152,7 @@ function isEdgeChrome(box, width, height) {
 function groupItems(items, width, height, isCaption = false) {
   const groups = [];
   for (const it of items) {
-    if (!isCaption && it.f.name === 'drawbox' && it.box.w >= width - 2 && it.box.h > height * 0.08) {
+    if (!isCaption && (it.f.name === 'drawbox' || it.f.name === 'sisprite') && it.box.w >= width - 2 && it.box.h > height * 0.08) {
       groups.push({ items: [it], box: { ...it.box }, win: it.win, chrome: true });
       continue;
     }
@@ -172,6 +185,12 @@ function transformItem(it, from, to, scale) {
   const f = it.f;
   const nx = Math.round(to.x + (it.box.ox - from.x) * scale);
   const ny = Math.round(to.y + (it.box.oy - from.y) * scale);
+  if (f.name === 'sisprite') {
+    setOpt(f, 'x', nx);
+    setOpt(f, 'y', ny);
+    if (scale !== 1) { setOpt(f, 'w', Math.max(2, Math.round(it.box.sw * scale))); setOpt(f, 'h', Math.max(2, Math.round(it.box.sh * scale))); }
+    return;
+  }
   if (f.name === 'drawbox') {
     setOpt(f, 'x', nx);
     setOpt(f, 'y', ny);
@@ -234,7 +253,12 @@ function applyFaceSafeLayout({ layers, analysis, width, height, enabled, logger,
         if (!box) { f.dropped = true; log.log('overlay_dropped', { layer: layers[li].label || li, reason: 'unmeasurable overlay' }); continue; }
         items.push({ f, box, win: timeWindow(f) });
       }
-      for (const g of groupItems(items, width, height, layers[li].kind === 'caption')) {
+      let groups = groupItems(items, width, height, layers[li].kind === 'caption');
+      if (layers[li].stable && groups.length > 1) {
+        // Sequential badges share one position for the whole video.
+        groups = [{ items: groups.flatMap((x) => x.items), box: groups.map((x) => x.box).reduce((a, b) => layout.union(a, b)), win: { start: Math.min(...groups.map((x) => x.win.start)), end: Math.max(...groups.map((x) => x.win.end)) } }];
+      }
+      for (const g of groups) {
         g.kind = layers[li].kind === 'caption' ? 'caption' : 'decor';
         g.label = layers[li].label || String(li);
         all.push(g);
@@ -365,10 +389,18 @@ function applyFaceSafeLayout({ layers, analysis, width, height, enabled, logger,
     // Fail closed: drop decoration and move captions into a reserved band.
     const band = layout.reserveBand(width, height, height > width ? 0.14 : 0.18);
     const safe = split.map((list, li) => {
-      if (layers[li].kind !== 'caption') return list.filter((raw) => !/^draw(box|text)=/.test(raw));
+      if (layers[li].kind !== 'caption') return list.filter((raw) => !/^(draw(box|text)|sisprite)=/.test(raw));
       return list.map((raw) => {
         const f = parseFilter(raw);
         if (!f.overlay) return raw;
+        if (f.name === 'sisprite') {
+          const b = measure(f, width, height);
+          if (!b) return '';
+          const sc = Math.min(1, (band.bandH - 8) / b.sh, (width - 16) / b.sw);
+          setOpt(f, 'w', Math.max(2, Math.round(b.sw * sc))); setOpt(f, 'h', Math.max(2, Math.round(b.sh * sc)));
+          setOpt(f, 'x', Math.round((width - b.sw * sc) / 2)); setOpt(f, 'y', band.bandY + 4);
+          return serialize(f);
+        }
         if (f.name !== 'drawtext') return '';
         setOpt(f, 'x', '(w-text_w)/2');
         setOpt(f, 'y', band.bandY + Math.round(band.bandH * 0.3));
@@ -424,7 +456,9 @@ function faceSafeOverlaysSync({ media, ...rest }) {
 }
 
 function joinLayout(result) {
-  return [result.prefix, ...result.layers.flat()].filter(Boolean).join(',');
+  const list = [result.prefix, ...result.layers.flat()].filter(Boolean);
+  if (list.some((f) => f.startsWith('sisprite='))) return require('../videoVariety/sprites').expandSprites(list).join(',');
+  return list.join(',');
 }
 
 module.exports = { stackBesidePicture, faceSafeOverlays, faceSafeOverlaysSync, joinLayout, applyFaceSafeLayout, splitTop, parseFilter, measure, evalExpr, estimateTextWidth };

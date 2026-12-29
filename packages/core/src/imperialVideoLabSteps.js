@@ -390,12 +390,25 @@ function stepVariety(outputPath, topic, script = '', enabled) {
   return require('./videoVariety/recipe').beginVariety({ enabled, videoId: path.basename(String(outputPath || '')), topic: String(topic || ''), script: String(script || '') });
 }
 
+function stepRestyle(list, recipe, font, width) {
+  return require('./videoVariety/secondary').restyle(list, recipe, font, width);
+}
+
 function movingBackdrop(durationSec, width = 1100, height = 1600, recipe = null) {
   const d = Math.max(0.8, Number(durationSec) || 2.4).toFixed(3);
   if (recipe) {
     const { ff } = require('./videoVariety/recipe');
     const p = recipe.style.palette;
-    return `color=c=${ff(p.bg)}:s=${width}x${height}:r=30:d=${d},drawbox=x=0:y=0:w=36:h=${height}:color=${ff(p.accent)}@0.95:t=fill,drawbox=x=${width - 180}:y=0:w=180:h=${height}:color=${ff(p.surface)}@1:t=fill,drawbox=x=${width - 190}:y=0:w=10:h=${height}:color=${ff(p.accent2)}@0.9:t=fill`;
+    const base = `color=c=${ff(p.bg)}:s=${width}x${height}:r=30:d=${d}`;
+    const A = ff(p.accent); const B = ff(p.accent2); const Sf = ff(p.surface);
+    const kind = recipe.style.backdrop;
+    const step = Math.round(width / 10);
+    if (kind === 'grid') return `${base},drawgrid=w=${step}:h=${step}:t=2:c=${A}@0.16,drawbox=x=0:y=0:w=24:h=${height}:color=${A}@0.95:t=fill`;
+    if (kind === 'bands') return `${base},drawbox=x=0:y=${Math.round(height * 0.62)}:w=${width}:h=${Math.round(height * 0.2)}:color=${Sf}@1:t=fill,drawbox=x=0:y=${Math.round(height * 0.62)}:w=${width}:h=8:color=${A}@0.9:t=fill`;
+    if (kind === 'stripes') return `${base},drawgrid=w=${step}:h=${height}:t=${Math.round(step / 3)}:c=${Sf}@0.8,drawbox=x=${width - 200}:y=0:w=12:h=${height}:color=${B}@0.9:t=fill`;
+    if (kind === 'dots') return `${base},drawgrid=w=${Math.round(step / 2)}:h=${Math.round(step / 2)}:t=1:c=${B}@0.2,drawbox=x=0:y=${height - 260}:w=${width}:h=10:color=${A}@0.9:t=fill`;
+    if (kind === 'orb') return `${base},drawbox=x=${Math.round(width * 0.55)}:y=0:w=${Math.round(width * 0.45)}:h=${Math.round(height * 0.35)}:color=${A}@0.14:t=fill,drawbox=x=0:y=${Math.round(height * 0.7)}:w=${Math.round(width * 0.4)}:h=${Math.round(height * 0.3)}:color=${B}@0.12:t=fill`;
+    return `${base},drawbox=x=0:y=0:w=36:h=${height}:color=${A}@0.95:t=fill,drawbox=x=${width - 180}:y=0:w=180:h=${height}:color=${Sf}@1:t=fill,drawbox=x=${width - 190}:y=0:w=10:h=${height}:color=${B}@0.9:t=fill`;
   }
   return `color=c=0x071124:s=${width}x${height}:r=30:d=${d},drawbox=x=0:y=0:w=36:h=${height}:color=0xF5C04A@0.95:t=fill,drawbox=x=${width - 180}:y=0:w=180:h=${height}:color=0x10283c@1:t=fill,drawbox=x=${width - 190}:y=0:w=10:h=${height}:color=0x7DE6F5@0.9:t=fill`;
 }
@@ -416,7 +429,7 @@ function probeVideoSize(ffmpeg, file) {
   return { width: 720, height: 1280 };
 }
 
-async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = null, lines = [], imagePath = null, videoPath = null, width = 720, height = 1280, colorGrade = '', recipe = null, index = 0 }) {
+async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = null, lines = [], imagePath = null, videoPath = null, width = 720, height = 1280, colorGrade = '', recipe = null, index = 0, topic = '' }) {
   const d = Math.max(1.2, Number(duration) || 2.4);
   const bgW = width + 380;
   const bgH = height + 320;
@@ -447,15 +460,30 @@ async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = n
   let pan = panCrop(d, width, height, travel, cropY);
   let videoPrep = `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`;
   if (recipe) {
-    const { restyleFilters } = require('./videoVariety/overlays');
     const { ff } = require('./videoVariety/recipe');
     const vm = require('./videoVariety/motion');
-    const restyle = (list) => restyleFilters(list, recipe, font, width).map((f) => f.replace(/color=0xF5C04A@/g, 'color=' + ff(recipe.style.palette.accent) + '@').replace(/boxcolor=black@0.66/g, 'boxcolor=' + ff(recipe.style.palette.surface) + '@0.85'));
+    const restyle = (list) => stepRestyle(list, recipe, font, width).map((f) => f.replace(/color=0xF5C04A@/g, 'color=' + ff(recipe.style.palette.accent) + '@').replace(/boxcolor=black@0.66/g, 'boxcolor=' + ff(recipe.style.palette.surface) + '@0.85'));
     draws.splice(0, draws.length, ...restyle(draws));
     captionDraws.splice(0, captionDraws.length, ...restyle(captionDraws));
     const move = vm.cameraSequence(recipe, index + 1)[index];
     videoPrep = vm.videoMoveFilter(move, { width, height, durationSec: d, amount: recipe.style.camera.amount });
+    if (recipe.style.palette.light && hasRealMedia) {
+      // Light panels need to be nearly opaque for dark text over footage.
+      draws.splice(0, draws.length, ...draws.map((f) => f.replace(/color=(0x[0-9A-F]+)@0\.78:t=fill/, 'color=$1@0.9:t=fill')));
+    }
     if (index % 2 === 1) pan = `crop=${width}:${height}:x='${travel}-min(${travel}\\,(in_w-${width})*t/${Math.max(0.8, d).toFixed(3)})':y=${cropY},format=yuv420p`;
+  }
+  let store = null;
+  if (recipe && topic) {
+    const sp = require('./videoVariety/sprites');
+    store = sp.createSprites({ ffmpegBin: bin.path });
+    if (store) {
+      try {
+        const pops = require('./videoVariety/secondary').emojiPops(store, recipe, { topic, width, height, duration: d, offset: index, y: Math.round(height * (height > width ? 0.42 : 0.4)) });
+        store.flush();
+        draws.push(...pops);
+      } catch { store.dispose(); store = null; }
+    }
   }
   if (safeCard) {
     const isVideo = Boolean(videoPath && fs.existsSync(videoPath));
@@ -465,6 +493,8 @@ async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = n
       layers: [{ filters: draws.slice(), kind: 'decor', label: 'card' }, { filters: captionDraws, kind: 'caption', label: 'captions' }],
     });
     draws.splice(0, draws.length, safe || 'null');
+  } else if (store) {
+    draws.splice(0, draws.length, ...require('./videoVariety/sprites').expandSprites(draws));
   }
   let chain;
   const args = ['-y'];
@@ -487,6 +517,7 @@ async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = n
     '-c:a', 'aac', '-ac', '2', '-ar', '48000', '-shortest', outputPath,
   );
   const run = await engine.runFfmpeg(bin.path, args);
+  if (store) store.dispose();
   if (recipe && run.code !== 0 && !run.missing && !run.timedOut) return encodeMotionCard({ bin, font, outputPath, duration, audioPath, lines, imagePath, videoPath, width, height, colorGrade });
   return {
     ok: run.code === 0 && fs.existsSync(outputPath),
@@ -634,7 +665,9 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
       ...wrappedCaption.map((seg, idx) => drawLine(font, { text: seg, size: 20, color: '0xF5C04A', y: String(capStart + idx * 30), max: isWide ? 60 : 44 })),
     ].filter(Boolean));
   }
-  if (vs) draws.splice(0, draws.length, ...require('./videoVariety/overlays').restyleFilters(draws, vs.recipe, font, cw));
+  if (vs) {
+    draws.splice(0, draws.length, ...stepRestyle(draws, vs.recipe, font, cw).map((f) => (vp.light && realBackdropPath && !faceBand && !/box=1/.test(f) ? f + ':box=1:boxcolor=' + vEng.ff(vp.surface) + '@0.9:boxborderw=8' : f)));
+  }
   const tail = draws.length ? `,${draws.join(',')}` : '';
   const lower = ch - faceBand;
   const bandY = faceBand ? faceBand + 56 : (isWide ? 185 : 420);
@@ -760,10 +793,17 @@ async function clipRange({ inputPath, outputPath, startSec, endSec, aspectRatio 
     ? `,drawbox=x=40:y=96:w=${tw - 80}:h=72:color=0x071124@0.78:t=fill,drawbox=x=40:y=96:w=10:h=72:color=0xF5C04A@1:t=fill,drawtext=fontfile=${engine.escapeFontPath(font)}:expansion=none:text='${engine.escapeDrawtext(String(hookTitle).slice(0, 38)).replace(/\\%/g, '%')}':fontsize=26:fontcolor=white:x=68:y=118`
     : '';
   const vs = hookDraw ? stepVariety(outputPath, hookTitle, '', variety) : null;
-  if (vs) hookDraw = ',' + require('./videoVariety/overlays').restyleChain(hookDraw.slice(1), vs.recipe, font, tw);
+  let hookStore = null;
+  if (vs) {
+    const pol = require('./videoVariety/secondary').polish(hookDraw.slice(1), vs.recipe, { font, width: tw, height: th, ffmpegBin: bin.path, pops: false });
+    hookStore = pol.store;
+    hookDraw = ',' + [...pol.filters, ...pol.pops].join(',');
+  }
   if (hookDraw && isFaceSafeEnabled()) {
     const safe = await faceSafeChain(bin, { inputPath, width: tw, height: th, startSec: start, durationSec: Math.max(0.5, end - start), layers: [{ filters: hookDraw.slice(1), kind: 'decor', label: 'hook' }] });
     hookDraw = safe ? `,${safe}` : '';
+  } else if (hookStore) {
+    hookDraw = ',' + require('./videoVariety/sprites').expandSprites(hookDraw.slice(1));
   }
   const vf = `scale=${tw}:${th}:force_original_aspect_ratio=increase,crop=${tw}:${th},setsar=1,format=yuv420p${hookDraw}`;
   const inputHasAudio = hasAudioStream(bin.path, inputPath);
@@ -784,7 +824,16 @@ async function clipRange({ inputPath, outputPath, startSec, endSec, aspectRatio 
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outputPath,
       ];
-  const run = await engine.runFfmpeg(bin.path, ffArgs);
+  let run = await engine.runFfmpeg(bin.path, ffArgs);
+  if (hookStore) {
+    hookStore.dispose();
+    if (run.code !== 0 && !run.missing && !run.timedOut) {
+      const { plainChain } = require('./videoVariety/sprites');
+      const vi = ffArgs.indexOf('-vf');
+      ffArgs[vi + 1] = plainChain(ffArgs[vi + 1]);
+      run = await engine.runFfmpeg(bin.path, ffArgs);
+    }
+  }
   if (run.code !== 0 || !fs.existsSync(outputPath)) {
     return { ok: false, note: (run.stderr || 'This clip failed. The upload is still there.').slice(-400) };
   }
@@ -805,6 +854,25 @@ function ensureSoftPad(ffmpeg, dest) {
   ], { windowsHide: true, timeout: 20000 });
   if (run.status !== 0 || !fs.existsSync(dest)) return { ok: false, note: 'The built-in soft pad could not be created.' };
   return { ok: true, path: dest, generated: true, label: 'Built-in soft pad. It is a generated tone stack, not a licensed song.' };
+}
+
+/** The music file an export will mix in, resolved early so cuts can follow its beat. */
+function resolveExportBed(meta = {}, bedsDir) {
+  const flags = meta || {};
+  if (flags.musicPath && fs.existsSync(flags.musicPath)) return flags.musicPath;
+  const id = flags.musicId;
+  if (!id || id === 'none') return null;
+  const dir = bedsDir || path.join(os.tmpdir(), 'si-beds');
+  try {
+    const { bedFile } = require('./videoVariety/beats');
+    const beat = bedFile(dir, id);
+    if (beat) return beat;
+    if (id !== 'soft-pad') return null;
+    const { bin, error } = binOrFail();
+    if (error) return null;
+    const pad = ensureSoftPad(bin.path, path.join(dir, 'soft-pad.wav'));
+    return pad.ok ? pad.path : null;
+  } catch { return null; }
 }
 
 async function mixBed({ videoPath, musicPath, outputPath, volume = 0.16 }) {
@@ -974,7 +1042,7 @@ async function renderStillVoice({
     max: 90,
   });
   const vs = stepVariety(outputPath, title || caption, caption, variety);
-  if (vs && line) line = require('./videoVariety/overlays').restyleFilters([line], vs.recipe, font, 720)[0];
+  if (vs && line) line = stepRestyle([line], vs.recipe, font, 720)[0];
   const prog = `min(1\\,t/${Math.max(1, duration).toFixed(3)})`;
   const stillPrep = vs && vs.recipe.seed % 2
     ? `scale=960:1700:force_original_aspect_ratio=increase,crop=720:1280:x='(in_w-720)*(1-${prog})':y='(in_h-1280)/2'`
@@ -1069,7 +1137,7 @@ async function renderTwoHost({ outputPath, left, right, variety }) {
   const vs = stepVariety(outputPath, hosts.map((h) => h.name).join(' '), hosts.map((h) => h.text).join(' '), variety);
   const { ff } = require('./videoVariety/recipe');
   const vp = vs ? vs.recipe.style.palette : null;
-  if (vs) labels.splice(0, labels.length, ...require('./videoVariety/overlays').restyleFilters(labels, vs.recipe, font, 720));
+  if (vs) labels.splice(0, labels.length, ...stepRestyle(labels, vs.recipe, font, 720));
   const graph = `color=c=${vp ? ff(vp.bg) : '0x0c1c33'}:s=360x1280:r=30:d=${duration.toFixed(3)}[L];color=c=${vp ? ff(vp.surface) : '0x1c140c'}:s=360x1280:r=30:d=${duration.toFixed(3)}[R];[L][R]hstack=inputs=2,format=yuv420p,drawbox=x=356:y='mod(t*150\\,1080)':w=8:h=180:color=${vp ? ff(vp.accent) : '0xF5C04A'}@0.95:t=fill${labels.length ? `,${labels.join(',')}` : ''}[v]`;
   const args = ['-y', '-i', voice, '-filter_complex', graph, '-map', '[v]', '-map', '0:a', '-t', duration.toFixed(3), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', outputPath];
   const run = await engine.runFfmpeg(bin.path, args);
@@ -1244,6 +1312,7 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
       colorGrade,
       recipe,
       index: i,
+      topic: topic || title,
       lines: [
         { text: slide.kicker || 'Campaign cut', size: 18, color: '0xF5C04A', y: isWide ? '100' : '150', alpha: 'min(1,t/0.35)', max: 44 },
         { text: title, size: isWide ? 42 : (recipe ? 40 : 34), y: isWide ? 'if(lt(t,0.45),240,190)' : 'if(lt(t,0.45),340,250)', alpha: 'min(1,t/0.4)', max: isWide ? 50 : 32 },
@@ -1391,7 +1460,7 @@ async function renderFreeformMotion({ outputPath, text, x = 80, y = 180, imagePa
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   const vs = stepVariety(outputPath, sentence, sentence, variety);
   let chrome = freeformChrome(font, sentence, dx, dy, true);
-  if (vs && chrome) chrome = require('./videoVariety/overlays').restyleChain(chrome, vs.recipe, font, 1080);
+  if (vs && chrome) chrome = stepRestyle(require('./videoSafety/faceSafeFilters').splitTop(chrome, ','), vs.recipe, font, 1080).join(',');
   const base = `[0:v]crop=1080:1350:x='min(300\\,t*70)':y=120,format=yuv420p${chrome ? `,${chrome}` : ''}`;
   const args = ['-y', '-f', 'lavfi', '-i', movingBackdrop(duration, 1460, 1600, vs && vs.recipe), '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo:d=4'];
   let chain = `${base}[v]`;
@@ -1480,7 +1549,7 @@ async function tryLipSync({ imageUrl, audioUrl, outputPath }) {
 
 async function applyExportExtras({ videoPath, meta = {}, bedsDir }) {
   const flags = meta || {};
-  const wantsMusic = flags.musicId && flags.musicId !== 'none';
+  const wantsMusic = (flags.musicId && flags.musicId !== 'none') || (flags.musicPath && fs.existsSync(flags.musicPath));
   const wantsCard = !!(flags.endCard && flags.endCard.enabled);
   const overlay = flags.overlayPath && fs.existsSync(flags.overlayPath) ? flags.overlayPath : null;
   if (!wantsMusic && !wantsCard && !overlay) {
@@ -1494,12 +1563,14 @@ async function applyExportExtras({ videoPath, meta = {}, bedsDir }) {
   try {
     if (wantsMusic) {
       let musicPath = null;
-      if (flags.musicId === 'soft-pad') {
+      if (flags.musicId === 'soft-pad' && !(flags.musicPath && fs.existsSync(flags.musicPath))) {
         const pad = ensureSoftPad(bin.path, path.join(bedsDir || work, 'soft-pad.wav'));
         if (pad.ok) {
           musicPath = pad.path;
           notes.push(pad.label || 'Soft pad is under the voice.');
         } else notes.push(pad.note);
+      } else if ((musicPath = resolveExportBed(flags, bedsDir || work))) {
+        notes.push(flags.musicPath && musicPath === flags.musicPath ? 'Your music track is under the voice.' : 'Built-in ' + String(flags.musicId).replace(/_/g, ' ') + ' beat is under the voice. It is a generated beat, not a licensed song.');
       } else {
         notes.push('That music bed is not on this machine. The voice was kept.');
       }
@@ -1563,4 +1634,5 @@ module.exports = {
   probeDuration,
   downloadFile,
   applyExportExtras,
+  resolveExportBed,
 };
