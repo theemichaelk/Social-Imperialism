@@ -145,6 +145,10 @@ async function completeLabRender(project, existing, onStage = null) {
     faceSafeOverlays: pipelineSettings.faceSafeOverlays ?? meta.faceSafeOverlays,
     topicRelevance: pipelineSettings.topicRelevance ?? meta.topicRelevance,
     keywords: Array.isArray(meta.keywords) ? meta.keywords : [],
+    variety: pipelineSettings.variety ?? meta.variety,
+    videoId: String(existing.id),
+    captionStyleChosen: Boolean(pipelineSettings.captionStyle),
+    brandColor: pipelineSettings.brandColor || meta.brandColor || null,
   });
   if (!rendered.ok) {
     return {
@@ -356,6 +360,7 @@ router.post('/video/audiogram', async (req, res) => {
       topic: req.body?.topic || audioTitle || 'podcast studio audio',
       scriptText: captionText,
       aspectRatio: audioAspect,
+      variety: req.body?.variety,
     });
     if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
     const copied = await copyRenderToOrgStorage({
@@ -915,7 +920,7 @@ router.post('/video/slides', async (req, res) => {
   try {
     const project = await getProject(req);
     const output = path.join(MEDIA_OUT_DIR, `slides-${Date.now()}.mp4`);
-    const rendered = await steps.renderSlides({ outputPath: output, slides: req.body?.slides || [] });
+    const rendered = await steps.renderSlides({ outputPath: output, slides: req.body?.slides || [], variety: req.body?.variety });
     if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
     const copied = await copyRenderToOrgStorage({
       orgId: project.organizationId,
@@ -1359,6 +1364,7 @@ async function runProduceModeJob({ project, body, onStage }) {
         topic: topic || plan.title,
         colorGrade: plan.genrePreset.colorGrade,
         styleLabel: plan.styleLabel,
+        variety: req.body?.variety,
       });
       if (!rendered.ok) {
         return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note || 'Animated Doc render failed.', rendered });
@@ -1450,6 +1456,7 @@ async function runProduceModeJob({ project, body, onStage }) {
         customScenes: aiStoryboard.ok ? aiStoryboard.scenes : null,
         enableVoice: b.enableVoice !== false,
         brandContext: { brandName },
+        variety: b.variety,
       });
       const mp4Path = rendered?.outputs?.mp4Path;
       if (!rendered?.success || !mp4Path || !fs.existsSync(mp4Path)) {

@@ -80,6 +80,22 @@ function estimateTextWidth(text, size) {
   return Math.ceil(units * size * 1.08);
 }
 
+let fontIndex = null;
+function fontTextWidth(f, text, size) {
+  const file = String(f.get('fontfile') || '');
+  const est = estimateTextWidth(text, size);
+  if (!file.includes('videoVariety')) return est;
+  if (!fontIndex) {
+    const metrics = require('../videoVariety/fontMetrics');
+    fontIndex = new Map(Object.values(metrics).map((m) => [m.file, m]));
+  }
+  const m = fontIndex.get(file.split('/').pop());
+  if (!m) return est;
+  let w = 0;
+  for (const ch of String(text)) { const c = ch.charCodeAt(0); w += c >= 32 && c <= 126 ? m.widths[c - 32] : 65; }
+  return Math.ceil((w / 100) * size * 1.05);
+}
+
 function measure(f, width, height) {
   const vars = { w: width, h: height, iw: width, ih: height };
   if (f.name === 'drawbox') {
@@ -92,14 +108,16 @@ function measure(f, width, height) {
   }
   const size = Number(f.get('fontsize')) || 16;
   const text = f.get('text') || '';
-  const tw = estimateTextWidth(text, size);
+  const tw = fontTextWidth(f, text, size);
   const th = Math.ceil(size * 1.15);
   const tv = { ...vars, text_w: tw, text_h: th, tw, th };
   const x = evalExpr(f.get('x') ?? '0', tv);
   const y = evalExpr(f.get('y') ?? '0', tv);
   if (x == null || y == null) return null;
-  const border = Math.max(Number(f.get('boxborderw')) || 0, Number(f.get('borderw')) || 0, 2);
-  return { x: x - border, y: y - border, w: tw + border * 2, h: th + border * 2, ox: x, oy: y, size };
+  const border = Math.max(Number(f.get('boxborderw')) || 0, Number(f.get('borderw')) || 0, Math.abs(Number(f.get('shadowy')) || 0), 2);
+  // Animated entrances start slightly below the resting position.
+  const anim = /^if\(/.test(String(f.get('y') || '')) ? Math.round(size * 0.6) : 0;
+  return { x: x - border, y: y - border, w: tw + border * 2, h: th + border * 2 + anim, ox: x, oy: y, size };
 }
 
 function timeWindow(f) {
@@ -190,7 +208,7 @@ function fallbackFaces(width, height) {
  * @param {Array<{filters: string|string[], kind?: 'caption'|'decor', label?: string}>} input.layers
  * @returns {{ prefix: string, layers: string[][], decisions: object[], band: object|null }}
  */
-function applyFaceSafeLayout({ layers, analysis, width, height, enabled, logger, allowBand = true }) {
+function applyFaceSafeLayout({ layers, analysis, width, height, enabled, logger, allowBand = true, stableCaptions = false }) {
   const log = logger || createDecisionLog('face-safe');
   const split = layers.map((l) => (Array.isArray(l.filters) ? l.filters : (l.filters ? splitTop(l.filters, ',') : [])).filter(Boolean));
   const unchanged = { prefix: '', layers: split, decisions: log.entries, band: null };
@@ -233,10 +251,26 @@ function applyFaceSafeLayout({ layers, analysis, width, height, enabled, logger,
     let band = null;
     let lastCaption = null;
     const captionPlans = [];
+    // Optionally settle every caption on one shared, face-free position for the whole video.
+    let shared = null;
+    if (stableCaptions && captions.length) {
+      const all0 = captions.map((g) => layout.clampBox(g.box, width, height)).reduce((a, b) => layout.union(a, b));
+      const sp = layout.placeOverlay({ ...all0, kind: 'caption' }, facesFor({ start: 0, end: Infinity }), { width, height });
+      if (sp.action !== 'band') shared = { from: all0, plan: sp };
+    }
     for (const g of captions) {
       const faces = facesFor(g.win);
       const box = layout.clampBox(g.box, width, height);
       let plan = null;
+      if (shared) {
+        const { from, plan: sp } = shared;
+        plan = sp.action === 'keep' ? { action: 'keep', box, scale: 1, reason: sp.reason } : {
+          action: sp.action, scale: sp.scale, reason: sp.reason,
+          box: { x: sp.box.x + (box.x - from.x) * sp.scale, y: sp.box.y + (box.y - from.y) * sp.scale, w: box.w * sp.scale, h: box.h * sp.scale },
+        };
+        captionPlans.push({ g, box, plan });
+        continue;
+      }
       if (lastCaption && lastCaption.box) {
         const cand = {
           x: lastCaption.box.x + lastCaption.box.w / 2 - (box.w * lastCaption.scale) / 2,
@@ -279,9 +313,15 @@ function applyFaceSafeLayout({ layers, analysis, width, height, enabled, logger,
     for (const { g, box, plan } of captionPlans) {
       if (plan.action !== 'keep') {
         for (const it of g.items) transformItem(it, box, plan.box, plan.scale);
-        log.log('caption_' + plan.action, { at: g.win.start, y: Math.round(plan.box.y), scale: plan.scale, reason: plan.reason });
+        if (!shared) log.log('caption_' + plan.action, { at: g.win.start, y: Math.round(plan.box.y), scale: plan.scale, reason: plan.reason });
       }
       placed.push({ box: plan.box, win: g.win, moved: plan.action !== 'keep' });
+    }
+    if (shared) {
+      if (shared.plan.action !== 'keep') log.log('caption_' + shared.plan.action, { y: Math.round(shared.plan.box.y), scale: shared.plan.scale, reason: shared.plan.reason });
+      const b = shared.plan.box;
+      const gap = Math.round(height * 0.02);
+      placed.push({ box: { x: b.x - gap, y: b.y - gap, w: b.w + gap * 2, h: b.h + gap * 2 }, win: { start: 0, end: Infinity }, moved: true });
     }
 
     for (const [gi, g] of decor.entries()) {

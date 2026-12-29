@@ -29,6 +29,14 @@ Every video composition pipeline, pre-render linter, and Live Support diagnostic
 - **Implementation:** `packages/core/src/aiSceneGenerator.js` enforces this without `-loop 1` and with `format=yuv420p` normalization.
 - **Linter Enforcement:** `videoPreRenderLinter.lintVideoSpec()` flags `AROLL_STATIC_IMAGE_FORBIDDEN` whenever `aRollAnimated === false` or `staticImageCount > 0`.
 
+## 7. Visual Variety on Every Render (Default On)
+- **Style recipe:** `packages/core/src/videoVariety/` builds one seeded recipe per video (seed = video id + topic) covering layout template, palette, font pair, caption style, transition set, camera rig, lower third, pop-out stickers, progress bar, intro, outro, color grade and procedural backdrop.
+- **No repeats:** the last `SI_VIDEO_VARIETY_MEMORY_SIZE` (default 12) recipes are stored in `data/video-projects/variety-memory.json` (override with `SI_VIDEO_VARIETY_MEMORY`). Consecutive videos never share a layout, palette, font pair, transition set or caption style, and each recipe is scored by weighted distance against the previous five.
+- **Legibility:** palettes keep text at 7:1 or better and accents at 4.5:1 or better; fonts are bundled SIL Open Font License files. Captions stay at 1–3 words inside the safe zone.
+- **Motion:** each shot gets its own camera move with no two adjacent shots sharing one; cuts use `xfade` transitions plus a short cut effect and snap to detected audio onsets when available. Camera moves and cut effects are applied before face detection.
+- **Face safety:** titles, lower thirds, pop-outs, stickers and captions all pass through the face-safe layout, and captions keep one stable position for the whole video.
+- **Fallback:** if a styled render fails, the export is retried with the standard styling. Disable only with `SI_VIDEO_VARIETY=0` or `variety: false` on a render request.
+
 ## Consumers
 - Pre-Render Linter: `packages/core/src/videoPreRenderLinter.js`
 - API Gate: `POST /api/knowledge/lint-video`

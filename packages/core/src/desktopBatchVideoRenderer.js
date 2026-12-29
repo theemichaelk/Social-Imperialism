@@ -196,11 +196,18 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     standaloneHtml = gen.standaloneHtml;
     readcheck = gen.readcheck;
   }
+  const jobId = `render_${Date.now()}`;
+  const vEng = require('./videoVariety/recipe');
+  const vs = vEng.beginVariety({ enabled: payload.variety, videoId: payload.videoId || jobId, topic: payload.topic || storyboard.title || '', script: (storyboard.scenes || []).map((s) => s.narration || '').join(' ') });
+  if (vs && !payload.storyboard && !payload.standaloneHtml) {
+    const vp = vs.recipe.style.palette;
+    storyboard = { ...storyboard, palette: { ...(storyboard.palette || {}), bg: vp.bg, surface: vp.surface, primary: vp.accent, accent: vp.accent2, ink: vp.text } };
+    standaloneHtml = buildStandaloneExplainerHtml(storyboard);
+  }
   if (!standaloneHtml) {
     standaloneHtml = buildStandaloneExplainerHtml(storyboard);
   }
 
-  const jobId = `render_${Date.now()}`;
   const workDir = path.join(outDir, jobId);
   const framesDir = path.join(workDir, 'frames');
   fs.mkdirSync(framesDir, { recursive: true });
@@ -227,6 +234,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
   const totalFrames = Math.max(1, Math.round(storyboard.durationSec * fps));
 
   const faceLog = createDecisionLog('face-safe');
+  const varietySession = vs;
   const relevanceLog = createDecisionLog('relevance');
   let captureMode = 'html_and_audio_package';
   let renderedFrames = 0;
@@ -281,12 +289,16 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
 
   // Fallback whenever Chromium is absent or skipped: composite real moving HD B-roll + translucent glass kinetic scene cards + -14 LUFS Foley audio
   if (!fs.existsSync(mp4Path) && ffmpeg) {
-    const bgHex = String(storyboard.palette?.bg || '#050b18').replace('#', '0x');
-    const surfaceHex = String(storyboard.palette?.surface || '#111827').replace('#', '0x');
-    const primaryHex = String(storyboard.palette?.primary || '#38bdf8').replace('#', '0x');
-    const accentHex = String(storyboard.palette?.accent || '#f59e0b').replace('#', '0x');
+    const recipe = vs ? vs.recipe : null;
+    const vp = recipe ? recipe.style.palette : null;
+    const bgHex = vp ? vEng.ff(vp.bg) : String(storyboard.palette?.bg || '#050b18').replace('#', '0x');
+    const surfaceHex = vp ? vEng.ff(vp.surface) : String(storyboard.palette?.surface || '#111827').replace('#', '0x');
+    const primaryHex = vp ? vEng.ff(vp.accent) : String(storyboard.palette?.primary || '#38bdf8').replace('#', '0x');
+    const accentHex = vp ? vEng.ff(vp.accent2) : String(storyboard.palette?.accent || '#f59e0b').replace('#', '0x');
     const { escapeDrawtext, escapeFontPath, resolveFontFile, wrapTextLines, runFfmpeg, mediaDurationSec } = require('./imperialVideoLabEngine');
-    const fontFile = resolveFontFile();
+    const vOv = recipe ? require('./videoVariety/overlays') : null;
+    const latin = recipe && !vOv.needsSystemFont(storyboard.title, JSON.stringify(payload.customScenes || storyboard.scenes || []));
+    const fontFile = (latin && vEng.fontFile(recipe.style.fonts.body)) || resolveFontFile();
     const scenes = Array.isArray(payload.customScenes) && payload.customScenes.length
       ? payload.customScenes
       : Array.isArray(storyboard.scenes) && storyboard.scenes.length
@@ -336,6 +348,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
         const fetchOpts = {
           topic: explainerTopic, aspectRatio: storyboard.aspectRatio || '9:16', keywords: payload.keywords || [],
           script: fullNarration, scenes: sceneTexts, topicRelevance: payload.topicRelevance, logger: relevanceLog,
+          recipe, recentClips: vs ? vs.recentClips : null,
         };
         const fetched = await fetchRealVideoClips({
           ...fetchOpts,
@@ -350,7 +363,15 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
           },
         );
         const clips = checked.scenes.map((s) => s.media).filter(Boolean);
-        if (clips.length) {
+        if (clips.length && recipe) {
+          const vm = require('./videoVariety/motion');
+          const vb = require('./videoVariety/broll');
+          const unique = vb.dedupeClips(clips);
+          vs.clipIds = unique.map(vb.clipKey);
+          const varied = await vm.buildVariedBackdrop({ ffmpegBin: ffmpeg, clips: unique, outputPath: backdropMp4, width, height, durationSec: dur, recipe: { ...recipe, style: { ...recipe.style, layout: { frame: 'none' } } }, gradeFilter: 'eq=brightness=-0.24:contrast=1.12:saturation=1.08', runFfmpeg, cutTimes: vm.snapCuts(unique.length, dur, vm.detectBeats(wavPath)) }).catch(() => ({ ok: false }));
+          if (varied.ok && fs.existsSync(backdropMp4)) hasRealBackdrop = true;
+        }
+        if (clips.length && !hasRealBackdrop) {
           const composed = await buildMultiClipBackdrop({
             ffmpegBin: ffmpeg,
             clips,
@@ -368,7 +389,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
 
     const captionFilters = [];
     const padX = isPortrait ? 72 : 110;
-    const cardY = Math.round(height * 0.24);
+    const cardY = Math.round(height * (recipe ? 0.2 + (recipe.seed % 4) * 0.02 : 0.24));
     const cardH = Math.round(height * 0.44);
     const cardAlpha = hasRealBackdrop ? '0.68' : '0.88';
     const filters = [
@@ -394,9 +415,10 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
           `drawtext=fontfile=${fp}:text='${kicker}':fontsize=${isPortrait ? 26 : 24}:fontcolor=${primaryHex}:x=${padX + 36}:y=${cardY + 46}:enable='${en}'`
         );
         const headLines = wrapTextLines(String(sc.headline || sc.title || storyboard.title || `Scene ${idx + 1}`), isPortrait ? 24 : 36, 3);
+        const headSize = latin ? Math.min(isPortrait ? 46 : 50, ...headLines.map((hl) => vOv.fit(hl, recipe.style.fonts.display, isPortrait ? 46 : 50, width - padX * 2 - 72))) : 0;
         headLines.forEach((hl, hi) => {
           filters.push(
-            `drawtext=fontfile=${fp}:expansion=none:text='${escapeDrawtext(hl).replace(/\\%/g, '%')}':fontsize=${isPortrait ? 46 : 50}:fontcolor=white:x=${padX + 36}:y=${cardY + 102 + hi * 58}:enable='${en}'`
+            `drawtext=fontfile=${latin ? escapeFontPath(vEng.fontFile(recipe.style.fonts.display) || fontFile) : fp}:expansion=none:text='${escapeDrawtext(hl).replace(/\\%/g, '%')}':fontsize=${latin ? headSize : (isPortrait ? 46 : 50)}:fontcolor=white:x=${padX + 36}:y=${cardY + 102 + hi * 58}:enable='${en}'`
           );
         });
         const callout = escapeDrawtext(String(sc.callout || '').slice(0, 40)).replace(/\\%/g, '%');
@@ -513,6 +535,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     },
     readcheck,
     faceSafety: { enabled: isFaceSafeEnabled(payload.faceSafeOverlays), decisions: faceLog.entries.slice(0, 80) },
+    variety: varietySession ? (varietySession.commit(varietySession.clipIds || []), varietySession.summary()) : null,
     topicRelevance: { enabled: isRelevanceEnabled(payload.topicRelevance), decisions: relevanceLog.entries.slice(0, 80) },
     elapsedMs: Date.now() - startMs,
     note: mp4Exists

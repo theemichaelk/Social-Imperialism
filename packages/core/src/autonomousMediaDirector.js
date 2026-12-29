@@ -30,7 +30,17 @@ const { isRelevanceEnabled, withFaceSafePrompt, createDecisionLog } = require('.
 function pickRelevant(list, ctx, describe) {
   if (!ctx) return list[0];
   const scored = list.map((item) => ({ item, ...describe(item) }));
-  const best = relevance.filterRelevant(scored, ctx)[0];
+  const kept = relevance.filterRelevant(scored, ctx);
+  if (ctx.diversity) {
+    const { selectDiverseClips } = require('./videoVariety/broll');
+    const d = ctx.diversity;
+    const keyed = kept.map((k) => ({ ...k, id: String(k.pageUrl || (k.item && k.item.id) || k.title || '') }));
+    const pick = selectDiverseClips(keyed, { count: 1, recipe: d.recipe, recent: d.used })[0];
+    if (!pick) return undefined;
+    d.used.add(pick.id);
+    return pick.item;
+  }
+  const best = kept[0];
   return best ? best.item : undefined;
 }
 
@@ -352,8 +362,9 @@ async function searchFlickr({ query, relevanceCtx = null }) {
   return null;
 }
 
-async function resolveFreeStockCascade({ query, preferredApi = 'Pexels', fallbackApi = 'Pixabay', orientation = 'portrait', mediaType = 'video', topic = '', scene = '', script = '', topicRelevance }) {
+async function resolveFreeStockCascade({ query, preferredApi = 'Pexels', fallbackApi = 'Pixabay', orientation = 'portrait', mediaType = 'video', topic = '', scene = '', script = '', topicRelevance, diversity = null }) {
   const relevanceCtx = isRelevanceEnabled(topicRelevance) ? relevance.buildContext({ topic: topic || query, scene, script, query }) : null;
+  if (relevanceCtx && diversity) relevanceCtx.diversity = diversity;
   const order = [...new Set([preferredApi, fallbackApi, 'Pexels', 'Pixabay', 'Unsplash', 'Flickr'])]
     .filter((a) => ['Pexels', 'Pixabay', 'Unsplash', 'Flickr'].includes(a));
 
@@ -755,6 +766,14 @@ Return STRICT JSON ONLY (no markdown fences):
   // Agent 5: Resolve live Tier-1 Free Stock previews for Non-A-Roll FREE_STOCK slots
   const orientation = aspectRatio === '16:9' ? 'landscape' : aspectRatio === '1:1' ? 'square' : 'portrait';
   if (resolveLiveMedia) {
+    const vEng = require('./videoVariety/recipe');
+    let diversity = null;
+    if (vEng.isVarietyEnabled()) {
+      try {
+        const mem = vEng.createMemory();
+        diversity = { mem, recipe: vEng.createRecipe({ videoId: 'director', topic: cleanTopic, history: [] }), used: mem.recentClips() };
+      } catch { diversity = null; }
+    }
     const stockTasks = strictManifest.segments.map(async (seg) => {
       if (seg.track_role === 'A_ROLL_AI_MANAGED') return;
       if (seg.media_routing.cost_tier === 'FREE_STOCK' && seg.media_routing.query_or_prompt) {
@@ -767,6 +786,7 @@ Return STRICT JSON ONLY (no markdown fences):
           topic: cleanTopic,
           scene: seg.script_line,
           script,
+          diversity,
         });
         let asset = await cascade(seg.media_routing.query_or_prompt);
         if (!asset && isRelevanceEnabled()) {
@@ -790,6 +810,7 @@ Return STRICT JSON ONLY (no markdown fences):
       }
     });
     await Promise.all(stockTasks);
+    if (diversity) { try { diversity.mem.recordClips([...diversity.used]); } catch { /* ignore */ } }
   }
 
   // Agent 2: Compute deterministic Originality & 7-Platform Compliance Score

@@ -321,6 +321,7 @@ async function buildAiFramesBackdrop({
   durationSec,
   colorGrade = '',
   runFfmpeg,
+  recipe = null,
 }) {
   if (!Array.isArray(frames) || !frames.length) {
     return { ok: false, clipsUsed: 0, providers: [] };
@@ -339,6 +340,12 @@ async function buildAiFramesBackdrop({
     plannedModes.push(mode);
     prevMode = mode;
   }
+  const vMotion = recipe ? require('./videoVariety/motion') : null;
+  if (vMotion) {
+    const varied = vMotion.aiCameraModes(recipe, frames.length, selectCameraMode, frames.map((f) => f?.role || ''));
+    plannedModes.splice(0, plannedModes.length, ...varied);
+  }
+  const vFrame = vMotion ? vMotion.frameFilter(recipe.style.layout, { width, height, palette: recipe.style.palette }) : '';
 
   const renderOneSegment = async (i) => {
     const segOut = path.join(workDir, `ai-seg-${i}.mp4`);
@@ -388,6 +395,9 @@ async function buildAiFramesBackdrop({
       'unsharp=3:3:0.45:3:3:0.0',
       colorGrade || 'eq=contrast=1.08:saturation=1.10',
       'vignette=PI/4.5',
+      vMotion && i > 0 ? vMotion.cutEffect(recipe.style.transitions.fx, { width, height, palette: recipe.style.palette, at: 0.2 }) : '',
+      vFrame,
+      vMotion ? 'format=yuv420p' : '',
     ].filter(Boolean).join(',');
 
     // STRICT FFmpeg Law #1: NEVER pass `-loop 1` into `zoompan`; `zoompan=d=${segFrames}` generates exact frames.
@@ -442,7 +452,7 @@ async function buildAiFramesBackdrop({
   for (let i = 1; i < segPaths.length; i += 1) {
     const outLabel = i === segPaths.length - 1 ? '[vout]' : `[x${i}]`;
     const offset = Math.max(0.1, i * stepDur).toFixed(2);
-    const transition = i % 2 === 1 ? 'fade' : 'smoothleft';
+    const transition = vMotion ? vMotion.transitionFor(recipe, i, vMotion.supportedXfades(ffmpegBin)) : (i % 2 === 1 ? 'fade' : 'smoothleft');
     filterParts.push(`${prevLabel}[${i}:v]xfade=transition=${transition}:duration=${fadeDur}:offset=${offset}${outLabel}`);
     prevLabel = outLabel;
   }

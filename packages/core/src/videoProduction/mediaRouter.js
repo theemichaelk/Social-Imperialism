@@ -217,6 +217,12 @@ async function fetchLiveInternetImagesForTopic(topic, keywords = [], destDir, st
       }
     }
   }
+  if (opts.recipe) {
+    const { selectDiverseClips } = require('../videoVariety/broll');
+    const want = Math.max(minCount, 3) + 4;
+    const fresh = selectDiverseClips(candidates, { count: want, recipe: opts.recipe, recent: opts.recentClips || new Set() });
+    candidates = fresh.length ? fresh : selectDiverseClips(candidates, { count: want, recipe: opts.recipe });
+  }
   const saved = [];
   for (const asset of candidates) {
     if (saved.length >= Math.max(minCount, 3) + 2) break;
@@ -238,7 +244,7 @@ function tagARollSegment(segment) {
   };
 }
 
-async function buildMediaManifest({ topic, script, scenes = [], genre = 'explainer', destDir, store, keys, keywords = [], topicRelevance, relevanceThreshold } = {}) {
+async function buildMediaManifest({ topic, script, scenes = [], genre = 'explainer', destDir, store, keys, keywords = [], topicRelevance, relevanceThreshold, recipe = null, recentClips = null } = {}) {
   const resolvedKeys = envKeys(keys);
   const used = usedSet(store);
   const manifest = [];
@@ -251,7 +257,7 @@ async function buildMediaManifest({ topic, script, scenes = [], genre = 'explain
     }
   }
   const strict = isRelevanceEnabled(topicRelevance);
-  const images = await fetchLiveInternetImagesForTopic(topic || script, keywords, destDir, store, 3, { script, topicRelevance, relevanceThreshold, keys: resolvedKeys });
+  const images = await fetchLiveInternetImagesForTopic(topic || script, keywords, destDir, store, 3, { script, topicRelevance, relevanceThreshold, keys: resolvedKeys, recipe, recentClips });
   const taken = new Set();
   let imgIdx = 0;
   for (const scene of brollScenes) {

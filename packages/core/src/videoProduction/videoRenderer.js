@@ -23,12 +23,11 @@ const { ffmpegBin } = require('./ffmpegSafety');
 const { isFaceSafeEnabled, isRelevanceEnabled, createDecisionLog } = require('../videoSafety/videoSafetyConfig');
 const relevance = require('../videoSafety/topicRelevance');
 
-function colorPlate(dest, { w, h, color, caption, zeroText }) {
+function colorPlate(dest, { w, h, color, caption, zeroText, accent = '0x00d4ff', accent2 = '0xb44aff' }) {
   const font = resolveFontFile();
-  const accent = '0x00d4ff';
   const bars = [
     `drawbox=x=0:y=0:w=${w}:h=${Math.round(h * 0.18)}:color=${accent}@0.22:t=fill`,
-    `drawbox=x=0:y=${Math.round(h * 0.82)}:w=${w}:h=${Math.round(h * 0.18)}:color=0xb44aff@0.18:t=fill`,
+    `drawbox=x=0:y=${Math.round(h * 0.82)}:w=${w}:h=${Math.round(h * 0.18)}:color=${accent2}@0.18:t=fill`,
     `drawbox=x=${Math.round(w * 0.08)}:y=${Math.round(h * 0.38)}:w=${Math.round(w * 0.84)}:h=${Math.round(h * 0.18)}:color=black@0.28:t=fill`,
   ];
   if (!zeroText && caption && font) {
@@ -42,10 +41,15 @@ function colorPlate(dest, { w, h, color, caption, zeroText }) {
   return dest;
 }
 
-function renderStillClip(imagePath, outPath, { durationSec, aspectRatio, fps, lockedOff }) {
+function renderStillClip(imagePath, outPath, { durationSec, aspectRatio, fps, lockedOff, move, amount }) {
   const args = lockedOff
     ? lockedOffStillArgs(imagePath, outPath, { durationSec, aspectRatio, fps })
     : zoompanFromStillArgs(imagePath, outPath, { durationSec, aspectRatio, fps });
+  if (!lockedOff && move) {
+    const { w, h } = canvasForAspect(aspectRatio);
+    const { stillMoveFilter } = require('../videoVariety/motion');
+    args[args.indexOf('-vf') + 1] = stillMoveFilter(move, { width: w, height: h, durationSec, fps, amount });
+  }
   if (!lockedOff && args.includes('-loop')) throw new Error('zoompan path must not use -loop');
   const res = runFfmpeg(args);
   if (res.status !== 0) throw new Error(res.stderr || 'still clip failed');
@@ -83,7 +87,7 @@ function applyVfx(inPath, outPath, vfxId, safety = {}) {
   return outPath;
 }
 
-function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, aspectRatio, faceSafeOverlays, logger }) {
+function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, aspectRatio, faceSafeOverlays, logger, recipe = null }) {
   if (zeroText) {
     fs.copyFileSync(inPath, outPath);
     return outPath;
@@ -96,13 +100,29 @@ function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, a
     const y = aspectRatio === '16:9' ? 'h-138' : 'h-220';
     captions.push(`drawtext=fontfile='${font.replace(/\\/g, '/')}':text='${escapeDrawtext(caption)}':fontsize=32:fontcolor=white:borderw=2:bordercolor=black@0.6:x=(w-text_w)/2:y=${y}`);
   }
+  if (recipe && font) {
+    try {
+      const { w, h } = canvasForAspect(aspectRatio);
+      const ov = require('../videoVariety/overlays');
+      filters = ov.restyleFilters(filters, recipe, font, w);
+      const c = ov.context(recipe, w, h, font);
+      if (ov.needsSystemFont(caption)) { c.display = font; c.body = font; c.dId = 'system'; c.bId = 'system'; }
+      const words = String(caption || '').split(/\s+/).filter(Boolean);
+      const n = recipe.style.captions.words;
+      const chunks = [];
+      for (let i = 0; i < words.length; i += n) chunks.push(words.slice(i, i + n).join(' '));
+      const step = durationSec / Math.max(1, chunks.length);
+      const styled = ov.captionLayer(c, chunks.map((text, i) => ({ text, start: i * step, end: (i + 1) * step })), { y: h - (aspectRatio === '16:9' ? 150 : 230), scale: 0.7 });
+      if (styled.length) captions.splice(0, captions.length, ...styled);
+    } catch { /* keep the standard styling */ }
+  }
   if (isFaceSafeEnabled(faceSafeOverlays)) {
     const { w, h } = canvasForAspect(aspectRatio);
     const { faceSafeOverlaysSync } = require('../videoSafety/faceSafeFilters');
     const laid = faceSafeOverlaysSync({
       media: { ffmpegBin: ffmpegBin(), inputPath: inPath, durationSec, samples: 4 },
       layers: [{ filters, kind: 'decor', label: 'format' }, { filters: captions, kind: 'caption', label: 'captions' }],
-      width: w, height: h, enabled: true, logger,
+      width: w, height: h, enabled: true, logger, stableCaptions: !!recipe,
     });
     filters = [laid.prefix, ...laid.layers.flat()].filter(Boolean);
     if (!filters.length) {
@@ -123,6 +143,7 @@ function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, a
     });
     filters = [safe.prefix, ...safe.layers.flat()].filter(Boolean);
   }
+  if (res.status !== 0 && recipe) return burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, aspectRatio, faceSafeOverlays, logger });
   if (res.status !== 0) {
     const plain = filters.map((f) => f.replace(/:enable='[^']*'/g, ''));
     res = runFfmpeg(['-y', '-i', inPath, '-vf', `${plain.join(',')},format=yuv420p`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', outPath]);
@@ -131,17 +152,22 @@ function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, a
   return outPath;
 }
 
-function makeOutro(outPath, { aspectRatio, fps, brandName, zeroText }) {
+function makeOutro(outPath, { aspectRatio, fps, brandName, zeroText, recipe = null }) {
   const { w, h } = canvasForAspect(aspectRatio);
   const font = resolveFontFile();
   const text = zeroText ? '' : `${brandName || 'Social Imperialism'}  ·  Follow for the next chapter`;
-  const vf = (!zeroText && font)
+  let styled = null;
+  if (recipe && !zeroText) {
+    try { styled = require('../videoVariety/overlays').outroStyle(recipe, { width: w, height: h, brandName, tagline: 'Follow for the next chapter', initials: String(brandName || 'SI').slice(0, 2).toUpperCase(), fallbackFont: font }); } catch { styled = null; }
+  }
+  const vf = styled ? styled.filters.join(',') + ',format=yuv420p' : (!zeroText && font)
     ? `drawtext=fontfile='${font.replace(/\\/g, '/')}':text='${escapeDrawtext(text)}':fontsize=40:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2,format=yuv420p`
     : 'format=yuv420p';
   const res = runFfmpeg([
-    '-y', '-f', 'lavfi', '-i', `color=c=0x04101f:s=${w}x${h}:d=3:r=${fps}`,
+    '-y', '-f', 'lavfi', '-i', `color=c=${styled ? styled.bg : '0x04101f'}:s=${w}x${h}:d=3:r=${fps}`,
     '-vf', vf, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', outPath,
   ]);
+  if (res.status !== 0 && styled) return makeOutro(outPath, { aspectRatio, fps, brandName, zeroText });
   if (res.status !== 0) throw new Error(res.stderr || 'outro failed');
   return outPath;
 }
@@ -153,6 +179,22 @@ function concatClips(clips, outPath) {
   try { fs.unlinkSync(listPath); } catch { /* ignore */ }
   if (res.status !== 0) throw new Error(res.stderr || 'concat failed');
   return outPath;
+}
+
+function transitionClips(clips, outPath, { recipe, sceneDur, fps, vMotion }) {
+  if (clips.length < 2) return false;
+  const fade = 0.3;
+  const supported = vMotion.supportedXfades(ffmpegBin());
+  // Hold each clip's last frame so the transitions keep the total length.
+  const parts = clips.map((_, i) => '[' + i + ':v]settb=AVTB,fps=' + fps + ',format=yuv420p' + (i < clips.length - 1 ? ',tpad=stop_mode=clone:stop_duration=' + fade : '') + '[v' + i + ']');
+  let prev = '[v0]';
+  for (let i = 1; i < clips.length; i += 1) {
+    const label = i === clips.length - 1 ? '[vout]' : '[x' + i + ']';
+    parts.push(prev + '[v' + i + ']xfade=transition=' + vMotion.transitionFor(recipe, i, supported) + ':duration=' + fade + ':offset=' + (sceneDur * i).toFixed(3) + label);
+    prev = label;
+  }
+  const res = runFfmpeg(['-y', ...clips.flatMap((c) => ['-i', c]), '-filter_complex', parts.join(';'), '-map', '[vout]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-r', String(fps), '-an', outPath]);
+  return res.status === 0 && fs.existsSync(outPath);
 }
 
 function muxAudio(videoPath, audioPath, outPath) {
@@ -235,7 +277,12 @@ async function renderProduction(payload = {}, store) {
   const zeroText = plan.zeroText;
   const durationTarget = payload.preview ? 8 : (plan.felt?.durationSec || payload.durationSec || 12);
 
+  const vEng = require('../videoVariety/recipe');
+  const vs = zeroText ? null : vEng.beginVariety({ enabled: payload.variety, videoId: jobId, topic: plan.topic, script: plan.script, genre: plan.genreId });
+  const recipe = vs ? vs.recipe : null;
   const media = await buildMediaManifest({
+    recipe,
+    recentClips: vs ? vs.recentClips : null,
     topic: plan.topic,
     script: plan.script,
     genre: plan.genreId,
@@ -262,7 +309,7 @@ async function renderProduction(payload = {}, store) {
         topic: plan.topic, keywords: payload.keywords || [], script: plan.script, threshold: payload.relevanceThreshold, enabled: true, logger: relevanceLog,
         regenerate: async () => {
           const { fetchLiveInternetImagesForTopic } = require('./mediaRouter');
-          const again = await fetchLiveInternetImagesForTopic(plan.topic, payload.keywords || [], assets, store, 1, { script: plan.script, topicRelevance: true, relevanceThreshold: payload.relevanceThreshold, logger: relevanceLog });
+          const again = await fetchLiveInternetImagesForTopic(plan.topic, payload.keywords || [], assets, store, 1, { script: plan.script, topicRelevance: true, relevanceThreshold: payload.relevanceThreshold, logger: relevanceLog, recipe, recentClips: vs ? vs.recentClips : null });
           return again[0] || null;
         },
       },
@@ -282,7 +329,8 @@ async function renderProduction(payload = {}, store) {
       stills.push(live.media.localPath);
     } else {
       colorPlate(dest, {
-        w, h, color: colors[i],
+        w, h, color: recipe ? vEng.ff(i % 2 ? recipe.style.palette.surface : recipe.style.palette.bg) : colors[i],
+        ...(recipe ? { accent: vEng.ff(recipe.style.palette.accent), accent2: vEng.ff(recipe.style.palette.accent2) } : {}),
         caption: '',
         zeroText: true,
       });
@@ -293,6 +341,8 @@ async function renderProduction(payload = {}, store) {
   const treatments = plan.treatments;
   const sceneDur = Math.max(2, durationTarget / 4);
   const clipPaths = [];
+  const vMotion = recipe ? require('../videoVariety/motion') : null;
+  const moves = vMotion ? vMotion.cameraSequence(recipe, 4) : [];
   for (let i = 0; i < 4; i += 1) {
     const raw = path.join(clipsDir, `scene-${i + 1}-raw.mp4`);
     const graded = path.join(clipsDir, `scene-${i + 1}.mp4`);
@@ -315,6 +365,8 @@ async function renderProduction(payload = {}, store) {
         aspectRatio: plan.aspectRatio,
         fps,
         lockedOff: treatment === 'pip_overlay',
+        move: moves[i],
+        amount: recipe ? recipe.style.camera.amount + 0.04 : undefined,
       });
     }
     applyVfx(raw, graded, plan.templates[i % plan.templates.length].vfx, {
@@ -328,15 +380,16 @@ async function renderProduction(payload = {}, store) {
       aspectRatio: plan.aspectRatio,
       faceSafeOverlays: payload.faceSafeOverlays,
       logger: faceLog,
+      recipe,
     });
     clipPaths.push(dressed);
   }
 
   const pictured = path.join(clipsDir, 'pictured.mp4');
-  concatClips(clipPaths, pictured);
+  if (!(vMotion && transitionClips(clipPaths, pictured, { recipe, sceneDur, fps, vMotion }))) concatClips(clipPaths, pictured);
   const titled = pictured;
   const outro = path.join(clipsDir, 'outro.mp4');
-  makeOutro(outro, { aspectRatio: plan.aspectRatio, fps, brandName: payload.brandName, zeroText });
+  makeOutro(outro, { aspectRatio: plan.aspectRatio, fps, brandName: payload.brandName, zeroText, recipe });
   const silent = path.join(renders, 'silent.mp4');
   concatClips([titled, outro], silent);
 
@@ -385,6 +438,7 @@ async function renderProduction(payload = {}, store) {
     feltCheck,
     faceSafety: { enabled: isFaceSafeEnabled(payload.faceSafeOverlays), decisions: faceLog.entries.slice(0, 80) },
     topicRelevance: { enabled: isRelevanceEnabled(payload.topicRelevance), decisions: relevanceLog.entries.slice(0, 80) },
+    variety: vs ? (vs.commit(media.segments.map((s) => s.media?.localPath && s.media.id)), vs.summary()) : null,
     finishedAt: new Date().toISOString(),
   };
   fs.writeFileSync(path.join(root, 'job.json'), JSON.stringify(job, null, 2));

@@ -36,3 +36,7 @@
 - Every B-roll clip, still and AI visual must depict the video topic or that scene's sentence. Queries are built from the topic, keywords and scene sentence.
 - Candidates are scored on title, tags and description (`packages/core/src/videoSafety/topicRelevance.js`) and rejected below `SI_VIDEO_RELEVANCE_THRESHOLD` (default 0.3). No random or generic fallback visuals.
 - Each scene is re-checked before render; failures are re-picked or regenerated, otherwise left without stock. Disable only with `SI_VIDEO_TOPIC_RELEVANCE=0`. When a Gemini key is set, an LLM re-scores candidates (`SI_VIDEO_RELEVANCE_LLM=0` turns that off).
+
+## 6. B-Roll Diversity (Default On)
+- Among clips that pass the relevance filter, no clip is reused within a video or across the recent videos in the variety memory (`packages/core/src/videoVariety/broll.js`).
+- Selection mixes shot types (wide, medium, close up, aerial, overhead, detail) and spreads picks across queries and creators. A previously used clip returns only when no fresh relevant clip exists.

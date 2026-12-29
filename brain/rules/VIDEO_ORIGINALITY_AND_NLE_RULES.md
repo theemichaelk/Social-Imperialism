@@ -25,6 +25,9 @@ Abort or auto-revise any storyboard if:
 - **Audio (`C-10`–`C-12`):** `-14 LUFS` broadcast vocal chain; tactile foley `+3 to +6 dB` & transition SFX `-18 to -24 dB`; stem-separated music ducked `-12 to -18 dB` under dialogue.
 - **Technical & Provenance (`C-13`–`C-16`):** Clean NLE master; Safe Zone guides; zero watermarks; native AI disclosure + archived raw script/cue-sheet logs.
 
+## Per-Video Visual Variety
+- Every produced video receives its own style recipe (template, palette, fonts, captions, transitions, motion and finishing touches) that differs from recent videos. See `FFMPEG_PRODUCTION_LAWS.md` section 7.
+
 <!-- VIDEO_ENGINEERING_KNOWLEDGE:COD92 -->
 ## Video Engineering Knowledge Layer
 

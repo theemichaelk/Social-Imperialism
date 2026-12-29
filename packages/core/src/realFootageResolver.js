@@ -354,6 +354,10 @@ async function fetchRealVideoClips({
     : Array.isArray(queries) && queries.length
       ? queries.slice(0, desired)
       : buildVisualSearchQueries(topic, desired, opts);
+  const vBroll = opts.recipe ? require('./videoVariety/broll') : null;
+  const baseQueries = queryList.slice();
+  if (vBroll) queryList.splice(0, queryList.length, ...vBroll.diversifyQueries(queryList, opts.recipe));
+  const recentSet = (vBroll && opts.recentClips) || new Set();
   const perPage = strict ? 10 : 4;
 
   let candidates = [];
@@ -395,9 +399,10 @@ async function fetchRealVideoClips({
   if (strict) {
     const logger = opts.logger || createDecisionLog('relevance');
     let relevant = await keepRelevant(candidates, topicText, opts, logger);
-    if (relevant.length < desired) {
+    const fresh = relevant.filter((c) => !recentSet.has(String(c.id)));
+    if (fresh.length < desired) {
       // Retry once with the plain topic keywords before giving up.
-      const retry = relevance.words(topicText).slice(0, 2).filter((q) => !queryList.includes(q));
+      const retry = [...(vBroll ? baseQueries : []), ...relevance.words(topicText).slice(0, 2)].filter((q, i, a) => !queryList.includes(q) && a.indexOf(q) === i).slice(0, vBroll ? 4 : 2);
       const extra = (await Promise.all(retry.map(search))).flat().filter((h) => !seenIds.has(h.id) && seenIds.add(h.id));
       if (extra.length) relevant = relevant.concat(await keepRelevant(extra, topicText, opts, logger));
     }
@@ -406,6 +411,12 @@ async function fetchRealVideoClips({
 
   // Spread selection across queries so we get maximum visual variety (zero repeats!)
   const picked = [];
+  if (vBroll) {
+    const recent = opts.recentClips || new Set();
+    picked.push(...vBroll.selectDiverseClips(candidates, { count: desired, recipe: opts.recipe, recent }));
+    if (!picked.length && candidates.length) picked.push(...vBroll.selectDiverseClips(candidates, { count: desired, recipe: opts.recipe, recent, allowStale: true }));
+    candidates = [];
+  }
   const byQuery = new Map();
   for (const c of candidates) {
     if (!byQuery.has(c.query)) byQuery.set(c.query, []);
@@ -462,13 +473,18 @@ async function fetchRealVisualStills({
       ? queries.slice(0, desired)
       : buildVisualSearchQueries(topic, desired, opts);
   const logger = opts.logger || createDecisionLog('relevance');
+  const vBroll = opts.recipe ? require('./videoVariety/broll') : null;
+  if (vBroll) queryList.splice(0, queryList.length, ...vBroll.diversifyQueries(queryList, opts.recipe));
 
   const picked = [];
   const seen = new Set();
   for (const [queryIndex, q] of queryList.entries()) {
     if (picked.length >= desired) break;
     let hits = await searchRealStillsBatch({ query: q, orientation, count: strict ? 8 : 2, keys, fetchImpl });
-    if (strict) hits = (await keepRelevant(hits.map((h) => ({ ...h, queryIndex })), topicText, opts, logger)).slice(0, 2);
+    if (strict) {
+      const kept = await keepRelevant(hits.map((h) => ({ ...h, queryIndex })), topicText, opts, logger);
+      hits = vBroll ? vBroll.selectDiverseClips(kept, { count: 2, recipe: opts.recipe, recent: opts.recentClips || new Set() }) : kept.slice(0, 2);
+    }
     for (const h of hits) {
       if (picked.length >= desired) break;
       if (!seen.has(h.id)) {
@@ -483,7 +499,8 @@ async function fetchRealVisualStills({
     for (const q of retry) {
       if (picked.length >= desired) break;
       const hits = await searchRealStillsBatch({ query: q, orientation, count: 8, keys, fetchImpl });
-      for (const h of (await keepRelevant(hits, topicText, opts, logger)).slice(0, 2)) {
+      const kept = await keepRelevant(hits, topicText, opts, logger);
+      for (const h of (vBroll ? vBroll.selectDiverseClips(kept, { count: 2, recipe: opts.recipe, recent: opts.recentClips || new Set() }) : kept.slice(0, 2))) {
         if (picked.length < desired && !seen.has(h.id)) { seen.add(h.id); picked.push(h); }
       }
     }

@@ -416,6 +416,7 @@ async function composeImperialVideo(payload = {}, deps = {}) {
     faceSafeOverlays: payload.faceSafeOverlays,
     topicRelevance: payload.topicRelevance,
     keywords: payload.keywords,
+    variety: payload.variety,
   }, deps.store);
   return {
     ...rendered,
