@@ -207,7 +207,7 @@ function mergeKeywords(existing, campaignId, incoming) {
       id: 'kw_' + campaignId + '_' + normName(term).slice(0, 40),
       campaignId, term,
       platforms: kw.platforms || ['Facebook', 'Twitter', 'LinkedIn', 'Reddit'],
-      customPrompt: '', intent: kw.intent || 'mentions',
+      customPrompt: '', intent: kw.intent || 'mentions', intentTags: [kw.intent || 'mentions'],
       metrics: { searchVolume: null, momentum: null, redditPosts: null, twitterPosts: null, liveSignals: null, source: 'si-brand-campaign-builder' },
     });
     added += 1;
@@ -217,7 +217,7 @@ function mergeKeywords(existing, campaignId, incoming) {
 
 function guidelinesFor(c, prev = {}, now) {
   const g = c.brandGuidelines || {};
-  return {
+  const next = {
     ...prev,
     brandName: c.brandName || '', domain: c.domain || '',
     voice: c.tone || c.description || '', description: c.description || '',
@@ -226,6 +226,8 @@ function guidelinesFor(c, prev = {}, now) {
     sampleMessages: c.sampleMessages || '', disallowedTopics: c.disallowedTopics || '',
     affiliateLinks: c.affiliateLinks || '', updatedAt: now,
   };
+  for (const [k, v] of Object.entries(prev || {})) if (k !== 'updatedAt' && !isBlank(v)) next[k] = v;
+  return next;
 }
 
 const BRAIN_FIELDS = ['summary', 'target_audience', 'offers_and_products', 'voice_and_tone', 'content_pillars', 'hashtags', 'default_ctas', 'visual_rules'];
@@ -238,20 +240,25 @@ function mergeBrandBrain(existing, incoming, now) {
   const brains = Array.isArray(existing) ? existing.slice() : [];
   if (!incoming || !incoming.domain) return { brains, action: 'skipped' };
   const dom = normDomain(incoming.domain);
-  const idx = brains.findIndex((b) => b && (normDomain(b.domain) === dom || b.site_id === incoming.site_id));
+  let idx = brains.findIndex((b) => b && normDomain(b.domain) === dom);
+  if (idx < 0) idx = brains.findIndex((b) => b && !b.domain && b.site_id === incoming.site_id);
   if (idx >= 0) {
     const cur = brains[idx];
     const owned = new Set(cur.owner_edited_fields || []);
     const next = { ...cur };
-    for (const f of BRAIN_FIELDS) if (!owned.has(f) && !isBlank(incoming[f])) next[f] = incoming[f];
+    for (const f of BRAIN_FIELDS) {
+      if (owned.has(f) || isBlank(incoming[f])) continue;
+      next[f] = f === 'visual_rules' ? { ...(cur.visual_rules || {}), ...incoming[f] } : incoming[f];
+    }
     if (!owned.has('social_targets') && incoming.social_targets && incoming.social_targets.length) next.social_targets = incoming.social_targets;
-    if (cur.live_fetch_status && cur.live_fetch_status.status === 'fetch_failed') next.live_fetch_status = { status: 'ok', http_status: 200, checked_at: now, note: 'Refreshed by si-brand-campaign-builder' };
     next.updated_at = now;
     brains[idx] = next;
     return { brains, action: 'updated' };
   }
+  let siteId = incoming.site_id || dom.replace(/[^a-z0-9]+/g, '_');
+  if (brains.some((b) => b && b.site_id === siteId)) siteId = dom.replace(/[^a-z0-9]+/g, '_');
   brains.push({
-    ...incoming, domain: dom, feed_sources: [],
+    ...incoming, site_id: siteId, domain: dom, feed_sources: [],
     social_targets: incoming.social_targets || [],
     live_fetch_status: { status: 'not_checked' }, observed: null, seeded: false, owner_edited_fields: [],
     created_at: now, updated_at: now,
@@ -273,7 +280,7 @@ async function importFullCampaigns(prisma, projectId, payload, opts = {}) {
   const plans = (payload.campaignPlans || []).filter((p) => opts.includeHeld || !p.held);
   const held = (payload.campaignPlans || []).filter((p) => p.held && !opts.includeHeld).map((p) => p.campaignId);
   const allowed = new Set(plans.map((p) => p.campaignId));
-  const summary = { projectId, dryRun: DRY, mode: 'full-campaigns', heldSkipped: held, campaignsAdded: [], campaignsUpdated: [], plansWritten: 0, keywordsAdded: 0, brainsAdded: 0, brainsUpdated: 0, missingEnrichTargets: [], postsQueued: 0, postsHeldUnrendered: 0 };
+  const summary = { projectId, dryRun: DRY, mode: 'full-campaigns', heldSkipped: held, campaignsAdded: [], campaignsUpdated: [], plansWritten: 0, keywordsAdded: 0, keywordsHeld: 0, brainsAdded: 0, brainsUpdated: 0, missingEnrichTargets: [], postsQueued: 0, postsHeldUnrendered: 0 };
 
   const existing = parseJson(await readSetting(prisma, projectId, 'campaigns'), []);
   const incoming = (payload.campaigns || []).filter((c) => allowed.has(c.id));
@@ -305,7 +312,10 @@ async function importFullCampaigns(prisma, projectId, payload, opts = {}) {
     summary.plansWritten += 1;
     const prevG = parseJson(await readSetting(prisma, projectId, 'brandGuidelines_' + id), {});
     await writeSetting(prisma, projectId, 'brandGuidelines_' + id, JSON.stringify(guidelinesFor(c, prevG, now)));
-    const km = mergeKeywords(keywords, id, p.keywords);
+    // Keywords feed the live-feed and automation workers, so running campaigns only get them on request.
+    const live = !['paused', 'draft', 'pending_setup'].includes(String(c.status || '').toLowerCase());
+    if (live && !opts.includeLiveKeywords) { summary.keywordsHeld += (p.keywords || []).length; }
+    const km = mergeKeywords(keywords, id, live && !opts.includeLiveKeywords ? [] : p.keywords);
     keywords = km.keywords; summary.keywordsAdded += km.added;
     if (p.brandBrain && brains.length) {
       const bm = mergeBrandBrain(brains, p.brandBrain, now);
@@ -348,6 +358,7 @@ async function main() {
       includePosts: process.argv.includes('--include-posts'),
       allowUnrendered: process.argv.includes('--allow-unrendered'),
       overwrite: process.argv.includes('--overwrite'),
+      includeLiveKeywords: process.argv.includes('--include-live-keywords'),
     });
     console.log(JSON.stringify(full.summary, null, 2));
     if (!full.queue.length) { await prisma.$disconnect(); return; }

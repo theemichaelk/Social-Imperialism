@@ -122,6 +122,32 @@ describe('full campaign import', () => {
     assert.equal(r.summary.postsHeldUnrendered, 1);
   });
 
+  it('keeps the three TSBR domains as separate Brand Brain profiles', async () => {
+    const db = fakePrisma(seed());
+    await m.importFullCampaigns(db, 'p', payload, { now: 't' });
+    const brains = db.get('brandBrainAutomation_brand_brains');
+    assert.equal(new Set(brains.map((b) => b.site_id)).size, brains.length);
+    for (const d of ['tsbrenterprises.com', 'tsbrenterprises.net', 'tsbrenterprises.org']) assert.ok(brains.some((b) => b.domain === d), d);
+    const r = m.mergeBrandBrain([{ site_id: 'x', domain: 'a.com' }], { site_id: 'x', domain: 'b.com' }, 't');
+    assert.equal(r.action, 'added');
+    assert.equal(r.brains[1].site_id, 'b_com');
+  });
+
+  it('holds keywords back from running campaigns unless asked', async () => {
+    const db = fakePrisma(seed());
+    const r = await m.importFullCampaigns(db, 'p', payload, { now: 't' });
+    assert.ok(r.summary.keywordsHeld > 0);
+    assert.ok(!db.get('keywords').some((k) => k.campaignId === 'camp_1798246457173'));
+    assert.ok(db.get('keywords').some((k) => k.campaignId === 'camp_michael_personal_brand'));
+    await m.importFullCampaigns(db, 'p', payload, { now: 't', includeLiveKeywords: true });
+    assert.ok(db.get('keywords').some((k) => k.campaignId === 'camp_1798246457173'));
+  });
+
+  it('keeps existing brand guidelines', () => {
+    const g = m.guidelinesFor({ brandName: 'A', tone: 'New' }, { tone: 'Owner' }, 't');
+    assert.equal(g.tone, 'Owner');
+  });
+
   it('resolves linked accounts by label', () => {
     const id = m.resolveAccountId([{ id: '123', platform: 'Facebook', name: 'Boxing Results' }], { platform: 'Facebook', accountLabel: 'Boxing Results' });
     assert.equal(id, '123');
