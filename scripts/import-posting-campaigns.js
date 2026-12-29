@@ -266,13 +266,28 @@ function mergeBrandBrain(existing, incoming, now) {
   return { brains, action: 'added' };
 }
 
+function platKey(v) {
+  const p = normName(v);
+  return p === 'x' || p.startsWith('twitter') ? 'twitter' : p;
+}
+
+function findLinkedAccount(accounts, platform, label, id) {
+  if (!Array.isArray(accounts)) return null;
+  const plat = platKey(platform);
+  const pool = accounts.filter((a) => a && platKey(a.platform) === plat);
+  if (id) {
+    const byId = pool.find((a) => String(a.id) === String(id));
+    if (byId) return byId;
+  }
+  const want = normName(String(label || '').split(' (')[0]);
+  if (!want) return null;
+  const hits = pool.filter((a) => [a.name, a.username, a.pageName, a.handle, a.displayName, a.brandName, a.profile && a.profile.name].some((n) => n && normName(n) === want));
+  return hits.length === 1 ? hits[0] : null;
+}
+
 function resolveAccountId(accounts, post) {
-  if (post.accountId || !post.accountLabel || !Array.isArray(accounts)) return post.accountId || null;
-  const want = normName(post.accountLabel.split(' (')[0]);
-  const plat = normName(post.platform);
-  const same = (a) => { const p = normName(a.platform); return p === plat || (plat === 'x' && p === 'twitter'); };
-  const hit = accounts.find((a) => a && same(a) && [a.name, a.username, a.pageName, a.handle].some((n) => n && normName(n) === want));
-  return hit ? String(hit.id) : null;
+  const hit = findLinkedAccount(accounts, post.platform, post.accountLabel, post.accountId);
+  return hit ? hit.id : null;
 }
 
 async function importFullCampaigns(prisma, projectId, payload, opts = {}) {
@@ -280,7 +295,7 @@ async function importFullCampaigns(prisma, projectId, payload, opts = {}) {
   const plans = (payload.campaignPlans || []).filter((p) => opts.includeHeld || !p.held);
   const held = (payload.campaignPlans || []).filter((p) => p.held && !opts.includeHeld).map((p) => p.campaignId);
   const allowed = new Set(plans.map((p) => p.campaignId));
-  const summary = { projectId, dryRun: DRY, mode: 'full-campaigns', heldSkipped: held, campaignsAdded: [], campaignsUpdated: [], plansWritten: 0, keywordsAdded: 0, keywordsHeld: 0, brainsAdded: 0, brainsUpdated: 0, missingEnrichTargets: [], postsQueued: 0, postsHeldUnrendered: 0 };
+  const summary = { projectId, dryRun: DRY, mode: 'full-campaigns', heldSkipped: held, campaignsAdded: [], campaignsUpdated: [], plansWritten: 0, keywordsAdded: 0, keywordsHeld: 0, accountsLinked: 0, postsUnresolvedAccount: 0, brainsAdded: 0, brainsUpdated: 0, missingEnrichTargets: [], postsQueued: 0, postsHeldUnrendered: 0 };
 
   const existing = parseJson(await readSetting(prisma, projectId, 'campaigns'), []);
   const incoming = (payload.campaigns || []).filter((c) => allowed.has(c.id));
@@ -323,7 +338,23 @@ async function importFullCampaigns(prisma, projectId, payload, opts = {}) {
       if (bm.action === 'added') summary.brainsAdded += 1;
       if (bm.action === 'updated') summary.brainsUpdated += 1;
     }
-    accountsBy[id] = parseJson(await readSetting(prisma, projectId, 'linkedAccounts_' + id), []);
+    let accounts = parseJson(await readSetting(prisma, projectId, 'linkedAccounts_' + id), []);
+    if (p.copyLinkedAccountsFrom && !accounts.length) {
+      const from = parseJson(await readSetting(prisma, projectId, 'linkedAccounts_' + p.copyLinkedAccountsFrom), []);
+      const picked = [];
+      for (const ch of p.plan.channels || []) {
+        const planned = incoming.find((x) => x.id === p.campaignId) || {};
+        const t = (planned.targets || []).find((x) => x.platform === ch.platform) || {};
+        const hit = findLinkedAccount(from, ch.platform, ch.account, t.accountId);
+        if (hit && !picked.includes(hit)) picked.push(hit);
+      }
+      if (picked.length) {
+        accounts = picked;
+        await writeSetting(prisma, projectId, 'linkedAccounts_' + id, JSON.stringify(picked));
+        summary.accountsLinked += picked.length;
+      }
+    }
+    accountsBy[id] = accounts;
   }
   await writeSetting(prisma, projectId, 'keywords', JSON.stringify(keywords));
   if (summary.brainsAdded || summary.brainsUpdated) await writeSetting(prisma, projectId, 'brandBrainAutomation_brand_brains', JSON.stringify(brains));
@@ -333,8 +364,11 @@ async function importFullCampaigns(prisma, projectId, payload, opts = {}) {
     const campaignId = merged.idMap[p.campaignId];
     return { ...p, campaignId, accountId: resolveAccountId(accountsBy[campaignId], p) };
   });
-  const queue = opts.includePosts ? candidates.filter((p) => p.mediaUrl || opts.allowUnrendered) : [];
-  summary.postsHeldUnrendered = candidates.length - queue.length;
+  // The publisher falls back to the first account on a platform, so never queue an unresolved post.
+  const ready = opts.includePosts ? candidates.filter((p) => p.mediaUrl || opts.allowUnrendered) : [];
+  const queue = ready.filter((p) => p.accountId);
+  summary.postsUnresolvedAccount = ready.length - queue.length;
+  summary.postsHeldUnrendered = candidates.length - ready.length;
   summary.postsQueued = queue.length;
   return { summary, queue, campaigns: merged.campaigns.filter((c) => Object.values(merged.idMap).includes(c.id)) };
 }

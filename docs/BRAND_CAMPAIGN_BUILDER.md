@@ -29,3 +29,5 @@ Keywords are only written to paused, draft or pending-setup campaigns by default
 - Studio analytics and goals are project-wide for `camp_*` campaigns.
 - Brand Brain automation attaches its own drafts to the active campaign.
 - Calendar and Posts Board load only the earliest 250 and 1,000 rows.
+- The publisher falls back to the first account on a platform when an id is unknown, so posts without a resolved linked account are not queued.
+- TSBR Network, TSB News and Michael's personal campaign copy only their planned accounts from the TSBR campaign.

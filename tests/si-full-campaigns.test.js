@@ -115,7 +115,7 @@ describe('full campaign import', () => {
   });
 
   it('queues only rendered posts when asked', async () => {
-    const db = fakePrisma(seed());
+    const db = fakePrisma({ ...seed(), linkedAccounts_camp_1798246457173: [{ id: 'fb1', platform: 'Facebook', name: 'The Stone Builders Rejected' }] });
     const p2 = { ...payload, posts: [{ ...payload.posts[0], mediaUrl: 'https://example.com/a.png' }, payload.posts[1]] };
     const r = await m.importFullCampaigns(db, 'p', p2, { now: 't', includePosts: true });
     assert.equal(r.queue.length, 1);
@@ -146,6 +146,26 @@ describe('full campaign import', () => {
   it('keeps existing brand guidelines', () => {
     const g = m.guidelinesFor({ brandName: 'A', tone: 'New' }, { tone: 'Owner' }, 't');
     assert.equal(g.tone, 'Owner');
+  });
+
+  it('refuses to queue a post whose account is not linked', async () => {
+    const db = fakePrisma(seed());
+    const p2 = { ...payload, posts: [{ ...payload.posts[0], mediaUrl: 'https://example.com/a.png' }] };
+    const r = await m.importFullCampaigns(db, 'p', p2, { now: 't', includePosts: true });
+    assert.equal(r.queue.length, 0);
+    assert.equal(r.summary.postsUnresolvedAccount, 1);
+  });
+
+  it('copies only the planned shared accounts into new TSBR campaigns', async () => {
+    const db = fakePrisma({ ...seed(), linkedAccounts_camp_1798246457173: [
+      { id: 'fb1', platform: 'Facebook', name: 'The Stone Builders Rejected' },
+      { id: '2437613727054544', platform: 'Facebook', name: 'Michael S Kaswatuka' },
+      { id: 'acc_twitter_my6ur81k', platform: 'Twitter / X', handle: 'Michaelk' },
+      { id: 'other', platform: 'Facebook', name: 'Boxing Results' },
+    ] });
+    await m.importFullCampaigns(db, 'p', payload, { now: 't' });
+    assert.deepEqual(db.get('linkedAccounts_camp_qp_tsbr_network_net').map((a) => a.id).sort(), ['acc_twitter_my6ur81k', 'fb1']);
+    assert.deepEqual(db.get('linkedAccounts_camp_michael_personal_brand').map((a) => a.id).sort(), ['2437613727054544', 'acc_twitter_my6ur81k']);
   });
 
   it('resolves linked accounts by label', () => {
