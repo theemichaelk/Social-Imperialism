@@ -42,6 +42,9 @@ let circuit = { failures: 0, openUntil: 0, lastError: null, lastSuccessAt: null,
 let inFlight = 0;
 
 function resolveAgyBinary() {
+  if (!process.env.ANTIGRAVITY_CLI_BIN && process.env.AGY_CLI_PATH && fs.existsSync(process.env.AGY_CLI_PATH)) {
+    return process.env.AGY_CLI_PATH;
+  }
   if (process.env.ANTIGRAVITY_CLI_BIN && fs.existsSync(process.env.ANTIGRAVITY_CLI_BIN)) {
     return process.env.ANTIGRAVITY_CLI_BIN;
   }

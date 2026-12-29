@@ -89,7 +89,7 @@ function keepRanges(total, silences, padSec) {
   return keep;
 }
 
-async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32, aspectRatio = '', formatTemplate = '', captionStyle = '' }) {
+async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32, aspectRatio = '', formatTemplate = '', captionStyle = '', genre = null, variety }) {
   const { bin, error } = binOrFail();
   if (error) return { ...error, originalSec: 0, finalSec: 0 };
   if (!inputPath || !fs.existsSync(inputPath)) {
@@ -104,16 +104,22 @@ async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32
   const font = engine.resolveFontFile();
   const targetRatio = ['9:16', '16:9', '1:1'].includes(String(aspectRatio)) ? String(aspectRatio) : '';
   const [tw, th] = targetRatio === '9:16' ? [720, 1280] : (targetRatio === '1:1' ? [720, 720] : (targetRatio === '16:9' ? [1280, 720] : [0, 0]));
-  const accentHex = captionStyle === 'cyber_cyan' ? '0x7DE6F5' : '0xF5C04A';
+  const accentHex = ({ cyber_cyan: '0x7DE6F5', clean_minimal: '0xE2E8F0', 'clean-minimal': '0xE2E8F0', crimson_bold: '0xFDA4AF', emerald_pop: '0x6EE7B7', 'high-contrast': '0xFFFFFF' })[captionStyle] || '0xF5C04A';
+  const gvs = genre ? require('./videoGenres/style').beginGenreVariety(genre, { enabled: variety, videoId: path.basename(String(outputPath || '')), topic: genre.label }) : null;
   let badgeFilter = formatTemplate && font && tw > 0
     ? `,drawbox=x=36:y=72:w=${Math.min(tw - 72, 420)}:h=44:color=0x071124@0.76:t=fill,drawbox=x=36:y=72:w=8:h=44:color=${accentHex}@1:t=fill,drawtext=fontfile=${engine.escapeFontPath(font)}:expansion=none:text='${engine.escapeDrawtext(String(formatTemplate).toUpperCase().slice(0, 28)).replace(/\\%/g, '%')}':fontsize=20:fontcolor=${accentHex}:x=56:y=84`
     : '';
+  if (gvs && badgeFilter) {
+    badgeFilter = ',' + require('./videoVariety/overlays').restyleChain(badgeFilter.slice(1), gvs.recipe, font, tw);
+    gvs.commit();
+  }
   if (badgeFilter && isFaceSafeEnabled()) {
     const safe = await faceSafeChain(bin, { inputPath, width: tw, height: th, durationSec: originalSec, layers: [{ filters: badgeFilter.slice(1), kind: 'decor', label: 'badge' }] });
     badgeFilter = safe ? `,${safe}` : '';
   }
+  const gradeSuffix = genre && genre.grade ? ',' + genre.grade : '';
   const scaleSuffix = tw > 0
-    ? `,scale=${tw}:${th}:force_original_aspect_ratio=increase,crop=${tw}:${th},setsar=1,format=yuv420p${badgeFilter}`
+    ? `,scale=${tw}:${th}:force_original_aspect_ratio=increase,crop=${tw}:${th},setsar=1,format=yuv420p${gradeSuffix}${badgeFilter}`
     : '';
 
   const inputHasAudio = hasAudioStream(bin.path, inputPath);
@@ -544,7 +550,7 @@ async function joinSlides(bin, parts, outputPath, { width = 720, height = 1280, 
   };
 }
 
-async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth story', topic = '', scriptText = '', aspectRatio = '9:16', skipStockFetch = false, variety }) {
+async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth story', topic = '', scriptText = '', aspectRatio = '9:16', skipStockFetch = false, variety, genre = null, segments = null }) {
   const { bin, error } = binOrFail();
   if (error) return error;
   if (!audioPath || !fs.existsSync(audioPath)) return { ok: false, note: 'Audio upload was not found.' };
@@ -563,12 +569,12 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
   let realBackdropPath = null;
   let audioClipId = null;
   const vEng = require('./videoVariety/recipe');
-  const vs = vEng.beginVariety({ enabled: variety, videoId: path.basename(String(outputPath || '')), topic: topic || title, script: spoken });
+  const vs = require('./videoGenres/style').beginGenreVariety(genre, { enabled: variety, videoId: path.basename(String(outputPath || '')), topic: topic || title, script: spoken });
   const vp = vs ? vs.recipe.style.palette : null;
   const waveA = vp ? vEng.ff(vp.accent) : '0xF5C04A';
   const waveB = vp ? vEng.ff(vp.accent2) : '0x7DE6F5';
   const bgHex = vp ? vEng.ff(vp.bg) : '0x071124';
-  const waveMode = vs ? ['cline', 'line', 'p2p'][vs.recipe.seed % 3] : 'cline';
+  const waveMode = genre && genre.waveform ? (genre.waveform === 'spectrum' ? 'cline' : genre.waveform) : vs ? ['cline', 'line', 'p2p'][vs.recipe.seed % 3] : 'cline';
   if (!skipStockFetch) {
     try {
       const { fetchRealVideoClips } = require('./realFootageResolver');
@@ -610,7 +616,7 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
       max: isWide ? 54 : 42,
     }),
     drawLine(font, {
-      text: 'Audio to Video · Studio Edition',
+      text: genre ? genre.kicker + ' · ' + genre.label : 'Audio to Video · Studio Edition',
       size: 18,
       color: '0xF5C04A',
       y: isWide ? '108' : '140',
@@ -634,6 +640,19 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
       ...wrappedCaption.map((seg, idx) => drawLine(font, { text: seg, size: 20, color: '0xF5C04A', y: String(capStart + idx * 30), max: isWide ? 60 : 44 })),
     ].filter(Boolean));
   }
+  const timed = Array.isArray(segments) && segments.length ? segments.slice(0, 300) : null;
+  if (timed && font) {
+    const capY = faceBand ? ch - 120 : (isWide ? 560 : 1040);
+    const keep = faceBand ? draws.slice(0, 1) : draws.slice(0, 2);
+    draws.splice(0, draws.length, ...keep);
+    for (const s of timed) {
+      const lines = engine.wrapTextLines(s.text, isWide ? 52 : 32, 2);
+      lines.forEach((ln, li) => {
+        const d = drawLine(font, { text: ln, size: isWide ? 28 : 30, color: 'white', y: String(capY + li * 44), box: true, enable: 'between(t,' + Number(s.start).toFixed(2) + ',' + Number(s.end).toFixed(2) + ')', max: 60 });
+        if (d) draws.push(d);
+      });
+    }
+  }
   if (vs) draws.splice(0, draws.length, ...require('./videoVariety/overlays').restyleFilters(draws, vs.recipe, font, cw));
   const tail = draws.length ? `,${draws.join(',')}` : '';
   const lower = ch - faceBand;
@@ -648,13 +667,15 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
   const basePrep = faceBand
     ? `[0:v]scale=${cw}:${ch}:force_original_aspect_ratio=increase,crop=${cw}:${ch},scale=-2:${faceBand},setsar=1,fps=30,format=yuv420p,pad=${cw}:${ch}:(ow-iw)/2:0:color=${bgHex}[bg]`
     : realBackdropPath
-    ? `[0:v]scale=${cw}:${ch}:force_original_aspect_ratio=increase,crop=${cw}:${ch},setsar=1,fps=30,format=yuv420p,eq=brightness=-0.22:contrast=1.10:saturation=1.12,drawbox=x=0:y=${bandY}:w=${cw}:h=${bandH}:color=black@0.42:t=fill[bg]`
+    ? `[0:v]scale=${cw}:${ch}:force_original_aspect_ratio=increase,crop=${cw}:${ch},setsar=1,fps=30,format=yuv420p,${genre && genre.grade ? genre.grade + ',' : ''}eq=brightness=-0.22:contrast=1.10:saturation=1.12,drawbox=x=0:y=${bandY}:w=${cw}:h=${bandH}:color=black@0.42:t=fill[bg]`
     : '[0:v]format=yuv420p[bg]';
   const graphs = [
     [
       basePrep,
       '[1:a:0]asplit=2[aw][ap]',
-      `[aw]showwaves=s=${cw}x${waveH}:mode=${waveMode}:colors=${waveA}:rate=30[wave]`,
+      genre && genre.waveform === 'spectrum'
+        ? `[aw]showfreqs=s=${cw}x${waveH}:mode=bar:ascale=log:fscale=log:colors=${waveA}:rate=30,format=rgba,colorkey=black:0.1:0.1[wave]`
+        : `[aw]showwaves=s=${cw}x${waveH}:mode=${waveMode}:colors=${waveA}:rate=30[wave]`,
       `[ap]showwaves=s=${cw}x${ptsH}:mode=point:colors=${waveB}:rate=30[pts]`,
       `[bg][wave]overlay=x=0:y=${waveY}:shortest=1[v1]`,
       `[v1][pts]overlay=x=0:y=${ptsY}:shortest=1[v2]`,
@@ -671,16 +692,25 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
     const bgArgs = realBackdropPath
       ? ['-stream_loop', '-1', '-t', (duration + 0.2).toFixed(3), '-i', realBackdropPath]
       : ['-f', 'lavfi', '-i', `color=c=${bgHex}:s=${cw}x${ch}:r=30:d=${(duration + 0.2).toFixed(3)}`];
+    let graphArgs = ['-filter_complex', graph];
+    let graphFile = null;
+    if (graph.length > 20000) {
+      graphFile = path.join(os.tmpdir(), 'si-audiogram-' + process.pid + '-' + Date.now() + '.txt');
+      fs.writeFileSync(graphFile, graph);
+      const ver = /ffmpeg version n?(\d+)/.exec(String(spawnSync(bin.path, ['-hide_banner', '-version'], { encoding: 'utf8', timeout: 8000, windowsHide: true }).stdout || ''));
+      graphArgs = [!ver || Number(ver[1]) >= 7 ? '-/filter_complex' : '-filter_complex_script', graphFile];
+    }
     run = await engine.runFfmpeg(bin.path, [
       '-y', ...bgArgs,
       '-i', audioPath,
-      '-filter_complex', graph,
+      ...graphArgs,
       '-map', '[v]', '-map', '1:a:0',
       '-t', duration.toFixed(3),
       '-af', 'loudnorm=I=-14:TP=-1:LRA=11',
       '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
       '-movflags', '+faststart', outputPath,
     ]);
+    if (graphFile) { try { fs.unlinkSync(graphFile); } catch { /* ignore */ } }
     if (run.code === 0 && fs.existsSync(outputPath)) break;
   }
   if (run.code !== 0 || !fs.existsSync(outputPath)) {
@@ -700,7 +730,7 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
   };
 }
 
-function autoDetectViralClips(inputPath, maxClips = 3) {
+function autoDetectViralClips(inputPath, maxClips = 3, opts = {}) {
   const { bin } = binOrFail();
   const total = bin ? probeDuration(bin.path, inputPath) : 0;
   if (!(total > 1)) {
@@ -726,7 +756,7 @@ function autoDetectViralClips(inputPath, maxClips = 3) {
     } catch { /* fallback to balanced ranges */ }
   }
 
-  const clipLen = Math.min(30, Math.max(5, Math.floor(total / desired)));
+  const clipLen = Math.min(Number(opts.clipSec) || 30, Math.max(5, Math.floor(total / desired)));
   const out = [];
   for (let i = 0; i < desired; i += 1) {
     const rawStart = i * (total / desired);
@@ -746,7 +776,7 @@ function autoDetectViralClips(inputPath, maxClips = 3) {
   return out.length ? out : [{ start: 0, end: round2(Math.min(total, 30)), title: 'Viral Hook Short #1' }];
 }
 
-async function clipRange({ inputPath, outputPath, startSec, endSec, aspectRatio = '9:16', hookTitle = '', variety }) {
+async function clipRange({ inputPath, outputPath, startSec, endSec, aspectRatio = '9:16', hookTitle = '', variety, genre = null }) {
   const { bin, error } = binOrFail();
   if (error) return error;
   const start = Math.max(0, Number(startSec) || 0);
@@ -759,13 +789,13 @@ async function clipRange({ inputPath, outputPath, startSec, endSec, aspectRatio 
   let hookDraw = hookTitle && font
     ? `,drawbox=x=40:y=96:w=${tw - 80}:h=72:color=0x071124@0.78:t=fill,drawbox=x=40:y=96:w=10:h=72:color=0xF5C04A@1:t=fill,drawtext=fontfile=${engine.escapeFontPath(font)}:expansion=none:text='${engine.escapeDrawtext(String(hookTitle).slice(0, 38)).replace(/\\%/g, '%')}':fontsize=26:fontcolor=white:x=68:y=118`
     : '';
-  const vs = hookDraw ? stepVariety(outputPath, hookTitle, '', variety) : null;
+  const vs = hookDraw ? (genre ? require('./videoGenres/style').beginGenreVariety(genre, { enabled: variety, videoId: path.basename(String(outputPath || '')), topic: hookTitle }) : stepVariety(outputPath, hookTitle, '', variety)) : null;
   if (vs) hookDraw = ',' + require('./videoVariety/overlays').restyleChain(hookDraw.slice(1), vs.recipe, font, tw);
   if (hookDraw && isFaceSafeEnabled()) {
     const safe = await faceSafeChain(bin, { inputPath, width: tw, height: th, startSec: start, durationSec: Math.max(0.5, end - start), layers: [{ filters: hookDraw.slice(1), kind: 'decor', label: 'hook' }] });
     hookDraw = safe ? `,${safe}` : '';
   }
-  const vf = `scale=${tw}:${th}:force_original_aspect_ratio=increase,crop=${tw}:${th},setsar=1,format=yuv420p${hookDraw}`;
+  const vf = `scale=${tw}:${th}:force_original_aspect_ratio=increase,crop=${tw}:${th},setsar=1,format=yuv420p${genre && genre.grade ? ',' + genre.grade : ''}${hookDraw}`;
   const inputHasAudio = hasAudioStream(bin.path, inputPath);
   const segDur = Math.max(0.5, end - start);
   const ffArgs = inputHasAudio
@@ -789,7 +819,7 @@ async function clipRange({ inputPath, outputPath, startSec, endSec, aspectRatio 
     return { ok: false, note: (run.stderr || 'This clip failed. The upload is still there.').slice(-400) };
   }
   if (vs) vs.commit();
-  return { ok: true, outputPath, aspectRatio, lufsTarget: -14, durationSec: round2(probeDuration(bin.path, outputPath)), startSec: start, endSec: end };
+  return { ok: true, outputPath, aspectRatio, lufsTarget: -14, durationSec: round2(probeDuration(bin.path, outputPath)), startSec: start, endSec: end, ...(genre && vs ? { variety: vs.summary() } : {}) };
 }
 
 function ensureSoftPad(ffmpeg, dest) {
@@ -1109,7 +1139,7 @@ async function downloadFile(url, dest) {
   }
 }
 
-async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = '', colorGrade = '', styleLabel = '', skipStockFetch = false, variety, videoId = '' }) {
+async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = '', colorGrade = '', styleLabel = '', skipStockFetch = false, variety, videoId = '', genre = null, genrePreset = null }) {
   const { bin, error } = binOrFail();
   if (error) return error;
   const items = (Array.isArray(slides) ? slides : []).slice(0, 8);
@@ -1121,14 +1151,27 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
   const parts = [];
   const notes = [];
   const font = engine.resolveFontFile();
-  const vs = require('./videoVariety/recipe').beginVariety({ enabled: variety, videoId: videoId || path.basename(String(outputPath || '')), topic: topic || items[0]?.title || '', script: items.map((s) => s?.line || '').join(' ') });
+  const vs = require('./videoGenres/style').beginGenreVariety(genre, { enabled: variety, videoId: videoId || path.basename(String(outputPath || '')), topic: topic || items[0]?.title || '', script: items.map((s) => s?.line || '').join(' ') });
   const recipe = vs ? vs.recipe : null;
 
   // Pre-fetch zero-repeat real HD video scenes using each slide's unique Director visualQuery!
   let stockVideos = [];
   let stockStills = [];
   const needsMedia = items.some((s) => !s?.videoPath && !s?.imagePath && !s?.imageUrl);
-  if (needsMedia && !skipStockFetch) {
+  const aiArt = new Map();
+  if (needsMedia && !skipStockFetch && genre && genrePreset?.allowAiImage) {
+    try {
+      const { generateAiStoryboardFrames } = require('./aiSceneGenerator');
+      const frames = await generateAiStoryboardFrames({
+        beats: items.map((s) => ({ spoken: s?.line || '', aiVisualPrompt: s?.artPrompt || (topic + '. ' + (s?.line || '')) })),
+        topic: topic || items[0]?.title || '', genrePreset, aspectRatio, workDir: work,
+        maxScenes: Math.min(6, items.length),
+        script: items.map((s) => s?.line || '').join(' '), logger: createDecisionLog('relevance'),
+      });
+      for (const fr of frames) if (fr?.path && Number.isInteger(fr.sceneIndex)) aiArt.set(fr.sceneIndex, fr.path);
+    } catch { /* fall back to stock */ }
+  }
+  if (needsMedia && !skipStockFetch && aiArt.size < items.length) {
     try {
       const { fetchRealVideoClips, fetchRealVisualStills } = require('./realFootageResolver');
       const strict = isRelevanceEnabled();
@@ -1182,7 +1225,7 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
             text: line,
             outPath: raw,
             voiceId: slide?.voiceId || 'v_narrator_doc',
-            styleHint: styleLabel || 'cinematic documentary narrator',
+            styleHint: genre?.voice.tone || styleLabel || 'cinematic documentary narrator',
           });
           if (tts.ok && fs.existsSync(raw)) {
             spokeOk = true;
@@ -1212,7 +1255,7 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
     const { audio, duration, provider } = slideAudios[i];
     if (provider !== 'none' && voiceEngine === 'none') voiceEngine = provider;
     let videoPath = slide.videoPath || null;
-    let image = slide.imagePath || null;
+    let image = slide.imagePath || aiArt.get(i) || null;
     if (!videoPath && !image && slide.imageUrl) {
       const dest = path.join(work, `img${i}`);
       const got = await downloadFile(slide.imageUrl, dest);
@@ -1280,7 +1323,8 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
     realVisualsCount,
     voiceEngine,
     lufsTarget: -14,
-    footageSource: realVisualsCount > 0 ? 'real_stock_video' : 'studio_backdrop',
+    footageSource: aiArt.size ? 'ai_scene_art' : realVisualsCount > 0 ? 'real_stock_video' : 'studio_backdrop',
+    aiArtCount: aiArt.size,
     durationSec: round2(probeDuration(bin.path, outputPath)),
     sizeBytes: fs.statSync(outputPath).size,
     motion: joined.motion,
@@ -1500,6 +1544,9 @@ async function applyExportExtras({ videoPath, meta = {}, bedsDir }) {
           musicPath = pad.path;
           notes.push(pad.label || 'Soft pad is under the voice.');
         } else notes.push(pad.note);
+      } else if (String(flags.musicId).startsWith('genre:')) {
+        const bed = require('./videoGenres/style').ensureGenreBed(bin.path, bedsDir || work, String(flags.musicId).slice(6));
+        if (bed.ok) { musicPath = bed.path; notes.push(bed.label || 'Genre music bed is under the voice.'); } else notes.push(bed.note);
       } else {
         notes.push('That music bed is not on this machine. The voice was kept.');
       }

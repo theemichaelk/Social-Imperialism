@@ -213,7 +213,8 @@ test('Tab 1 Imperial Video Studio covers 100% of 26 Genres, 17 Formats, 5 Captio
 
   // 1. All 26 UI genres exist in GENRE_PRESET_RULES with valid voice, captionStyle, colorGrade, useMusic
   const genreBlock = homeSrc.slice(homeSrc.indexOf('aria-label="Video genre"'), homeSrc.indexOf('aria-label="Video layout format"'));
-  const uiGenres = [...genreBlock.matchAll(/<option value="([^"]+)">/g)].map((m) => m[1]);
+  assert.ok(genreBlock.includes('<VideoGenreOptions tab="script" />'), 'Tab 1 genres come from the shared genre registry');
+  const uiGenres = require('../packages/core/src/videoGenres').listGenres('script').map((g) => g.id);
   assert.equal(uiGenres.length, 26, 'Tab 1 should expose all 26 genres');
   for (const gId of uiGenres) {
     const g = director.GENRE_PRESET_RULES[gId];

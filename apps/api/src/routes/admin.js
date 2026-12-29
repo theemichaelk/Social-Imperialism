@@ -507,6 +507,18 @@ router.post('/ai-providers/test', async (_req, res) => {
 });
 
 /** Admin: view & test Tier-1 Free Stock (Pexels, Pixabay, Unsplash, Flickr) + Tier-2 Gated Kie AI routing keys. */
+/** Admin: readiness of every video genre across the six tabs, with provider env names (never values). */
+router.get('/video-genres', async (req, res) => {
+  try {
+    const routing = require('../lib/videoGenreRouting');
+    await routing.loadAdminVault(prisma, { force: true });
+    routing.registry.resetProbe();
+    res.json({ success: true, ...routing.registry.readinessReport({ tab: req.query.tab || undefined, admin: true }) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.get('/media-providers', async (_req, res) => {
   try {
     const { getMediaRoutingProviderStatus } = require('@si/core/src/autonomousMediaDirector');

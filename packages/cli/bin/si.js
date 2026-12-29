@@ -106,6 +106,7 @@ Auth & Discovery:
   si status                                                     Check server health & CLI catalog
   si commands [--json]                                          List all ${CLI_COMMANDS.length} supported commands
   si run <command_name> [--json '<payload>']                    Run any command directly by registry name
+  si mcp                                                        Start the Imperial Studio MCP server (stdio)
 
 Commands:`);
   for (const c of CLI_COMMANDS) {
@@ -124,6 +125,12 @@ async function main() {
 
   const runtime = resolveRuntime(flags);
   const apiCall = createApiCall(runtime);
+
+  if (cmd === 'mcp') {
+    const { startMcpServer } = require('../mcpServer');
+    await startMcpServer({ apiUrl: runtime.apiUrl, apiKey: String(process.env.SI_API_KEY || '').trim(), token: runtime.token, projectId: runtime.projectId });
+    return;
+  }
 
   if (cmd === 'commands') {
     if (flags.json) {

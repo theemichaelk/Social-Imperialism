@@ -590,8 +590,28 @@ const FORMAT_LAYOUT_PRESETS = {
 
 function resolveGenrePreset(genreId) {
   const key = String(genreId || '').trim().toLowerCase();
-  if (key && GENRE_PRESET_RULES[key]) return GENRE_PRESET_RULES[key];
+  if (key && Object.prototype.hasOwnProperty.call(GENRE_PRESET_RULES, key)) return GENRE_PRESET_RULES[key];
+  const alias = key && require('./videoGenres').getGenre('script', key);
+  if (alias && GENRE_PRESET_RULES[alias.base]) return GENRE_PRESET_RULES[alias.base];
   return GENRE_PRESET_RULES.auto;
+}
+
+/** Attach registry direction (visual bible, pacing, music, voice tone) to a preset copy. */
+function enrichGenrePreset(preset, genre) {
+  if (!preset || !genre) return preset;
+  const master = getGenreMasterPrompt(preset.id);
+  return {
+    ...preset,
+    genreRef: { tab: genre.tab, id: genre.id },
+    visualBible: master ? master.visualBible : preset.visualStyle,
+    voiceTone: genre.voice.tone,
+    musicMood: genre.music.mood,
+    mood: genre.style.mood,
+  };
+}
+
+function genreText(opts) {
+  return require('./videoGenres/director').generateGenreText(opts);
 }
 
 function resolveFormatPreset(formatId) {
@@ -824,13 +844,17 @@ async function planTab1StudioProduction({
   const audience = String(brandDna?.audience || 'creators, founders, and marketers').trim();
   const voiceTone = String(brandDna?.voiceTone || 'authoritative, clear, punchy').trim();
 
-  let genrePreset = resolveGenrePreset(genreId);
-  let formatPreset = resolveFormatPreset(formatId);
-  const masterPrompt = getGenreMasterPrompt(genrePreset.id);
-  const autoGenre = !genreId || genreId === 'auto';
+  const registry = require('./videoGenres');
+  const gdir = require('./videoGenres/director');
+  const resolved = registry.resolveGenre('script', genreId, cleanTopic);
+  let genreDef = resolved.genre;
+  let genrePreset = resolveGenrePreset(genreDef.base);
+  const autoGenre = resolved.source === 'auto' || resolved.source === 'fallback';
   const autoFormat = !formatId || formatId === 'auto';
+  let formatPreset = resolveFormatPreset(autoFormat ? genreDef.defaultFormat : formatId);
+  const masterPrompt = getGenreMasterPrompt(genrePreset.id);
 
-  const wordTarget = Math.max(45, Math.min(260, Math.round(dur * 2.1)));
+  const wordTarget = Math.max(45, Math.min(260, Math.round(dur * genreDef.pacing.wordsPerSec)));
   const beatCount = dur <= 35 ? 4 : dur <= 70 ? 5 : 6;
   const masterPromptBlock = masterPrompt
     ? [
@@ -842,6 +866,7 @@ async function planTab1StudioProduction({
         `- Continuity Locks: ${masterPrompt.continuityChecklist.join(' | ')}`,
       ].join('\n')
     : '';
+  const genreBlock = gdir.genrePromptBlock(genreDef);
 
   const prompt = `You are the Social Imperialism 5-Agent Viral Video Director (7/7 Platform Originality Standard).
 Produce a complete, topic-exact video production blueprint in STRICT JSON (no markdown fences).
@@ -852,7 +877,7 @@ BRIEF:
 - Target Duration: ${dur} seconds (target spoken script: ~${wordTarget} words across ${beatCount} beats)
 - Aspect Ratio: ${aspectRatio}
 - Requested Genre: ${autoGenre ? 'AUTO-DETECT best genre from: ' + Object.keys(GENRE_PRESET_RULES).filter((k) => k !== 'auto').join(', ') : genrePreset.id + ' (' + genrePreset.label + ') — Visual style: ' + genrePreset.visualStyle}
-- Requested Layout Format: ${autoFormat ? 'AUTO-DETECT best format from: ' + Object.keys(FORMAT_LAYOUT_PRESETS).join(', ') : formatPreset.key + ' (' + formatPreset.label + ') — Rule: ' + formatPreset.promptDirective}${masterPromptBlock}
+- Requested Layout Format: ${autoFormat ? 'AUTO-DETECT best format from: ' + Object.keys(FORMAT_LAYOUT_PRESETS).join(', ') : formatPreset.key + ' (' + formatPreset.label + ') — Rule: ' + formatPreset.promptDirective}${genreBlock}${masterPromptBlock}
 
 MANDATORY RULES:
 1. ZERO generic filler ("Hey guys", "In this video", "Stop scrolling. Here is the truth"). Write sharp, specific, factual/vivid lines strictly about "${cleanTopic}".
@@ -862,7 +887,7 @@ MANDATORY RULES:
 
 Return STRICT JSON ONLY:
 {
-  "detectedGenreId": "${genrePreset.id === 'auto' ? 'educational' : genrePreset.id}",
+  "detectedGenreId": "${genrePreset.id}",
   "detectedFormatKey": "${formatPreset.key}",
   "title": "Punchy title <= 64 chars",
   "hook": "Opening 0-3s hook line",
@@ -881,11 +906,10 @@ Return STRICT JSON ONLY:
   let aiProvider = 'system-director';
   let aiModel = 'director-fallback';
   try {
-    const ai = await geminiGenerateText({
+    const ai = await genreText({
       prompt,
       systemInstruction: 'You are an elite viral video director and scriptwriter. Return ONLY valid JSON.',
       temperature: 0.72,
-      preferCli: false,
       jsonMode: true,
     });
     if (ai?.text) {
@@ -897,8 +921,10 @@ Return STRICT JSON ONLY:
     }
   } catch { /* fallback below */ }
 
-  if (autoGenre && aiObj?.detectedGenreId && GENRE_PRESET_RULES[aiObj.detectedGenreId]) {
-    genrePreset = GENRE_PRESET_RULES[aiObj.detectedGenreId];
+  const detected = autoGenre && aiObj?.detectedGenreId ? registry.getGenre('script', aiObj.detectedGenreId) : null;
+  if (detected) {
+    genreDef = detected;
+    genrePreset = resolveGenrePreset(detected.base);
   }
   if (autoFormat && aiObj?.detectedFormatKey && FORMAT_LAYOUT_PRESETS[aiObj.detectedFormatKey]) {
     formatPreset = FORMAT_LAYOUT_PRESETS[aiObj.detectedFormatKey];
@@ -920,7 +946,9 @@ Return STRICT JSON ONLY:
       directorManifest = dir?.manifest || null;
       const segs = Array.isArray(dir?.manifest?.segments) ? dir.manifest.segments : [];
       // Reject generic hardcoded genre sample stories (e.g. "The door is already open.")
-      const isGenericSample = segs.some((seg) => /door is already open|offer is still in the bag/i.test(String(seg.script_line || '')));
+      const topicTokens = new Set(relevance.tokens(cleanTopic));
+      const onTopic = segs.filter((seg) => relevance.tokens(String(seg.script_line || '')).some((t) => topicTokens.has(t))).length;
+      const isGenericSample = onTopic < Math.min(2, segs.length) || segs.some((seg) => /door is already open|offer is still in the bag/i.test(String(seg.script_line || '')));
       if (segs.length >= 3 && !isGenericSample) {
         beats = segs.slice(0, beatCount).map((seg, i) => ({
           badge: formatPreset.defaultBadges[i % formatPreset.defaultBadges.length],
@@ -934,19 +962,9 @@ Return STRICT JSON ONLY:
   }
 
   if (!beats) {
-    beats = formatPreset.defaultBadges.slice(0, beatCount).map((badge, i) => ({
-      badge,
-      callout: `${cleanTopic} — Part ${i + 1}`.slice(0, 42),
-      spoken: i === 0
-        ? `${cleanTopic}: here is what actually matters and how it changes everything.`
-        : i === beatCount - 1
-          ? `Put ${cleanTopic} into action today and follow ${brandName} for the next breakdown.`
-          : `Key insight ${i} on ${cleanTopic}: focus on real proof, clear pacing, and crisp visual execution.`,
-      visualQuery: `${cleanTopic} ${genrePreset.stockModifiers[i % genrePreset.stockModifiers.length]}`,
-      aiVisualPrompt: `${cleanTopic}, ${genrePreset.visualStyle}`,
-    }));
+    const facts = await gdir.fetchReferenceFacts(cleanTopic);
+    beats = gdir.offlineBeats(genreDef, cleanTopic, beatCount, { facts, brandName, maxFact: Math.max(80, Math.min(170, Math.round((dur / beatCount) * 14))) });
   }
-
   // Normalize beats cleanly
   beats = beats.slice(0, 6).map((b, i) => ({
     index: i + 1,
@@ -954,8 +972,9 @@ Return STRICT JSON ONLY:
     callout: String(b.callout || '').trim().slice(0, 46),
     spoken: String(b.spoken || b.line || '').replace(/\s+/g, ' ').trim(),
     visualQuery: anchoredVisualQuery(cleanTopic, b.spoken || b.line || '', String(b.visualQuery || `${cleanTopic} ${genrePreset.stockModifiers[i % genrePreset.stockModifiers.length]}`).trim(), i),
-    aiVisualPrompt: String(b.aiVisualPrompt || `${cleanTopic}, ${genrePreset.visualStyle}`).trim(),
+    aiVisualPrompt: String(b.aiVisualPrompt || `${cleanTopic}. ${b.spoken || b.line || ''}, ${genrePreset.visualStyle}`).trim(),
   })).filter((b) => b.spoken);
+  genrePreset = enrichGenrePreset(genrePreset, genreDef);
 
   const scriptText = beats.map((b) => b.spoken).join(' ');
   const directorGenre = findGenre(genrePreset.directorGenreId);
@@ -969,7 +988,7 @@ Return STRICT JSON ONLY:
     maxUncutClipSec: 3,
     cutsPerMin: Math.round(60 / genrePreset.pacingAslSec),
     wordsPerMin: Math.round((scriptText.split(/\s+/).length / Math.max(15, dur)) * 60),
-    usesRealisticAi: true,
+    usesRealisticAi: !!genrePreset.allowAiImage,
     aiDisclosed: true,
     safeZoneCompliant: true,
     audioLufs: -14,
@@ -990,6 +1009,8 @@ Return STRICT JSON ONLY:
     beats,
     visualQueries: beats.map((b) => b.visualQuery),
     genrePreset,
+    genreSource: detected ? 'auto' : resolved.source,
+    requestedGenre: resolved.requested,
     formatPreset,
     targetDurationSec: dur,
     aspectRatio,
@@ -1008,14 +1029,24 @@ Return STRICT JSON ONLY:
 async function planAnimatedDocProduction({
   topic,
   styleMode = 'stylized_3d',
+  genreId = '',
   aspectRatio = '9:16',
   durationSec = 90,
   brandDna = {},
 }) {
   const cleanTopic = String(topic || 'How Ancient Engineers Built Subterranean Aqueducts').trim();
-  const isPainterly = styleMode === 'painterly';
-  const styleLabel = isPainterly ? 'European Painterly Art-House 3D' : 'Stylized 3D Animated Documentary';
-  const genrePreset = isPainterly ? GENRE_PRESET_RULES.painterly_historical : GENRE_PRESET_RULES.stylized_3d_doc;
+  const registry = require('./videoGenres');
+  const gdir = require('./videoGenres/director');
+  const genreDef = registry.getGenre('animated-doc', genreId) || registry.resolveGenre('animated-doc', styleMode, cleanTopic).genre;
+  const isPainterly = genreDef.id === 'painterly';
+  const styleLabel = genreDef.label;
+  const genrePreset = enrichGenrePreset(GENRE_PRESET_RULES[genreDef.base], genreDef);
+  const docMaster = getGenreMasterPrompt(genrePreset.id);
+  const styleDirection = isPainterly
+    ? 'European painterly art-house 3D animation (Arcane / Loving Vincent feel): expressive brushstrokes, warm chiaroscuro shadows, dramatic historical composition.'
+    : genreDef.id === 'stylized_3d'
+      ? 'Stylized 3D animated documentary (Pixar / Unreal Engine cinematic feel): volumetric rim lighting, expressive stylized characters, dynamic camera dollies.'
+      : (docMaster ? docMaster.directive + ' ' + docMaster.visualBible + ' ' + docMaster.shotGrammar : genrePreset.visualStyle);
   const dur = Math.max(30, Math.min(180, Number(durationSec) || 90));
   const sceneCount = dur <= 65 ? 4 : dur <= 125 ? 5 : 6;
   const brandName = String(brandDna?.brandName || 'Social Imperialism').trim();
@@ -1024,9 +1055,7 @@ async function planAnimatedDocProduction({
 Build a topic-exact Character Sheet + ${sceneCount}-scene documentary storyboard for "${cleanTopic}" (${dur}s, ${aspectRatio}).
 
 STYLE DIRECTION:
-${isPainterly
-    ? 'European painterly art-house 3D animation (Arcane / Loving Vincent feel): expressive brushstrokes, warm chiaroscuro shadows, dramatic historical composition.'
-    : 'Stylized 3D animated documentary (Pixar / Unreal Engine cinematic feel): volumetric rim lighting, expressive stylized characters, dynamic camera dollies.'}
+${styleDirection}${gdir.genrePromptBlock(genreDef)}
 
 MANDATORY RULES:
 1. Write vivid, historically/factually grounded documentary narration strictly about "${cleanTopic}" — ZERO generic placeholders!
@@ -1056,11 +1085,11 @@ Return STRICT JSON ONLY:
   let aiProvider = 'system-director';
   let aiModel = 'doc-fallback';
   try {
-    const ai = await geminiGenerateText({
+    const ai = await genreText({
       prompt,
       systemInstruction: 'You are a master documentary writer & 3D art director. Return ONLY valid JSON.',
       temperature: 0.75,
-      preferCli: false,
+      jsonMode: true,
     });
     if (ai?.text) {
       aiObj = parseJsonFromAi(ai.text, null);
@@ -1073,36 +1102,7 @@ Return STRICT JSON ONLY:
 
   const rawScenes = Array.isArray(aiObj?.scenes) && aiObj.scenes.length >= 3
     ? aiObj.scenes.slice(0, sceneCount)
-    : [
-        {
-          kicker: `${styleLabel} · Act I`,
-          title: cleanTopic.slice(0, 44),
-          line: `Long before modern tools existed, the world witnessed something extraordinary: ${cleanTopic}. Every detail of its story still defies expectations.`,
-          visualQuery: `${cleanTopic} cinematic establishing shot`,
-          artPrompt: `${styleLabel} establishing shot of ${cleanTopic}, volumetric lighting`,
-        },
-        {
-          kicker: `${styleLabel} · Act II`,
-          title: 'Inside the Turning Point',
-          line: `At the heart of ${cleanTopic} was a bold creative leap that forced everyone watching to rethink what was possible.`,
-          visualQuery: `${cleanTopic} dramatic action close up`,
-          artPrompt: `${styleLabel} dramatic close up scene of ${cleanTopic}`,
-        },
-        {
-          kicker: `${styleLabel} · Act III`,
-          title: 'Against Every Odd',
-          line: `Pressure mounted frame by frame, turning raw ambition into an unforgettable clash of craft, grit, and timing.`,
-          visualQuery: `${cleanTopic} moody dramatic shadows`,
-          artPrompt: `${styleLabel} tense climax scene of ${cleanTopic}`,
-        },
-        {
-          kicker: `${styleLabel} · Finale`,
-          title: 'The Lasting Legacy',
-          line: `Today the legacy of ${cleanTopic} still inspires creators worldwide. Follow ${brandName} for the next documentary episode.`,
-          visualQuery: `${cleanTopic} sunrise golden horizon`,
-          artPrompt: `${styleLabel} iconic finale frame of ${cleanTopic}`,
-        },
-      ];
+    : gdir.offlineDocScenes(genreDef, cleanTopic, sceneCount, { facts: await gdir.fetchReferenceFacts(cleanTopic), brandName });
 
   const slides = rawScenes.map((sc, idx) => ({
     kicker: String(sc.kicker || `${styleLabel} · Scene ${idx + 1}/${rawScenes.length}`).slice(0, 48),
@@ -1110,7 +1110,7 @@ Return STRICT JSON ONLY:
     line: String(sc.line || sc.narration || '').replace(/\s+/g, ' ').trim(),
     visualQuery: anchoredVisualQuery(cleanTopic, sc.line || sc.narration || '', String(sc.visualQuery || `${cleanTopic} scene ${idx + 1}`).trim(), idx),
     artPrompt: withFaceSafePrompt(String(sc.artPrompt || `${styleLabel} of ${cleanTopic}`).trim()),
-    voiceId: 'v_narrator_doc',
+    voiceId: genreDef.voice.id,
   }));
 
   const grokVideoPrompt = buildGrokVideoSpec({
@@ -1123,15 +1123,16 @@ Return STRICT JSON ONLY:
 
   return {
     title: String(aiObj?.title || cleanTopic).slice(0, 120),
-    styleMode,
+    styleMode: genreDef.id,
     styleLabel,
     genrePreset,
+    genreDef,
     aspectRatio,
     durationSec: dur,
     characterSheet: aiObj?.characterSheet || {
       leadSubject: cleanTopic,
-      palette: isPainterly ? ['#d97706', '#292524', '#fef3c7'] : ['#38bdf8', '#0f172a', '#f5c04a'],
-      cameraStyle: isPainterly ? 'Slow painterly parallax pans & warm chiaroscuro' : 'Volumetric 3D dolly moves & crisp rim light',
+      palette: isPainterly ? ['#d97706', '#292524', '#fef3c7'] : genreDef.id === 'stylized_3d' ? ['#38bdf8', '#0f172a', '#f5c04a'] : docPalette(genreDef),
+      cameraStyle: isPainterly ? 'Slow painterly parallax pans & warm chiaroscuro' : genreDef.id === 'stylized_3d' ? 'Volumetric 3D dolly moves & crisp rim light' : (docMaster ? docMaster.shotGrammar : genreDef.broll.shots.join(', ')),
     },
     slides,
     aiProvider,
@@ -1143,7 +1144,16 @@ Return STRICT JSON ONLY:
 // ---------------------------------------------------------------------------
 // 7. Tab 6 — Motion Explainer AI Storyboard Enhancer (Gemini + Style-Specific Rules)
 // ---------------------------------------------------------------------------
+function docPalette(genre) {
+  const { PALETTES } = require('./videoVariety/catalog');
+  const p = PALETTES.find((x) => x.id === genre.style.palettes[0]) || PALETTES[0];
+  return [p.accent, p.bg, p.accent2];
+}
+
 async function planMotionExplainerScenes({ topic, styleId, aspectRatio = '9:16', durationSec = 14, brandDna = {} }) {
+  const registry = require('./videoGenres');
+  const gdir = require('./videoGenres/director');
+  const genreDef = registry.resolveGenre('explainer', styleId, topic).genre;
   const cleanTopic = String(topic || 'How to double video retention').trim();
   const brandName = String(brandDna?.brandName || 'Social Imperialism').trim();
   const styleDirectives = {
@@ -1152,7 +1162,7 @@ async function planMotionExplainerScenes({ topic, styleId, aspectRatio = '9:16',
     'quote-highlighter-reel': 'Editorial highlighted pull-quotes — sharp contrarian quotes and memorable insights.',
     'stat-chart-race': 'Data & metric story — concrete percentages, before/after benchmarks, and proof callouts.',
   };
-  const prompt = `Write a 4-scene Motion Explainer storyboard for "${cleanTopic}" (Brand: ${brandName}, Style: ${styleId} — ${styleDirectives[styleId] || styleDirectives['percussion-type-stomp']}, ${durationSec}s, ${aspectRatio}).
+  const prompt = `Write a 4-scene Motion Explainer storyboard for "${cleanTopic}" (Brand: ${brandName}, Style: ${styleId} — ${styleDirectives[styleId] || genreDef.narrative.directive}, ${durationSec}s, ${aspectRatio}).${gdir.genrePromptBlock(genreDef)}
 Return STRICT JSON ONLY:
 {
   "title": "Sharp explainer title <= 60 chars",
@@ -1167,11 +1177,11 @@ Return STRICT JSON ONLY:
   ]
 }`;
   try {
-    const ai = await geminiGenerateText({
+    const ai = await genreText({
       prompt,
       systemInstruction: 'Return ONLY valid JSON with exactly 4 topic-specific scenes.',
       temperature: 0.7,
-      preferCli: false,
+      jsonMode: true,
     });
     const parsed = parseJsonFromAi(ai?.text, null);
     if (parsed && Array.isArray(parsed.scenes) && parsed.scenes.length >= 3) {
@@ -1193,7 +1203,8 @@ Return STRICT JSON ONLY:
       };
     }
   } catch { /* fallback cleanly to built-in storyboard */ }
-  return { ok: false };
+  const facts = await gdir.fetchReferenceFacts(cleanTopic);
+  return { ok: false, fallbackScenes: gdir.offlineExplainerScenes(genreDef, cleanTopic, durationSec, { facts, brandName }) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1343,15 +1354,15 @@ function getConnectedVideoEnginesSummary() {
   const ai = getProviderStatus();
   const { resolveLabFfmpeg } = require('./imperialVideoLabEngine');
   return {
-    aiDirector: !!(ai.providers?.gemini?.configured || ai.providers?.openrouter?.configured),
+    aiDirector: !!(ai.providers?.gemini?.configured || ai.providers?.openrouter?.configured || require('./videoGenres/providers').providerKey('text_secondary') || require('./videoGenres/providers').defaultProbe().has('director_cli')),
     neuralVoiceTts: !!(ai.providers?.gemini?.configured || resolveEdgeTtsBin()),
     edgeTtsCli: !!resolveEdgeTtsBin(),
     multiProviderFailover: !!ai.providers?.openrouter?.configured,
-    aiVisualEngine: !!(ai.providers?.gemini?.configured || ai.providers?.fal?.configured || process.env.KIE_API_KEY),
+    aiVisualEngine: !!(ai.providers?.gemini?.configured || ai.providers?.fal?.configured || require('./videoGenres/providers').providerKey('image_secondary')),
     pexels: !!process.env.PEXELS_API_KEY,
     pixabay: !!process.env.PIXABAY_API_KEY,
     unsplash: !!(process.env.UNSPLASH_ACCESS_KEY || process.env.UNSPLASH_API_KEY),
-    flickr: !!(process.env.FLICKR_API_KEY || process.env.FLICKR_BACKUP_API_KEY),
+    flickr: !!require('./videoGenres/providers').providerKey('stock_flickr'),
     cinemaPromptSpec: true,
     ffmpegReady: !!resolveLabFfmpeg().ok,
     loudnessTarget: '-14 LUFS',
@@ -1363,6 +1374,7 @@ module.exports = {
   FORMAT_LAYOUT_PRESETS,
   normalizeFormatKey,
   resolveGenrePreset,
+  enrichGenrePreset,
   resolveFormatPreset,
   synthesizeSovereignVoiceWav,
   planTab1StudioProduction,

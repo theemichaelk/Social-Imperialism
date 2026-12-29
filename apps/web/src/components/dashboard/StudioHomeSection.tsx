@@ -15,7 +15,11 @@ import {
 import { studioFetch } from '@/lib/studioApi';
 import { buildLoginRedirectUrl, clearSession, getApiBase, isAuthError } from '@/lib/api';
 import { SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
+import VideoGenrePicker, { VideoGenreBrief, VideoGenreOptions } from './VideoGenrePicker';
+import { defaultVideoGenre, findVideoGenre } from '@/lib/videoGenres';
 import './studio-home.css';
+
+const FEATURED_EXPLAINER_STYLES = ['percussion-type-stomp', 'spatial-glass-tour', 'quote-highlighter-reel', 'stat-chart-race', 'keynote-bento-grid', 'before-after-split'];
 
 function resolveStudioMediaUrl(url?: string | null): string {
   const raw = String(url || '').trim();
@@ -194,7 +198,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
   const [docTopic, setDocTopic] = useState('');
   const [docDuration, setDocDuration] = useState(90);
   const [docAspect, setDocAspect] = useState<'9:16' | '16:9'>('9:16');
-  const [docStyleMode, setDocStyleMode] = useState<'stylized_3d' | 'painterly'>('stylized_3d');
+  const [docStyleMode, setDocStyleMode] = useState<string>(defaultVideoGenre('animated-doc'));
 
   // Motion explainer state
   const [explainerTopic, setExplainerTopic] = useState('');
@@ -209,6 +213,10 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
   const [audioTitle, setAudioTitle] = useState('');
   const [audioCaption, setAudioCaption] = useState('');
   const [audioAspect, setAudioAspect] = useState<'9:16' | '16:9'>('9:16');
+  const [editGenreId, setEditGenreId] = useState<string>(defaultVideoGenre('auto-edit'));
+  const [clipGenreId, setClipGenreId] = useState<string>(defaultVideoGenre('clip'));
+  const [clipResearch, setClipResearch] = useState(false);
+  const [audioGenreId, setAudioGenreId] = useState<string>(defaultVideoGenre('audio'));
 
   const formatNarratorLabel = (raw?: string | null) => {
     const v = String(raw || '').toLowerCase();
@@ -243,7 +251,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingFormatName, setPendingFormatName] = useState('');
   const [setupAspect, setSetupAspect] = useState<'9:16' | '16:9' | '1:1'>('9:16');
-  const [setupCaptionStyle, setSetupCaptionStyle] = useState('bold-kinetic');
+  const [setupCaptionStyle, setSetupCaptionStyle] = useState('');
   const [setupRemoveSilence, setSetupRemoveSilence] = useState(true);
   const [setupAutoBroll, setSetupAutoBroll] = useState(true);
 
@@ -516,6 +524,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           mode: 'animated-doc',
           topic,
           styleMode: docStyleMode,
+          genreId: docStyleMode,
           aspectRatio: docAspect,
           durationSec: docDuration,
         }, setStatusMsg);
@@ -523,7 +532,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       await loadRecentVideos();
       const pr = res?.presetReport;
       setProducedResult({
-        modeLabel: docStyleMode === 'painterly' ? 'Animated Doc · Painterly 3D' : 'Animated Doc · Stylized 3D',
+        modeLabel: 'Animated Doc · ' + (pr?.styleLabel || findVideoGenre('animated-doc', docStyleMode)?.label || 'Stylized 3D'),
         title: res?.project?.title || topic,
         outputUrl: res?.outputUrl || res?.project?.outputUrl || null,
         projectId: res?.project?.id || null,
@@ -566,13 +575,14 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           mode: 'explainer',
           topic,
           styleId: explainerStyle,
+          genreId: explainerStyle,
           aspectRatio: explainerAspect,
           durationSec: explainerDuration,
         }, setStatusMsg);
       if (res?.ok === false) throw new Error(res.error || 'Motion Explainer render failed.');
       await loadRecentVideos();
       setProducedResult({
-        modeLabel: 'Motion Explainer · $0 Code + Foley',
+        modeLabel: 'Motion Explainer · ' + (findVideoGenre('explainer', explainerStyle)?.label || '$0 Code + Foley'),
         title: res?.project?.title || topic,
         outputUrl: res?.outputUrl || res?.project?.outputUrl || null,
         projectId: res?.project?.id || null,
@@ -610,12 +620,13 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           title: cleanTitle,
           scriptText: audioCaption.trim(),
           aspectRatio: audioAspect,
+          genreId: audioGenreId,
         }),
       });
       if (res?.ok === false) throw new Error(res.error || 'Audio to Video export failed.');
       await loadRecentVideos();
       setProducedResult({
-        modeLabel: 'Audio to Video · Studio Audiogram',
+        modeLabel: 'Audio to Video · ' + (findVideoGenre('audio', audioGenreId)?.label || 'Studio Audiogram'),
         title: res?.project?.title || cleanTitle,
         outputUrl: res?.outputUrl || res?.project?.outputUrl || res?.asset?.url || null,
         projectId: res?.project?.id || null,
@@ -655,6 +666,8 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           clipCount,
           aspectRatio: clipAspect,
           topic: clipTopic.trim() || file.name.replace(/\.[^.]+$/, ''),
+          genreId: clipGenreId,
+          research: clipResearch,
         }),
       });
       if (res?.ok === false) throw new Error(res.error || 'Viral clip slicing failed.');
@@ -665,7 +678,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       await loadRecentVideos();
       const first = okClips[0];
       setProducedResult({
-        modeLabel: `Clip Viral Shorts · ${okClips.length} Clip(s) Ready`,
+        modeLabel: `Clip Viral Shorts · ${findVideoGenre('clip', clipGenreId)?.label || 'Auto'} · ${okClips.length} Clip(s) Ready`,
         title: first.project?.title || `Viral Shorts — ${file.name}`,
         outputUrl: first.project?.outputUrl || null,
         projectId: first.project?.id || null,
@@ -711,9 +724,10 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         body: JSON.stringify({
           dataUrl,
           title,
-          pace: setupRemoveSilence ? 'tight' : 'off',
+          pace: setupRemoveSilence ? (findVideoGenre('auto-edit', editGenreId)?.pacing.silence || 'tight') : 'off',
+          genreId: editGenreId,
           aspectRatio: setupAspect,
-          captionStyle: setupCaptionStyle,
+          captionStyle: setupCaptionStyle || undefined,
           autoBroll: setupAutoBroll,
           formatTemplate: format,
         }),
@@ -724,7 +738,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       const fin = res?.cut?.finalSec ?? 0;
       const rem = res?.cut?.removedSec ?? 0;
       setProducedResult({
-        modeLabel: 'Auto-Edit Video · Silence Cut Complete',
+        modeLabel: 'Auto-Edit Video · ' + (findVideoGenre('auto-edit', editGenreId)?.label || 'Silence Cut Complete'),
         title: res?.project?.title || title,
         outputUrl: res?.outputUrl || res?.project?.outputUrl || res?.asset?.url || null,
         projectId: res?.project?.id || null,
@@ -753,7 +767,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       const tplId = selectedFormat.templateId;
       const kw = formatKeywords.trim();
       const isDocFormat = /documentary|doc/i.test(fmt);
-      const docStyle = /painterly/i.test(fmt) ? 'painterly' : 'stylized_3d';
+      const docStyle = /painterly/i.test(fmt) ? 'painterly' : (findVideoGenre('animated-doc', scriptGenreId) ? scriptGenreId : 'stylized_3d');
       setSelectedFormat(null);
       setFormatKeywords('');
       setBusy(true);
@@ -770,7 +784,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           presetReport?: { aiScriptEngine?: string; voiceEngine?: string; formatLabel?: string; genreLabel?: string; platformsPassed?: number };
         }>(
             isDocFormat
-              ? { mode: 'animated-doc', topic: kw, styleMode: docStyle, aspectRatio: '9:16', durationSec: 60, templateId: tplId, genreId: scriptGenreId || undefined }
+              ? { mode: 'animated-doc', topic: kw, styleMode: docStyle, aspectRatio: '9:16', durationSec: 60, templateId: tplId, genreId: docStyle }
               : { mode: 'script', topic: kw, formatId: fmt, templateId: tplId, genreId: scriptGenreId || undefined, durationSec: 60, aspectRatio: '9:16' }
           , setStatusMsg);
         if (res?.ok === false) throw new Error(res.error || `Could not render ${fmt} video.`);
@@ -956,36 +970,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   className="si-sh-select"
                 >
                   <option value="">Genre: Auto-Detect Best (AI Smart)</option>
-                  <optgroup label="★ Studio Formats & Multi-Template Genres">
-                    <option value="cgi_medical_3d">Genre: Multi-Template Imperial 3D CGI Medical Explainer</option>
-                    <option value="cgi_physics_3d">Genre: Multi-Template Imperial 3D CGI Physics Explainer</option>
-                    <option value="motion_director">Genre: Motion Director Editorial Kinetic Collage (S1–S8)</option>
-                    <option value="bible_story_3d">Genre: 3D Animated Bible Story</option>
-                    <option value="car_edit_director">Genre: Car Edit Director (Speed-Ramp &amp; VFX)</option>
-                    <option value="dossier_documentary">Genre: Dark Archival Dossier Documentary</option>
-                    <option value="painterly_historical">Genre: European Painterly Historical Documentary</option>
-                    <option value="stylized_3d_doc">Genre: Stylized 3D Animated Documentary</option>
-                    <option value="nature_biology_cartoon">Genre: Nature &amp; Biology Cartoon Shorts</option>
-                    <option value="ocean_documentary">Genre: Deep Ocean &amp; Prehistoric Mystery Doc</option>
-                    <option value="cinematic_remix_v2v">Genre: Cinematic Video-to-Video Style Remix</option>
-                    <option value="stickman_documentary">Genre: Stickman Educational Documentary</option>
-                    <option value="clay_sculpting_asmr">Genre: Clay Sculpting A-to-Z ASMR (No Music)</option>
-                    <option value="paper_cutout_fable">Genre: 3D Paper-Cutout Moral Fable</option>
-                    <option value="vehicle_stunt_physics">Genre: 3D Vehicle Stunt Physics Sim</option>
-                    <option value="felt_tales_plush">Genre: Felt Tales Needle-Felted Plush Shorts</option>
-                  </optgroup>
-                  <optgroup label="Core Creator & Business Genres">
-                    <option value="reviews">Genre: Product Reviews (Verdict-First)</option>
-                    <option value="documentary">Genre: Documentary / Essay (Dossier)</option>
-                    <option value="educational">Genre: Educational / Explainer</option>
-                    <option value="marketing">Genre: Marketing / Branded</option>
-                    <option value="affiliate">Genre: Affiliate / Direct-Response</option>
-                    <option value="howto">Genre: How-To / Tutorial</option>
-                    <option value="news">Genre: Breaking News (0% Paid AI)</option>
-                    <option value="cinema">Genre: Cinema / Narrative</option>
-                    <option value="vlog">Genre: Vlog / Lifestyle</option>
-                    <option value="advertising">Genre: Advertising / Paid Social</option>
-                  </optgroup>
+                  <VideoGenreOptions tab="script" />
                 </select>
 
                 <select
@@ -1080,7 +1065,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   }}
                 >
                   <span>
-                    Active genre preset: <strong>{scriptGenreId.replace(/_/g, ' ')}</strong>
+                    Active genre preset: <strong>{findVideoGenre('script', scriptGenreId)?.label || scriptGenreId.replace(/_/g, ' ')}</strong>
                     {scriptGenreId === 'clay_sculpting_asmr' ? ' • No Music (ASMR)' : ''}
                     {scriptGenreId === 'news' ? ' • 0% Paid AI' : ''}
                   </span>
@@ -1100,6 +1085,8 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   </button>
                 </div>
               )}
+
+              {scriptGenreId && <VideoGenreBrief tab="script" genreId={scriptGenreId} />}
 
               <input
                 type="text"
@@ -1132,15 +1119,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
               </div>
 
               <div className="si-sh-grid-2">
-                <select
-                  aria-label="Documentary style mode"
-                  value={docStyleMode}
-                  onChange={(e) => setDocStyleMode(e.target.value as 'stylized_3d' | 'painterly')}
-                  className="si-sh-select"
-                >
-                  <option value="stylized_3d">Style: Stylized 3D Animated Documentary</option>
-                  <option value="painterly">Style: European Painterly Art-House 3D</option>
-                </select>
+                <VideoGenrePicker tab="animated-doc" label="Documentary style mode" prefix="Style" value={docStyleMode} onChange={setDocStyleMode} />
 
                 <select
                   aria-label="Documentary aspect ratio"
@@ -1152,6 +1131,8 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   <option value="16:9">Aspect: 16:9 Widescreen Cinema</option>
                 </select>
               </div>
+
+              <VideoGenreBrief tab="animated-doc" genreId={docStyleMode} />
 
               <div className="si-sh-row">
                 <span className="si-sh-field-label">Target Length</span>
@@ -1207,6 +1188,19 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   ? 'Automatically slices your long-form video into ready-to-post viral shorts while keeping your original file safe.'
                   : 'Automatically detects and cuts dead-air silences, configures captions & B-roll, and renders an edit-ready MP4.'}
               </p>
+              <div style={{ width: '100%', maxWidth: 520, margin: '0 auto 10px', display: 'grid', gap: 8 }}>
+                {heroTab === 'clip' ? (
+                  <>
+                    <VideoGenrePicker tab="clip" label="Clip genre" value={clipGenreId} onChange={setClipGenreId} autoLabel="Genre: Auto-Detect From Topic" />
+                    <VideoGenreBrief tab="clip" genreId={clipGenreId} />
+                  </>
+                ) : (
+                  <>
+                    <VideoGenrePicker tab="auto-edit" label="Auto-edit genre" value={editGenreId} onChange={setEditGenreId} />
+                    <VideoGenreBrief tab="auto-edit" genreId={editGenreId} />
+                  </>
+                )}
+              </div>
               {heroTab === 'clip' && (
                 <>
                 <div className="si-sh-row" style={{ justifyContent: 'center', flexWrap: 'wrap', gap: 10 }}>
@@ -1243,6 +1237,10 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   className="si-sh-input"
                   style={{ maxWidth: 520, margin: '8px auto 0' }}
                 />
+                <label className="si-sh-checkbox-row" style={{ justifyContent: 'center', marginTop: 8 }}>
+                  <input type="checkbox" checked={clipResearch} onChange={(e) => setClipResearch(e.target.checked)} />
+                  <span>Use live trend research for hook titles (uses live-data credits)</span>
+                </label>
                 </>
               )}
               <div className="si-sh-actions-center">
@@ -1288,6 +1286,10 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
               <p className="si-sh-upload-desc">
                 Generates a tailored studio backdrop (9:16 or 16:9) with animated dual waveforms and kinetic captions.
               </p>
+              <div style={{ width: '100%', maxWidth: 560, margin: '0 auto 10px', display: 'grid', gap: 8 }}>
+                <VideoGenrePicker tab="audio" label="Audio genre" value={audioGenreId} onChange={setAudioGenreId} autoLabel="Genre: Auto-Detect From Title" />
+                <VideoGenreBrief tab="audio" genreId={audioGenreId} />
+              </div>
               <div className="si-sh-grid-2" style={{ width: '100%', maxWidth: 560 }}>
                 <input
                   type="text"
@@ -1346,19 +1348,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
               </div>
 
               <div className="si-sh-grid-2">
-                <select
-                  aria-label="Motion explainer visual style"
-                  value={explainerStyle}
-                  onChange={(e) => setExplainerStyle(e.target.value)}
-                  className="si-sh-select"
-                >
-                  <option value="percussion-type-stomp">Style: Kinetic Editorial Typography</option>
-                  <option value="spatial-glass-tour">Style: Spatial Glass SaaS Walkthrough</option>
-                  <option value="quote-highlighter-reel">Style: Editorial Concept Breakdown</option>
-                  <option value="stat-chart-race">Style: Animated Data &amp; Chart Story</option>
-                  <option value="keynote-bento-grid">Style: Keynote Bento Grid</option>
-                  <option value="before-after-split">Style: Before &amp; After Split Wipe</option>
-                </select>
+                <VideoGenrePicker tab="explainer" label="Motion explainer visual style" prefix="Style" featured={FEATURED_EXPLAINER_STYLES} value={explainerStyle} onChange={setExplainerStyle} />
 
                 <select
                   aria-label="Motion explainer aspect ratio"
@@ -1370,6 +1360,8 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                   <option value="16:9">Aspect: 16:9 Widescreen HD</option>
                 </select>
               </div>
+
+              <VideoGenreBrief tab="explainer" genreId={explainerStyle} />
 
               <div className="si-sh-row">
                 <span className="si-sh-field-label">Target Length</span>
@@ -1801,6 +1793,8 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
               </p>
             </div>
 
+            <VideoGenrePicker tab="auto-edit" label="Setup genre" value={editGenreId} onChange={setEditGenreId} />
+
             <div className="si-sh-grid-2">
               <select
                 aria-label="Output aspect ratio"
@@ -1819,9 +1813,12 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                 onChange={(e) => setSetupCaptionStyle(e.target.value)}
                 className="si-sh-select"
               >
-                <option value="bold-kinetic">Captions: Bold Kinetic Highlight</option>
-                <option value="clean-minimal">Captions: Clean Minimal Editorial</option>
-                <option value="high-contrast">Captions: High-Contrast Creator</option>
+                <option value="">Captions: Auto (Match Genre)</option>
+                <option value="imperial_gold">Captions: Bold Kinetic Highlight</option>
+                <option value="clean_minimal">Captions: Clean Minimal Editorial</option>
+                <option value="crimson_bold">Captions: High-Contrast Creator</option>
+                <option value="cyber_cyan">Captions: Cyber Cyan</option>
+                <option value="emerald_pop">Captions: Emerald Pop</option>
               </select>
             </div>
 

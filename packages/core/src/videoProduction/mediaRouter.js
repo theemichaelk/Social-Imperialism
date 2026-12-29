@@ -21,9 +21,9 @@ function envKeys(extra = {}) {
   return {
     pexels: extra.pexelsKey || extra.pexels || process.env.PEXELS_API_KEY,
     pixabay: extra.pixabayKey || extra.pixabay || process.env.PIXABAY_API_KEY,
-    unsplash: extra.unsplashAccessKey || extra.unsplash || process.env.UNSPLASH_ACCESS_KEY,
-    flickr: extra.flickrKey || extra.flickr || process.env.FLICKR_API_KEY,
-    flickrBackup: extra.flickrKey2 || process.env.FLICKR_BACKUP_API_KEY || process.env.FLICKR_BACKUP_KEY,
+    unsplash: extra.unsplashAccessKey || extra.unsplash || process.env.UNSPLASH_ACCESS_KEY || process.env.UNSPLASH_API_KEY,
+    flickr: extra.flickrKey || extra.flickr || process.env.FLICKR_API_KEY || process.env.FLICKR_KEY,
+    flickrBackup: extra.flickrKey2 || process.env.FLICKR_BACKUP_API_KEY || process.env.FLICKR_BACKUP_KEY || process.env.FLICKR_API_KEY_2,
   };
 }
 
