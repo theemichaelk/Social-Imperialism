@@ -262,7 +262,9 @@ test('API route: auth mount, freeze on mutations, tenant mismatch 403', async ()
   }
   assert.match(route, /TENANT_SCOPE_MISMATCH/);
 
-  const dbPath = require.resolve(path.join(ROOT, 'packages/db'));
+  // Mock the module the route loads (require('@si/db')). In a git worktree whose node_modules is linked
+  // to another checkout, '@si/db' resolves to that checkout's packages/db, not ROOT/packages/db.
+  const dbPath = require.resolve('@si/db', { paths: [path.join(ROOT, 'apps/api/src/routes')] });
   const pePath = require.resolve(path.join(ROOT, 'apps/api/src/projectEnsure.js'));
   require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: { prisma: { organizationMember: { findFirst: async () => ({ role: 'owner' }) } } } };
   require.cache[pePath] = { id: pePath, filename: pePath, loaded: true, exports: { resolveActiveProject: async (org, pid) => { if (pid === 'foreign') { const e = new Error('no'); e.status = 403; e.code = 'INVALID_PROJECT'; throw e; } return { id: 'proj-' + org }; } } };

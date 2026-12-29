@@ -197,6 +197,9 @@ async function buildBrowserPublishJob(postData, platform, account, options = {})
   const post = postData && typeof postData === 'object' ? postData : {};
   const canonical = canonicalBrowserPlatform(platform || post.platform || account?.platform);
   const cleanups = [];
+  const aiLabelSetting = canonical === 'Facebook'
+    ? { ...require('./facebookAiLabel').resolveAiLabelSetting(post), metadata: null }
+    : { enabled: false };
   const entries = canonical === 'Threads' ? collectThreadEntries(post) : [post];
   if (entries.length > MAX_THREAD_ITEMS) {
     throw new Error('A Threads chain can contain at most ' + MAX_THREAD_ITEMS + ' posts.');
@@ -206,6 +209,23 @@ async function buildBrowserPublishJob(postData, platform, account, options = {})
     for (const entry of entries) {
       const media = await resolveItemMedia(entry, options);
       if (typeof media.cleanup === 'function') cleanups.push(media.cleanup);
+      // Facebook AI label at upload: make sure the file the browser uploads carries the
+      // IPTC DigitalSourceType marker (covers jobs built outside publisher.publishPost).
+      if (canonical === 'Facebook' && media.localPath && media.kind !== 'video' && aiLabelSetting.enabled) {
+        try {
+          const metaMod = require('./facebookAiLabelMetadata');
+          const tagged = metaMod.tagAiFile(media.localPath, { composite: String(post.aiComposite).toLowerCase() === 'true' });
+          if (tagged.tagged) {
+            media.localPath = tagged.path;
+            if (typeof tagged.cleanup === 'function') cleanups.push(tagged.cleanup);
+            aiLabelSetting.metadata = tagged.alreadyTagged ? 'already_tagged' : 'embedded';
+          } else {
+            aiLabelSetting.metadata = tagged.reason || 'not_tagged';
+          }
+        } catch (e) {
+          aiLabelSetting.metadata = 'error';
+        }
+      }
       let text = String(entry.content ?? entry.text ?? entry.caption ?? '').trim();
       if (canonical === 'Threads') text = truncateGraphemes(text, THREADS_MAX_CHARS);
       items.push({
@@ -238,6 +258,7 @@ async function buildBrowserPublishJob(postData, platform, account, options = {})
     privacyStatus: cleanString(post.privacyStatus) || cleanString(post.privacy),
     facebookPlacement: canonical === 'Facebook' ? normalizeFacebookPlacement(post, platform || post.platform) : null,
     facebookTarget: canonical === 'Facebook' ? normalizeFacebookTarget(post, account, platform || post.platform) : null,
+    aiLabel: canonical === 'Facebook' ? aiLabelSetting : null,
     cleanup: () => { cleanups.forEach((fn) => fn()); },
   };
 }
@@ -523,6 +544,66 @@ function createDriver(page, options = {}) {
   return { page, timing, wait, evaluate, currentUrl, waitFor, has, click, typeInto, attachFile, bodyHas, findHref };
 }
 
+/**
+ * Turn on Facebook's composer AI label ("AI label off" -> "Add AI label").
+ * Best-effort: never throws, returns a status string for the publish report.
+ */
+async function enableFacebookComposerAiLabel(driver, scope) {
+  try {
+    const already = await driver.evaluate(scriptAiLabelState());
+    if (already === 'on') return 'already_on';
+    const opened = await driver.click(
+      ['[aria-label^="AI label" i]', '[aria-label*="AI label" i]', 'div[role="button"][aria-label*="AI info" i]'],
+      ['ai label off', 'ai label'],
+      { scope, timeoutMs: 4000 },
+    );
+    if (!opened && already !== 'off') return 'control_not_found';
+    await driver.wait(800);
+    let toggled = await driver.evaluate(scriptTurnOnAddAiLabel());
+    if (!toggled) {
+      toggled = await driver.click(
+        ['[role="switch"][aria-label*="Add AI label" i]', 'input[type="checkbox"][aria-label*="Add AI label" i]', '[aria-label="Add AI label"]'],
+        ['add ai label'],
+        { timeoutMs: 4000 },
+      );
+      if (!toggled) return 'toggle_not_found';
+    }
+    await driver.wait(600);
+    // Close the AI label sheet if it stayed open (Done), so the Post button is reachable.
+    await driver.click(['div[role="dialog"] [aria-label="Done"]', '[aria-label="Done"]'], ['done'], { timeoutMs: 2000 });
+    const state = await driver.evaluate(scriptAiLabelState());
+    return state === 'off' ? 'toggle_unconfirmed' : 'turned_on';
+  } catch (e) {
+    return 'error';
+  }
+}
+
+function scriptAiLabelState() {
+  return domScript([
+    "const els = __all('[aria-label], span, div').filter(__visible);",
+    "const textOf = (el) => ((el.getAttribute('aria-label') || '') + ' ' + (el.childElementCount === 0 ? (el.textContent || '') : '')).trim().toLowerCase();",
+    "if (els.some((el) => /^ai label on\\b/.test(textOf(el)))) return 'on';",
+    "if (els.some((el) => /^ai label off\\b/.test(textOf(el)))) return 'off';",
+    "return 'unknown';",
+  ].join('\n'));
+}
+
+function scriptTurnOnAddAiLabel() {
+  return domScript([
+    "const labelMatch = (el) => (((el.getAttribute && el.getAttribute('aria-label')) || '') + ' ' + (el.textContent || '')).toLowerCase().includes('add ai label');",
+    "const switches = __all('[role=\"switch\"], input[type=\"checkbox\"]').filter(__visible);",
+    "for (const sw of switches) {",
+    "  const row = sw.closest('label, [role=\"listitem\"], div');",
+    "  const container = row && row.parentElement ? row.parentElement : row;",
+    "  if (!labelMatch(sw) && !(row && labelMatch(row)) && !(container && labelMatch(container))) continue;",
+    "  const checked = sw.getAttribute('aria-checked') === 'true' || sw.checked === true;",
+    "  if (!checked) sw.click();",
+    "  return checked ? 'already_on' : 'clicked';",
+    "}",
+    "return false;",
+  ].join('\n'));
+}
+
 // ---------------------------------------------------------------------------
 // Platform flows
 // ---------------------------------------------------------------------------
@@ -805,6 +886,11 @@ const flows = {
       await driver.attachFile(item.mediaPath, { scope: dialog, label: 'Facebook composer' });
       if (item.mediaKind === 'video') await driver.wait(4000);
     }
+    // Facebook AI label at upload: turn on "Add AI label" in the composer before posting.
+    let aiLabelToggle = 'skipped_disabled';
+    if (!job.aiLabel || job.aiLabel.enabled !== false) {
+      aiLabelToggle = await enableFacebookComposerAiLabel(driver, dialog);
+    }
     let posted = await driver.click(['div[role="dialog"] [aria-label="Post"]'], ['post'], { scope: dialog, timeoutMs: 8000 });
     if (!posted) {
       await driver.click(['div[role="dialog"] [aria-label="Next"]'], ['next'], { scope: dialog, timeoutMs: 8000 });
@@ -828,6 +914,8 @@ const flows = {
       placement: 'feed',
       facebookPlacement: 'feed',
       facebookTarget: isPersonal ? 'personal' : (isPage ? 'page' : 'personal'),
+      aiLabelToggle,
+      aiLabelMetadata: job.aiLabel ? job.aiLabel.metadata : null,
     };
   },
 

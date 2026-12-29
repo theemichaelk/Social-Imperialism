@@ -51,3 +51,7 @@ When nav, features, or brain docs change, **do not hand-edit** home page stats â
 ## Audit accuracy rule (mandatory)
 
 Before any past/current/future update, comply with [AUDIT_ACCURACY_RULE.md](./AUDIT_ACCURACY_RULE.md): verify claims against code, run `node apps/api/_audit-accuracy-check.js`, run production QA, update Brain docs if counts change.
+
+## Publishing compliance capability (December 2026)
+
+- Facebook AI label at upload is part of the publishing map: see [FEATURES.md](../FEATURES.md) and [brain/skills/facebook-ai-label-at-upload/SKILL.md](../skills/facebook-ai-label-at-upload/SKILL.md). Facebook images are tagged with the IPTC AI marker before upload, Page posts get the v27.0 `is_ai_generated` disclosure after publishing, and the browser composer turns on "Add AI label".
