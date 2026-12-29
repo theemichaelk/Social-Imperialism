@@ -14,6 +14,7 @@ export type SiteTrackingSettings = {
   globalFooterHtml: string;
   ga4MeasurementId: string;
   ga4Enabled: boolean;
+  ga4DisabledByAdmin?: boolean;
   /** Numeric GA4 property id for Data API (admin traffic) — not G-XXXXXXXX */
   ga4PropertyId: string;
   /** GSC property: sc-domain:example.com or https://www.example.com/ */
@@ -44,6 +45,7 @@ export type PublicSiteTrackingPayload = {
   globalHeaderHtml: string;
   globalFooterHtml: string;
   ga4MeasurementId: string;
+  ga4Disabled?: boolean;
   gtmContainerId: string;
   googleSearchConsoleVerification: string;
   bingWebmasterVerification: string;
@@ -81,3 +83,37 @@ export const SEARCH_CONSOLE_LINKS = {
   bing: 'https://www.bing.com/webmasters',
   yahoo: 'https://search.yahoo.com/',
 } as const;
+export function defaultSiteGa4Id(): string {
+  return (process.env.NEXT_PUBLIC_GA4_ID || '').trim() || 'G-PHQRD7HEVV';
+}
+
+/** Fill in the platform tag for unconfigured sites without overriding an admin opt-out. */
+export function resolveSiteGa4Id(tracking: Pick<PublicSiteTrackingPayload, 'ga4MeasurementId' | 'ga4Disabled' | 'updatedAt'> | null): string {
+  if (tracking?.ga4Disabled) return '';
+  const configured = tracking?.ga4MeasurementId?.trim();
+  if (configured) return configured;
+  // An older API returns an empty ID without saying whether an admin disabled tracking.
+  if (tracking && tracking.ga4Disabled === undefined && tracking.updatedAt) return '';
+  return defaultSiteGa4Id();
+}
+
+export function emptyPublicSiteTracking(path = '/'): PublicSiteTrackingPayload {
+  return {
+    path,
+    page: null,
+    globalHeaderHtml: '',
+    globalFooterHtml: '',
+    ga4MeasurementId: defaultSiteGa4Id(),
+    ga4Disabled: false,
+    gtmContainerId: '',
+    googleSearchConsoleVerification: '',
+    bingWebmasterVerification: '',
+    yahooSiteVerification: '',
+    facebookPixelId: '',
+    microsoftClarityId: '',
+    hotjarSiteId: '',
+    customHeadHtml: '',
+    customBodyHtml: '',
+    updatedAt: null,
+  };
+}
