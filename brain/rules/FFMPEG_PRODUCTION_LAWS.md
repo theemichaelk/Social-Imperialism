@@ -22,6 +22,7 @@ Every video composition pipeline, pre-render linter, and Live Support diagnostic
 - Sanitize chapter headlines before rendering (`sanitizeChapterHeadline`) — zero debug badges or top-left junk tags.
 - Enforce `skipOverlay: true` on kinetic collage and split-screen beats to prevent text collisions.
 - Enforce `noFaceOverlay: true` on documentary portraits (keep overlays out of upper-third face zones).
+- **Face-safe overlays on every render (default on):** `packages/core/src/videoSafety/` detects faces on sampled frames of the rendered picture and moves, shrinks or drops text, captions, logos and graphics so none intersect a padded face box. Captions are always kept, in a reserved solid band when no free zone exists. Disable only with `SI_FACE_SAFE_OVERLAYS=0`. AI image/video prompts include "leave clear space for captions; no text over faces". Tuning: `SI_FACE_MAX_SAMPLES` (12), `SI_FACE_ANALYSIS_SIZE` (352), `SI_FACE_SCORE_THRESHOLD` (0.55), `SI_VIDEO_SAFETY_LOG=0` to silence decision logs.
 
 ## 6. Strict Rule — Every A-Roll Image Must Be Intelligently Animated
 - **Non-Negotiable:** Zero static/frozen generated images are allowed inside A-roll. Every single image created for a video MUST receive intelligent camera animation (`selectCameraMode`: dolly push-in on hooks/hero beats, crane pull-out on closing reveals, lateral pan, diagonal drift, vertical tilt reveal, or breathing arc push) with **no two adjacent shots sharing the same motion**.

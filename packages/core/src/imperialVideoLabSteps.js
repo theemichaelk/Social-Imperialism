@@ -9,6 +9,17 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const engine = require('./imperialVideoLabEngine');
+const relevance = require('./videoSafety/topicRelevance');
+const { isFaceSafeEnabled, isRelevanceEnabled, createDecisionLog } = require('./videoSafety/videoSafetyConfig');
+
+async function faceSafeChain(bin, { inputPath, width, height, durationSec, startSec = 0, isImage = false, prepFilter = '', layers, logger }) {
+  const { faceSafeOverlays, joinLayout } = require('./videoSafety/faceSafeFilters');
+  const laid = await faceSafeOverlays({
+    media: { ffmpegBin: bin.path, inputPath, durationSec, startSec, isImage, prepFilter },
+    layers, width, height, enabled: true, logger,
+  });
+  return joinLayout(laid);
+}
 
 const SILENCE_PACES = {
   off: null,
@@ -94,9 +105,13 @@ async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32
   const targetRatio = ['9:16', '16:9', '1:1'].includes(String(aspectRatio)) ? String(aspectRatio) : '';
   const [tw, th] = targetRatio === '9:16' ? [720, 1280] : (targetRatio === '1:1' ? [720, 720] : (targetRatio === '16:9' ? [1280, 720] : [0, 0]));
   const accentHex = captionStyle === 'cyber_cyan' ? '0x7DE6F5' : '0xF5C04A';
-  const badgeFilter = formatTemplate && font && tw > 0
+  let badgeFilter = formatTemplate && font && tw > 0
     ? `,drawbox=x=36:y=72:w=${Math.min(tw - 72, 420)}:h=44:color=0x071124@0.76:t=fill,drawbox=x=36:y=72:w=8:h=44:color=${accentHex}@1:t=fill,drawtext=fontfile=${engine.escapeFontPath(font)}:expansion=none:text='${engine.escapeDrawtext(String(formatTemplate).toUpperCase().slice(0, 28)).replace(/\\%/g, '%')}':fontsize=20:fontcolor=${accentHex}:x=56:y=84`
     : '';
+  if (badgeFilter && isFaceSafeEnabled()) {
+    const safe = await faceSafeChain(bin, { inputPath, width: tw, height: th, durationSec: originalSec, layers: [{ filters: badgeFilter.slice(1), kind: 'decor', label: 'badge' }] });
+    badgeFilter = safe ? `,${safe}` : '';
+  }
   const scaleSuffix = tw > 0
     ? `,scale=${tw}:${th}:force_original_aspect_ratio=increase,crop=${tw}:${th},setsar=1,format=yuv420p${badgeFilter}`
     : '';
@@ -411,10 +426,23 @@ async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = n
       : []),
     `drawbox=x=64:y=${barY}:w='min(${barW}\\,t/0.5*${barW})':h=6:color=0xF5C04A@1:t=fill`,
   ];
+  const captionDraws = [];
+  const safeCard = hasRealMedia && isFaceSafeEnabled();
   lines.forEach((line) => {
     const filter = drawLine(font, line);
-    if (filter) draws.push(filter);
+    if (!filter) return;
+    if (safeCard && line.box) captionDraws.push(filter);
+    else draws.push(filter);
   });
+  if (safeCard) {
+    const isVideo = Boolean(videoPath && fs.existsSync(videoPath));
+    const prepFilter = isVideo ? '' : `scale=${bgW}:${bgH}:force_original_aspect_ratio=increase,crop=${bgW}:${bgH},${panCrop(d, width, height, travel, cropY)}`;
+    const safe = await faceSafeChain(bin, {
+      inputPath: isVideo ? videoPath : imagePath, width, height, durationSec: d, isImage: !isVideo, prepFilter,
+      layers: [{ filters: draws.slice(), kind: 'decor', label: 'card' }, { filters: captionDraws, kind: 'caption', label: 'captions' }],
+    });
+    draws.splice(0, draws.length, safe || 'null');
+  }
   let chain;
   const args = ['-y'];
   if (videoPath && fs.existsSync(videoPath)) {
@@ -510,17 +538,32 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
   if (!skipStockFetch) {
     try {
       const { fetchRealVideoClips } = require('./realFootageResolver');
+      const strict = isRelevanceEnabled();
+      const audioTopic = strict ? relevance.subjectTopic(topic || title, spoken) : (topic || `${title} podcast studio audio`);
       const clips = await fetchRealVideoClips({
-        topic: topic || `${title} podcast studio audio`,
+        topic: audioTopic,
+        script: spoken,
         aspectRatio: isWide ? '16:9' : '9:16',
         count: 1,
       });
-      if (clips[0]?.path && fs.existsSync(clips[0].path)) {
-        realBackdropPath = clips[0].path;
+      const checked = await relevance.preRenderRelevanceCheck(clips.map((m) => ({ media: m, text: spoken, query: m.query })), { topic: audioTopic, script: spoken });
+      const clip = checked.scenes[0]?.media;
+      if (clip?.path && fs.existsSync(clip.path)) {
+        realBackdropPath = clip.path;
       }
     } catch { /* fallback if offline */ }
   }
 
+  let faceBand = 0;
+  if (realBackdropPath && isFaceSafeEnabled()) {
+    const { analyzeFaces } = require('./videoSafety/faceAnalyzer');
+    const log = createDecisionLog('face-safe');
+    const analysis = await analyzeFaces({ ffmpegBin: bin.path, inputPath: realBackdropPath, width: cw, height: ch, durationSec: Math.min(duration, 30) });
+    if (!analysis.ok || analysis.faceCount) {
+      faceBand = Math.floor((ch * 0.45) / 2) * 2;
+      log.log(analysis.ok ? 'audiogram_split' : 'detector_fallback', { pictureHeight: faceBand, reason: 'footage kept above the waveform and captions' });
+    }
+  }
   const draws = [
     drawLine(font, {
       text: title || 'Weekly growth story',
@@ -547,16 +590,26 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
       max: isWide ? 60 : 44,
     })),
   ].filter(Boolean);
+  if (faceBand) {
+    const capStart = ch - (wrappedCaption.length * 30) - 24;
+    draws.splice(0, draws.length, ...[
+      drawLine(font, { text: title || 'Weekly growth story', size: isWide ? 26 : 24, y: String(faceBand + 14), max: isWide ? 54 : 42 }),
+      ...wrappedCaption.map((seg, idx) => drawLine(font, { text: seg, size: 20, color: '0xF5C04A', y: String(capStart + idx * 30), max: isWide ? 60 : 44 })),
+    ].filter(Boolean));
+  }
   const tail = draws.length ? `,${draws.join(',')}` : '';
-  const bandY = isWide ? 185 : 420;
-  const bandH = isWide ? 320 : 520;
-  const waveH = isWide ? 190 : 280;
-  const ptsH = isWide ? 96 : 150;
-  const waveY = isWide ? 210 : 470;
-  const ptsY = isWide ? 406 : 780;
-  const barY = isWide ? 195 : 440;
+  const lower = ch - faceBand;
+  const bandY = faceBand ? faceBand + 56 : (isWide ? 185 : 420);
+  const bandH = faceBand ? Math.round(lower * 0.4) : (isWide ? 320 : 520);
+  const waveH = faceBand ? Math.round(bandH * 0.6) : (isWide ? 190 : 280);
+  const ptsH = faceBand ? Math.round(bandH * 0.3) : (isWide ? 96 : 150);
+  const waveY = faceBand ? bandY + 8 : (isWide ? 210 : 470);
+  const ptsY = faceBand ? waveY + waveH : (isWide ? 406 : 780);
+  const barY = faceBand ? bandY : (isWide ? 195 : 440);
   const barSpan = cw - 40;
-  const basePrep = realBackdropPath
+  const basePrep = faceBand
+    ? `[0:v]scale=${cw}:${ch}:force_original_aspect_ratio=increase,crop=${cw}:${ch},scale=-2:${faceBand},setsar=1,fps=30,format=yuv420p,pad=${cw}:${ch}:(ow-iw)/2:0:color=0x071124[bg]`
+    : realBackdropPath
     ? `[0:v]scale=${cw}:${ch}:force_original_aspect_ratio=increase,crop=${cw}:${ch},setsar=1,fps=30,format=yuv420p,eq=brightness=-0.22:contrast=1.10:saturation=1.12,drawbox=x=0:y=${bandY}:w=${cw}:h=${bandH}:color=black@0.42:t=fill[bg]`
     : '[0:v]format=yuv420p[bg]';
   const graphs = [
@@ -664,9 +717,13 @@ async function clipRange({ inputPath, outputPath, startSec, endSec, aspectRatio 
   const font = engine.resolveFontFile();
   const isVertical = aspectRatio === '9:16';
   const [tw, th] = isVertical ? [720, 1280] : (aspectRatio === '1:1' ? [720, 720] : [1280, 720]);
-  const hookDraw = hookTitle && font
+  let hookDraw = hookTitle && font
     ? `,drawbox=x=40:y=96:w=${tw - 80}:h=72:color=0x071124@0.78:t=fill,drawbox=x=40:y=96:w=10:h=72:color=0xF5C04A@1:t=fill,drawtext=fontfile=${engine.escapeFontPath(font)}:expansion=none:text='${engine.escapeDrawtext(String(hookTitle).slice(0, 38)).replace(/\\%/g, '%')}':fontsize=26:fontcolor=white:x=68:y=118`
     : '';
+  if (hookDraw && isFaceSafeEnabled()) {
+    const safe = await faceSafeChain(bin, { inputPath, width: tw, height: th, startSec: start, durationSec: Math.max(0.5, end - start), layers: [{ filters: hookDraw.slice(1), kind: 'decor', label: 'hook' }] });
+    hookDraw = safe ? `,${safe}` : '';
+  }
   const vf = `scale=${tw}:${th}:force_original_aspect_ratio=increase,crop=${tw}:${th},setsar=1,format=yuv420p${hookDraw}`;
   const inputHasAudio = hasAudioStream(bin.path, inputPath);
   const segDur = Math.max(0.5, end - start);
@@ -797,7 +854,7 @@ async function appendEndCard({ videoPath, outputPath, cta = 'Open Video Studio f
   return { ok: true, outputPath, seconds: dur, motion };
 }
 
-async function overlayStill({ videoPath, imagePath, outputPath }) {
+async function overlayStill({ videoPath, imagePath, outputPath, faceSafeOverlays }) {
   const { bin, error } = binOrFail();
   if (error) return error;
   if (!imagePath || !fs.existsSync(imagePath)) {
@@ -805,9 +862,33 @@ async function overlayStill({ videoPath, imagePath, outputPath }) {
   }
   const dur = probeDuration(bin.path, videoPath);
   const showEnd = Math.max(0.8, Math.min(3.5, dur - 0.3));
+  let graph = `[1:v]scale=560:340:force_original_aspect_ratio=decrease,format=yuv420p[img];[0:v][img]overlay=x=(W-w)/2:y='if(lt(t\\,0.35)\\,-h\\,if(lt(t\\,0.9)\\,-h+(220+h)*((t-0.35)/0.55)\\,220))':enable='between(t\\,0.35\\,${showEnd.toFixed(2)})'`;
+  if (isFaceSafeEnabled(faceSafeOverlays)) {
+    const { analyzeFaces } = require('./videoSafety/faceAnalyzer');
+    const layout = require('./videoSafety/faceSafeLayout');
+    const size = probeVideoSize(bin.path, videoPath);
+    const log = createDecisionLog('face-safe');
+    const analysis = await analyzeFaces({ ffmpegBin: bin.path, inputPath: videoPath, width: size.width, height: size.height, durationSec: showEnd, samples: 4 });
+    const faces = analysis.ok ? layout.facesInWindow(analysis) : [{ x: size.width * 0.2, y: size.height * 0.12, w: size.width * 0.6, h: size.height * 0.42 }];
+    if (!analysis.ok) log.log('detector_fallback', { error: analysis.error });
+    if (faces.length) {
+      const w = Math.min(560, size.width);
+      const h = Math.min(340, size.height);
+      const plan = layout.placeOverlay({ x: (size.width - w) / 2, y: 220, w, h, kind: 'decor' }, faces, size);
+      if (plan.action === 'drop') {
+        log.log('overlay_dropped', { layer: 'still', reason: plan.reason });
+        return { ok: false, skipped: true, note: 'The still was left off because it would cover a face.' };
+      }
+      // Hold the still in place so the slide-in animation never crosses a face.
+      const bw = Math.max(2, Math.floor(plan.box.w / 2) * 2);
+      const bh = Math.max(2, Math.floor(plan.box.h / 2) * 2);
+      log.log('overlay_' + plan.action, { layer: 'still', x: Math.round(plan.box.x), y: Math.round(plan.box.y), reason: plan.reason });
+      graph = `[1:v]scale=${bw}:${bh}:force_original_aspect_ratio=decrease,format=yuv420p[img];[0:v][img]overlay=x=${Math.round(plan.box.x)}+(${bw}-w)/2:y=${Math.round(plan.box.y)}+(${bh}-h)/2:enable='between(t\\,0.35\\,${showEnd.toFixed(2)})'`;
+    }
+  }
   const run = await engine.runFfmpeg(bin.path, [
     '-y', '-i', videoPath, '-i', imagePath,
-    '-filter_complex', `[1:v]scale=560:340:force_original_aspect_ratio=decrease,format=yuv420p[img];[0:v][img]overlay=x=(W-w)/2:y='if(lt(t\\,0.35)\\,-h\\,if(lt(t\\,0.9)\\,-h+(220+h)*((t-0.35)/0.55)\\,220))':enable='between(t\\,0.35\\,${showEnd.toFixed(2)})'`,
+    '-filter_complex', graph,
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'copy', outputPath,
   ]);
   if (run.code !== 0 || !fs.existsSync(outputPath)) {
@@ -850,7 +931,11 @@ async function renderStillVoice({
     alpha: 'min(1,t/0.4)',
     max: 90,
   });
-  const graph = `[0:v]scale=960:1700:force_original_aspect_ratio=increase,crop=720:1280:x='(in_w-720)*min(1\\,t/${Math.max(1, duration).toFixed(3)})':y='(in_h-1280)/2',fps=30,format=yuv420p${line ? `,${line}` : ''}[v]`;
+  const stillPrep = `scale=960:1700:force_original_aspect_ratio=increase,crop=720:1280:x='(in_w-720)*min(1\\,t/${Math.max(1, duration).toFixed(3)})':y='(in_h-1280)/2'`;
+  const stillCaption = line && isFaceSafeEnabled()
+    ? await faceSafeChain(bin, { inputPath: imagePath, width: 720, height: 1280, durationSec: duration, isImage: true, prepFilter: stillPrep, layers: [{ filters: [line], kind: 'caption', label: 'captions' }] })
+    : line;
+  const graph = `[0:v]${stillPrep},fps=30,format=yuv420p${stillCaption ? `,${stillCaption}` : ''}[v]`;
   const args = ['-y', '-loop', '1', '-i', imagePath];
   if (fs.existsSync(fitted)) args.push('-i', fitted);
   else args.push('-f', 'lavfi', '-i', `anullsrc=r=48000:cl=mono:d=${duration.toFixed(3)}`);
@@ -991,21 +1076,35 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
   if (needsMedia && !skipStockFetch) {
     try {
       const { fetchRealVideoClips, fetchRealVisualStills } = require('./realFootageResolver');
-      const baseTopic = topic || items[0]?.title || items[0]?.line || 'cinematic documentary';
+      const strict = isRelevanceEnabled();
+      const baseTopic = topic || items[0]?.title || items[0]?.line || (strict ? '' : 'cinematic documentary');
       const slideQueries = items.map((s) => s?.visualQuery).filter(Boolean);
-      stockVideos = await fetchRealVideoClips({
-        topic: baseTopic,
+      const slideTexts = items.map((s) => String(s?.line || s?.title || ''));
+      const slideScript = slideTexts.join(' ');
+      const logger = createDecisionLog('relevance');
+      const fetchOpts = { topic: baseTopic, aspectRatio, script: slideScript, scenes: slideTexts, logger };
+      const verify = async (list, fetcher) => {
+        if (!strict) return list;
+        const checked = await relevance.preRenderRelevanceCheck(
+          list.map((m, i) => ({ media: m, text: slideTexts[m.queryIndex ?? i] || '', query: m.query })),
+          {
+            topic: baseTopic, script: slideScript, logger,
+            regenerate: async (sc, i) => (await fetcher({ ...fetchOpts, queries: [relevance.buildSceneQuery({ topic: baseTopic, scene: sc.text, index: i })], count: 1 }))[0],
+          },
+        );
+        return checked.scenes.map((s) => s.media).filter(Boolean);
+      };
+      stockVideos = await verify(await fetchRealVideoClips({
+        ...fetchOpts,
         queries: slideQueries.length ? slideQueries : null,
-        aspectRatio,
         count: items.length,
-      });
+      }), fetchRealVideoClips);
       if (stockVideos.length < items.length) {
-        stockStills = await fetchRealVisualStills({
-          topic: baseTopic,
+        stockStills = await verify(await fetchRealVisualStills({
+          ...fetchOpts,
           queries: slideQueries.length ? slideQueries : null,
-          aspectRatio,
           count: items.length,
-        });
+        }), fetchRealVisualStills);
       }
     } catch { /* fallback if offline */ }
   }
@@ -1364,7 +1463,7 @@ async function applyExportExtras({ videoPath, meta = {}, bedsDir }) {
     }
     if (overlay) {
       const placed = path.join(work, 'still.mp4');
-      const shot = await overlayStill({ videoPath: current, imagePath: overlay, outputPath: placed });
+      const shot = await overlayStill({ videoPath: current, imagePath: overlay, outputPath: placed, faceSafeOverlays: flags.faceSafeOverlays });
       if (shot.ok) {
         current = placed;
         notes.push('The chosen still is on the picture.');

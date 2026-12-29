@@ -7,6 +7,8 @@ const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { searchDiscoveryContent, searchStockMedia } = require('./imperialSuiteEngine');
+const relevance = require('./videoSafety/topicRelevance');
+const { isFaceSafeEnabled, isRelevanceEnabled, createDecisionLog } = require('./videoSafety/videoSafetyConfig');
 
 // ---------------------------------------------------------------------------
 // 1. Platform AI / Synthetic Media Disclosure Compliance Engine
@@ -104,8 +106,24 @@ function autoMatchBrollFromTranscript(transcript, fallbackTopic = '') {
   ]);
   const topicWords = String(fallbackTopic || '').split(/[^a-zA-Z0-9]+/).map((w) => w.trim()).filter((w) => w.length > 3 && !stop.has(w.toLowerCase()));
   const used = new Set();
+  const strict = isRelevanceEnabled();
+  const fullScript = active.map((w) => w.word).join(' ');
   for (let i = 0; i < active.length; i += 9) {
     const chunk = active.slice(i, i + 9);
+    if (strict) {
+      const scene = chunk.map((c) => c.word).join(' ');
+      const anchor = relevance.subjectTopic(fallbackTopic, fullScript);
+      let keyword = relevance.buildSceneQuery({ topic: anchor, scene, index: broll.length });
+      if (used.has(keyword)) {
+        const extra = relevance.words(scene).find((w) => !keyword.includes(w) && !used.has(keyword + ' ' + w));
+        if (extra) keyword = keyword + ' ' + extra;
+      }
+      if (!keyword) continue;
+      used.add(keyword);
+      // The render resolves real, relevance-checked footage for this query.
+      broll.push({ id: 'br_' + (broll.length + 1), keyword, query: keyword, start: chunk[0].start, end: chunk[chunk.length - 1].end, mediaUrl: null, thumbnailUrl: null });
+      continue;
+    }
     const candidates = chunk.map((c) => String(c.word || '').replace(/[^a-zA-Z0-9]/g, '')).filter((w) => w.length > 4 && !stop.has(w.toLowerCase()));
     let keyword = candidates.find((w) => !used.has(w.toLowerCase())) || candidates[0];
     if (!keyword && topicWords.length) keyword = topicWords[broll.length % topicWords.length];
@@ -810,6 +828,11 @@ async function renderStudioMp4({
   genrePreset = null,
   beats = null,
   onStage = null,
+  faceSafeOverlays,
+  topicRelevance,
+  keywords = [],
+  relevanceThreshold,
+  backdropClips = null,
 }) {
   const reportStage = (stage, progress) => {
     if (typeof onStage === 'function') {
@@ -894,18 +917,59 @@ async function renderStudioMp4({
   let hasRealBackdrop = false;
   let footageClipsCount = 0;
   let footageProviders = [];
-  if (!skipStockFetch && genrePreset?.allowAiImage) {
+  const videoTopic = isRelevanceEnabled(topicRelevance)
+    ? relevance.subjectTopic(topic || title, spokenText || scriptText)
+    : (topic || title || scriptText);
+  const relevanceLog = createDecisionLog('relevance');
+  const faceLog = createDecisionLog('face-safe');
+  const strictRelevance = isRelevanceEnabled(topicRelevance);
+  const sceneTexts = Array.isArray(beats) && beats.length
+    ? beats.map((b) => String(b?.spoken || b?.line || ''))
+    : String(spokenText || '').split(/(?<=[.!?])\s+/).filter(Boolean);
+  const checkScenes = async (items, regenerate) => {
+    if (!strictRelevance || !items.length) return items;
+    const checked = await relevance.preRenderRelevanceCheck(
+      items.map((m, i) => ({ media: m, text: m.sceneText || sceneTexts[m.queryIndex ?? i] || '', query: m.query || '' })),
+      { topic: videoTopic, keywords, script: spokenText, threshold: relevanceThreshold, enabled: true, logger: relevanceLog, regenerate },
+    );
+    return checked.scenes.map((s) => s.media).filter(Boolean);
+  };
+  if (Array.isArray(backdropClips) && backdropClips.length) {
+    const { buildMultiClipBackdrop } = require('./realFootageResolver');
+    const clips = await checkScenes(backdropClips);
+    if (clips.length) {
+      const composed = await buildMultiClipBackdrop({
+        ffmpegBin: bin.path, clips, outputPath: backdropMp4, width: cw, height: ch, durationSec: duration,
+        grade: 'cinema', colorGrade: genrePreset?.colorGrade || '', splitScreen: !!formatPreset?.splitScreen, runFfmpeg,
+      });
+      if (composed.ok && fs.existsSync(backdropMp4)) {
+        hasRealBackdrop = true;
+        footageClipsCount = composed.clipsUsed;
+        footageProviders = composed.providers || [];
+      }
+    }
+  }
+  if (!hasRealBackdrop && !skipStockFetch && genrePreset?.allowAiImage) {
     try {
-      const { generateAiStoryboardFrames, buildAiFramesBackdrop } = require('./aiSceneGenerator');
+      const { generateAiStoryboardFrames, generateAiSceneImage, buildAiFramesBackdrop } = require('./aiSceneGenerator');
       reportStage(`Generating AI ${genrePreset.label} scenes…`, 48);
       const aiSceneTarget = Math.min(4, Math.max(3, Math.ceil(duration / 10)));
-      const aiFrames = await generateAiStoryboardFrames({
+      const generated = await generateAiStoryboardFrames({
         beats: Array.isArray(beats) ? beats : [],
-        topic: topic || title || scriptText,
+        topic: videoTopic,
         genrePreset,
         aspectRatio: aspectRatio || '9:16',
         workDir: work,
         maxScenes: aiSceneTarget,
+        faceSafeOverlays,
+        topicRelevance,
+        script: spokenText,
+        logger: relevanceLog,
+      });
+      const aiFrames = await checkScenes(generated, async (sc, i) => {
+        const prompt = `${videoTopic}. ${sc.text || ''}`;
+        const img = await generateAiSceneImage({ prompt: `${prompt}. Art direction: ${genrePreset.visualStyle}`, aspectRatio: aspectRatio || '9:16', outDir: work, prefix: 'ai-retry-' + (i + 1), faceSafeOverlays });
+        return img ? { ...img, prompt } : null;
       });
       if (aiFrames.length > 0) {
         reportStage(`Animating ${aiFrames.length} AI scenes with cinematic camera motion…`, 64);
@@ -936,11 +1000,24 @@ async function renderStudioMp4({
       reportStage('Fetching zero-repeat HD B-roll footage…', 52);
       const { fetchRealVideoClips, buildMultiClipBackdrop } = require('./realFootageResolver');
       const clipTarget = Math.min(4, Math.max(formatPreset?.splitScreen ? 4 : 3, Math.ceil(duration / 8)));
-      const clips = await fetchRealVideoClips({
-        topic: topic || title || scriptText,
-        queries: Array.isArray(queries) && queries.length ? queries : null,
+      const fetchOpts = {
+        topic: videoTopic,
         aspectRatio: aspectRatio || '9:16',
+        keywords,
+        script: spokenText,
+        scenes: sceneTexts,
+        topicRelevance,
+        relevanceThreshold,
+        logger: relevanceLog,
+      };
+      const fetched = await fetchRealVideoClips({
+        ...fetchOpts,
+        queries: Array.isArray(queries) && queries.length ? queries : null,
         count: clipTarget,
+      });
+      const clips = await checkScenes(fetched, async (sc, i) => {
+        const again = await fetchRealVideoClips({ ...fetchOpts, queries: [relevance.buildSceneQuery({ topic: videoTopic, keywords, scene: sc.text, index: i })], count: 1 });
+        return again[0] || null;
       });
       if (clips.length) {
         reportStage(`Composing ${clips.length} HD footage scenes…`, 66);
@@ -1039,7 +1116,42 @@ async function renderStudioMp4({
   const captionFilter = bin.drawtext
     ? drawtextCaptions
     : "subtitles=captions.srt:original_size=" + size + ":force_style='FontName=Arial\,FontSize=22\,PrimaryColour=" + colors.ass + '\,OutlineColour=&H00000000\,BorderStyle=1\,Outline=3\,Alignment=2\,MarginV=' + marginV + "'";
-  const videoFilter = [studioChrome, titleFilter, captionFilter].filter(Boolean).join(',');
+  let videoFilter = [studioChrome, titleFilter, captionFilter].filter(Boolean).join(',');
+  if (hasRealBackdrop && isFaceSafeEnabled(faceSafeOverlays)) {
+    reportStage('Keeping captions and overlays clear of faces…', 76);
+    const { analyzeFaces } = require('./videoSafety/faceAnalyzer');
+    const { applyFaceSafeLayout, joinLayout } = require('./videoSafety/faceSafeFilters');
+    const analysis = await analyzeFaces({ ffmpegBin: bin.path, inputPath: backdropMp4, width: cw, height: ch, durationSec: duration });
+    const chrome = studioChrome.slice('fps=30,setsar=1,'.length);
+    const laid = applyFaceSafeLayout({
+      layers: [
+        { filters: chrome, kind: 'decor', label: 'hud' },
+        { filters: titleFilter, kind: 'decor', label: 'title' },
+        { filters: bin.drawtext ? captionFilter : '', kind: 'caption', label: 'captions' },
+      ],
+      analysis, width: cw, height: ch, enabled: true, logger: faceLog,
+    });
+    let joined = joinLayout(laid);
+    if (!bin.drawtext) {
+      // libass fallback: place the subtitle block in a face-free band.
+      const layout = require('./videoSafety/faceSafeLayout');
+      const faces = analysis.ok ? layout.facesInWindow(analysis) : [{ x: cw * 0.2, y: ch * 0.12, w: cw * 0.6, h: ch * 0.42 }];
+      const block = { x: cw * 0.1, y: ch - marginV - capFs * 2.4, w: cw * 0.8, h: capFs * 2.4, kind: 'caption' };
+      const plan = layout.placeOverlay(block, faces, { width: cw, height: ch, allowShrink: false, verticalOnly: true });
+      let sub = captionFilter;
+      if (plan.action === 'band') {
+        const band = layout.reserveBand(cw, ch, 0.14);
+        joined = layout.bandFilter(cw, ch, band);
+        sub = sub.replace('MarginV=' + marginV, 'MarginV=10');
+        faceLog.log('caption_band', { bandY: band.bandY });
+      } else if (plan.action !== 'keep') {
+        sub = sub.replace('MarginV=' + marginV, 'MarginV=' + Math.max(0, Math.round(ch - (plan.box.y + plan.box.h))));
+        faceLog.log('caption_move', { y: Math.round(plan.box.y), reason: plan.reason });
+      }
+      joined = [joined, sub].filter(Boolean).join(',');
+    }
+    videoFilter = ['fps=30,setsar=1', joined].filter(Boolean).join(',');
+  }
 
   reportStage('Burning kinetic captions, HUD overlays & mastering -14 LUFS…', 80);
   const args = hasRealBackdrop
@@ -1161,6 +1273,8 @@ async function renderStudioMp4({
     footageProviders,
     formatApplied: formatPreset?.label || null,
     genreApplied: genrePreset?.label || null,
+    faceSafety: { enabled: isFaceSafeEnabled(faceSafeOverlays), decisions: faceLog.entries.slice(0, 80) },
+    topicRelevance: { enabled: strictRelevance, decisions: relevanceLog.entries.slice(0, 80) },
   };
 }
 

@@ -254,6 +254,41 @@ function lintVideoSpec(spec = {}) {
     }
   }
 
+  // Face-safe overlays
+  if (Array.isArray(spec.faceBoxes) && Array.isArray(spec.overlays)) {
+    const { intersects, padFace } = require('./videoSafety/faceSafeLayout');
+    const fw = Number(spec.width) || 1080;
+    const fh = Number(spec.height) || 1920;
+    const faces = spec.faceBoxes.map((f) => padFace(f, fw, fh));
+    spec.overlays.forEach((o, i) => {
+      if (faces.some((f) => intersects(o, f))) {
+        violations.push({
+          code: 'OVERLAY_OVER_FACE',
+          severity: 'error',
+          rule: 'Text, captions, logos and graphics must never cover a face',
+          fix: `Move or drop overlay ${o.label || i + 1} using the face-safe layout.`,
+        });
+      }
+    });
+  }
+
+  // Topic relevance
+  if (Array.isArray(spec.scenes) && spec.topic) {
+    const relevance = require('./videoSafety/topicRelevance');
+    spec.scenes.forEach((sc, i) => {
+      if (!sc || !sc.media) return;
+      const r = relevance.scoreCandidate(sc.media, relevance.buildContext({ topic: spec.topic, keywords: spec.keywords || [], script: spec.script || '', scene: sc.text || '', query: sc.query || '' }));
+      if (!r.relevant) {
+        violations.push({
+          code: 'OFF_TOPIC_VISUAL',
+          severity: 'error',
+          rule: `Scene ${i + 1} visual is not relevant to the topic (${r.reason})`,
+          fix: 'Re-pick or regenerate the visual from the topic and scene sentence.',
+        });
+      }
+    });
+  }
+
   return {
     ok: violations.length === 0,
     genre: genreKey || null,

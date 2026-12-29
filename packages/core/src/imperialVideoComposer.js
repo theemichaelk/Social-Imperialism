@@ -9,6 +9,8 @@ const http = require('http');
 const { spawn, spawnSync } = require('child_process');
 const axios = require('axios');
 const { resolveFfmpegBin, isFfmpegAvailable } = require('./mediaRuntimePaths');
+const relevance = require('./videoSafety/topicRelevance');
+const { isFaceSafeEnabled, isRelevanceEnabled, withFaceSafePrompt } = require('./videoSafety/videoSafetyConfig');
 
 const SI_PROJECTS_ROOT = path.join(__dirname, '../../../data/video-projects');
 
@@ -99,7 +101,22 @@ function kenBurnsClip(imagePath, outPath, durationSec = 8, caption = '') {
   ];
   const font = windowsFontFile();
   if (caption && font) {
-    vf.push(`drawtext=fontfile='${font.replace(/\\/g, '/')}':text='${escapeDrawtext(caption)}':fontsize=42:fontcolor=white:borderw=3:bordercolor=black@0.6:x=(w-text_w)/2:y=h-120`);
+    const cap = `drawtext=fontfile='${font.replace(/\\/g, '/')}':text='${escapeDrawtext(caption)}':fontsize=42:fontcolor=white:borderw=3:bordercolor=black@0.6:x=(w-text_w)/2:y=h-120`;
+    if (isFaceSafeEnabled()) {
+      const { analyzeFacesSync } = require('./videoSafety/faceAnalyzer');
+      const { applyFaceSafeLayout } = require('./videoSafety/faceSafeFilters');
+      const { union } = require('./videoSafety/faceSafeLayout');
+      const analysis = analyzeFacesSync({ ffmpegBin: resolveFfmpegBin(), inputPath: imagePath, width: 1920, height: 1080, isImage: true });
+      // Account for the 1.25x centre push-in.
+      const zoomed = analysis.ok ? {
+        ...analysis,
+        frames: analysis.frames.map((fr) => ({ ...fr, faces: fr.faces.map((f) => ({ ...f, ...union(f, { x: 960 + (f.x - 960) * 1.25, y: 540 + (f.y - 540) * 1.25, w: f.w * 1.25, h: f.h * 1.25 }) })) })),
+      } : analysis;
+      const laid = applyFaceSafeLayout({ layers: [{ filters: [cap], kind: 'caption', label: 'captions' }], analysis: zoomed, width: 1920, height: 1080, enabled: true });
+      vf.push(...[laid.prefix, ...laid.layers.flat()].filter(Boolean));
+    } else {
+      vf.push(cap);
+    }
   }
   // FFmpeg law: never pass -loop 1 into zoompan. Feed the still directly.
   let res = runFfmpeg([
@@ -166,7 +183,7 @@ async function generateKlingClip(prompt, keys, destPath, opts = {}) {
   const modelPath = `kling-video/${variant}/${operationPath}`;
 
   const payload = {
-    prompt,
+    prompt: withFaceSafePrompt(prompt),
     duration,
     aspect_ratio: opts.aspectRatio || '16:9',
   };
@@ -204,7 +221,7 @@ async function generateSceneImage(prompt, keys, destPath, sceneIndex = 0) {
   if (falKey) {
     try {
       const response = await axios.post('https://fal.run/fal-ai/fast-sdxl', {
-        prompt,
+        prompt: withFaceSafePrompt(prompt),
         num_images: 1,
         image_size: 'landscape_16_9',
         num_inference_steps: 6,
@@ -221,11 +238,16 @@ async function generateSceneImage(prompt, keys, destPath, sceneIndex = 0) {
   if (pexelsKey) {
     try {
       const q = String(prompt).split(',')[0].slice(0, 80);
-      const res = await axios.get(`https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=1&orientation=landscape`, {
+      const strict = isRelevanceEnabled();
+      const res = await axios.get(`https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=${strict ? 10 : 1}&orientation=landscape`, {
         headers: { Authorization: pexelsKey },
         timeout: 20000,
       });
-      const url = res.data?.photos?.[0]?.src?.large2x || res.data?.photos?.[0]?.src?.large;
+      const photos = res.data?.photos || [];
+      const photo = strict
+        ? relevance.filterRelevant(photos.map((p) => ({ p, title: p.alt || relevance.slugText(p.url || '') })), relevance.buildContext({ topic: q }))[0]?.p
+        : photos[0];
+      const url = photo?.src?.large2x || photo?.src?.large;
       if (url) {
         await downloadFile(url, destPath);
         return { success: true, source: 'pexels', path: destPath };
@@ -233,7 +255,7 @@ async function generateSceneImage(prompt, keys, destPath, sceneIndex = 0) {
     } catch (e) { errors.push(`pexels: ${e.message}`); }
   }
 
-  const stockUrls = [
+  const stockUrls = isRelevanceEnabled() ? [] : [
     `https://picsum.photos/seed/si-monkey-${sceneIndex}/1920/1080`,
     `https://placehold.co/1920x1080/1e293b/38bdf8/png?text=Scene+${sceneIndex + 1}`,
   ];
@@ -391,6 +413,9 @@ async function composeImperialVideo(payload = {}, deps = {}) {
     aspectRatio: payload.aspectRatio || '9:16',
     brandName: payload.brandName,
     preview: payload.preview !== false,
+    faceSafeOverlays: payload.faceSafeOverlays,
+    topicRelevance: payload.topicRelevance,
+    keywords: payload.keywords,
   }, deps.store);
   return {
     ...rendered,

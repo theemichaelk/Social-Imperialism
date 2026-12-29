@@ -173,7 +173,11 @@ function registerGrokHandlers({ ipcMain, store, userDataPath }) {
         content: p.content || p.prompt || p.topic || '',
         taskType: 'video',
       });
-      const motionSuffix = '\n\nCinematic marketing video clip with smooth motion, professional pacing, vertical 9:16 friendly framing.';
+      let motionSuffix = '\n\nCinematic marketing video clip with smooth motion, professional pacing, vertical 9:16 friendly framing.';
+      try {
+        const safety = require('../coreRequire').loadCoreModule('videoSafety/videoSafetyConfig');
+        if (safety && safety.isFaceSafeEnabled()) motionSuffix += ' ' + safety.FACE_SAFE_PROMPT + '.';
+      } catch { /* core module optional */ }
       return await grokBrowser.generateGrokVideo(store, userDataPath, `${prompt}${motionSuffix}`, {
         extendParts: p.extendParts ?? payload?.extendParts,
         maxExtends: p.maxExtends ?? payload?.maxExtends ?? 5,

@@ -19,6 +19,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { getMediaRoutingKeys } = require('./autonomousMediaDirector');
+const relevance = require('./videoSafety/topicRelevance');
+const { isRelevanceEnabled, createDecisionLog } = require('./videoSafety/videoSafetyConfig');
 
 const DEFAULT_CACHE_DIR = path.join(os.tmpdir(), 'si-real-footage-cache');
 const STOP_WORDS = new Set([
@@ -52,7 +54,8 @@ function cleanSearchTerm(raw) {
  * Expand a single topic into N distinct visual search queries so every scene cut
  * gets fresh, relevant HD footage without repetition.
  */
-function buildVisualSearchQueries(topic, count = 4) {
+function buildVisualSearchQueries(topic, count = 4, opts = {}) {
+  if (isRelevanceEnabled(opts.topicRelevance)) return buildTopicAnchoredQueries(topic, count, opts);
   const clean = cleanSearchTerm(topic);
   const desired = Math.max(1, Math.min(8, Number(count) || 4));
   const queries = [];
@@ -99,6 +102,60 @@ function buildVisualSearchQueries(topic, count = 4) {
   }
 
   return queries.slice(0, desired);
+}
+
+function buildTopicAnchoredQueries(topic, count, opts) {
+  const clean = cleanSearchTerm(topic);
+  const desired = Math.max(1, Math.min(8, Number(count) || 4));
+  const out = [];
+  const push = (q) => {
+    const v = cleanSearchTerm(q);
+    if (v && !out.some((o) => o.toLowerCase() === v.toLowerCase())) out.push(v);
+  };
+  const anchored = relevance.buildTopicQueries({ topic: clean || topic, keywords: opts.keywords, script: opts.script, scenes: opts.scenes, count: desired });
+  if (!clean) return anchored;
+  const sceneLed = Boolean(opts.script || (Array.isArray(opts.scenes) && opts.scenes.length));
+  for (const q of anchored.slice(0, sceneLed ? Math.max(1, desired - 1) : 1)) push(q);
+  // Curated hint angles stay, each tied back to the topic. Results are still relevance-filtered.
+  const anchor = relevance.words(clean)[0] || '';
+  for (const hint of VISUAL_TOPIC_HINTS) {
+    if (!hint.rx.test(clean)) continue;
+    for (const hq of hint.queries) push(anchor && !hq.includes(anchor) ? anchor + ' ' + hq.split(' ').slice(0, 3).join(' ') : hq);
+  }
+  for (const q of anchored) push(q);
+  return out.slice(0, desired);
+}
+
+function anchoredQueryList(topic, queries, desired, opts) {
+  const list = [];
+  const scenes = Array.isArray(opts.scenes) ? opts.scenes : [];
+  (queries || []).slice(0, desired).forEach((q, i) => {
+    const v = relevance.buildSceneQuery({ topic, keywords: opts.keywords, scene: scenes[i] || '', query: q, index: i });
+    if (v && !list.includes(v)) list.push(v);
+  });
+  for (const q of buildVisualSearchQueries(topic, desired, opts)) {
+    if (list.length >= desired) break;
+    if (!list.includes(q)) list.push(q);
+  }
+  return list.slice(0, desired);
+}
+
+async function keepRelevant(candidates, topic, opts, logger) {
+  const scenes = Array.isArray(opts.scenes) ? opts.scenes : [];
+  const kept = [];
+  let rejected = 0;
+  for (const c of candidates) {
+    const idx = Number.isInteger(c.queryIndex) ? c.queryIndex : -1;
+    const ctx = relevance.buildContext({ topic, keywords: opts.keywords, script: opts.script, scene: scenes[idx] || '', query: c.query });
+    const r = relevance.scoreCandidate(c, ctx, { threshold: opts.relevanceThreshold });
+    if (r.relevant) kept.push({ ...c, relevance: r.score, relevanceReason: r.reason });
+    else rejected += 1;
+  }
+  kept.sort((a, b) => b.relevance - a.relevance);
+  const ctx = relevance.buildContext({ topic, keywords: opts.keywords, script: opts.script });
+  const final = opts.fetchImpl && !opts.llm ? kept : await relevance.llmRescore(kept, ctx, { llm: opts.llm, threshold: opts.relevanceThreshold });
+  logger.log('relevance_filter', { topic: String(topic).slice(0, 80), kept: final.length, rejected: rejected + (kept.length - final.length) });
+  return final;
 }
 
 function hashUrl(url) {
@@ -180,6 +237,9 @@ async function searchPexelsVideoBatch({ query, orientation = 'portrait', perPage
           durationSec: Number(v.duration) || 6,
           credit: v.user?.name || 'Pexels',
           query,
+          pageUrl: v.url || '',
+          title: relevance.slugText(v.url || ''),
+          tags: Array.isArray(v.tags) ? v.tags : [],
         };
       })
       .filter(Boolean);
@@ -213,6 +273,8 @@ async function searchPixabayVideoBatch({ query, perPage = 6, apiKey, fetchImpl }
           durationSec: Number(h.duration) || 6,
           credit: h.user || 'Pixabay',
           query,
+          pageUrl: h.pageURL || '',
+          tags: String(h.tags || ''),
         };
       })
       .filter(Boolean);
@@ -238,7 +300,7 @@ async function searchRealStillsBatch({ query, orientation = 'portrait', count = 
         const data = await res.json();
         for (const p of data.photos || []) {
           const url = p.src?.large2x || p.src?.large || p.src?.original;
-          if (url) out.push({ id: `pexels_img_${p.id}`, provider: 'Pexels', url, credit: p.photographer || 'Pexels', query });
+          if (url) out.push({ id: `pexels_img_${p.id}`, provider: 'Pexels', url, credit: p.photographer || 'Pexels', query, pageUrl: p.url || '', title: p.alt || relevance.slugText(p.url || '') });
         }
       }
     } catch { /* ignore */ } finally { clearTimeout(timer); }
@@ -256,7 +318,7 @@ async function searchRealStillsBatch({ query, orientation = 'portrait', count = 
         const data = await res.json();
         for (const p of data.results || []) {
           const url = p.urls?.regular || p.urls?.full;
-          if (url) out.push({ id: `unsplash_${p.id}`, provider: 'Unsplash', url, credit: p.user?.name || 'Unsplash', query });
+          if (url) out.push({ id: `unsplash_${p.id}`, provider: 'Unsplash', url, credit: p.user?.name || 'Unsplash', query, title: p.alt_description || '', description: p.description || '', tags: (p.tags || []).map((t) => t.title || '').filter(Boolean) });
         }
       }
     } catch { /* ignore */ } finally { clearTimeout(timer); }
@@ -275,6 +337,7 @@ async function fetchRealVideoClips({
   cacheDir = DEFAULT_CACHE_DIR,
   skipFetch = false,
   fetchImpl = null,
+  ...relevanceOpts
 } = {}) {
   if (skipFetch || process.env.SI_SKIP_STOCK_FOOTAGE === '1') return [];
   const keys = getMediaRoutingKeys();
@@ -282,40 +345,63 @@ async function fetchRealVideoClips({
 
   const desired = Math.max(1, Math.min(8, Number(count) || 4));
   const orientation = aspectRatio === '16:9' ? 'landscape' : (aspectRatio === '1:1' ? 'square' : 'portrait');
-  const queryList = Array.isArray(queries) && queries.length
-    ? queries.slice(0, desired)
-    : buildVisualSearchQueries(topic, desired);
+  const strict = isRelevanceEnabled(relevanceOpts.topicRelevance);
+  const opts = { ...relevanceOpts, fetchImpl };
+  const rawTopic = topic || (Array.isArray(queries) ? queries.join(' ') : '');
+  const topicText = strict ? relevance.subjectTopic(rawTopic, opts.script || (Array.isArray(opts.scenes) ? opts.scenes.join(' ') : '')) : rawTopic;
+  const queryList = strict
+    ? anchoredQueryList(topicText, Array.isArray(queries) ? queries : [], desired, opts)
+    : Array.isArray(queries) && queries.length
+      ? queries.slice(0, desired)
+      : buildVisualSearchQueries(topic, desired, opts);
+  const perPage = strict ? 10 : 4;
 
-  const candidates = [];
+  let candidates = [];
   const seenIds = new Set();
 
   // Query Pexels (and Pixabay fallback) in parallel across all visual angles for 8x faster discovery!
-  const perQueryResults = await Promise.all(
-    queryList.map(async (q) => {
+  const search = async (q) => {
       const pexelsHits = await searchPexelsVideoBatch({
         query: q,
         orientation,
-        perPage: 4,
+        perPage,
         apiKey: keys.pexels,
         fetchImpl,
       });
-      if (pexelsHits.length >= 2 || !keys.pixabay) return pexelsHits;
+      if (!keys.pixabay) return pexelsHits;
+      if (pexelsHits.length >= 2) {
+        if (!strict) return pexelsHits;
+        const ctx = relevance.buildContext({ topic: topicText, keywords: opts.keywords, script: opts.script, query: q });
+        if (pexelsHits.some((h) => relevance.scoreCandidate(h, ctx, { threshold: opts.relevanceThreshold }).relevant)) return pexelsHits;
+      }
       const pixabayHits = await searchPixabayVideoBatch({
         query: q,
-        perPage: 4,
+        perPage,
         apiKey: keys.pixabay,
         fetchImpl,
       });
       return [...pexelsHits, ...pixabayHits];
-    })
-  );
-  for (const list of perQueryResults) {
+  };
+  const perQueryResults = await Promise.all(queryList.map(search));
+  perQueryResults.forEach((list, queryIndex) => {
     for (const h of list) {
       if (!seenIds.has(h.id)) {
         seenIds.add(h.id);
-        candidates.push(h);
+        candidates.push({ ...h, queryIndex });
       }
     }
+  });
+
+  if (strict) {
+    const logger = opts.logger || createDecisionLog('relevance');
+    let relevant = await keepRelevant(candidates, topicText, opts, logger);
+    if (relevant.length < desired) {
+      // Retry once with the plain topic keywords before giving up.
+      const retry = relevance.words(topicText).slice(0, 2).filter((q) => !queryList.includes(q));
+      const extra = (await Promise.all(retry.map(search))).flat().filter((h) => !seenIds.has(h.id) && seenIds.add(h.id));
+      if (extra.length) relevant = relevant.concat(await keepRelevant(extra, topicText, opts, logger));
+    }
+    candidates = relevant;
   }
 
   // Spread selection across queries so we get maximum visual variety (zero repeats!)
@@ -358,6 +444,7 @@ async function fetchRealVisualStills({
   cacheDir = DEFAULT_CACHE_DIR,
   skipFetch = false,
   fetchImpl = null,
+  ...relevanceOpts
 } = {}) {
   if (skipFetch || process.env.SI_SKIP_STOCK_FOOTAGE === '1') return [];
   const keys = getMediaRoutingKeys();
@@ -365,20 +452,39 @@ async function fetchRealVisualStills({
 
   const desired = Math.max(1, Math.min(8, Number(count) || 4));
   const orientation = aspectRatio === '16:9' ? 'landscape' : 'portrait';
-  const queryList = Array.isArray(queries) && queries.length
-    ? queries.slice(0, desired)
-    : buildVisualSearchQueries(topic, desired);
+  const strict = isRelevanceEnabled(relevanceOpts.topicRelevance);
+  const opts = { ...relevanceOpts, fetchImpl };
+  const rawTopic = topic || (Array.isArray(queries) ? queries.join(' ') : '');
+  const topicText = strict ? relevance.subjectTopic(rawTopic, opts.script || (Array.isArray(opts.scenes) ? opts.scenes.join(' ') : '')) : rawTopic;
+  const queryList = strict
+    ? anchoredQueryList(topicText, Array.isArray(queries) ? queries : [], desired, opts)
+    : Array.isArray(queries) && queries.length
+      ? queries.slice(0, desired)
+      : buildVisualSearchQueries(topic, desired, opts);
+  const logger = opts.logger || createDecisionLog('relevance');
 
   const picked = [];
   const seen = new Set();
-  for (const q of queryList) {
+  for (const [queryIndex, q] of queryList.entries()) {
     if (picked.length >= desired) break;
-    const hits = await searchRealStillsBatch({ query: q, orientation, count: 2, keys, fetchImpl });
+    let hits = await searchRealStillsBatch({ query: q, orientation, count: strict ? 8 : 2, keys, fetchImpl });
+    if (strict) hits = (await keepRelevant(hits.map((h) => ({ ...h, queryIndex })), topicText, opts, logger)).slice(0, 2);
     for (const h of hits) {
       if (picked.length >= desired) break;
       if (!seen.has(h.id)) {
         seen.add(h.id);
         picked.push(h);
+      }
+    }
+  }
+
+  if (strict && picked.length < desired) {
+    const retry = relevance.words(topicText).slice(0, 2).filter((q) => !queryList.includes(q));
+    for (const q of retry) {
+      if (picked.length >= desired) break;
+      const hits = await searchRealStillsBatch({ query: q, orientation, count: 8, keys, fetchImpl });
+      for (const h of (await keepRelevant(hits, topicText, opts, logger)).slice(0, 2)) {
+        if (picked.length < desired && !seen.has(h.id)) { seen.add(h.id); picked.push(h); }
       }
     }
   }

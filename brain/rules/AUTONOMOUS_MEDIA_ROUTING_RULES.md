@@ -31,3 +31,8 @@
 ## 4. Literal Query Translation & Strict JSON Contract
 - Convert abstract phrases into concrete literal visual search queries before querying Tier-1 APIs.
 - All credentials live exclusively in server-side `.env` / Admin Vault (`globalApiKeys`) and are never emitted in client bundles or manifests.
+
+## 5. Topic Relevance (Default On)
+- Every B-roll clip, still and AI visual must depict the video topic or that scene's sentence. Queries are built from the topic, keywords and scene sentence.
+- Candidates are scored on title, tags and description (`packages/core/src/videoSafety/topicRelevance.js`) and rejected below `SI_VIDEO_RELEVANCE_THRESHOLD` (default 0.3). No random or generic fallback visuals.
+- Each scene is re-checked before render; failures are re-picked or regenerated, otherwise left without stock. Disable only with `SI_VIDEO_TOPIC_RELEVANCE=0`. When a Gemini key is set, an LLM re-scores candidates (`SI_VIDEO_RELEVANCE_LLM=0` turns that off).

@@ -591,7 +591,7 @@ router.post('/video/projects/:id/ai-edit', async (req, res) => {
 
     const { state, summary } = applyAiEditInstruction(existing, instruction);
     const t = buildTranscriptFromScript(state.scriptText);
-    const broll = autoMatchBrollFromTranscript(t);
+    const broll = autoMatchBrollFromTranscript(t, existing.title || '');
     const updated = await prisma.videoStudioProject.update({
       where: { id: existing.id },
       data: {
@@ -1204,7 +1204,7 @@ router.post('/templates/produce', async (req, res) => {
 
     const scriptText = String(b.scriptText || (topic + " — Produced with " + primaryTpl.name + " (" + primaryTpl.vfxPipeline + ") in Imperial Video Studio.")).trim();
     const transcript = buildTranscriptFromScript(scriptText);
-    const broll = autoMatchBrollFromTranscript(transcript);
+    const broll = autoMatchBrollFromTranscript(transcript, topic || '');
     const metadata = {
       source: "templates_studio",
       templateId: primaryTpl.id,

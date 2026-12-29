@@ -28,6 +28,20 @@ const {
 } = require('./videoOriginalityEngine');
 const { generateViralVideoManifest } = require('./autonomousMediaDirector');
 const { getGenreMasterPrompt } = require('./genrePromptLibrary');
+const relevance = require('./videoSafety/topicRelevance');
+const { isRelevanceEnabled, withFaceSafePrompt } = require('./videoSafety/videoSafetyConfig');
+
+function anchoredVisualQuery(topic, scene, query, index) {
+  if (!isRelevanceEnabled()) return query;
+  const ctx = relevance.buildContext({ topic, scene });
+  const filler = /campaign desk|modern studio|clean diagram on a desk|modern creator studio close up/i.test(query);
+  const modifier = Object.values(GENRE_PRESET_RULES).flatMap((g) => g.stockModifiers || []).find((m) => query === `${topic} ${m}`);
+  if (modifier && !relevance.scoreCandidate({ title: modifier }, { ...ctx, sceneTokens: [] }).relevant) {
+    return relevance.buildTopicQueries({ topic, script: scene, count: 8 })[index % 8] || relevance.buildSceneQuery({ topic, scene, index }) || query;
+  }
+  if (!filler && relevance.scoreCandidate({ title: query }, { ...ctx, sceneTokens: [] }).relevant) return query;
+  return relevance.buildSceneQuery({ topic, scene, index }) || query;
+}
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -787,10 +801,10 @@ function buildGrokVideoSpec({ topic, genrePreset, formatPreset, scenes = [], bra
   const parts = scenes.slice(0, 4).map((sc, i) => (
     `Part ${i + 1}: ${sc.visualQuery || sc.visualPrompt || topic}. Style: ${genrePreset.visualStyle}. Camera motion: smooth cinematic move.`
   ));
-  return [
+  return withFaceSafePrompt([
     `Imperial Cinema Video Prompt (${genrePreset.label} · ${formatPreset.label} · ${brandName}):`,
     ...parts,
-  ].join('\n');
+  ].join('\n'));
 }
 
 // ---------------------------------------------------------------------------
@@ -842,7 +856,7 @@ BRIEF:
 
 MANDATORY RULES:
 1. ZERO generic filler ("Hey guys", "In this video", "Stop scrolling. Here is the truth"). Write sharp, specific, factual/vivid lines strictly about "${cleanTopic}".
-2. Every beat MUST include a concrete, literal 3-6 word stock-footage visual search query (e.g., "bioluminescent jellyfish deep ocean", "boxer hitting heavy bag gym") that is DIFFERENT for every single beat (Zero-Repeat B-Roll!).
+2. Every beat MUST include a concrete, literal 3-6 word stock-footage visual search query (e.g., "bioluminescent jellyfish deep ocean", "boxer hitting heavy bag gym") that is DIFFERENT for every single beat (Zero-Repeat B-Roll!) and shows "${cleanTopic}" or that beat's spoken line, never generic filler.
 3. Every beat MUST include a short uppercase HUD badge/callout (<=26 chars) that matches the chosen layout format (e.g., "S TIER · ...", "DON'T · ..." / "DO · ...", "STEP 1/3 · ...", "VERDICT · ...").
 4. Close with a crisp takeaway or loop bridge mentioning ${brandName}.
 
@@ -939,7 +953,7 @@ Return STRICT JSON ONLY:
     badge: String(b.badge || formatPreset.defaultBadges[i % formatPreset.defaultBadges.length]).toUpperCase().slice(0, 28),
     callout: String(b.callout || '').trim().slice(0, 46),
     spoken: String(b.spoken || b.line || '').replace(/\s+/g, ' ').trim(),
-    visualQuery: String(b.visualQuery || `${cleanTopic} ${genrePreset.stockModifiers[i % genrePreset.stockModifiers.length]}`).trim(),
+    visualQuery: anchoredVisualQuery(cleanTopic, b.spoken || b.line || '', String(b.visualQuery || `${cleanTopic} ${genrePreset.stockModifiers[i % genrePreset.stockModifiers.length]}`).trim(), i),
     aiVisualPrompt: String(b.aiVisualPrompt || `${cleanTopic}, ${genrePreset.visualStyle}`).trim(),
   })).filter((b) => b.spoken);
 
@@ -1016,7 +1030,7 @@ ${isPainterly
 
 MANDATORY RULES:
 1. Write vivid, historically/factually grounded documentary narration strictly about "${cleanTopic}" — ZERO generic placeholders!
-2. Each scene MUST have a unique literal visualQuery (3-6 concrete visual words) AND a detailed artPrompt in ${styleLabel} style.
+2. Each scene MUST have a unique literal visualQuery (3-6 concrete visual words) AND a detailed artPrompt in ${styleLabel} style, both strictly about "${cleanTopic}".
 3. Keep each scene's spoken narration ~22-35 words so narration feels rich, cinematic, and well-paced.
 
 Return STRICT JSON ONLY:
@@ -1094,8 +1108,8 @@ Return STRICT JSON ONLY:
     kicker: String(sc.kicker || `${styleLabel} · Scene ${idx + 1}/${rawScenes.length}`).slice(0, 48),
     title: String(sc.title || `${cleanTopic} (${idx + 1})`).slice(0, 52),
     line: String(sc.line || sc.narration || '').replace(/\s+/g, ' ').trim(),
-    visualQuery: String(sc.visualQuery || `${cleanTopic} scene ${idx + 1}`).trim(),
-    artPrompt: String(sc.artPrompt || `${styleLabel} of ${cleanTopic}`).trim(),
+    visualQuery: anchoredVisualQuery(cleanTopic, sc.line || sc.narration || '', String(sc.visualQuery || `${cleanTopic} scene ${idx + 1}`).trim(), idx),
+    artPrompt: withFaceSafePrompt(String(sc.artPrompt || `${styleLabel} of ${cleanTopic}`).trim()),
     voiceId: 'v_narrator_doc',
   }));
 
@@ -1172,7 +1186,7 @@ Return STRICT JSON ONLY:
           headline: String(sc.headline || cleanTopic).replace(/\b(why|how|what)\s+\1\b/gi, '$1').trim().slice(0, 56),
           callout: String(sc.callout || '').trim().slice(0, 38),
           narration: String(sc.narration || '').replace(/\s+/g, ' ').trim(),
-          visualQuery: String(sc.visualQuery || cleanTopic).trim(),
+          visualQuery: anchoredVisualQuery(cleanTopic, sc.narration || '', String(sc.visualQuery || cleanTopic).trim(), i),
           startSec: Number((i * step).toFixed(2)),
           endSec: Number(((i + 1) * step).toFixed(2)),
         })),

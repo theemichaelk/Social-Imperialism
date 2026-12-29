@@ -24,6 +24,25 @@ const {
   evaluateVideoOriginality,
 } = require('./videoOriginalityEngine');
 const { pickCodeMotionStyleForGenre } = require('./codeMotionExplainerEngine');
+const relevance = require('./videoSafety/topicRelevance');
+const { isRelevanceEnabled, withFaceSafePrompt, createDecisionLog } = require('./videoSafety/videoSafetyConfig');
+
+function pickRelevant(list, ctx, describe) {
+  if (!ctx) return list[0];
+  const scored = list.map((item) => ({ item, ...describe(item) }));
+  const best = relevance.filterRelevant(scored, ctx)[0];
+  return best ? best.item : undefined;
+}
+
+function withMeta(asset, ctx, meta) {
+  if (!ctx) return asset;
+  const r = relevance.scoreCandidate(meta, ctx);
+  return { ...asset, ...meta, relevance: r.score, relevanceReason: r.reason };
+}
+const pexelsMeta = (x) => ({ title: x.alt || relevance.slugText(x.url || ''), pageUrl: x.url || '' });
+const pixabayMeta = (x) => ({ tags: x.tags || '', pageUrl: x.pageURL || '' });
+const unsplashMeta = (x) => ({ title: x.alt_description || '', description: x.description || '', tags: (x.tags || []).map((t) => t.title || '').filter(Boolean) });
+const flickrMeta = (x) => ({ title: x.title || '', tags: x.tags || '', description: x.description?._content || '' });
 
 const API_ENV_PATH = path.resolve(__dirname, '../../../apps/api/.env');
 const runtimeKeyOverrides = {};
@@ -126,7 +145,7 @@ function getMediaRoutingProviderStatus() {
 // ---------------------------------------------------------------------------
 // Tier 1 Free Stock Live Resolvers (Pexels -> Pixabay -> Unsplash -> Flickr)
 // ---------------------------------------------------------------------------
-async function searchPexels({ query, orientation = 'portrait', mediaType = 'video' }) {
+async function searchPexels({ query, orientation = 'portrait', mediaType = 'video', relevanceCtx = null }) {
   const key = getMediaRoutingKeys().pexels;
   if (!key) return null;
   const ctrl = new AbortController();
@@ -134,15 +153,16 @@ async function searchPexels({ query, orientation = 'portrait', mediaType = 'vide
   try {
     const isVideo = mediaType === 'video';
     const url = isVideo
-      ? `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&orientation=${orientation}&per_page=3`
-      : `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&orientation=${orientation}&per_page=3`;
+      ? `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&orientation=${orientation}&per_page=${relevanceCtx ? 10 : 3}`
+      : `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&orientation=${orientation}&per_page=${relevanceCtx ? 10 : 3}`;
     const res = await fetch(url, { headers: { Authorization: key }, signal: ctrl.signal });
     if (!res.ok) return null;
     const data = await res.json();
     if (isVideo && Array.isArray(data.videos) && data.videos.length) {
-      const v = data.videos[0];
+      const v = pickRelevant(data.videos, relevanceCtx, pexelsMeta);
+      if (!v) return null;
       const file = (v.video_files || []).find((f) => f.quality === 'hd') || v.video_files?.[0];
-      return {
+      return withMeta({
         provider: 'Pexels',
         costTier: 'FREE_STOCK',
         mediaType: 'video',
@@ -151,11 +171,12 @@ async function searchPexels({ query, orientation = 'portrait', mediaType = 'vide
         durationSec: v.duration || 5,
         credit: v.user?.name || 'Pexels',
         pageUrl: v.url,
-      };
+      }, relevanceCtx, pexelsMeta(v));
     }
     if (!isVideo && Array.isArray(data.photos) && data.photos.length) {
-      const p = data.photos[0];
-      return {
+      const p = pickRelevant(data.photos, relevanceCtx, pexelsMeta);
+      if (!p) return null;
+      return withMeta({
         provider: 'Pexels',
         costTier: 'FREE_STOCK',
         mediaType: 'photo',
@@ -163,7 +184,7 @@ async function searchPexels({ query, orientation = 'portrait', mediaType = 'vide
         previewImage: p.src?.medium || p.src?.large,
         credit: p.photographer || 'Pexels',
         pageUrl: p.url,
-      };
+      }, relevanceCtx, pexelsMeta(p));
     }
     return null;
   } catch {
@@ -173,7 +194,7 @@ async function searchPexels({ query, orientation = 'portrait', mediaType = 'vide
   }
 }
 
-async function searchPixabay({ query, orientation = 'vertical', mediaType = 'video' }) {
+async function searchPixabay({ query, orientation = 'vertical', mediaType = 'video', relevanceCtx = null }) {
   const key = getMediaRoutingKeys().pixabay;
   if (!key) return null;
   const ctrl = new AbortController();
@@ -181,16 +202,17 @@ async function searchPixabay({ query, orientation = 'vertical', mediaType = 'vid
   try {
     const isVideo = mediaType === 'video';
     const url = isVideo
-      ? `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(query)}&per_page=3&safesearch=true`
-      : `https://pixabay.com/api/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(query)}&image_type=${mediaType === 'vector' ? 'vector' : 'photo'}&orientation=${orientation === 'portrait' ? 'vertical' : 'horizontal'}&per_page=3&safesearch=true`;
+      ? `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(query)}&per_page=${relevanceCtx ? 10 : 3}&safesearch=true`
+      : `https://pixabay.com/api/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(query)}&image_type=${mediaType === 'vector' ? 'vector' : 'photo'}&orientation=${orientation === 'portrait' ? 'vertical' : 'horizontal'}&per_page=${relevanceCtx ? 10 : 3}&safesearch=true`;
     const res = await fetch(url, { signal: ctrl.signal });
     if (!res.ok) return null;
     const data = await res.json();
     if (!Array.isArray(data.hits) || !data.hits.length) return null;
-    const h = data.hits[0];
+    const h = pickRelevant(data.hits, relevanceCtx, pixabayMeta);
+    if (!h) return null;
     if (isVideo) {
       const vid = h.videos?.medium || h.videos?.large || h.videos?.small;
-      return {
+      return withMeta({
         provider: 'Pixabay',
         costTier: 'FREE_STOCK',
         mediaType: 'video',
@@ -199,9 +221,9 @@ async function searchPixabay({ query, orientation = 'vertical', mediaType = 'vid
         durationSec: h.duration || 5,
         credit: h.user || 'Pixabay',
         pageUrl: h.pageURL,
-      };
+      }, relevanceCtx, pixabayMeta(h));
     }
-    return {
+    return withMeta({
       provider: 'Pixabay',
       costTier: 'FREE_STOCK',
       mediaType: mediaType === 'vector' ? 'vector' : 'photo',
@@ -209,7 +231,7 @@ async function searchPixabay({ query, orientation = 'vertical', mediaType = 'vid
       previewImage: h.webformatURL || h.previewURL,
       credit: h.user || 'Pixabay',
       pageUrl: h.pageURL,
-    };
+    }, relevanceCtx, pixabayMeta(h));
   } catch {
     return null;
   } finally {
@@ -217,14 +239,14 @@ async function searchPixabay({ query, orientation = 'vertical', mediaType = 'vid
   }
 }
 
-async function searchUnsplash({ query, orientation = 'portrait' }) {
+async function searchUnsplash({ query, orientation = 'portrait', relevanceCtx = null }) {
   const key = getMediaRoutingKeys().unsplashAccess;
   if (!key) return null;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 9000);
   try {
     const orient = orientation === 'square' ? 'squarish' : orientation === 'landscape' ? 'landscape' : 'portrait';
-    const url = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&orientation=${orient}&per_page=3`;
+    const url = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&orientation=${orient}&per_page=${relevanceCtx ? 10 : 3}`;
     const res = await fetch(url, {
       headers: { Authorization: `Client-ID ${key}`, 'Accept-Version': 'v1' },
       signal: ctrl.signal,
@@ -232,8 +254,9 @@ async function searchUnsplash({ query, orientation = 'portrait' }) {
     if (!res.ok) return null;
     const data = await res.json();
     if (!Array.isArray(data.results) || !data.results.length) return null;
-    const p = data.results[0];
-    return {
+    const p = pickRelevant(data.results, relevanceCtx, unsplashMeta);
+    if (!p) return null;
+    return withMeta({
       provider: 'Unsplash',
       costTier: 'FREE_STOCK',
       mediaType: 'photo',
@@ -241,7 +264,7 @@ async function searchUnsplash({ query, orientation = 'portrait' }) {
       previewImage: p.urls?.small || p.urls?.thumb,
       credit: p.user?.name || 'Unsplash',
       pageUrl: p.links?.html,
-    };
+    }, relevanceCtx, unsplashMeta(p));
   } catch {
     return null;
   } finally {
@@ -249,7 +272,7 @@ async function searchUnsplash({ query, orientation = 'portrait' }) {
   }
 }
 
-async function searchFlickr({ query }) {
+async function searchFlickr({ query, relevanceCtx = null }) {
   const k = getMediaRoutingKeys();
   const keys = [k.flickrPrimary, k.flickrBackup].filter(Boolean);
   let lastRestError = null;
@@ -258,15 +281,16 @@ async function searchFlickr({ query }) {
     const timer = setTimeout(() => ctrl.abort(), 9000);
     try {
       // Creative Commons commercial/attribution licenses (4,5,6,7,9,10) for usage-rights safety
-      const url = `https://api.flickr.com/services/rest/?method=flickr.photos.search&api_key=${encodeURIComponent(apiKey)}&text=${encodeURIComponent(query)}&license=4,5,6,7,9,10&sort=relevance&safe_search=1&extras=url_l,url_m,owner_name&per_page=3&format=json&nojsoncallback=1`;
+      const url = `https://api.flickr.com/services/rest/?method=flickr.photos.search&api_key=${encodeURIComponent(apiKey)}&text=${encodeURIComponent(query)}&license=4,5,6,7,9,10&sort=relevance&safe_search=1&extras=url_l,url_m,owner_name${relevanceCtx ? ',tags,description' : ''}&per_page=${relevanceCtx ? 10 : 3}&format=json&nojsoncallback=1`;
       const res = await fetch(url, { headers: { 'User-Agent': 'SocialImperialism/1.0' }, signal: ctrl.signal });
       if (!res.ok) continue;
       const data = await res.json();
       const photos = data?.photos?.photo;
       if (data?.stat === 'ok' && Array.isArray(photos) && photos.length) {
-        const p = photos.find((x) => x.url_l || x.url_m) || photos[0];
+        const p = relevanceCtx ? pickRelevant(photos, relevanceCtx, flickrMeta) : (photos.find((x) => x.url_l || x.url_m) || photos[0]);
+        if (!p) continue;
         const imgUrl = p.url_l || p.url_m || `https://live.staticflickr.com/${p.server}/${p.id}_${p.secret}_b.jpg`;
-        return {
+        return withMeta({
           provider: 'Flickr',
           costTier: 'FREE_STOCK',
           mediaType: 'photo',
@@ -275,7 +299,7 @@ async function searchFlickr({ query }) {
           credit: p.ownername || 'Flickr CC',
           pageUrl: `https://www.flickr.com/photos/${p.owner}/${p.id}`,
           via: 'rest_api',
-        };
+        }, relevanceCtx, flickrMeta(p));
       }
       if (data?.stat === 'fail') {
         lastRestError = `${data.code || 'err'}: ${data.message || 'Flickr REST error'}`;
@@ -303,11 +327,13 @@ async function searchFlickr({ query }) {
       const rawText = await res.text();
       // Flickr public feed occasionally emits invalid \' escapes; sanitize before JSON.parse
       const data = JSON.parse(rawText.replace(/\\'/g, "'"));
-      const item = Array.isArray(data?.items) ? data.items.find((x) => x?.media?.m) : null;
+      const feedItems = Array.isArray(data?.items) ? data.items.filter((x) => x?.media?.m) : [];
+      const feedMeta = (x) => ({ title: x.title || '', tags: x.tags || '' });
+      const item = relevanceCtx ? pickRelevant(feedItems, relevanceCtx, feedMeta) : feedItems[0];
       if (item) {
         const preview = item.media.m;
         const large = preview.replace(/_m\.([a-z]+)$/i, '_b.$1');
-        return {
+        return withMeta({
           provider: 'Flickr',
           costTier: 'FREE_STOCK',
           mediaType: 'photo',
@@ -317,7 +343,7 @@ async function searchFlickr({ query }) {
           pageUrl: item.link,
           via: 'public_feed_fallback',
           restWarning: lastRestError || undefined,
-        };
+        }, relevanceCtx, feedMeta(item));
       }
     }
   } catch { /* fall through to other Tier-1 providers */ } finally {
@@ -326,16 +352,17 @@ async function searchFlickr({ query }) {
   return null;
 }
 
-async function resolveFreeStockCascade({ query, preferredApi = 'Pexels', fallbackApi = 'Pixabay', orientation = 'portrait', mediaType = 'video' }) {
+async function resolveFreeStockCascade({ query, preferredApi = 'Pexels', fallbackApi = 'Pixabay', orientation = 'portrait', mediaType = 'video', topic = '', scene = '', script = '', topicRelevance }) {
+  const relevanceCtx = isRelevanceEnabled(topicRelevance) ? relevance.buildContext({ topic: topic || query, scene, script, query }) : null;
   const order = [...new Set([preferredApi, fallbackApi, 'Pexels', 'Pixabay', 'Unsplash', 'Flickr'])]
     .filter((a) => ['Pexels', 'Pixabay', 'Unsplash', 'Flickr'].includes(a));
 
   for (const api of order) {
     let hit = null;
-    if (api === 'Pexels') hit = await searchPexels({ query, orientation, mediaType: mediaType === 'photo' ? 'photo' : 'video' });
-    else if (api === 'Pixabay') hit = await searchPixabay({ query, orientation, mediaType: mediaType === 'vector' ? 'vector' : mediaType === 'photo' ? 'photo' : 'video' });
-    else if (api === 'Unsplash') hit = await searchUnsplash({ query, orientation });
-    else if (api === 'Flickr') hit = await searchFlickr({ query });
+    if (api === 'Pexels') hit = await searchPexels({ query, orientation, mediaType: mediaType === 'photo' ? 'photo' : 'video', relevanceCtx });
+    else if (api === 'Pixabay') hit = await searchPixabay({ query, orientation, mediaType: mediaType === 'vector' ? 'vector' : mediaType === 'photo' ? 'photo' : 'video', relevanceCtx });
+    else if (api === 'Unsplash') hit = await searchUnsplash({ query, orientation, relevanceCtx });
+    else if (api === 'Flickr') hit = await searchFlickr({ query, relevanceCtx });
     if (hit) return hit;
   }
   return null;
@@ -643,7 +670,7 @@ STRICT NON-INTERFERENCE & COST-ROUTING RULES:
 1. A-ROLL EXCLUSION: Every A-Roll segment (host/avatar/primary AI narrator) MUST have "track_role": "A_ROLL_AI_MANAGED", "api": "NONE_A_ROLL", "fallback_api": "NONE", "cost_tier": "A_ROLL_EXTERNAL", "media_type": "none".
 2. ZERO-COST FIRST: Route Non-A-Roll segments (B_ROLL, TRANSITION, OVERLAY_GRAPHIC, CAROUSEL_FRAME) to FREE_STOCK APIs first: Pexels (motion B-roll), Pixabay (utility/vectors/transitions), Unsplash (editorial stills/carousels), Flickr (niche/archival stills).
 3. GATED PAID AI: Use "Kie_AI" ("cost_tier": "PAID_AI") ONLY on Non-A-Roll slots when free stock cannot fulfill a custom visual, strictly <= ${Math.round(g.kieAiCapPct * 100)}% of Non-A-Roll slots (0% if ceiling is 0%).
-4. LITERAL QUERIES: Every stock "query_or_prompt" must be concrete, literal visual words (3-7 words) that Pexels/Pixabay/Unsplash/Flickr return accurately.
+4. LITERAL QUERIES: Every stock "query_or_prompt" must be concrete, literal visual words (3-7 words) that Pexels/Pixabay/Unsplash/Flickr return accurately, and must depict "${cleanTopic}" or that segment's script line. Never use generic filler visuals.
 5. ORIGINALITY >= 80: Zero "Hey guys" preamble, motion within 0.25s, 3-Second Proof Cycle, seamless loop bridge on final beat.
 
 Return STRICT JSON ONLY (no markdown fences):
@@ -703,6 +730,27 @@ Return STRICT JSON ONLY (no markdown fences):
   }
 
   const strictManifest = enforceStrictManifestRules(aiObj, g, deliverable, aspectRatio, appliedConstraints);
+  const relevanceLog = createDecisionLog('relevance');
+  for (const seg of strictManifest.segments) {
+    const mr = seg.media_routing;
+    if (!mr || seg.track_role === 'A_ROLL_AI_MANAGED') continue;
+    if (mr.cost_tier === 'PAID_AI') {
+      let prompt = mr.query_or_prompt;
+      if (isRelevanceEnabled() && !relevance.scoreCandidate({ prompt }, relevance.buildContext({ topic: cleanTopic, script, scene: seg.script_line })).relevant) {
+        prompt = `${cleanTopic}. ${prompt}`;
+      }
+      mr.query_or_prompt = withFaceSafePrompt(prompt);
+    } else if (mr.cost_tier === 'FREE_STOCK' && isRelevanceEnabled()) {
+      const fallbackFiller = /campaign desk|modern studio|clean diagram on a desk|modern creator studio close up/i.test(mr.query_or_prompt);
+      const anchored = relevance.buildSceneQuery({ topic: cleanTopic, scene: seg.script_line, query: fallbackFiller ? '' : mr.query_or_prompt, index: seg.index });
+      if (anchored && anchored !== mr.query_or_prompt) {
+        if (fallbackFiller || !relevance.scoreCandidate({ title: mr.query_or_prompt }, relevance.buildContext({ topic: cleanTopic })).relevant) {
+          relevanceLog.log('query_anchored', { scene: seg.index, from: mr.query_or_prompt.slice(0, 80), to: anchored });
+          mr.query_or_prompt = anchored;
+        }
+      }
+    }
+  }
 
   // Agent 5: Resolve live Tier-1 Free Stock previews for Non-A-Roll FREE_STOCK slots
   const orientation = aspectRatio === '16:9' ? 'landscape' : aspectRatio === '1:1' ? 'square' : 'portrait';
@@ -710,13 +758,24 @@ Return STRICT JSON ONLY (no markdown fences):
     const stockTasks = strictManifest.segments.map(async (seg) => {
       if (seg.track_role === 'A_ROLL_AI_MANAGED') return;
       if (seg.media_routing.cost_tier === 'FREE_STOCK' && seg.media_routing.query_or_prompt) {
-        const asset = await resolveFreeStockCascade({
-          query: seg.media_routing.query_or_prompt,
+        const cascade = (query) => resolveFreeStockCascade({
+          query,
           preferredApi: seg.media_routing.api,
           fallbackApi: seg.media_routing.fallback_api,
           orientation,
           mediaType: seg.media_routing.media_type,
+          topic: cleanTopic,
+          scene: seg.script_line,
+          script,
         });
+        let asset = await cascade(seg.media_routing.query_or_prompt);
+        if (!asset && isRelevanceEnabled()) {
+          const retry = relevance.words(cleanTopic).slice(0, 3).join(' ');
+          if (retry && retry !== seg.media_routing.query_or_prompt) asset = await cascade(retry);
+          relevanceLog.log(asset ? 'scene_replaced' : 'scene_cleared', { scene: seg.index, reason: asset ? asset.relevanceReason : 'no relevant stock found' });
+        } else if (asset && asset.relevanceReason) {
+          relevanceLog.log('scene_ok', { scene: seg.index, score: asset.relevance, reason: asset.relevanceReason });
+        }
         if (asset) {
           seg.resolved_asset = asset;
           seg.media_routing.resolved_via = asset.provider;

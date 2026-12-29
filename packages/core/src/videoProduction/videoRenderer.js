@@ -19,6 +19,9 @@ const {
   autoSelectFormatAndGenre, sanitizeChapterHeadline, BGM_BEDS,
 } = require('./videoRules');
 const { buildSkillPromptContext, assertAllSkillsPresent } = require('./skillLoader');
+const { ffmpegBin } = require('./ffmpegSafety');
+const { isFaceSafeEnabled, isRelevanceEnabled, createDecisionLog } = require('../videoSafety/videoSafetyConfig');
+const relevance = require('../videoSafety/topicRelevance');
 
 function colorPlate(dest, { w, h, color, caption, zeroText }) {
   const font = resolveFontFile();
@@ -62,8 +65,17 @@ function renderSplitClip(primaryPath, secondaryPath, outPath, { durationSec, asp
   return outPath;
 }
 
-function applyVfx(inPath, outPath, vfxId) {
-  const vf = vfxFilter(vfxId);
+function applyVfx(inPath, outPath, vfxId, safety = {}) {
+  let vf = vfxFilter(vfxId);
+  if (/drawbox=/.test(vf) && isFaceSafeEnabled(safety.faceSafeOverlays) && safety.aspectRatio) {
+    const { w, h } = canvasForAspect(safety.aspectRatio);
+    const { faceSafeOverlaysSync, joinLayout } = require('../videoSafety/faceSafeFilters');
+    vf = joinLayout(faceSafeOverlaysSync({
+      media: { ffmpegBin: ffmpegBin(), inputPath: inPath, durationSec: safety.durationSec || 3, samples: 3 },
+      layers: [{ filters: vf, kind: 'decor', label: 'vfx' }],
+      width: w, height: h, enabled: true, logger: safety.logger,
+    })) || 'format=yuv420p';
+  }
   const res = runFfmpeg(['-y', '-i', inPath, '-vf', vf, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', outPath]);
   if (res.status !== 0) {
     fs.copyFileSync(inPath, outPath);
@@ -71,19 +83,46 @@ function applyVfx(inPath, outPath, vfxId) {
   return outPath;
 }
 
-function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, aspectRatio }) {
+function burnFormatAndCaptions(inPath, outPath, plan, { durationSec, zeroText, aspectRatio, faceSafeOverlays, logger }) {
   if (zeroText) {
     fs.copyFileSync(inPath, outPath);
     return outPath;
   }
-  const filters = buildFormatFilters(plan, { durationSec });
+  let filters = buildFormatFilters(plan, { durationSec });
   const font = resolveFontFile();
   const caption = sanitizeChapterHeadline(plan.passages[0] || plan.title);
+  const captions = [];
   if (font) {
     const y = aspectRatio === '16:9' ? 'h-138' : 'h-220';
-    filters.push(`drawtext=fontfile='${font.replace(/\\/g, '/')}':text='${escapeDrawtext(caption)}':fontsize=32:fontcolor=white:borderw=2:bordercolor=black@0.6:x=(w-text_w)/2:y=${y}`);
+    captions.push(`drawtext=fontfile='${font.replace(/\\/g, '/')}':text='${escapeDrawtext(caption)}':fontsize=32:fontcolor=white:borderw=2:bordercolor=black@0.6:x=(w-text_w)/2:y=${y}`);
+  }
+  if (isFaceSafeEnabled(faceSafeOverlays)) {
+    const { w, h } = canvasForAspect(aspectRatio);
+    const { faceSafeOverlaysSync } = require('../videoSafety/faceSafeFilters');
+    const laid = faceSafeOverlaysSync({
+      media: { ffmpegBin: ffmpegBin(), inputPath: inPath, durationSec, samples: 4 },
+      layers: [{ filters, kind: 'decor', label: 'format' }, { filters: captions, kind: 'caption', label: 'captions' }],
+      width: w, height: h, enabled: true, logger,
+    });
+    filters = [laid.prefix, ...laid.layers.flat()].filter(Boolean);
+    if (!filters.length) {
+      fs.copyFileSync(inPath, outPath);
+      return outPath;
+    }
+  } else {
+    filters.push(...captions);
   }
   let res = runFfmpeg(['-y', '-i', inPath, '-vf', `${filters.join(',')},format=yuv420p`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', outPath]);
+  if (res.status !== 0 && isFaceSafeEnabled(faceSafeOverlays) && logger?.entries?.some((e) => e.event === 'faces_detected')) {
+    const { w, h } = canvasForAspect(aspectRatio);
+    const { applyFaceSafeLayout } = require('../videoSafety/faceSafeFilters');
+    const safe = applyFaceSafeLayout({
+      layers: [{ filters: captions, kind: 'caption', label: 'captions' }],
+      analysis: { ok: true, width: w, height: h, step: 1, faceCount: 1, frames: [{ t: 0, faces: [{ x: 0, y: 0, w, h }] }] },
+      width: w, height: h, enabled: true, logger,
+    });
+    filters = [safe.prefix, ...safe.layers.flat()].filter(Boolean);
+  }
   if (res.status !== 0) {
     const plain = filters.map((f) => f.replace(/:enable='[^']*'/g, ''));
     res = runFfmpeg(['-y', '-i', inPath, '-vf', `${plain.join(',')},format=yuv420p`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', outPath]);
@@ -202,6 +241,9 @@ async function renderProduction(payload = {}, store) {
     genre: plan.genreId,
     destDir: assets,
     store,
+    keywords: payload.keywords || [],
+    topicRelevance: payload.topicRelevance,
+    relevanceThreshold: payload.relevanceThreshold,
     scenes: [
       { id: 's1', role: 'a_roll', text: plan.topic },
       { id: 's2', role: 'b_roll', text: plan.formatPlan.passages[0] },
@@ -209,6 +251,27 @@ async function renderProduction(payload = {}, store) {
       { id: 's4', role: 'b_roll', text: plan.formatPlan.passages[2] },
     ],
   });
+
+  const faceLog = createDecisionLog('face-safe');
+  const relevanceLog = createDecisionLog('relevance');
+  if (isRelevanceEnabled(payload.topicRelevance)) {
+    const broll = media.segments.filter((s) => s.media?.localPath);
+    const checked = await relevance.preRenderRelevanceCheck(
+      broll.map((s) => ({ media: s.media, text: s.text || '', query: s.query || '' })),
+      {
+        topic: plan.topic, keywords: payload.keywords || [], script: plan.script, threshold: payload.relevanceThreshold, enabled: true, logger: relevanceLog,
+        regenerate: async () => {
+          const { fetchLiveInternetImagesForTopic } = require('./mediaRouter');
+          const again = await fetchLiveInternetImagesForTopic(plan.topic, payload.keywords || [], assets, store, 1, { script: plan.script, topicRelevance: true, relevanceThreshold: payload.relevanceThreshold, logger: relevanceLog });
+          return again[0] || null;
+        },
+      },
+    );
+    checked.scenes.forEach((sc, i) => {
+      if (!sc.media) broll[i].media = { id: 'procedural:' + broll[i].id, provider: 'procedural', localPath: null, query: broll[i].query };
+      else if (sc.media !== broll[i].media) { broll[i].media = sc.media; broll[i].api = sc.media.provider; }
+    });
+  }
 
   const stills = [];
   const colors = ['0x04101f', '0x12081f', '0x041612', '0x1a1206', '0x1a0810'];
@@ -254,13 +317,17 @@ async function renderProduction(payload = {}, store) {
         lockedOff: treatment === 'pip_overlay',
       });
     }
-    applyVfx(raw, graded, plan.templates[i % plan.templates.length].vfx);
+    applyVfx(raw, graded, plan.templates[i % plan.templates.length].vfx, {
+      faceSafeOverlays: payload.faceSafeOverlays, aspectRatio: plan.aspectRatio, durationSec: sceneDur, logger: faceLog,
+    });
     const dressed = path.join(clipsDir, `scene-${i + 1}-dressed.mp4`);
     const skipOverlay = treatment === 'split_screen' || treatment === 'pip_overlay';
     burnFormatAndCaptions(graded, dressed, plan.formatPlan, {
       durationSec: sceneDur,
       zeroText: zeroText || skipOverlay,
       aspectRatio: plan.aspectRatio,
+      faceSafeOverlays: payload.faceSafeOverlays,
+      logger: faceLog,
     });
     clipPaths.push(dressed);
   }
@@ -316,6 +383,8 @@ async function renderProduction(payload = {}, store) {
     probe,
     checklist,
     feltCheck,
+    faceSafety: { enabled: isFaceSafeEnabled(payload.faceSafeOverlays), decisions: faceLog.entries.slice(0, 80) },
+    topicRelevance: { enabled: isRelevanceEnabled(payload.topicRelevance), decisions: relevanceLog.entries.slice(0, 80) },
     finishedAt: new Date().toISOString(),
   };
   fs.writeFileSync(path.join(root, 'job.json'), JSON.stringify(job, null, 2));

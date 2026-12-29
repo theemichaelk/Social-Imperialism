@@ -142,6 +142,9 @@ async function completeLabRender(project, existing, onStage = null) {
     genrePreset,
     beats: Array.isArray(meta.beats) ? meta.beats : null,
     onStage,
+    faceSafeOverlays: pipelineSettings.faceSafeOverlays ?? meta.faceSafeOverlays,
+    topicRelevance: pipelineSettings.topicRelevance ?? meta.topicRelevance,
+    keywords: Array.isArray(meta.keywords) ? meta.keywords : [],
   });
   if (!rendered.ok) {
     return {
@@ -688,7 +691,7 @@ router.post('/video/url-to-ad/finish', async (req, res) => {
         sourceUrl: url,
         scriptText: script,
         transcriptJson: JSON.stringify(transcript),
-        brollJson: JSON.stringify(autoMatchBrollFromTranscript(transcript)),
+        brollJson: JSON.stringify(autoMatchBrollFromTranscript(transcript, product.name)),
         status: 'draft',
         metadataJson: JSON.stringify(meta),
       },
@@ -1069,9 +1072,30 @@ router.post('/video/projects/:id/end-card', async (req, res) => {
   }
 });
 
+async function relevantStockItems(query, topic) {
+  const { resolveFreeStockCascade } = require('@si/core/src/autonomousMediaDirector');
+  const relevance = require('@si/core/src/videoSafety/topicRelevance');
+  const q = relevance.buildSceneQuery({ topic, query, scene: query });
+  if (!q) return [];
+  const hits = await Promise.all(['Pexels', 'Unsplash', 'Pixabay'].map((api) => resolveFreeStockCascade({
+    query: q, preferredApi: api, fallbackApi: api, mediaType: 'photo', topic, scene: query,
+  }).catch(() => null)));
+  const seen = new Set();
+  return hits.filter((h) => h && h.url && !seen.has(h.url) && seen.add(h.url)).map((h, i) => ({
+    id: 'stock_' + i, name: h.title || h.tags || q, assetType: 'image', url: h.url,
+    thumbnailUrl: h.previewImage || h.url, attribution: h.credit || h.provider, tags: [q], relevance: h.relevance,
+  }));
+}
+
 router.post('/video/stock', async (req, res) => {
   try {
     const query = String(req.query.q || req.body?.query || '').trim();
+    const { isRelevanceEnabled } = require('@si/core/src/videoSafety/videoSafetyConfig');
+    if (isRelevanceEnabled()) {
+      if (!query) return res.json({ ok: true, items: [], note: 'Enter a topic to search stock.' });
+      const items = await relevantStockItems(query, String(req.body?.topic || query));
+      return res.json({ ok: true, items, note: items.length ? null : 'No relevant stock results.' });
+    }
     const items = searchStockMedia({ query: query || 'studio', type: 'image' });
     if (!items.length) return res.json({ ok: true, items: [], note: 'No stock results.' });
     res.json({ ok: true, items, note: null });
@@ -1084,7 +1108,18 @@ router.post('/video/projects/:id/still', async (req, res) => {
   try {
     const { existing } = await ownVideo(req);
     if (!existing) return res.status(404).json({ error: 'Video project not found' });
-    const picked = req.body?.url || searchStockMedia({ query: req.body?.query || 'campaign desk at night', type: 'image' })[0]?.url;
+    const { isRelevanceEnabled } = require('@si/core/src/videoSafety/videoSafetyConfig');
+    let picked = req.body?.url;
+    if (!picked && isRelevanceEnabled()) {
+      const projectMeta = readMeta(existing);
+      const projectTopic = projectMeta.topic || existing.title || '';
+      const asked = String(req.body?.query || '').trim();
+      const query = !asked || asked.toLowerCase() === 'campaign desk at night' ? projectTopic : asked;
+      picked = (await relevantStockItems(query, projectTopic || query))[0]?.url;
+      if (!picked) return res.status(404).json({ error: 'No stock image relevant to this video topic was found.' });
+    } else if (!picked) {
+      picked = searchStockMedia({ query: req.body?.query || 'campaign desk at night', type: 'image' })[0]?.url;
+    }
     if (!picked) return res.status(404).json({ error: 'No stock result for that search.' });
     const dest = path.join(MEDIA_OUT_DIR, `still-${Date.now()}.jpg`);
     const got = await steps.downloadFile(picked, dest);
@@ -1321,7 +1356,7 @@ async function runProduceModeJob({ project, body, onStage }) {
         outputPath,
         slides: plan.slides,
         aspectRatio,
-        topic: plan.title || topic,
+        topic: topic || plan.title,
         colorGrade: plan.genrePreset.colorGrade,
         styleLabel: plan.styleLabel,
       });
@@ -1361,7 +1396,7 @@ async function runProduceModeJob({ project, body, onStage }) {
           funnelStage: 'TOFU',
           scriptText,
           transcriptJson: JSON.stringify(transcript),
-          brollJson: JSON.stringify(autoMatchBrollFromTranscript(transcript)),
+          brollJson: JSON.stringify(autoMatchBrollFromTranscript(transcript, topic || plan.title)),
           captionStyle: plan.genrePreset.captionStyle || 'imperial_gold',
           voiceId: 'v_narrator_doc',
           aspectRatio,
@@ -1405,7 +1440,7 @@ async function runProduceModeJob({ project, body, onStage }) {
       const { renderDesktopBatchExplainerMp4 } = require('@si/core/src/desktopBatchVideoRenderer');
       report("Rendering kinetic scenes + 48 kHz procedural Foley (-14 LUFS)…", 55);
       const rendered = await renderDesktopBatchExplainerMp4({
-        topic: aiStoryboard.ok ? aiStoryboard.title : topic,
+        topic: topic || (aiStoryboard.ok ? aiStoryboard.title : topic),
         styleId,
         aspectRatio,
         durationSec,
@@ -1516,7 +1551,7 @@ async function runProduceModeJob({ project, body, onStage }) {
     });
     const scriptText = String(b.scriptText || '').trim() || plan.scriptText;
     const transcript = buildTranscriptFromScript(scriptText);
-    const broll = autoMatchBrollFromTranscript(transcript);
+    const broll = autoMatchBrollFromTranscript(transcript, plan.title || '');
     const presetReport = {
       mode: 'script',
       targetDurationSec: durationSec,

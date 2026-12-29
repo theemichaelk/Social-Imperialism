@@ -11,6 +11,8 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const relevance = require('./videoSafety/topicRelevance');
+const { withFaceSafePrompt, isRelevanceEnabled, createDecisionLog } = require('./videoSafety/videoSafetyConfig');
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const XAI_BASE = 'https://api.x.ai/v1';
@@ -47,8 +49,9 @@ async function generateAiSceneImage({
   outDir,
   prefix = 'ai-scene',
   referenceImagePath = null,
+  faceSafeOverlays,
 }) {
-  const cleanPrompt = String(prompt || '').trim().slice(0, 1000);
+  const cleanPrompt = withFaceSafePrompt(String(prompt || '').trim(), { enabled: faceSafeOverlays, maxLength: 1000 });
   if (!cleanPrompt) return null;
   const imgAspect = normalizeImageAspect(aspectRatio);
   fs.mkdirSync(outDir, { recursive: true });
@@ -214,6 +217,10 @@ async function generateAiStoryboardFrames({
   aspectRatio = '9:16',
   workDir,
   maxScenes = 4,
+  faceSafeOverlays,
+  topicRelevance,
+  script = '',
+  logger = null,
 }) {
   if (!genrePreset?.allowAiImage) return [];
   if (!getGeminiImageKeys().length && !getFalKey() && !getXaiKey()) return [];
@@ -222,36 +229,55 @@ async function generateAiStoryboardFrames({
     ? beats.slice(0, maxScenes)
     : [{ aiVisualPrompt: `${topic}, ${genrePreset.visualStyle}` }];
 
-  const buildStyledPrompt = (b) => {
-    const basePrompt = String(
-      b?.aiVisualPrompt || `${topic}. ${b?.spoken || ''}. ${genrePreset.visualStyle}`
-    ).trim();
+  const strict = isRelevanceEnabled(topicRelevance);
+  const log = logger || createDecisionLog('relevance');
+  const subjects = new Map();
+  const subjectFor = (b, i) => {
+    if (subjects.has(i)) return subjects.get(i);
+    const value = resolveSubject(b, i);
+    subjects.set(i, value);
+    return value;
+  };
+  const resolveSubject = (b, i) => {
+    const base = String(b?.aiVisualPrompt || `${topic}. ${b?.spoken || ''}. ${genrePreset.visualStyle}`).trim();
+    if (!strict || !topic) return base;
+    const ctx = relevance.buildContext({ topic, script, scene: b?.spoken || '' });
+    const r = relevance.scoreCandidate({ prompt: base }, ctx);
+    if (r.relevant) return base;
+    log.log('ai_prompt_rewritten', { scene: i + 1, reason: r.reason });
+    return `${topic}. ${b?.spoken || ''} ${base}`.trim();
+  };
+  const buildStyledPrompt = (b, i = 0) => {
+    const basePrompt = subjectFor(b, i);
     return `${basePrompt}. Art direction: ${genrePreset.visualStyle}. Ultra-detailed cinematic lighting, zero text, zero watermarks.`;
   };
+  const tag = (img, b, i) => (img ? { ...img, prompt: subjectFor(b, i), sceneText: b?.spoken || '', sceneIndex: i } : img);
 
   // Step 1: Generate Shot 1 FIRST to establish the visual continuity lock reference.
   const frames = [];
   const firstImg = await generateAiSceneImage({
-    prompt: buildStyledPrompt(sourceBeats[0]),
+    prompt: buildStyledPrompt(sourceBeats[0], 0),
     aspectRatio,
     outDir: workDir,
     prefix: 'ai-beat-1',
     referenceImagePath: null,
+    faceSafeOverlays,
   });
   const firstRefPath = firstImg?.path || null;
-  if (firstImg?.path) frames.push(firstImg);
+  if (firstImg?.path) frames.push(tag(firstImg, sourceBeats[0], 0));
 
   // Step 2: Generate Shots 2..N IN PARALLEL (3–4x faster while preserving Shot 1 continuity lock).
   if (sourceBeats.length > 1) {
     const remaining = await Promise.all(
       sourceBeats.slice(1).map((b, idx) =>
         generateAiSceneImage({
-          prompt: buildStyledPrompt(b),
+          prompt: buildStyledPrompt(b, idx + 1),
           aspectRatio,
           outDir: workDir,
           prefix: `ai-beat-${idx + 2}`,
           referenceImagePath: firstRefPath,
-        })
+          faceSafeOverlays,
+        }).then((img) => tag(img, b, idx + 1))
       )
     );
     for (const img of remaining) {

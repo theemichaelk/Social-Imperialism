@@ -15,6 +15,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const relevance = require('./videoSafety/topicRelevance');
+const { isFaceSafeEnabled, isRelevanceEnabled, createDecisionLog } = require('./videoSafety/videoSafetyConfig');
 const {
   generateCodeMotionStoryboard,
   buildStandaloneExplainerHtml,
@@ -224,6 +226,8 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
   const height = isPortrait ? 1920 : 1080;
   const totalFrames = Math.max(1, Math.round(storyboard.durationSec * fps));
 
+  const faceLog = createDecisionLog('face-safe');
+  const relevanceLog = createDecisionLog('relevance');
   let captureMode = 'html_and_audio_package';
   let renderedFrames = 0;
   let ffmpegErrorNote = null;
@@ -327,12 +331,25 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
       try {
         const { fetchRealVideoClips, buildMultiClipBackdrop } = require('./realFootageResolver');
         const sceneQueries = scenes.map((s) => s.visualQuery).filter(Boolean);
-        const clips = await fetchRealVideoClips({
-          topic: payload.topic || storyboard.title || 'futuristic motion graphics tech',
+        const explainerTopic = payload.topic || storyboard.title || (isRelevanceEnabled(payload.topicRelevance) ? fullNarration : 'futuristic motion graphics tech');
+        const sceneTexts = scenes.map((s) => String(s.narration || s.headline || ''));
+        const fetchOpts = {
+          topic: explainerTopic, aspectRatio: storyboard.aspectRatio || '9:16', keywords: payload.keywords || [],
+          script: fullNarration, scenes: sceneTexts, topicRelevance: payload.topicRelevance, logger: relevanceLog,
+        };
+        const fetched = await fetchRealVideoClips({
+          ...fetchOpts,
           queries: sceneQueries.length ? sceneQueries : null,
-          aspectRatio: storyboard.aspectRatio || '9:16',
           count: Math.min(4, Math.max(2, scenes.length)),
         });
+        const checked = await relevance.preRenderRelevanceCheck(
+          fetched.map((m, i) => ({ media: m, text: sceneTexts[m.queryIndex ?? i] || '', query: m.query })),
+          {
+            topic: explainerTopic, keywords: payload.keywords || [], script: fullNarration, enabled: payload.topicRelevance, logger: relevanceLog,
+            regenerate: async (sc, i) => (await fetchRealVideoClips({ ...fetchOpts, queries: [relevance.buildSceneQuery({ topic: explainerTopic, scene: sc.text, index: i })], count: 1 }))[0],
+          },
+        );
+        const clips = checked.scenes.map((s) => s.media).filter(Boolean);
         if (clips.length) {
           const composed = await buildMultiClipBackdrop({
             ffmpegBin: ffmpeg,
@@ -349,6 +366,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
       } catch { /* fallback cleanly if offline */ }
     }
 
+    const captionFilters = [];
     const padX = isPortrait ? 72 : 110;
     const cardY = Math.round(height * 0.24);
     const cardH = Math.round(height * 0.44);
@@ -389,11 +407,33 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
         }
         const subLines = wrapTextLines(String(sc.narration || sc.body || sc.subtitle || ''), isPortrait ? 34 : 58, 3);
         subLines.forEach((sl, si) => {
-          filters.push(
+          captionFilters.push(
             `drawtext=fontfile=${fp}:expansion=none:text='${escapeDrawtext(sl).replace(/\\%/g, '%')}':fontsize=${isPortrait ? 30 : 28}:fontcolor=white:box=1:boxcolor=black@0.68:boxborderw=14:x=(w-text_w)/2:y=${Math.round(height * 0.75) + si * 46}:enable='${en}'`
           );
         });
       });
+    }
+    if (hasRealBackdrop && isFaceSafeEnabled(payload.faceSafeOverlays)) {
+      const { faceSafeOverlays } = require('./videoSafety/faceSafeFilters');
+      const laid = await faceSafeOverlays({
+        media: { ffmpegBin: ffmpeg, inputPath: backdropMp4, durationSec: dur },
+        layers: [{ filters: filters.slice(), kind: 'decor', label: 'card' }, { filters: captionFilters, kind: 'caption', label: 'captions' }],
+        width, height, enabled: true, logger: faceLog,
+      });
+      const cardLost = laid.band || (laid.decisions || []).some((d) => d.event === 'overlay_dropped' && d.layer === 'card' && d.reason !== 'edge chrome or scrim touches a face');
+      if (cardLost) {
+        // Keep the explainer card: put the footage in its own window and stack the card beside it.
+        const { stackBesidePicture } = require('./videoSafety/faceSafeFilters');
+        const content = [...filters.slice(1, 3), ...filters.slice(5), ...captionFilters];
+        const split = stackBesidePicture(content, { width, height, color: bgHex });
+        faceLog.log('explainer_split', { pictureWidth: split.picW, pictureHeight: split.picH, reason: 'footage kept in its own window so the explainer card stays clear of faces' });
+        filters.splice(0, filters.length, split.prefix, ...split.filters);
+      } else {
+        filters.splice(0, filters.length, ...[laid.prefix, ...laid.layers.flat()].filter(Boolean));
+      }
+      if (!filters.length) filters.push('null');
+    } else {
+      filters.push(...captionFilters);
     }
     const bgArgs = hasRealBackdrop
       ? ['-i', backdropMp4]
@@ -472,6 +512,8 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
       posterPath: fs.existsSync(posterPath) ? posterPath : null,
     },
     readcheck,
+    faceSafety: { enabled: isFaceSafeEnabled(payload.faceSafeOverlays), decisions: faceLog.entries.slice(0, 80) },
+    topicRelevance: { enabled: isRelevanceEnabled(payload.topicRelevance), decisions: relevanceLog.entries.slice(0, 80) },
     elapsedMs: Date.now() - startMs,
     note: mp4Exists
       ? `Rendered 1080p H.264 MP4 mastered to -14 LUFS (${captureMode}).`

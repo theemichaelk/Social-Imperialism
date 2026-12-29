@@ -282,6 +282,7 @@ ${prior}
 ${skillContext}
 Deliver structured output for this stage only. Include actionable scene/asset notes when relevant.
 Stay on the brief topic — do not invent unrelated news or generic filler.
+Every visual, B-roll clip and image must depict the brief topic. Never place text, captions, logos or graphics over people's faces.
 Respect approval gates — flag decisions that need human review before paid asset generation.
 Never use empty format boxes or labels like BEAT 01, Visual Payoff, or MASTER 9:16 REEL.`;
 }

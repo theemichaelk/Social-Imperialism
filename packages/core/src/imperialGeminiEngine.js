@@ -996,7 +996,7 @@ async function geminiGenerateVideo({ prompt, outputDir, aspectRatio = '9:16', du
 
   // 1. Generate a real cinematic keyframe via Nano Banana / Fal AI Flux
   const img = await geminiGenerateImage({
-    prompt: `${prompt}. Cinematic lighting, ultra-sharp commercial video frame for ${brandName}`,
+    prompt: require('./videoSafety/videoSafetyConfig').withFaceSafePrompt(`${prompt}. Cinematic lighting, ultra-sharp commercial video frame for ${brandName}`),
     outputDir,
     aspectRatio,
   });

@@ -9,6 +9,8 @@ const http = require('http');
 const https = require('https');
 const { URL } = require('url');
 const { ensureDir } = require('./ffmpegSafety');
+const relevance = require('../videoSafety/topicRelevance');
+const { isRelevanceEnabled, createDecisionLog } = require('../videoSafety/videoSafetyConfig');
 
 const PAID_CAPS = {
   breaking_news: 0, vlog: 0, how_to: 0, review: 0.1, explainer: 0.1,
@@ -26,6 +28,10 @@ function envKeys(extra = {}) {
 }
 
 function literalQuery(topic, extra = '') {
+  if (isRelevanceEnabled()) {
+    const q = relevance.buildSceneQuery({ topic, scene: extra });
+    if (q) return q.split(' ').slice(0, 4).join(' ');
+  }
   const words = `${topic} ${extra}`.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2);
   return words.slice(0, 4).join(' ') || 'studio workspace';
 }
@@ -83,28 +89,31 @@ async function fetchJson(url, headers = {}) {
 async function searchPexels(query, key) {
   if (!key) return [];
   const data = await fetchJson(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=5`, { Authorization: key });
-  return (data.photos || []).map((p) => ({ id: `pexels:${p.id}`, url: p.src?.large || p.src?.medium, provider: 'pexels' }));
+  return (data.photos || []).map((p) => ({ id: `pexels:${p.id}`, url: p.src?.large || p.src?.medium, provider: 'pexels', title: p.alt || relevance.slugText(p.url || ''), pageUrl: p.url || '' }));
 }
 
 async function searchPixabay(query, key) {
   if (!key) return [];
   const data = await fetchJson(`https://pixabay.com/api/?key=${key}&q=${encodeURIComponent(query)}&image_type=photo&per_page=5&safesearch=true`);
-  return (data.hits || []).map((h) => ({ id: `pixabay:${h.id}`, url: h.largeImageURL || h.webformatURL, provider: 'pixabay' }));
+  return (data.hits || []).map((h) => ({ id: `pixabay:${h.id}`, url: h.largeImageURL || h.webformatURL, provider: 'pixabay', tags: h.tags || '', pageUrl: h.pageURL || '' }));
 }
 
 async function searchUnsplash(query, key) {
   if (!key) return [];
   const data = await fetchJson(`https://api.unsplash.com/search/photos?query=${encodeURIComponent(query)}&per_page=5&client_id=${key}`);
-  return (data.results || []).map((p) => ({ id: `unsplash:${p.id}`, url: p.urls?.regular, provider: 'unsplash' }));
+  return (data.results || []).map((p) => ({ id: `unsplash:${p.id}`, url: p.urls?.regular, provider: 'unsplash', title: p.alt_description || '', description: p.description || '', tags: (p.tags || []).map((t) => t.title || '').filter(Boolean) }));
 }
 
 async function searchFlickr(query, key) {
   if (!key) return [];
-  const data = await fetchJson(`https://www.flickr.com/services/rest/?method=flickr.photos.search&api_key=${key}&text=${encodeURIComponent(query)}&per_page=5&format=json&nojsoncallback=1`);
+  const data = await fetchJson(`https://www.flickr.com/services/rest/?method=flickr.photos.search&api_key=${key}&text=${encodeURIComponent(query)}&extras=tags,description&per_page=8&format=json&nojsoncallback=1`);
   return (data.photos?.photo || []).map((ph) => ({
     id: `flickr:${ph.id}`,
     url: `https://farm${ph.farm}.staticflickr.com/${ph.server}/${ph.id}_${ph.secret}_c.jpg`,
     provider: 'flickr',
+    title: ph.title || '',
+    tags: ph.tags || '',
+    description: ph.description?._content || '',
   }));
 }
 
@@ -115,7 +124,10 @@ async function searchGettyImages(query) {
     if (!res.ok) return [];
     const html = await res.text();
     const matches = [...html.matchAll(/https:\/\/media\.gettyimages\.com\/[^"'\\\s]+/g)].slice(0, 5);
-    return matches.map((m, i) => ({ id: `getty:${query}:${i}`, url: m[0].replace(/&amp;/g, '&'), provider: 'getty' }));
+    return matches.map((m, i) => {
+      const clean = m[0].replace(/&amp;/g, '&');
+      return { id: `getty:${query}:${i}`, url: clean, provider: 'getty', title: relevance.slugText(clean) };
+    });
   } catch {
     return [];
   }
@@ -123,14 +135,20 @@ async function searchGettyImages(query) {
 
 async function searchWikimedia(query) {
   try {
-    const api = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=6&prop=imageinfo&iiprop=url&iiurlwidth=1280&format=json&origin=*`;
-    const data = await fetchJson(api);
+    const api = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent('filetype:bitmap ' + query)}&gsrlimit=8&prop=imageinfo&iiprop=url|extmetadata&iiextmetadatafilter=ObjectName|ImageDescription|Categories&iiurlwidth=1280&format=json&origin=*`;
+    const data = await fetchJson(api, { 'User-Agent': 'SocialImperialism/1.0 (https://socialimperialism.com)' });
     const pages = Object.values(data.query?.pages || {});
-    return pages.map((p) => ({
-      id: `wiki:${p.pageid}`,
-      url: p.imageinfo?.[0]?.thumburl || p.imageinfo?.[0]?.url,
-      provider: 'wikimedia',
-    })).filter((x) => x.url);
+    return pages.map((p) => {
+      const meta = p.imageinfo?.[0]?.extmetadata || {};
+      return {
+        id: `wiki:${p.pageid}`,
+        url: p.imageinfo?.[0]?.thumburl || p.imageinfo?.[0]?.url,
+        provider: 'wikimedia',
+        title: String(p.title || '').replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, ''),
+        description: String(meta.ImageDescription?.value || '').replace(/<[^>]+>/g, ' ').slice(0, 300),
+        tags: String(meta.Categories?.value || '').replace(/\|/g, ' ').slice(0, 300),
+      };
+    }).filter((x) => x.url);
   } catch {
     return [];
   }
@@ -139,7 +157,7 @@ async function searchWikimedia(query) {
 async function searchOpenverse(query) {
   try {
     const data = await fetchJson(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=6`);
-    return (data.results || []).map((r) => ({ id: `openverse:${r.id}`, url: r.url, provider: 'openverse' })).filter((x) => x.url);
+    return (data.results || []).map((r) => ({ id: `openverse:${r.id}`, url: r.url, provider: 'openverse', title: r.title || '', tags: (r.tags || []).map((t) => t.name || '').filter(Boolean) })).filter((x) => x.url);
   } catch {
     return [];
   }
@@ -178,11 +196,27 @@ async function downloadAssetLocally(asset, destDir) {
   return { ...asset, localPath: dest };
 }
 
-async function fetchLiveInternetImagesForTopic(topic, keywords = [], destDir, store, minCount = 3) {
+async function fetchLiveInternetImagesForTopic(topic, keywords = [], destDir, store, minCount = 3, opts = {}) {
   const query = literalQuery(topic, (keywords || []).join(' '));
   const used = usedSet(store);
-  const keys = envKeys();
-  const candidates = (await collectCandidates(query, keys)).filter((c) => !used.has(c.id));
+  const keys = opts.keys || envKeys();
+  let candidates = (await collectCandidates(query, keys)).filter((c) => !used.has(c.id));
+  if (isRelevanceEnabled(opts.topicRelevance)) {
+    const logger = opts.logger || createDecisionLog('relevance');
+    const ctx = relevance.buildContext({ topic, keywords, script: opts.script || '', query });
+    const keep = async (list) => relevance.llmRescore(
+      relevance.filterRelevant(list, ctx, { threshold: opts.relevanceThreshold, logger, label: query }),
+      ctx, { threshold: opts.relevanceThreshold },
+    );
+    candidates = await keep(candidates);
+    if (candidates.length < minCount) {
+      const seen = new Set(candidates.map((c) => c.id));
+      for (const alt of relevance.buildTopicQueries({ topic, keywords, script: opts.script || '', count: 4 }).filter((q) => q !== query).slice(0, 1)) {
+        const more = (await collectCandidates(alt, keys)).filter((c) => !used.has(c.id) && !seen.has(c.id));
+        for (const c of await keep(more)) { seen.add(c.id); candidates.push(c); }
+      }
+    }
+  }
   const saved = [];
   for (const asset of candidates) {
     if (saved.length >= Math.max(minCount, 3) + 2) break;
@@ -204,7 +238,7 @@ function tagARollSegment(segment) {
   };
 }
 
-async function buildMediaManifest({ topic, script, scenes = [], genre = 'explainer', destDir, store, keys } = {}) {
+async function buildMediaManifest({ topic, script, scenes = [], genre = 'explainer', destDir, store, keys, keywords = [], topicRelevance, relevanceThreshold } = {}) {
   const resolvedKeys = envKeys(keys);
   const used = usedSet(store);
   const manifest = [];
@@ -216,16 +250,27 @@ async function buildMediaManifest({ topic, script, scenes = [], genre = 'explain
       brollScenes.push(scene);
     }
   }
-  const images = await fetchLiveInternetImagesForTopic(topic || script, [], destDir, store, 3);
+  const strict = isRelevanceEnabled(topicRelevance);
+  const images = await fetchLiveInternetImagesForTopic(topic || script, keywords, destDir, store, 3, { script, topicRelevance, relevanceThreshold, keys: resolvedKeys });
+  const taken = new Set();
   let imgIdx = 0;
   for (const scene of brollScenes) {
-    const query = literalQuery(scene.query || topic, scene.text || '');
+    const query = strict
+      ? relevance.buildSceneQuery({ topic: topic || script, keywords, scene: scene.text || '', query: scene.query || '', index: imgIdx })
+      : literalQuery(scene.query || topic, scene.text || '');
     let picked = images[imgIdx % Math.max(images.length, 1)];
+    if (strict && images.length) {
+      const ctx = relevance.buildContext({ topic: topic || script, keywords, script, scene: scene.text || '', query });
+      const pool = images.filter((im) => !taken.has(im.id));
+      const ranked = relevance.filterRelevant(pool.length ? pool : images, ctx, { threshold: relevanceThreshold });
+      picked = ranked[0] || picked;
+      taken.add(picked.id);
+    }
     imgIdx += 1;
     if (!picked) {
       picked = { id: `procedural:${query}:${imgIdx}`, provider: 'procedural', localPath: null, query };
     }
-    if (used.has(picked.id) && images.length > 1) {
+    if (!strict && used.has(picked.id) && images.length > 1) {
       picked = images.find((im) => !used.has(im.id)) || picked;
     }
     manifest.push({
