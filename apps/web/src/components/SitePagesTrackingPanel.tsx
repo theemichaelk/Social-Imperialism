@@ -251,8 +251,8 @@ export function SitePagesTrackingPanel({ onMessage }: Props) {
             <label className="ac-check" style={{ marginBottom: 10 }}>
               <input
                 type="checkbox"
-                checked={settings.ga4Enabled}
-                onChange={(e) => patchSettings({ ga4Enabled: e.target.checked })}
+                checked={settings.ga4DisabledByAdmin ? false : settings.ga4Enabled || !settings.ga4MeasurementId}
+                onChange={(e) => patchSettings({ ga4Enabled: e.target.checked, ga4DisabledByAdmin: !e.target.checked })}
               />
               Enable GA4 gtag.js
             </label>

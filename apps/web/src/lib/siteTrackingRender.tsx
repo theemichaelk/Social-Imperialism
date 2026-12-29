@@ -42,9 +42,9 @@ export function TrackingHeadTags({ tracking }: { tracking: PublicSiteTrackingPay
       {ga4 ? (
         <>
           {/* eslint-disable-next-line @next/next/no-sync-scripts */}
-          <script async src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(ga4)}`} data-si-tracking="ga4-loader" />
+          <script id="si-ga4-loader" async src={`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(ga4)}`} data-si-tracking="ga4-loader" />
           <script
-            data-si-tracking="ga4-config"
+            id="si-ga4-config" data-si-tracking="ga4-config"
             dangerouslySetInnerHTML={{
               __html: `
 window.dataLayer = window.dataLayer || [];
