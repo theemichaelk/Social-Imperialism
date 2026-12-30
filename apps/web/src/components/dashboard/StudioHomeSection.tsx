@@ -15,6 +15,8 @@ import {
 import { studioFetch } from '@/lib/studioApi';
 import { buildLoginRedirectUrl, clearSession, getApiBase, isAuthError } from '@/lib/api';
 import { SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
+import { FormatPreviewImage } from '@/components/FormatPreviewImage';
+import { videoFormatPreviewSrc } from '@/lib/formatPreviewImages';
 import VideoGenrePicker, { VideoGenreBrief, VideoGenreOptions } from './VideoGenrePicker';
 import { defaultVideoGenre, findVideoGenre } from '@/lib/videoGenres';
 import './studio-home.css';
@@ -37,6 +39,7 @@ type FormatTemplate = {
   desc: string;
   gradient: string;
   templateId: string;
+  previewId: string;
 };
 
 type StudioVideoProject = {
@@ -57,6 +60,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'Ranks what you talk about into S to D tiers, or your own verdicts, as you speak.',
     gradient: 'linear-gradient(135deg, #7c3aed, #4f46e5)',
     templateId: 'viral_hooks__paper_tear_reveal',
+    previewId: 'tier-list',
   },
   {
     name: 'Grid & Cut out',
@@ -64,6 +68,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'Layers multi-shot visual grids and sharp cutouts dynamically behind your talking head.',
     gradient: 'linear-gradient(135deg, #0284c7, #2563eb)',
     templateId: 'glitch_distortion_fx__cyberpunk_glitch_grid',
+    previewId: 'grid-cutout',
   },
   {
     name: 'B-roll Grid',
@@ -71,6 +76,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'High-retention talking-head layout with topic-exact B-roll, stat pills, and kinetic captions.',
     gradient: 'linear-gradient(135deg, #d97706, #ea580c)',
     templateId: '3d_videos__3d_animated_explainer',
+    previewId: 'broll-grid',
   },
   {
     name: 'Green screen',
@@ -78,6 +84,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'Places your presenter cleanly in PiP over full-screen articles, charts, and web visuals.',
     gradient: 'linear-gradient(135deg, #059669, #0d9488)',
     templateId: '3d_videos__3d_animated_explainer',
+    previewId: 'green-screen',
   },
   {
     name: "Do & Don't",
@@ -85,6 +92,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'Contrasts common mistakes vs. winning tactics with bold side-by-side visual callouts.',
     gradient: 'linear-gradient(135deg, #e11d48, #db2777)',
     templateId: 'viral_hooks__paper_tear_reveal',
+    previewId: 'do-dont',
   },
   {
     name: '2 Column',
@@ -92,6 +100,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'Compares two options, tools, or strategies head-to-head with clear visual scorecards.',
     gradient: 'linear-gradient(135deg, #4f46e5, #7e22ce)',
     templateId: '3d_videos__3d_product_showcase',
+    previewId: 'two-column',
   },
   {
     name: '3 Column',
@@ -99,6 +108,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'Breaks complex ideas into 3 structured visual pillars as you speak.',
     gradient: 'linear-gradient(135deg, #0891b2, #2563eb)',
     templateId: '3d_videos__3d_animated_explainer',
+    previewId: 'three-column',
   },
   {
     name: 'Logo List',
@@ -106,6 +116,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'Showcases top tools, apps, or brands with clean animated callout cards.',
     gradient: 'linear-gradient(135deg, #334155, #0f172a)',
     templateId: 'logo_reveal__magnet_pull_logo_formation',
+    previewId: 'logo-list',
   },
   {
     name: 'This or That',
@@ -113,6 +124,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'Fast-paced binary debate format engineered for high comments and rewatches.',
     gradient: 'linear-gradient(135deg, #c026d3, #7e22ce)',
     templateId: 'funny_clips__gravity_error',
+    previewId: 'this-or-that',
   },
   {
     name: 'Pop-out Card',
@@ -120,6 +132,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'Highlights key stats, proof points, and quotes with animated pop-out cards.',
     gradient: 'linear-gradient(135deg, #ea580c, #dc2626)',
     templateId: '3d_videos__3d_product_showcase',
+    previewId: 'popout-card',
   },
   {
     name: 'Split screen',
@@ -127,6 +140,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: '50/50 vertical split with moving topic footage on top and your face-centered presenter below.',
     gradient: 'linear-gradient(135deg, #0d9488, #059669)',
     templateId: 'cinematic_videos__character_portrait_shot',
+    previewId: 'split-screen',
   },
   {
     name: 'Long List',
@@ -134,6 +148,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'Rapid numbered listicle format with persistent step momentum and visual interrupts.',
     gradient: 'linear-gradient(135deg, #2563eb, #4338ca)',
     templateId: 'text_quote_animations__bold_kinetic_typography',
+    previewId: 'long-list',
   },
   {
     name: 'Animated Documentary',
@@ -141,6 +156,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'Stylized 3D animated historical documentary with character sheets, 6-shot/30s storyboards & narrator.',
     gradient: 'linear-gradient(135deg, #b45309, #292524)',
     templateId: 'documentary_studio__dossier_archival_desk_documentary',
+    previewId: 'animated-doc',
   },
   {
     name: 'Painterly Historical Doc',
@@ -148,6 +164,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     desc: 'European painterly art-house 3D animation with character look cards, 12-shot variety & full video SEO.',
     gradient: 'linear-gradient(135deg, #c2410c, #0f172a)',
     templateId: '3d_videos__3d_animated_explainer',
+    previewId: 'painterly-doc',
   },
 ];
 
@@ -1532,15 +1549,18 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
               }}
               className="si-sh-format-card"
               title={fmt.desc}
+              aria-label={`${fmt.name}: ${fmt.desc}`}
             >
-              <div className="si-sh-format-tile" style={{ background: fmt.gradient }}>
-                <span className="si-sh-format-tag">{fmt.tag}</span>
-                <div className="si-sh-format-lines">
-                  <div className="si-sh-format-bar-sm" />
-                  <div className="si-sh-format-bar-lg" />
-                  <div className="si-sh-format-name">{fmt.name}</div>
-                </div>
+              <div className="si-sh-format-tile si-sh-format-tile-image" style={{ background: fmt.gradient }}>
+                <FormatPreviewImage
+                  src={videoFormatPreviewSrc(fmt.previewId)}
+                  label={fmt.name}
+                  className="si-sh-format-preview"
+                  width={540}
+                  height={780}
+                />
               </div>
+              <span className="si-sh-format-caption">{fmt.name}</span>
             </button>
           ))}
         </div>

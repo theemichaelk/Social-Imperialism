@@ -7,9 +7,13 @@ type Props = {
   src: string;
   label: string;
   className?: string;
+  /** Intrinsic size; reserves the box so the card does not shift while the image loads. */
+  width?: number;
+  height?: number;
+  loading?: 'lazy' | 'eager';
 };
 
-export function FormatPreviewImage({ src, label, className }: Props) {
+export function FormatPreviewImage({ src, label, className, width, height, loading = 'lazy' }: Props) {
   const [currentSrc, setCurrentSrc] = useState(src);
   const [failed, setFailed] = useState(false);
 
@@ -26,8 +30,10 @@ export function FormatPreviewImage({ src, label, className }: Props) {
           src={currentSrc}
           alt={formatPreviewAlt(label)}
           className="si-format-preview-img"
-          loading="eager"
+          loading={loading}
           decoding="async"
+          width={width}
+          height={height}
           onError={() => {
             if (currentSrc !== FORMAT_PREVIEW_FALLBACK) {
               setCurrentSrc(FORMAT_PREVIEW_FALLBACK);

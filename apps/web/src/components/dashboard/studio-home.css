@@ -747,3 +747,60 @@
   font-size: 0.78rem;
   color: #cbd5e1;
 }
+
+/* Start from a format: real preview image per card */
+.si-sh-format-tile-image {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  background-color: #0b1220;
+}
+
+.si-sh-format-preview {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 9 / 13;
+}
+
+.si-sh-format-preview .si-format-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.si-sh-format-tile-image .si-sh-format-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  background: rgba(2, 6, 23, 0.62);
+  backdrop-filter: blur(2px);
+}
+
+.si-sh-format-name-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 26px 10px 10px;
+  color: #ffffff;
+  background: linear-gradient(to top, rgba(2, 6, 23, 0.88), rgba(2, 6, 23, 0));
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.si-sh-format-caption {
+  display: block;
+  margin-top: 6px;
+  padding: 0 2px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #e2e8f0;
+  text-align: center;
+}
