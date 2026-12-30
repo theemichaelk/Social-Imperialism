@@ -127,7 +127,13 @@ function cleanId(v) {
 
 async function ownedCampaignId(projectId, raw) {
   const id = cleanId(raw);
-  if (!id || id.startsWith('camp_')) return null;
+  if (id && id.startsWith('camp_')) {
+    // Logical campaign from ProjectSetting 'campaigns' (brand campaigns). Only accept ids that exist there.
+    const row = await prisma.projectSetting.findUnique({ where: { projectId_key: { projectId, key: 'campaigns' } } }).catch(() => null);
+    const list = row ? safeJson(row.value, []) : [];
+    return Array.isArray(list) && list.some((c) => c && String(c.id) === id) ? id : null;
+  }
+  if (!id) return null;
   const c = await prisma.campaign.findFirst({ where: { id, projectId }, select: { id: true } }).catch(() => null);
   return c ? c.id : null;
 }
@@ -557,7 +563,7 @@ growthRouter.get('/analytics/goals', async (req, res) => {
       analyticsEngine.loadGoals(prisma, project.id, campaignId),
       analyticsEngine.buildStudioAnalyticsOverview({ organizationId: orgId, projectIds: [project.id], campaignId, range }),
     ]);
-    res.json({ ok: true, ...analyticsEngine.evaluateGoals(loaded.goals, overview), inherited: loaded.inherited, metrics: analyticsEngine.GOAL_METRICS, range: overview.range });
+    res.json({ ok: true, ...analyticsEngine.evaluateGoals(loaded.goals, overview), inherited: loaded.inherited, metrics: analyticsEngine.GOAL_METRICS, range: overview.range, scope: overview.scope, campaignId: overview.campaignId });
   } catch (e) { sendError(res, e); }
 });
 
@@ -577,10 +583,11 @@ async function loadHighlights(orgId, project, campaignId, range) {
   const overview = await analyticsEngine.buildStudioAnalyticsOverview({ organizationId: orgId, projectIds: [project.id], campaignId, range });
   const since = new Date(overview.since);
   const posts = await prisma.scheduledPost.findMany({
-    where: { projectId: project.id, status: 'published', deletedAt: null, scheduledFor: { gte: since }, ...(campaignId ? { campaignId } : {}) },
+    where: { projectId: project.id, status: 'published', deletedAt: null, scheduledFor: { gte: since }, ...(campaignId && !campaignId.startsWith('camp_') ? { campaignId } : {}) },
     take: 500,
   }).catch(() => []);
-  return { overview, highlights: analyticsEngine.buildHighlights(overview, posts) };
+  const scoped = campaignId && campaignId.startsWith('camp_') ? posts.filter((p) => postListQuery.logicalCampaignId(p) === campaignId) : posts;
+  return { overview, highlights: analyticsEngine.buildHighlights(overview, scoped) };
 }
 
 growthRouter.get('/analytics/highlights', async (req, res) => {

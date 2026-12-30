@@ -10,7 +10,7 @@ type Range = '7d' | '30d' | '90d';
 type View = 'goals' | 'summary' | 'highlights';
 
 interface Goal { id: string; title: string; metric: string; metricLabel: string; target: number; current: number; progressPct: number; completed: boolean; createdAt?: string }
-interface GoalsResponse { goals: Goal[]; activeGoal: Goal | null; completed: number; total: number; metrics: Record<string, string> }
+interface GoalsResponse { goals: Goal[]; activeGoal: Goal | null; completed: number; total: number; metrics: Record<string, string>; inherited?: boolean; scope?: 'campaign' | 'project'; campaignId?: string | null }
 interface Highlight { kind: 'video' | 'post'; id: string; title: string; platform: string; views: number; engagements: number; engagementRatePct: number }
 interface HighlightsResponse {
   highlights: Highlight[];
@@ -124,11 +124,15 @@ export default function GrowthInsightsPanel() {
   const [newTitle, setNewTitle] = useState('');
   const [newMetric, setNewMetric] = useState('published_posts');
   const [newTarget, setNewTarget] = useState(10);
+  // 'campaign' follows the active campaign; 'project' keeps the project-wide view.
+  const [scopeChoice, setScopeChoice] = useState<'campaign' | 'project'>('campaign');
+  const [activeCamp, setActiveCamp] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     const camp = activeCampaign();
-    const qs = '?range=' + range + (camp ? '&campaignId=' + encodeURIComponent(camp) : '');
+    setActiveCamp(camp);
+    const qs = '?range=' + range + (camp && scopeChoice === 'campaign' ? '&campaignId=' + encodeURIComponent(camp) : '');
     try {
       const [g, h] = await Promise.all([
         flowFetch<GoalsResponse>('/api/studio/analytics/goals' + qs),
@@ -142,7 +146,7 @@ export default function GrowthInsightsPanel() {
     } finally {
       setLoading(false);
     }
-  }, [range]);
+  }, [range, scopeChoice]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -155,7 +159,7 @@ export default function GrowthInsightsPanel() {
     setBusy('goals');
     try {
       const camp = activeCampaign();
-      const res = await flowFetch<GoalsResponse>('/api/studio/analytics/goals', { method: 'PUT', body: JSON.stringify({ goals: list, range, campaignId: camp || undefined }) });
+      const res = await flowFetch<GoalsResponse>('/api/studio/analytics/goals', { method: 'PUT', body: JSON.stringify({ goals: list, range, campaignId: camp && scopeChoice === 'campaign' ? camp : undefined }) });
       setGoals((g) => ({ ...(g as GoalsResponse), ...res }));
       setMsg('Goals saved.');
     } catch (e: any) {
@@ -229,6 +233,16 @@ export default function GrowthInsightsPanel() {
         <div>
           <span className="text-[11px] uppercase tracking-widest text-amber-400 font-semibold">Growth Insights &amp; Goals</span>
           <h2 className="text-lg font-bold text-white m-0">Goals &amp; Milestones, AI Executive Summary, Highlights &amp; Results Poster</h2>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" data-testid="analytics-scope">
+            <span className="text-slate-300">Showing: {goals?.scope === 'campaign' ? 'this campaign only' : 'the whole project'}</span>
+            {goals?.scope === 'campaign' && goals?.inherited && <span className="text-amber-300">(goals inherited from the project until you save goals for this campaign)</span>}
+            {activeCamp && (
+              <>
+                <button type="button" className={'btn btn-sm ' + (scopeChoice === 'campaign' ? 'primary' : '')} onClick={() => setScopeChoice('campaign')}>Active campaign</button>
+                <button type="button" className={'btn btn-sm ' + (scopeChoice === 'project' ? 'primary' : '')} onClick={() => setScopeChoice('project')}>Whole project</button>
+              </>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap gap-1">
           {(['7d', '30d', '90d'] as const).map((r) => (
