@@ -1827,9 +1827,58 @@ function siPlatformLabel(platform) {
   return PLATFORM_LABELS[p] || (p ? p[0].toUpperCase() + p.slice(1) : 'Draft');
 }
 
-function resolveLinkedAccountId(store, target) {
+/**
+ * Route a Brand Brain draft to the campaign that belongs to its brand/profile.
+ * Match order: explicit campaign id on the brain, brain domain == campaign domain,
+ * brain site_id == campaign domain label, then brand_group / brand name.
+ * Returns { campaignId, matchedBy } or { campaignId: null, matchedBy: null }.
+ * Never falls back to whichever campaign happens to be active.
+ */
+function campaignDomainLabel(domain) {
+  const d = normalizeDomain(domain);
+  return d ? d.replace(/^www\./, '').split('.')[0].replace(/[^a-z0-9]+/g, '') : '';
+}
+
+function resolveCampaignForBrain(store, { siteId, brandGroup, explicitCampaignId } = {}) {
+  const campaigns = loadJson(store, 'campaigns', []);
+  if (!Array.isArray(campaigns) || !campaigns.length) return { campaignId: null, matchedBy: null };
+  const brain = siteId ? getBrandBrain(store, siteId) : null;
+  const wanted = explicitCampaignId || (brain && (brain.campaign_id || brain.campaignId)) || null;
+  if (wanted) {
+    const c = campaigns.find((x) => x && String(x.id) === String(wanted));
+    if (c) return { campaignId: String(c.id), matchedBy: 'explicit' };
+  }
+  const brainDomain = brain ? normalizeDomain(brain.domain) : '';
+  if (brainDomain) {
+    const hits = campaigns.filter((c) => c && normalizeDomain(c.domain) === brainDomain);
+    if (hits.length === 1) return { campaignId: String(hits[0].id), matchedBy: 'domain' };
+    if (hits.length > 1) {
+      // Several campaigns share a domain (e.g. a series campaign): prefer the brand campaign.
+      const brand = hits.find((c) => c.campaignPlanKey) || hits[0];
+      return { campaignId: String(brand.id), matchedBy: 'domain' };
+    }
+  }
+  const siteKey = String(siteId || (brain && brain.site_id) || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  if (siteKey) {
+    const hits = campaigns.filter((c) => c && campaignDomainLabel(c.domain) === siteKey);
+    if (hits.length === 1) return { campaignId: String(hits[0].id), matchedBy: 'site_id' };
+  }
+  const group = String(brandGroup || (brain && brain.brand_group) || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const brainName = String((brain && brain.brand_name) || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  if (group || brainName) {
+    const hits = campaigns.filter((c) => {
+      if (!c) return false;
+      const names = [c.brandName, c.name].map((n) => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, '')).filter(Boolean);
+      return names.some((n) => (brainName && n === brainName) || (group && n === group));
+    });
+    if (hits.length === 1) return { campaignId: String(hits[0].id), matchedBy: 'brand' };
+  }
+  return { campaignId: null, matchedBy: null };
+}
+
+function resolveLinkedAccountId(store, target, campaignIdOverride) {
   const accountId = String(target.account_id ?? target.accountId ?? '').trim();
-  const campaignId = store.getItem('activeCampaignId') || 'default';
+  const campaignId = campaignIdOverride || store.getItem('activeCampaignId') || 'default';
   const linked = loadJson(store, 'linkedAccounts_' + campaignId, []);
   if (!Array.isArray(linked) || !linked.length) return accountId || null;
   const byId = linked.find((a) => a && String(a.id) === accountId);
@@ -1852,11 +1901,19 @@ function buildScheduledRecord(store, job, target, variantPlatform, extra = {}) {
   const now = new Date();
   const slotIso = extra.scheduleTime || now.toISOString();
   const media = job.media_url_or_path || null;
+  const routing = resolveCampaignForBrain(store, {
+    siteId: extra.siteId || meta.site_id || null,
+    brandGroup: job.brand_group,
+    explicitCampaignId: meta.campaign_id || meta.campaignId || null,
+  });
   const rec = {
     id: randomId('sched_brain'),
-    campaignId: store.getItem('activeCampaignId') || 'default',
+    // The campaign tied to this draft's Brand Brain profile, or null when none matches.
+    campaignId: routing.campaignId,
+    campaignRouting: routing.campaignId ? 'matched:' + routing.matchedBy : 'unmatched',
+    siteId: extra.siteId || meta.site_id || undefined,
     platform,
-    accountId: resolveLinkedAccountId(store, target),
+    accountId: resolveLinkedAccountId(store, target, routing.campaignId),
     bridgeAccountId: target.account_id ?? null,
     title: cleanText(meta.title || meta.pin_title || String(job.text).split('\n')[0], 160),
     content: job.text,
@@ -2741,6 +2798,7 @@ module.exports = {
   BLUEPRINT_BRAND_GROUPS,
   // helpers
   normalizeDomain,
+  resolveCampaignForBrain,
   canonicalizeUrl,
   extractSiteMetadata,
   buildUtmUrl,
