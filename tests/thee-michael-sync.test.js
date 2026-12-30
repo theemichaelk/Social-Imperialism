@@ -114,6 +114,10 @@ test('hooks, CI workflow and package scripts are wired', () => {
   assert.ok(!push.includes('\r\n'), 'hooks must use LF line endings');
   const wf = read('.github/workflows/thee-michael-sync.yml');
   assert.ok(wf.includes('node scripts/sync-thee-michael.js --check'));
+  assert.ok(wf.includes('npm run db:generate'), 'CI must generate the Prisma client before the live handler registry can load');
+  const syncSrc = read('scripts/sync-thee-michael.js');
+  assert.ok(!syncSrc.includes('scanIpcStatic'), 'sync must not silently fall back to a static IPC scan');
+  assert.ok(syncSrc.includes('ensurePrismaClient'), 'sync must generate the Prisma client when install scripts were skipped');
   const pkg = JSON.parse(read('package.json'));
   assert.equal(pkg.scripts['sync:thee-michael'], 'node scripts/sync-thee-michael.js');
   assert.equal(pkg.scripts['check:thee-michael'], 'node scripts/sync-thee-michael.js --check');

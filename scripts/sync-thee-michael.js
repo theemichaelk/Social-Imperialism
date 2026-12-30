@@ -170,39 +170,48 @@ function scanCli() {
   return uniqSort(matchAll(src, /^\s*name: '([a-z0-9_]+)',\s*$/gm).map((m) => m[1]));
 }
 
+function prismaClientReady() {
+  try {
+    require.resolve('@prisma/client', { paths: [ROOT] });
+    require(path.join(ROOT, 'node_modules/.prisma/client/default'));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function ensurePrismaClient() {
+  if (prismaClientReady()) return;
+  // npm ci --ignore-scripts (used in CI) skips Prisma's postinstall generate step.
+  execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'db:generate'], {
+    cwd: ROOT,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: process.env,
+  });
+  if (!prismaClientReady()) {
+    throw new Error('Prisma client is missing. Run: npm run db:generate');
+  }
+}
+
 /**
  * IPC / universal-invoke handlers: enumerate the live registry exactly like
  * apps/api/_audit-accuracy-check.js (registerAllHandlers) so the count matches the
- * audited 577. Falls back to a static scan if the registry cannot be loaded.
+ * audited handler total. A static ipcMain.handle scan is not equivalent and must
+ * never be used as a silent fallback.
  */
 function scanIpc() {
-  try {
-    const { registerAllHandlers } = require(path.join(ROOT, 'packages/core/src/handlerRegistry'));
-    const store = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-    const orig = { log: console.log, warn: console.warn, info: console.info };
+  ensurePrismaClient();
+  const { registerAllHandlers } = require(path.join(ROOT, 'packages/core/src/handlerRegistry'));
+  const store = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  const orig = { log: console.log, warn: console.warn, info: console.info };
+  console.log = console.warn = console.info = () => {};
+  let result;
+  try { result = registerAllHandlers(store); } finally { Object.assign(console, orig); }
+  if (result && typeof result.then === 'function') {
     console.log = console.warn = console.info = () => {};
-    let result;
-    try { result = registerAllHandlers(store); } finally { Object.assign(console, orig); }
-    if (result && typeof result.then === 'function') {
-      console.log = console.warn = console.info = () => {};
-      return result.finally(() => Object.assign(console, orig));
-    }
-    return result;
-  } catch (_) { return null; }
-}
-
-function scanIpcStatic() {
-  const files = uniqSort([
-    ...walkFiles('packages/core/src', (f) => f.endsWith('.js')),
-    ...walkFiles('apps/desktop', (f) => f.endsWith('.js')),
-  ]);
-  const names = [];
-  for (const f of files) {
-    const src = readSrc(f);
-    if (!src) continue;
-    names.push(...matchAll(src, /ipcMain\.handle\(\s*'([a-zA-Z0-9:_\-]+)'/g).map((m) => m[1]));
+    return result.finally(() => Object.assign(console, orig));
   }
-  return uniqSort(names);
+  return result;
 }
 
 function scanApiRoutes() {
@@ -562,13 +571,25 @@ async function buildManifest() {
   const platforms = scanPlatforms();
   const cli = scanCli();
   const api = scanApiRoutes();
+  // Snapshot console before scanIpc mutes it; restoring a snapshot taken afterwards
+  // would leave console.log silenced and hide the successful --check summary.
+  const origConsole = { log: console.log, warn: console.warn, error: console.error, info: console.info };
   let ipc = scanIpc();
   if (ipc && typeof ipc.then === 'function') {
-    const orig = { log: console.log, warn: console.warn, error: console.error, info: console.info };
     console.log = console.warn = console.error = console.info = () => {};
-    try { const r = await ipc; ipc = r && r.handlers ? uniqSort(Object.keys(r.handlers)) : null; } catch (_) { ipc = null; } finally { Object.assign(console, orig); }
+    try {
+      const r = await ipc;
+      ipc = r && r.handlers ? uniqSort(Object.keys(r.handlers)) : null;
+    } finally { Object.assign(console, origConsole); }
+  } else if (ipc && ipc.handlers) {
+    ipc = uniqSort(Object.keys(ipc.handlers));
+    Object.assign(console, origConsole);
+  } else {
+    Object.assign(console, origConsole);
   }
-  if (!ipc) ipc = scanIpcStatic();
+  if (!ipc || !ipc.length) {
+    throw new Error('Live IPC registry returned no handlers');
+  }
   const sidebar = scanSidebarModules();
   const commando = scanCommando();
   const skills = scanSkills();
