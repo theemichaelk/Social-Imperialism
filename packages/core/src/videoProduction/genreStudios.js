@@ -56,8 +56,19 @@ function listGenreStudios() {
   return Object.values(GENRE_STUDIO_PROFILES);
 }
 
+const STUDIO_ALIASES = {
+  stylized_3d_doc: 'stylized_3d_documentary',
+  stylized_3d: 'stylized_3d_documentary',
+  painterly_historical: 'painterly_historical_documentary',
+  painterly: 'painterly_historical_documentary',
+  cgi_physics_3d: 'cgi_physics',
+  cgi_medical_3d: 'cgi_physics',
+};
+
 function getGenreProfile(id) {
-  return GENRE_STUDIO_PROFILES[id] || null;
+  const key = String(id || '');
+  if (Object.prototype.hasOwnProperty.call(GENRE_STUDIO_PROFILES, key)) return GENRE_STUDIO_PROFILES[key];
+  return Object.prototype.hasOwnProperty.call(STUDIO_ALIASES, key) ? GENRE_STUDIO_PROFILES[STUDIO_ALIASES[key]] : null;
 }
 
 function eightPointChecklist(result = {}) {

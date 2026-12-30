@@ -20,7 +20,7 @@ function viewerExplainerScene(scene, index, style = {}) {
   return {
     ...scene,
     kicker: sanitizeViewerBadge(scene.kicker, { internalLabels, max: 36, fallback: n + ' · INSIGHT' }),
-    callout: sanitizeViewerBadge(scene.callout, { internalLabels, max: 48, fallback: 'KEY POINT' }),
+    callout: sanitizeViewerBadge(scene.callout, { internalLabels, max: 48, fallback: 'KEY POINT', loose: true }),
   };
 }
 

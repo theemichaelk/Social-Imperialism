@@ -290,9 +290,51 @@ async function searchPixabayVideoBatch({ query, perPage = 6, apiKey, fetchImpl, 
   }
 }
 
-async function searchRealStillsBatch({ query, orientation = 'portrait', count = 4, keys, fetchImpl }) {
+async function searchPixabayStills({ query, orientation, count, apiKey, doFetch }) {
+  const out = [];
+  try {
+    const res = await doFetch('https://pixabay.com/api/?key=' + encodeURIComponent(apiKey) + '&q=' + encodeURIComponent(query) + '&image_type=photo&orientation=' + (orientation === 'portrait' ? 'vertical' : 'horizontal') + '&per_page=' + Math.max(3, count) + '&safesearch=true', { signal: AbortSignal.timeout(9000) });
+    if (!res.ok) return out;
+    const data = await res.json();
+    for (const p of data.hits || []) {
+      const url = p.largeImageURL || p.webformatURL;
+      if (url) out.push({ id: 'pixabay_img_' + p.id, provider: 'Pixabay', url, credit: p.user || 'Pixabay', query, pageUrl: p.pageURL || '', title: p.tags || '', tags: String(p.tags || '').split(',').map((t) => t.trim()).filter(Boolean) });
+    }
+  } catch { /* ignore */ }
+  return out;
+}
+
+async function searchFlickrStills({ query, count, keys, doFetch }) {
+  const out = [];
+  for (const apiKey of [keys.flickrPrimary, keys.flickrBackup].filter(Boolean)) {
+    try {
+      const res = await doFetch('https://api.flickr.com/services/rest/?method=flickr.photos.search&api_key=' + encodeURIComponent(apiKey) + '&text=' + encodeURIComponent(query) + '&license=4,5,6,7,9,10&sort=relevance&safe_search=1&extras=url_l,url_m,owner_name,tags&per_page=' + Math.max(3, count) + '&format=json&nojsoncallback=1', { headers: { 'User-Agent': 'SocialImperialism/1.0' }, signal: AbortSignal.timeout(9000) });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data?.stat !== 'ok') continue;
+      for (const p of data.photos?.photo || []) {
+        const url = p.url_l || p.url_m;
+        if (url) out.push({ id: 'flickr_' + p.id, provider: 'Flickr', url, credit: p.ownername || 'Flickr', query, pageUrl: 'https://www.flickr.com/photos/' + p.owner + '/' + p.id, title: p.title || '', tags: String(p.tags || '').split(' ').filter(Boolean) });
+      }
+      break;
+    } catch { /* try backup key */ }
+  }
+  return out;
+}
+
+async function searchRealStillsBatch({ query, orientation = 'portrait', count = 4, keys, fetchImpl, order }) {
   const doFetch = fetchImpl || global.fetch;
   const out = [];
+  if (Array.isArray(order) && order.length) {
+    for (const name of order) {
+      if (out.length >= count) break;
+      if (name === 'Pexels' && keys.pexels) out.push(...await searchRealStillsBatch({ query, orientation, count, keys: { pexels: keys.pexels }, fetchImpl }));
+      if (name === 'Unsplash' && keys.unsplashAccess) out.push(...await searchRealStillsBatch({ query, orientation, count, keys: { unsplashAccess: keys.unsplashAccess }, fetchImpl }));
+      if (name === 'Pixabay' && keys.pixabay) out.push(...await searchPixabayStills({ query, orientation, count, apiKey: keys.pixabay, doFetch }));
+      if (name === 'Flickr') out.push(...await searchFlickrStills({ query, count, keys, doFetch }));
+    }
+    return out.slice(0, count);
+  }
   if (keys.pexels) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 9000);
@@ -328,6 +370,8 @@ async function searchRealStillsBatch({ query, orientation = 'portrait', count = 
       }
     } catch { /* ignore */ } finally { clearTimeout(timer); }
   }
+  if (out.length < count && keys.pixabay) out.push(...await searchPixabayStills({ query, orientation, count, apiKey: keys.pixabay, doFetch }));
+  if (out.length < count && (keys.flickrPrimary || keys.flickrBackup)) out.push(...await searchFlickrStills({ query, count, keys, doFetch }));
   return out.slice(0, count);
 }
 
@@ -372,7 +416,19 @@ async function fetchRealVideoClips({
   const seenIds = new Set();
 
   // Query Pexels (and Pixabay fallback) in parallel across all visual angles for 8x faster discovery!
+  const videoOrder = (opts.recipe && Array.isArray(opts.recipe.stockOrder) ? opts.recipe.stockOrder : []).filter((n) => n === 'Pexels' || n === 'Pixabay');
+  const pixabayFirst = videoOrder[0] === 'Pixabay' && !!keys.pixabay;
   const search = async (q) => {
+      if (pixabayFirst) {
+        const first = await searchPixabayVideoBatch({ query: q, perPage, apiKey: keys.pixabay, fetchImpl, aspectRatio });
+        if (!keys.pexels) return first;
+        if (first.length >= 2) {
+          if (!strict) return first;
+          const ctx = relevance.buildContext({ topic: topicText, keywords: opts.keywords, script: opts.script, query: q });
+          if (first.some((h) => relevance.scoreCandidate(h, ctx, { threshold: opts.relevanceThreshold }).relevant)) return first;
+        }
+        return [...first, ...await searchPexelsVideoBatch({ query: q, orientation, perPage, apiKey: keys.pexels, fetchImpl })];
+      }
       const pexelsHits = await searchPexelsVideoBatch({
         query: q,
         orientation,
@@ -482,7 +538,7 @@ async function fetchRealVisualStills({
 } = {}) {
   if (skipFetch || process.env.SI_SKIP_STOCK_FOOTAGE === '1') return [];
   const keys = getMediaRoutingKeys();
-  if (!keys.pexels && !keys.unsplashAccess) return [];
+  if (!keys.pexels && !keys.unsplashAccess && !keys.pixabay && !keys.flickrPrimary && !keys.flickrBackup) return [];
 
   const desired = Math.max(1, Math.min(8, Number(count) || 4));
   const orientation = aspectRatio === '16:9' ? 'landscape' : 'portrait';
@@ -503,7 +559,7 @@ async function fetchRealVisualStills({
   const seen = new Set();
   for (const [queryIndex, q] of queryList.entries()) {
     if (picked.length >= desired) break;
-    let hits = await searchRealStillsBatch({ query: q, orientation, count: strict ? 8 : 2, keys, fetchImpl });
+    let hits = await searchRealStillsBatch({ query: q, orientation, count: strict ? 8 : 2, keys, fetchImpl, order: opts.recipe && opts.recipe.stockOrder });
     if (strict) {
       const kept = await keepRelevant(hits.map((h) => ({ ...h, queryIndex })), topicText, opts, logger);
       hits = vBroll ? vBroll.selectDiverseClips(kept, { count: 2, recipe: opts.recipe, recent: opts.recentClips || new Set() }) : kept.slice(0, 2);
@@ -521,7 +577,7 @@ async function fetchRealVisualStills({
     const retry = relevance.words(topicText).slice(0, 2).filter((q) => !queryList.includes(q));
     for (const q of retry) {
       if (picked.length >= desired) break;
-      const hits = await searchRealStillsBatch({ query: q, orientation, count: 8, keys, fetchImpl });
+      const hits = await searchRealStillsBatch({ query: q, orientation, count: 8, keys, fetchImpl, order: opts.recipe && opts.recipe.stockOrder });
       const kept = await keepRelevant(hits, topicText, opts, logger);
       for (const h of (vBroll ? vBroll.selectDiverseClips(kept, { count: 2, recipe: opts.recipe, recent: opts.recentClips || new Set() }) : kept.slice(0, 2))) {
         if (picked.length < desired && !seen.has(h.id)) { seen.add(h.id); picked.push(h); }

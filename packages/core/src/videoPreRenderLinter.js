@@ -112,12 +112,32 @@ function isInternalBadge(text, internalLabels = []) {
   });
 }
 
+// Callouts are short sentences, so only unmistakable production text is dropped.
+const INTERNAL_CALLOUT_PATTERNS = [
+  /\b[ab][\s_-]?roll\b/i,
+  /\b(?:debug|placeholder|todo|tbd|lorem|undefined)\b/i,
+  /\b(?:scene|beat|segment|slide)\s*#?\d+\b/i,
+  /^\s*\d+\s*\/\s*\d+\s*$/,
+  /\b[a-z0-9]+_[a-z0-9_]+\b/i,
+  /\{[a-z_]+\}|<=\s*\d+\s*chars/i,
+  /\b(?:code[\s-]?motion|foley|lufs|ffmpeg|paid ai)\b/i,
+];
+
+function isInternalCallout(text, internalLabels = []) {
+  const t = String(text || '').trim();
+  if (!t) return true;
+  if (INTERNAL_CALLOUT_PATTERNS.some((re) => re.test(t))) return true;
+  const key = labelKey(t);
+  return (internalLabels || []).some((l) => { const k = labelKey(l); return k.length >= 4 && key === k; });
+}
+
 /**
  * Returns viewer-friendly badge text, or the fallback (default nothing).
  */
-function sanitizeViewerBadge(raw, { internalLabels = [], fallback = '', max = 48 } = {}) {
+function sanitizeViewerBadge(raw, { internalLabels = [], fallback = '', max = 48, loose = false } = {}) {
   let out = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
   if (!out) return fallback;
+  out = out.replace(/(^|·\s*)(HOOK|COLD OPEN|TITLE CARD|IN MEDIA RES|HERO PASS)(\s*$|:\s)/i, (m, pre, word, post) => pre + VIEWER_BEATS[word.toUpperCase()] + post);
   // Parenthetical production notes: "(7/7 ★ Standard)", "(0% Paid AI)", "(Step HUD)".
   const hadNote = /\([^)]*(?:\d+\s*\/\s*\d+|standard|hud|paid ai|safe|default|preset|draft|test|debug|no music|s\d)[^)]*\)?/i.test(out);
   if (hadNote) return fallback;
@@ -126,7 +146,7 @@ function sanitizeViewerBadge(raw, { internalLabels = [], fallback = '', max = 48
     out = sanitizeChapterHeadline(out).replace(/^[·\s]+/, '');
   }
   out = out.replace(/\s*[·|—–-]\s*part\s*\d+\s*$/i, '').trim();
-  if (isInternalBadge(out, internalLabels)) return fallback;
+  if (loose ? isInternalCallout(out, internalLabels) : isInternalBadge(out, internalLabels)) return fallback;
   if (out.length > max) out = out.slice(0, max).trimEnd();
   return out;
 }
@@ -170,6 +190,37 @@ const GENRE_KICKERS = Object.freeze({
   vlog_lifestyle: 'Lifestyle',
   advertising: 'Featured',
   advertising_paid_social: 'Featured',
+  stylized_3d: 'Documentary',
+  painterly: 'History',
+  talking_head: 'Real Talk',
+  podcast_edit: 'Podcast',
+  viral_reel: 'Watch This',
+  tutorial_edit: 'How-To',
+  vlog_edit: 'Lifestyle',
+  news_edit: 'News',
+  sales_edit: 'Top Pick',
+  cinematic_edit: 'The Story',
+  faith_edit: 'Faith',
+  fitness_edit: 'Fitness',
+  podcast_clips: 'Podcast',
+  viral_hooks: 'Watch This',
+  education_clips: 'Explained',
+  business_clips: 'Business',
+  news_clips: 'News',
+  sports_clips: 'Sports',
+  gaming_clips: 'Gaming',
+  comedy_clips: 'Comedy',
+  sermon_clips: 'Faith',
+  webinar_clips: 'Demo',
+});
+
+/** Production-structure beat names rewritten for viewers. */
+const VIEWER_BEATS = Object.freeze({
+  HOOK: 'WATCH THIS',
+  'COLD OPEN': 'IT BEGINS',
+  'TITLE CARD': 'THE END',
+  'IN MEDIA RES': 'IN THE MIDDLE OF IT',
+  'HERO PASS': 'THE HERO SHOT',
 });
 
 const GENRE_KICKER_HINTS = [
@@ -191,7 +242,7 @@ function viewerFormatBeat(beat, index, format = {}) {
   const internalLabels = [format.label, format.key, format.kind, format.hudKind].filter(Boolean);
   const kind = format.hudKind || format.kind || 'broll_grid';
   let badge = sanitizeViewerBadge(b.badge, { internalLabels, max: 30 });
-  let callout = sanitizeViewerBadge(b.callout, { internalLabels, max: 44 });
+  let callout = sanitizeViewerBadge(b.callout, { internalLabels, max: 44, loose: true });
   if (/part\s*\d+\s*$/i.test(String(b.callout || ''))) callout = '';
   if (!badge && kind !== 'broll_grid') {
     const defaults = Array.isArray(format.defaultBadges) ? format.defaultBadges : [];
@@ -209,6 +260,8 @@ function viewerGenreKicker(genre) {
     const own = sanitizeViewerBadge(g.kicker, { max: 26 });
     if (own) return own;
   }
+  // Explainer styles are visual treatments, not series a viewer would name.
+  if (g.tab === 'explainer') return '';
   for (const id of [g.id, g.key, g.directorGenreId, g.presetId]) {
     const key = normalizeGenre(id);
     if (key && Object.prototype.hasOwnProperty.call(GENRE_KICKERS, key)) return GENRE_KICKERS[key];

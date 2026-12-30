@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch, invoke } from '@/lib/api';
+import AdminVideoGenresPanel from './AdminVideoGenresPanel';
 import BrandLayoutStudioPanel from '@/components/studio/BrandLayoutStudioPanel';
 import { Zap } from '@/components/ui/app-dashboard-shell-utils/icons';
 
@@ -470,6 +471,8 @@ export function AdminAiProvidersPanel() {
           {ocrTelemetry?.ramFootprintProfile || 'Low-Memory Node Hybrid (~5 MB overhead — EC2 t3.micro safe)'} · Payload cap: {ocrTelemetry?.maxPayloadMb ?? 12} MB · Live on /brand, /content-hub, Desktop App, and CLI (`si ocr scan`).
         </div>
       </section>
+
+      <AdminVideoGenresPanel />
 
       {/* Hidden System Creative Rules Engine (Admin-Only Management) */}
       <BrandLayoutStudioPanel />

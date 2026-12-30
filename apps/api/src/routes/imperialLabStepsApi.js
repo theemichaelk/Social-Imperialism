@@ -37,6 +37,9 @@ const {
   formatWhiteLabelAiEngine,
 } = require('@si/core/src/presetVideoDirector');
 const steps = require('@si/core/src/imperialVideoLabSteps');
+const genreRouting = require('../lib/videoGenreRouting');
+const genreDirector = require('@si/core/src/videoGenres/director');
+const genreCaptions = require('@si/core/src/videoGenres/transcribe');
 
 const router = express.Router();
 const MEDIA_OUT_DIR = path.join(__dirname, '../../tmp/studio-renders');
@@ -152,7 +155,7 @@ async function completeLabRender(project, existing, onStage = null) {
     keywords: Array.isArray(meta.keywords) ? meta.keywords : [],
     variety: pipelineSettings.variety ?? meta.variety,
     videoId: String(existing.id),
-    captionStyleChosen: Boolean(pipelineSettings.captionStyle),
+    captionStyleChosen: Boolean(pipelineSettings.captionStyle || meta.captionStyleChosen),
     brandColor: pipelineSettings.brandColor || meta.brandColor || null,
   });
   if (!rendered.ok) {
@@ -241,10 +244,37 @@ router.get('/video/engines', (_req, res) => {
   res.json({ ok: true, engines: getConnectedVideoEnginesSummary() });
 });
 
+router.get('/video/genres', (req, res) => {
+  const reg = genreRouting.registry;
+  const tab = req.query.tab ? reg.getTab(req.query.tab) : null;
+  if (req.query.tab && !tab) return res.status(404).json({ ok: false, error: 'Unknown video tab.' });
+  const tabs = reg.listTabs().filter((t) => !tab || t.id === tab.id)
+    .map((t) => ({ ...t, genres: reg.listGenres(t.id).map(reg.publicGenre) }));
+  res.json({ ok: true, version: reg.catalog.version, tabs });
+});
+
+router.get('/video/genres/readiness', async (req, res) => {
+  try {
+    await genreRouting.loadAdminVault(prisma);
+    const reg = genreRouting.registry;
+    if (req.query.tab && !reg.getTab(req.query.tab)) return res.status(404).json({ ok: false, error: 'Unknown video tab.' });
+    if (req.query.tab && req.query.genreId) {
+      return res.json({ ok: true, genre: reg.preflight(req.query.tab, req.query.genreId, { topic: String(req.query.topic || '') }) });
+    }
+    res.json({ ok: true, ...reg.readinessReport({ tab: req.query.tab || undefined }) });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
 router.post('/video/silence', async (req, res) => {
   try {
     const project = await getProject(req);
-    const pace = ['off', 'natural', 'tight', 'extreme'].includes(req.body?.pace) ? req.body.pace : 'tight';
+    await genreRouting.loadAdminVault(prisma);
+    const routed = genreRouting.routeGenre('auto-edit', req.body || {});
+    const genre = routed.genre;
+    const pace = ['off', 'natural', 'tight', 'extreme'].includes(req.body?.pace) ? req.body.pace : (genre?.pacing.silence || 'tight');
+    const editCaption = genre ? (genreRouting.normalizeCaptionStyle(req.body?.captionStyle) || genre.captions.preset) : (req.body?.captionStyle || 'imperial_gold');
     const source = saveDataUrl(req.body?.dataUrl, `silence-src-${Date.now()}.mp4`);
     if (!source) return res.status(400).json({ error: 'Upload a talking-head video first.' });
     const output = path.join(MEDIA_OUT_DIR, `silence-${pace}-${Date.now()}.mp4`);
@@ -254,9 +284,24 @@ router.post('/video/silence', async (req, res) => {
       pace,
       aspectRatio: req.body?.aspectRatio || '9:16',
       formatTemplate: req.body?.formatTemplate || 'B-roll Grid',
-      captionStyle: req.body?.captionStyle || 'imperial_gold',
+      captionStyle: editCaption,
+      genre,
+      variety: req.body?.variety,
     });
     if (!cut.ok) return res.status(cut.ffmpegMissing ? 503 : 500).json({ ok: false, error: cut.note, cut, sourceKept: true });
+    let spoken = null;
+    let genreInfo = null;
+    if (genre) {
+      spoken = req.body?.captions === false ? null : await genreCaptions.transcribeMedia(output);
+      let cutaways = 0;
+      if (spoken && req.body?.autoBroll !== false) {
+        try { cutaways = await require('@si/core/src/videoGenres/cutaways').insertCutaways({ videoPath: output, genre, topic: req.body?.topic || '', script: spoken.text, aspectRatio: req.body?.aspectRatio || '9:16' }); } catch { cutaways = 0; }
+      }
+      const captioned = spoken ? await genreCaptions.burnCaptions({ videoPath: output, segments: spoken.segments, genre, captionStyle: editCaption }) : false;
+      const music = genreRouting.musicFor(genre, req.body?.music !== false);
+      if (music.musicId !== 'none') await steps.applyExportExtras({ videoPath: output, meta: music, bedsDir: BEDS_DIR });
+      genreInfo = genreRouting.genreReport(routed, { transcribed: !!spoken, captionsBurned: captioned, musicId: music.musicId, brollCutaways: cutaways });
+    }
     const copied = await copyRenderToOrgStorage({
       orgId: project.organizationId,
       projectName: project.brandName || project.name,
@@ -272,11 +317,11 @@ router.post('/video/silence', async (req, res) => {
         url: copied.url,
         assetType: 'video',
         mimeType: 'video/mp4',
-        tags: JSON.stringify(['auto-edit', 'silence', pace]),
+        tags: JSON.stringify(['auto-edit', 'silence', pace, ...(genre ? [genre.id] : [])]),
         sizeBytes: fs.existsSync(output) ? fs.statSync(output).size : null,
       },
     });
-    const scriptText = String(req.body?.scriptText || `Auto-edited talking-head video (${pace} silence cut, ${cut.originalSec}s → ${cut.finalSec}s).`).trim();
+    const scriptText = String(req.body?.scriptText || spoken?.text || `Auto-edited talking-head video (${pace} silence cut, ${cut.originalSec}s → ${cut.finalSec}s).`).trim();
     const createdProject = await prisma.videoStudioProject.create({
       data: {
         projectId: project.id,
@@ -284,7 +329,7 @@ router.post('/video/silence', async (req, res) => {
         mode: 'auto-edit',
         formatTemplate: String(req.body?.formatTemplate || 'B-roll Grid'),
         aspectRatio: String(req.body?.aspectRatio || '9:16'),
-        captionStyle: String(req.body?.captionStyle || 'imperial_gold'),
+        captionStyle: String(editCaption),
         scriptText,
         transcriptJson: JSON.stringify(buildTranscriptFromScript(scriptText)),
         brollJson: '[]',
@@ -295,10 +340,11 @@ router.post('/video/silence', async (req, res) => {
           videoPipeline: { pipelineStatus: 'ready', setupMode: 'auto-edit', version: 1 },
           silenceCut: { pace, originalSec: cut.originalSec, finalSec: cut.finalSec, removedSec: cut.removedSec },
           autoBroll: req.body?.autoBroll !== false,
+          ...(genreInfo ? { genre: genreInfo } : {}),
         }),
       },
     });
-    res.json({ ok: true, cut, asset, project: projectView(createdProject), outputUrl: copied.url, sourceKept: fs.existsSync(source) });
+    res.json({ ok: true, cut, asset, project: projectView(createdProject), outputUrl: copied.url, sourceKept: fs.existsSync(source), ...(genreInfo ? { genre: genreInfo } : {}) });
   } catch (e) {
     if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(e.status || 500).json({ ok: false, error: e.message });
@@ -348,6 +394,22 @@ router.post('/video/audiogram', async (req, res) => {
     const output = path.join(MEDIA_OUT_DIR, `audiogram-${Date.now()}.mp4`);
     let captionText = String(req.body?.scriptText || '').trim();
     const audioTitle = String(req.body?.title || 'Audio to Video').trim();
+    await genreRouting.loadAdminVault(prisma);
+    const routed = genreRouting.routeGenre('audio', req.body || {});
+    const genre = routed.genre;
+    const spoken = genre && !genre.noTranscribe ? await genreCaptions.transcribeMedia(audio) : null;
+    if (spoken && !captionText) captionText = spoken.text;
+    if (!captionText && genre) {
+      try {
+        const aiCap = await genreDirector.generateGenreText({
+          temperature: 0.6,
+          systemInstruction: 'Write one crisp 12-18 word caption for a ' + genre.label + ' video. Return ONLY the single sentence.',
+          prompt: 'Title: ' + audioTitle + genreDirector.genrePromptBlock(genre),
+        });
+        if (aiCap?.text) captionText = aiCap.text.replace(/^["']|["']$/g, '').trim().slice(0, 140);
+      } catch { /* keep fallback */ }
+      if (!captionText) captionText = genreDirector.offlineLines(genre, req.body?.topic || audioTitle, 1)[0];
+    }
     if (!captionText) {
       try {
         const aiCap = await geminiGenerateText({
@@ -369,6 +431,8 @@ router.post('/video/audiogram', async (req, res) => {
       scriptText: captionText,
       aspectRatio: audioAspect,
       variety: req.body?.variety,
+      genre,
+      segments: spoken ? spoken.segments : null,
     });
     if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
     const copied = await copyRenderToOrgStorage({
@@ -390,7 +454,8 @@ router.post('/video/audiogram', async (req, res) => {
         sizeBytes: rendered.sizeBytes,
       },
     });
-    const scriptText = String(req.body?.scriptText || req.body?.title || 'Audio converted into 9:16 studio audiogram video with reactive waveform and kinetic captions.').trim();
+    const genreInfo = genre ? genreRouting.genreReport(routed, { transcribed: !!spoken, captionsBurned: !!spoken }) : null;
+    const scriptText = String(req.body?.scriptText || spoken?.text || req.body?.title || 'Audio converted into 9:16 studio audiogram video with reactive waveform and kinetic captions.').trim();
     const createdProject = await prisma.videoStudioProject.create({
       data: {
         projectId: project.id,
@@ -398,7 +463,7 @@ router.post('/video/audiogram', async (req, res) => {
         mode: 'audiogram',
         formatTemplate: 'B-roll Grid',
         aspectRatio: audioAspect,
-        captionStyle: 'imperial_gold',
+        captionStyle: genre ? genre.captions.preset : 'imperial_gold',
         scriptText,
         transcriptJson: JSON.stringify(buildTranscriptFromScript(scriptText)),
         brollJson: '[]',
@@ -408,10 +473,11 @@ router.post('/video/audiogram', async (req, res) => {
         metadataJson: JSON.stringify({
           videoPipeline: { pipelineStatus: 'ready', setupMode: 'audiogram', version: 1 },
           audiogram: { durationSec: rendered.durationSec, audio: rendered.audio, motion: rendered.motion },
+          ...(genreInfo ? { genre: genreInfo } : {}),
         }),
       },
     });
-    res.json({ ok: true, rendered, asset, project: projectView(createdProject), outputUrl: copied.url });
+    res.json({ ok: true, rendered, asset, project: projectView(createdProject), outputUrl: copied.url, ...(genreInfo ? { genre: genreInfo } : {}) });
   } catch (e) {
     if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(e.status || 500).json({ ok: false, error: e.message });
@@ -424,10 +490,31 @@ router.post('/video/clip-shorts', async (req, res) => {
     const source = saveDataUrl(req.body?.dataUrl, `long-${Date.now()}.mp4`);
     if (!source) return res.status(400).json({ error: 'Upload a video to cut into shorts.' });
     let clips = Array.isArray(req.body?.clips) ? req.body.clips.slice(0, 8) : [];
+    await genreRouting.loadAdminVault(prisma);
+    const routed = genreRouting.routeGenre('clip', req.body || {});
+    const genre = routed.genre;
+    const spoken = genre && req.body?.captions !== false ? await genreCaptions.transcribeMedia(source, { maxSec: 600 }) : null;
     if (clips.length < 1 && req.body?.autoDetect !== false) {
-      clips = steps.autoDetectViralClips(source, Number(req.body?.clipCount) || 3);
+      clips = steps.autoDetectViralClips(source, Number(req.body?.clipCount) || 3, genre ? { clipSec: genre.pacing.clipSec } : {});
       const clipTopic = String(req.body?.topic || req.body?.title || '').trim();
-      if (clipTopic && clips.length) {
+      if (genre && clips.length) {
+        const hookTopic = genreRouting.cleanTopic(clipTopic);
+        const excerpts = clips.map((c) => genreRouting.segmentsIn(spoken?.segments, Number(c.start), Number(c.end)).map((s) => s.text).join(' ').slice(0, 400));
+        let lines = [];
+        const trends = req.body?.research === true ? await genreRouting.researchHooks({ topic: hookTopic, project, email: req.user?.email }) : [];
+        if (hookTopic || spoken) {
+          try {
+            const aiHooks = await genreDirector.generateGenreText({
+              temperature: 0.65,
+              systemInstruction: 'Write ' + clips.length + ' punchy 4-7 word short-form hook titles (one per line, no numbering, no quotes).',
+              prompt: 'Video topic: ' + (hookTopic || 'see transcript') + genreDirector.genrePromptBlock(genre) + (trends.length ? '\nTrending angles for inspiration: ' + trends.join(' | ') : '') + (spoken ? '\nClip transcripts:\n' + excerpts.map((e, i) => (i + 1) + '. ' + e).join('\n') : ''),
+            });
+            lines = String(aiHooks?.text || '').split(/\r?\n/).map((l) => l.replace(/^[\s\d.*\-•)]+/, '').replace(/^["']|["']$/g, '').trim()).filter(Boolean);
+          } catch { /* offline hooks */ }
+        }
+        const fallback = genreDirector.clipHooks(genre, hookTopic, clips.length, excerpts);
+        clips = clips.map((c, idx) => ({ ...c, title: (lines[idx] || fallback[idx] || c.title).slice(0, 64) }));
+      } else if (clipTopic && clips.length) {
         try {
           const aiHooks = await geminiGenerateText({
             preferCli: false,
@@ -460,12 +547,20 @@ router.post('/video/clip-shorts', async (req, res) => {
         endSec: clip.end,
         aspectRatio: targetAspect,
         hookTitle: clipTitle,
+        genre,
+        variety: req.body?.variety,
       });
       if (!cut.ok) {
         made.push({ ok: false, error: cut.note, ffmpegMissing: !!cut.ffmpegMissing, index: i });
         continue;
       }
-      const script = `Clip from ${clip.start}s to ${clip.end}s.`;
+      const clipSegs = spoken ? genreRouting.segmentsIn(spoken.segments, cut.startSec, cut.endSec) : [];
+      const captioned = clipSegs.length ? await genreCaptions.burnCaptions({ videoPath: output, segments: clipSegs, genre, offsetSec: cut.startSec, durationSec: cut.durationSec, captionStyle: genreRouting.normalizeCaptionStyle(req.body?.captionStyle) }) : false;
+      if (genre) {
+        const clipMusic = genreRouting.musicFor(genre, req.body?.music !== false);
+        if (clipMusic.musicId !== 'none') await steps.applyExportExtras({ videoPath: output, meta: clipMusic, bedsDir: BEDS_DIR });
+      }
+      const script = clipSegs.length ? clipSegs.map((s) => s.text).join(' ') : `Clip from ${clip.start}s to ${clip.end}s.`;
       const sizeBytes = fs.existsSync(output) ? fs.statSync(output).size : null;
       const copiedShort = await copyRenderToOrgStorage({
         orgId: project.organizationId,
@@ -492,6 +587,7 @@ router.post('/video/clip-shorts', async (req, res) => {
           title: clipTitle,
           mode: 'talking_head',
           formatTemplate: 'Viral Short',
+          ...(genre ? { captionStyle: genreRouting.normalizeCaptionStyle(req.body?.captionStyle) || genre.captions.preset } : {}),
           aspectRatio: ['9:16', '16:9', '1:1'].includes(String(req.body?.aspectRatio)) ? String(req.body.aspectRatio) : '9:16',
           scriptText: script,
           transcriptJson: JSON.stringify(buildTranscriptFromScript(script)),
@@ -502,6 +598,7 @@ router.post('/video/clip-shorts', async (req, res) => {
             videoPipeline: { pipelineStatus: 'ready', setupMode: 'clip-shorts', version: 1 },
             clip: { start: clip.start, end: clip.end },
             sourceKept: true,
+            ...(genre ? { genre: genreRouting.genreReport(routed, { transcribed: clipSegs.length > 0, captionsBurned: captioned }) } : {}),
           }),
         },
       });
@@ -513,7 +610,7 @@ router.post('/video/clip-shorts', async (req, res) => {
       const firstErr = made[0]?.error || 'No viral clips could be sliced from that file.';
       return res.status(anyFfmpegMissing ? 503 : 500).json({ ok: false, error: firstErr, clips: made, sourceKept: fs.existsSync(source) });
     }
-    res.json({ ok: true, clips: made, sourceKept: fs.existsSync(source) });
+    res.json({ ok: true, clips: made, sourceKept: fs.existsSync(source), ...(genre ? { genre: genreRouting.genreReport(routed, { transcribed: !!spoken }) } : {}) });
   } catch (e) {
     if (sendStorageUnavailableIfApplicable(res, e)) return;
     res.status(e.status || 500).json({ ok: false, error: e.message });
@@ -1350,16 +1447,22 @@ async function runProduceModeJob({ project, body, onStage }) {
       brandDna = hydrateDna(dnaRow);
     } catch { /* fallback to project name */ }
     const brandName = brandDna.brandName || project.brandName || project.name || 'Social Imperialism';
+    await genreRouting.loadAdminVault(prisma);
     const enginesConnected = getConnectedVideoEnginesSummary();
 
     if (mode === 'animated-doc') {
-      const styleMode = b.styleMode === 'painterly' ? 'painterly' : 'stylized_3d';
+      const docReg = genreRouting.registry;
+      const docPick = docReg.getGenre('animated-doc', b.styleMode) ? b.styleMode : (docReg.getGenre('animated-doc', b.genreId) ? b.genreId : (b.styleMode || b.genreId || ''));
+      const routed = genreRouting.routeGenre('animated-doc', b, { required: true, id: docPick, topic });
+      const genre = routed.genre;
+      const styleMode = genre.id;
       const aspectRatio = b.aspectRatio === '16:9' ? '16:9' : '9:16';
       const durationSec = Math.max(30, Math.min(180, Number(b.durationSec) || 90));
       report("Planning 4-scene documentary storyboard & character sheet…", 25);
       const plan = await planAnimatedDocProduction({
         topic,
         styleMode,
+        genreId: genre.id,
         aspectRatio,
         durationSec,
         brandDna,
@@ -1368,17 +1471,24 @@ async function runProduceModeJob({ project, body, onStage }) {
       const outputPath = path.join(MEDIA_OUT_DIR, filename);
       report("Synthesizing narration & rendering documentary scenes (-14 LUFS)…", 55);
       const rendered = await steps.renderSlides({
-        genrePreset: plan.genrePreset,
         outputPath,
         slides: plan.slides,
         aspectRatio,
         topic: topic || plan.title,
         colorGrade: plan.genrePreset.colorGrade,
         styleLabel: plan.styleLabel,
-        variety: req.body?.variety,
+        variety: b.variety,
+        genre,
+        genrePreset: plan.genrePreset,
       });
       if (!rendered.ok) {
         return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note || 'Animated Doc render failed.', rendered });
+      }
+      const docMusic = genreRouting.musicFor(genre, plan.genrePreset.useMusic !== false && b.music !== false);
+      if (docMusic.musicId !== 'none') {
+        const fin = await steps.applyExportExtras({ videoPath: outputPath, meta: docMusic, bedsDir: BEDS_DIR });
+        rendered.finishNotes = fin.notes || [];
+        if (fs.existsSync(outputPath)) rendered.sizeBytes = fs.statSync(outputPath).size;
       }
       const copied = await copyRenderToOrgStorage({
         orgId: project.organizationId,
@@ -1405,6 +1515,7 @@ async function runProduceModeJob({ project, body, onStage }) {
         enginesConnected,
         mediaSummary: rendered.mediaSummary || null,
         mediaBudget: rendered.media?.budget || null,
+        genre: genreRouting.genreReport(routed, { musicId: docMusic.musicId, aiArtCount: rendered.aiArtCount || 0 }),
       };
       const created = await prisma.videoStudioProject.create({
         data: {
@@ -1416,8 +1527,8 @@ async function runProduceModeJob({ project, body, onStage }) {
           scriptText,
           transcriptJson: JSON.stringify(transcript),
           brollJson: JSON.stringify(autoMatchBrollFromTranscript(transcript, topic || plan.title)),
-          captionStyle: plan.genrePreset.captionStyle || 'imperial_gold',
-          voiceId: 'v_narrator_doc',
+          captionStyle: genre.captions.preset || plan.genrePreset.captionStyle || 'imperial_gold',
+          voiceId: genre.voice.id,
           aspectRatio,
           isAiGenerated: true,
           status: 'ready',
@@ -1445,8 +1556,10 @@ async function runProduceModeJob({ project, body, onStage }) {
     }
 
     if (mode === 'explainer') {
-      const rawStyle = String(b.styleId || b.formatTemplate || 'percussion-type-stomp').trim();
-      const styleId = EXPLAINER_STYLE_ALIASES[rawStyle] || rawStyle;
+      const rawStyle = String(b.styleId || b.genreId || b.formatTemplate || 'percussion-type-stomp').trim();
+      const routed = genreRouting.routeGenre('explainer', b, { required: true, id: EXPLAINER_STYLE_ALIASES[rawStyle] || rawStyle, topic });
+      const genre = routed.genre;
+      const styleId = genre.id;
       const aspectRatio = b.aspectRatio === '16:9' ? '16:9' : '9:16';
       const durationSec = Math.max(8, Math.min(60, Number(b.durationSec) || 16));
       report("Planning Code-Motion explainer scenes…", 25);
@@ -1467,10 +1580,12 @@ async function runProduceModeJob({ project, body, onStage }) {
         fps: 30,
         outputDir: MEDIA_OUT_DIR,
         skipBrowserCapture: b.skipBrowserCapture !== false,
-        customScenes: aiStoryboard.ok ? aiStoryboard.scenes : null,
+        customScenes: aiStoryboard.ok ? aiStoryboard.scenes : (aiStoryboard.fallbackScenes || null),
         enableVoice: b.enableVoice !== false,
         brandContext: { brandName },
         variety: b.variety,
+        genreDef: genre,
+        genre: genre.directorGenreId,
       });
       const mp4Path = rendered?.outputs?.mp4Path;
       if (!rendered?.success || !mp4Path || !fs.existsSync(mp4Path)) {
@@ -1484,8 +1599,9 @@ async function runProduceModeJob({ project, body, onStage }) {
         url: mediaUrl(mp4Path),
         outputDir: MEDIA_OUT_DIR,
       });
-      const scriptText = aiStoryboard.ok
-        ? aiStoryboard.scenes.map((s) => `${s.headline}. ${s.narration}`).join(' ')
+      const usedScenes = aiStoryboard.ok ? aiStoryboard.scenes : aiStoryboard.fallbackScenes;
+      const scriptText = usedScenes && usedScenes.length
+        ? usedScenes.map((s) => `${s.headline}. ${s.narration}`).join(' ')
         : `Motion Explainer (${styleId}): ${topic}. Rendered at ${rendered.resolution} with 48 kHz procedural Foley mastered to -14 LUFS.`;
       const transcript = buildTranscriptFromScript(scriptText);
       const presetReport = {
@@ -1496,6 +1612,7 @@ async function runProduceModeJob({ project, body, onStage }) {
         voiceEngine: rendered.mode === 'ffmpeg_kinetic_scene_voice_foley_mp4' ? 'Imperial Neural Voice + 48kHz Foley' : '48kHz Procedural Foley',
         lufsTarget: -14,
         enginesConnected,
+        genre: genreRouting.genreReport(routed, { cardLayout: genre.cardLayout, bgm: genre.bgm }),
       };
       const created = await prisma.videoStudioProject.create({
         data: {
@@ -1507,7 +1624,7 @@ async function runProduceModeJob({ project, body, onStage }) {
           scriptText,
           transcriptJson: JSON.stringify(transcript),
           brollJson: '[]',
-          captionStyle: 'cyber_cyan',
+          captionStyle: genre.captions.preset || 'cyber_cyan',
           aspectRatio,
           isAiGenerated: true,
           status: 'ready',
@@ -1552,7 +1669,7 @@ async function runProduceModeJob({ project, body, onStage }) {
     // Default: Tab 1 — Imperial Video Studio ★ (Gemini + 5-Agent Director + Genre/Format Presets + Sovereign Voice + 7/7 Pass)
     const durationSec = Math.max(15, Math.min(180, Number(b.durationSec) || 85));
     const genreId = String(b.genreId || '').trim();
-    const formatId = String(b.formatId || b.formatTemplate || 'B-roll Grid').trim();
+    const formatId = String(b.formatId || b.formatTemplate || 'auto').trim();
     const aspectRatio = ['9:16', '16:9', '1:1', '4:5'].includes(String(b.aspectRatio)) ? String(b.aspectRatio) : '9:16';
     const requestedCaptionStyle = ['imperial_gold', 'cyber_cyan', 'clean_minimal', 'crimson_bold', 'emerald_pop'].includes(String(b.captionStyle || ''))
       ? String(b.captionStyle)
@@ -1570,6 +1687,14 @@ async function runProduceModeJob({ project, body, onStage }) {
       aspectRatio,
       brandDna,
     });
+    const routed = { genre: genreRouting.registry.getGenre('script', plan.genrePreset.genreRef?.id || plan.genrePreset.id), source: plan.genreSource || 'selected', requested: plan.requestedGenre };
+    const genre = routed.genre;
+    const studioMusic = genre ? genreRouting.musicFor(genre, !!plan.genrePreset.useMusic) : {
+      musicId: !plan.genrePreset.useMusic ? 'none' : require('@si/core/src/videoVariety/recipe').isVarietyEnabled(b.variety)
+        ? require('@si/core/src/videoVariety/beats').bedForMood(require('@si/core/src/videoVariety/recipe').detectMood(topic, plan.genrePreset.id || '', plan.scriptText || '')[0])
+        : 'soft-pad',
+      musicVolume: plan.genrePreset.useMusic ? 0.14 : 0,
+    };
     const scriptText = String(b.scriptText || '').trim() || plan.scriptText;
     const transcript = buildTranscriptFromScript(scriptText);
     const broll = autoMatchBrollFromTranscript(transcript, plan.title || '');
@@ -1591,6 +1716,7 @@ async function runProduceModeJob({ project, body, onStage }) {
       musicEnabled: plan.genrePreset.useMusic,
       lufsTarget: -14,
       enginesConnected,
+      genre: genreRouting.genreReport(routed, { musicId: studioMusic.musicId }),
     };
 
     const created = await prisma.videoStudioProject.create({
@@ -1622,11 +1748,11 @@ async function runProduceModeJob({ project, body, onStage }) {
           beats: plan.beats,
           visualQueries: plan.visualQueries,
           presetReport,
-          musicId: !plan.genrePreset.useMusic ? 'none' : require('@si/core/src/videoVariety/recipe').isVarietyEnabled(b.variety)
-            ? require('@si/core/src/videoVariety/beats').bedForMood(require('@si/core/src/videoVariety/recipe').detectMood(topic, plan.genrePreset.id || '', plan.scriptText || '')[0])
-            : 'soft-pad',
-          musicVolume: plan.genrePreset.useMusic ? 0.14 : 0,
+          musicId: studioMusic.musicId,
+          musicVolume: studioMusic.musicVolume,
           burnTitle: true,
+          captionStyleChosen: Boolean(requestedCaptionStyle),
+          ...(b.variety !== undefined ? { variety: b.variety } : {}),
         }),
       },
     });

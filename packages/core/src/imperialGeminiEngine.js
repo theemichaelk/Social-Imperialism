@@ -86,6 +86,10 @@ function resolveEnvKey(names = []) {
 }
 
 function getGeminiKey() {
+  return resolveEnvKey(['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GEMINI_BROLL_API_KEY']);
+}
+
+function getGeminiBrollKey() {
   return resolveEnvKey(['GEMINI_BROLL_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY']);
 }
 
@@ -212,7 +216,7 @@ async function openRouterGenerateText({ prompt, systemInstruction = '', temperat
   return null;
 }
 
-async function geminiGenerateText({ prompt, systemInstruction = '', model = GEMINI_MODELS.text, temperature = 0.72, tier = 'standard', preferCli = true, jsonMode = false }) {
+async function geminiGenerateText({ prompt, systemInstruction = '', model = GEMINI_MODELS.text, temperature = 0.72, tier = 'standard', preferCli = true, jsonMode = false, skipRouter = false }) {
   // Primary local text engine: Official Antigravity CLI (`agy --print --output-format json`)
   // Automatically skips & falls back if disabled, unavailable, or circuit-open.
   if (preferCli !== false) {
@@ -264,6 +268,7 @@ async function geminiGenerateText({ prompt, systemInstruction = '', model = GEMI
     }
   }
 
+  if (skipRouter) return null;
   // Automatic OpenRouter failover
   const orRes = await openRouterGenerateText({ prompt, systemInstruction, temperature });
   if (orRes) return orRes;
@@ -377,7 +382,7 @@ async function falGenerateImage({ prompt, outputDir, quality = 'standard', aspec
 }
 
 async function geminiGenerateImage({ prompt, outputDir, quality = 'standard', aspectRatio = '1:1' }) {
-  const key = getGeminiKey();
+  const key = getGeminiBrollKey();
   fs.mkdirSync(outputDir, { recursive: true });
   const enrichedPrompt = `Create a high-impact, studio-quality social media visual (${aspectRatio} aspect ratio, crisp modern composition, no watermarks): ${prompt}`;
 
@@ -1089,6 +1094,7 @@ async function geminiGenerateVideo({ prompt, outputDir, aspectRatio = '9:16', du
 module.exports = {
   GEMINI_MODELS,
   getGeminiKey,
+  getGeminiBrollKey,
   getOpenRouterKey,
   getFalKey,
   setRuntimeProviderKeys,

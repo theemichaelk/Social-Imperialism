@@ -114,3 +114,55 @@ test('render paths no longer hard-code internal on-screen labels', () => {
   assert.ok(!/\$0 Code \+ Foley/.test(read('packages/core/src/desktopBatchVideoRenderer.js')));
   assert.ok(!/Scene \d \/ 4/.test(read('apps/api/src/routes/imperialLabStepsApi.js')));
 });
+
+test('registry genres get viewer kickers and feed the real-video cascade', () => {
+  const reg = core('videoGenres');
+  const media = core('videoMedia');
+  for (const t of reg.listTabs()) {
+    for (const g of reg.listGenres(t.id)) {
+      const k = L.viewerGenreKicker(g);
+      if (t.id !== 'explainer') assert.ok(k && L.sanitizeViewerBadge(k) === k, g.id + ': ' + k);
+      for (const b of g.narrative.beats) assert.ok(L.sanitizeViewerBadge(b), g.id + ' beat ' + b);
+      const plan = media.planForGenre(g, { env: {} });
+      assert.strictEqual(plan.source, 'registry');
+      if (['ai_scene_studio', 'animated_doc'].includes(g.pipeline)) {
+        assert.deepStrictEqual(plan.mediaProviders.aRoll, ['gemini-video', 'grok-video'], g.id);
+        assert.deepStrictEqual(plan.mediaProviders.bRoll, ['stock-video'], g.id);
+      }
+    }
+  }
+  assert.deepStrictEqual(media.planForGenre(reg.getGenre('script', 'news'), { env: {} }).mediaProviders.aRoll, []);
+  assert.deepStrictEqual(media.planForGenre(reg.getGenre('script', 'cinema'), { env: { SI_GEMINI_VIDEO_MODEL: 'veo-3.1-generate-preview' } }).mediaProviders.aRoll[0], 'veo');
+  assert.deepStrictEqual(reg.mediaProviders('veo'), ['gemini-video']);
+  assert.deepStrictEqual(reg.mediaProviders('stock-video'), ['stock_pexels', 'stock_pixabay']);
+  const declared = media.planForGenre({ id: 'y', pipeline: 'ai_scene_studio', requires: [{ stage: 'ai_video', providers: ['grok-video', 'veo'] }, { stage: 'stock_video', providers: ['stock-video'] }] }, { env: {} });
+  assert.deepStrictEqual(declared.mediaProviders.aRoll, ['grok-video', 'gemini-video']);
+  assert.deepStrictEqual(declared.stockChain, ['stock_pexels', 'stock_pixabay']);
+
+  const pf = reg.preflightGenre(reg.getGenre('script', 'ocean_documentary'), { probe: reg.createProbe({ env: { XAI_API_KEY: 'configured-value-123', PIXABAY_API_KEY: 'configured-value-456' }, cli: { ffmpeg: true } }), admin: true });
+  const video = pf.stages.find((s) => s.stage === 'ai_video');
+  const stock = pf.stages.find((s) => s.stage === 'stock_video');
+  const envs = [...video.chain, ...stock.chain].flatMap((c) => c.env);
+  for (const n of ['GEMINI_BROLL_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'XAI_API_KEY', 'PEXELS_API_KEY', 'PIXABAY_API_KEY']) assert.ok(envs.includes(n), n);
+  assert.ok(video.ready && stock.ready);
+  assert.strictEqual(media.config.providerKey('grok-video', { XAI_API_KEY: 'abc' }), 'abc');
+});
+
+test('genre music beds are available for beat sync and genre recipes are reserved', () => {
+  const os = require('os');
+  const reg = core('videoGenres');
+  const style = core('videoGenres/style');
+  const g = reg.getGenre('script', 'ocean_documentary');
+  const mem = R.createMemory(null);
+  const r = style.reserveGenreRecipe(g, { videoId: 'genre-res', topic: 'deep ocean', memory: mem });
+  assert.strictEqual(r.genreId, g.id);
+  const saved = mem.recent().find((h) => h.videoId === 'genre-res');
+  assert.ok(saved);
+  assert.deepStrictEqual(saved.picks, r.picks);
+  const lab = core('imperialVideoLabEngine');
+  if (!lab.resolveLabFfmpeg().ok) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'si-bed-'));
+  const bed = core('imperialVideoLabSteps').resolveExportBed({ musicId: style.musicIdFor(g) }, dir);
+  assert.ok(bed && fs.existsSync(bed));
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -23,6 +23,8 @@ async function loadVideoMediaVault(prisma, { force = false } = {}) {
     for (const row of rows) {
       let map = null;
       try { map = JSON.parse(row.value || '{}'); } catch { continue; }
+      const reg = cfg.registry();
+      if (reg && reg.applyVaultKeys) filled.push(...reg.applyVaultKeys(map));
       filled.push(...cfg.applyVaultKeys(map));
     }
     return filled;

@@ -66,7 +66,10 @@ function registry() {
   } catch { return null; }
 }
 
-function providerSpec(id) {
+const ALIASES = { 'gemini-video': 'image_broll', veo: 'image_broll', 'grok-video': 'image_secondary' };
+
+function providerSpec(rawId) {
+  const id = ALIASES[rawId] || rawId;
   const reg = registry();
   const r = reg && reg.PROVIDERS && reg.PROVIDERS[id];
   const base = PROVIDERS[id];
@@ -74,13 +77,14 @@ function providerSpec(id) {
   return { label: (base && base.label) || r.label, env: r.env || [], vault: [...new Set([...(r.vault || []), ...((base && base.vault) || [])])] };
 }
 
-function providerKey(id, env = process.env) {
+function providerKey(rawId, env = process.env) {
+  const id = ALIASES[rawId] || rawId;
   const spec = providerSpec(id);
   if (!spec) return '';
   const v = readEnv(spec.env, env);
   if (v || env !== process.env) return v;
   try {
-    if (id === 'image_broll') { const k = require('../imperialGeminiEngine').getGeminiKey(); return isRealValue(k) ? k : ''; }
+    if (id === 'image_broll') { const k = require('../imperialGeminiEngine').getGeminiBrollKey(); return isRealValue(k) ? k : ''; }
     if (id === 'stock_pexels' || id === 'stock_pixabay') {
       const keys = require('../autonomousMediaDirector').getMediaRoutingKeys();
       const k = id === 'stock_pexels' ? keys.pexels : keys.pixabay;

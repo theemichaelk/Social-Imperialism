@@ -50,7 +50,9 @@ function synthesizeProceduralWav({ durationSec = 16, events = [], bgm = 'cyber_g
       ? [130.81, 164.81, 196.0, 246.94]
       : bgm === 'kinetic_drums'
         ? [98.0, 146.83, 196.0]
-        : [110.0, 164.81, 220.0, 261.63];
+        : bgm === 'editorial_pulse'
+          ? [146.83, 174.61, 220.0, 293.66]
+          : [110.0, 164.81, 220.0, 261.63];
 
   for (let i = 0; i < totalSamples; i++) {
     const t = i / SAMPLE_RATE;
@@ -72,6 +74,12 @@ function synthesizeProceduralWav({ durationSec = 16, events = [], bgm = 'cyber_g
       const kick = Math.exp(-beatPhase * 18) * Math.sin(2 * Math.PI * (120 * Math.exp(-beatPhase * 8)) * beatPhase) * 0.14;
       l += kick;
       r += kick;
+    }
+    if (bgm === 'editorial_pulse') {
+      const beatPhase = (t * 1.6) % 1;
+      const tick = Math.exp(-beatPhase * 10) * Math.sin(2 * Math.PI * 73.42 * t) * 0.5;
+      l += tick;
+      r += tick;
     }
     left[i] = l * env;
     right[i] = r * env;
@@ -199,7 +207,8 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
   }
   const jobId = `render_${Date.now()}`;
   const vEng = require('./videoVariety/recipe');
-  const vs = vEng.beginVariety({ enabled: payload.variety, videoId: payload.videoId || jobId, topic: payload.topic || storyboard.title || '', script: (storyboard.scenes || []).map((s) => s.narration || '').join(' ') });
+  const genreDef = payload.genreDef || (payload.genreId ? require('./videoGenres').getGenre('explainer', payload.genreId) : null);
+  const vs = require('./videoGenres/style').beginGenreVariety(genreDef, { enabled: payload.variety, videoId: payload.videoId || jobId, topic: payload.topic || storyboard.title || '', script: (storyboard.scenes || []).map((s) => s.narration || '').join(' ') });
   if (vs && !payload.storyboard && !payload.standaloneHtml) {
     const vp = vs.recipe.style.palette;
     storyboard = { ...storyboard, palette: { ...(storyboard.palette || {}), bg: vp.bg, surface: vp.surface, primary: vp.accent, accent: vp.accent2, ink: vp.text } };
@@ -223,7 +232,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
   const audioInfo = synthesizeProceduralWav({
     durationSec: storyboard.durationSec,
     events: storyboard.events,
-    bgm: storyboard.style?.bgm || 'cyber_grid',
+    bgm: genreDef?.bgm || storyboard.style?.bgm || 'cyber_grid',
     outPath: wavPath,
   });
 
@@ -246,7 +255,8 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     let browser;
     try {
       const captureDeadline = Date.now() + Math.max(20000, Number(payload.browserTimeoutMs) || 45000);
-      browser = await pw.chromium.launch({ headless: true, timeout: 15000 });
+      const chromePath = process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH) ? process.env.CHROME_PATH : undefined;
+      browser = await pw.chromium.launch({ headless: true, timeout: 15000, ...(chromePath ? { executablePath: chromePath } : {}) });
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
       await page.goto(`file://${htmlPath.replace(/\\/g, '/')}`, { waitUntil: 'load', timeout: 15000 });
       const posterFrame = Math.min(totalFrames - 1, Math.floor(fps * 1.2));
@@ -318,8 +328,8 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
         const tts = await synthesizeSovereignVoiceWav({
           text: fullNarration,
           outPath: voiceWav,
-          voiceId: 'v_creator_bright',
-          styleHint: 'energetic clear motion explainer narrator',
+          voiceId: genreDef?.voice.id || 'v_creator_bright',
+          styleHint: genreDef?.voice.tone || 'energetic clear motion explainer narrator',
         });
         if (tts.ok && fs.existsSync(voiceWav)) {
           hasVoice = true;
@@ -392,7 +402,9 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     const padX = isPortrait ? 72 : 110;
     const cardY = Math.round(height * (recipe ? 0.2 + (recipe.seed % 4) * 0.02 : 0.24));
     const cardH = Math.round(height * 0.44);
-    const cardAlpha = hasRealBackdrop ? '0.68' : '0.88';
+    const cards = genreDef ? require('./videoGenres/explainerCards') : null;
+    const chrome = cards ? cards.cardChrome(genreDef.cardLayout, { x: padX, y: cardY, w: width - padX * 2, h: cardH, primary: primaryHex, accent: accentHex, surface: surfaceHex }) : null;
+    const cardAlpha = hasRealBackdrop ? (chrome ? String(Math.max(0.55, Number(chrome.alpha) - 0.15)) : '0.68') : (chrome ? chrome.alpha : '0.88');
     const filters = [
       `drawbox=x=0:y=0:w=22:h=${height}:color=${primaryHex}@0.95:t=fill`,
       `drawbox=x=${padX}:y=${cardY}:w=${width - padX * 2}:h=${cardH}:color=${surfaceHex}@${cardAlpha}:t=fill`,
@@ -402,13 +414,14 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     ];
     if (fontFile) {
       const fp = escapeFontPath(fontFile);
-      const internalLabels = [storyboard.style?.name, storyboard.style?.id, payload.styleId].filter(Boolean);
+      const internalLabels = [storyboard.style?.name, storyboard.style?.id, payload.styleId, genreDef?.label, genreDef?.id].filter(Boolean);
       const badge = escapeDrawtext(sanitizeViewerBadge(storyboard.brandName || payload.brandContext?.brandName, { internalLabels, max: 40 }));
       // Index 5 stays reserved for the top kicker so later styling keeps its place.
       filters.push(badge
         ? `drawtext=fontfile=${fp}:expansion=none:text='${badge.replace(/\\%/g, '%')}':fontsize=${isPortrait ? 28 : 26}:fontcolor=${accentHex}:x=${padX}:y=${isPortrait ? 120 : 72}`
         : 'drawbox=x=0:y=0:w=2:h=2:color=black@0:t=fill'
       );
+      if (chrome) filters.push(...chrome.border);
       const step = dur / scenes.length;
       scenes.forEach((sc, idx) => {
         const sStart = Number.isFinite(Number(sc.startSec)) ? Number(sc.startSec) : idx * step;
@@ -419,13 +432,20 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
           `drawtext=fontfile=${fp}:text='${kicker}':fontsize=${isPortrait ? 26 : 24}:fontcolor=${primaryHex}:x=${padX + 36}:y=${cardY + 46}:enable='${en}'`
         );
         const headLines = wrapTextLines(String(sc.headline || sc.title || storyboard.title || ''), isPortrait ? 24 : 36, 3);
-        const headSize = latin ? Math.min(isPortrait ? 46 : 50, ...headLines.map((hl) => vOv.fit(hl, recipe.style.fonts.display, isPortrait ? 46 : 50, width - padX * 2 - 72))) : 0;
+        const big = genreDef && (genreDef.cardLayout === 'stomp' || genreDef.cardLayout === 'quote') ? 1.2 : 1;
+        const baseHead = Math.round((isPortrait ? 46 : 50) * big);
+        const headSize = latin ? Math.min(baseHead, ...headLines.map((hl) => vOv.fit(hl, recipe.style.fonts.display, baseHead, width - padX * 2 - 72))) : 0;
         headLines.forEach((hl, hi) => {
           filters.push(
-            `drawtext=fontfile=${latin ? escapeFontPath(vEng.fontFile(recipe.style.fonts.display) || fontFile) : fp}:expansion=none:text='${escapeDrawtext(hl).replace(/\\%/g, '%')}':fontsize=${latin ? headSize : (isPortrait ? 46 : 50)}:fontcolor=white:x=${padX + 36}:y=${cardY + 102 + hi * 58}:enable='${en}'`
+            `drawtext=fontfile=${latin ? escapeFontPath(vEng.fontFile(recipe.style.fonts.display) || fontFile) : fp}:expansion=none:text='${escapeDrawtext(hl).replace(/\\%/g, '%')}':fontsize=${latin ? headSize : (isPortrait ? 46 : 50)}:fontcolor=white:x=${padX + 36}:y=${genreDef ? `'max(${cardY + 102 + hi * 58}\\,${cardY + 102 + hi * 58}+(${(sStart + 0.25).toFixed(2)}-t)*160)'` : cardY + 102 + hi * 58}:enable='${en}'`
           );
         });
-        const callout = escapeDrawtext(sanitizeViewerBadge(sc.callout, { internalLabels, max: 40 })).replace(/\\%/g, '%');
+        const callout = escapeDrawtext(sanitizeViewerBadge(sc.callout, { internalLabels, max: 40, loose: true })).replace(/\\%/g, '%');
+        if (cards) {
+          const artTop = cardY + 102 + headLines.length * 58 + 24;
+          const artBottom = cardY + cardH - (callout ? 140 : 40);
+          filters.push(...cards.sceneArt(genreDef.cardLayout, { x: padX + 36, y: artTop, w: width - padX * 2 - 72, h: artBottom - artTop, primary: primaryHex, accent: accentHex, start: sStart, end: sEnd, idx, count: scenes.length }));
+        }
         if (callout) {
           filters.push(
             `drawtext=fontfile=${fp}:expansion=none:text='${callout}':fontsize=${isPortrait ? 26 : 24}:fontcolor=${accentHex}:box=1:boxcolor=black@0.55:boxborderw=12:x=${padX + 36}:y=${cardY + cardH - 110}:enable='${en}'`

@@ -108,13 +108,13 @@ function getMediaRoutingKeys() {
   return {
     pexels: getKey(['PEXELS_API_KEY']),
     pixabay: getKey(['PIXABAY_API_KEY']),
-    unsplashAppId: getKey(['UNSPLASH_APP_ID']),
+    unsplashAppId: getKey(['UNSPLASH_APP_ID', 'UNSPLASH_APPLICATION_ID']),
     unsplashAccess: getKey(['UNSPLASH_ACCESS_KEY', 'UNSPLASH_API_KEY']),
     unsplashSecret: getKey(['UNSPLASH_SECRET_KEY']),
-    flickrPrimary: getKey(['FLICKR_API_KEY']),
-    flickrPrimarySecret: getKey(['FLICKR_API_SECRET']),
-    flickrBackup: getKey(['FLICKR_BACKUP_API_KEY']),
-    flickrBackupSecret: getKey(['FLICKR_BACKUP_API_SECRET']),
+    flickrPrimary: getKey(['FLICKR_API_KEY', 'FLICKR_KEY']),
+    flickrPrimarySecret: getKey(['FLICKR_API_SECRET', 'FLICKR_SECRET']),
+    flickrBackup: getKey(['FLICKR_BACKUP_API_KEY', 'FLICKR_BACKUP_KEY', 'FLICKR_API_KEY_2']),
+    flickrBackupSecret: getKey(['FLICKR_BACKUP_API_SECRET', 'FLICKR_BACKUP_SECRET', 'FLICKR_SECRET_2']),
     kiePrimary: getKey(['KIE_API_KEY', 'KIE_AI_API_KEY']),
     kieBackup: getKey(['KIE_BACKUP_API_KEY', 'KIE_AI_BACKUP_API_KEY']),
   };

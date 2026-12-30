@@ -9,6 +9,10 @@ const cfg = require('./config');
 const ZERO_AI = new Set(['news', 'breaking_news', 'vlog', 'vlog_lifestyle', 'howto', 'how_to', 'how_to_tutorial']);
 const STYLIZED = /3d|cgi|cartoon|painterly|stickman|paper|felt|bible|clay|anime|animated|motion_director|dossier/i;
 
+// Registry media ids mapped onto the generator and stock ids used by the cascade.
+const CANONICAL = { 'gemini-video': ['image_broll'], veo: ['image_broll'], 'grok-video': ['image_secondary'], 'stock-video': ['stock_pexels', 'stock_pixabay'] };
+const canonical = (list) => [...new Set((list || []).flatMap((id) => CANONICAL[id] || [id]))];
+
 function findRegistryGenre(preset, tab) {
   if (!preset) return null;
   if (Array.isArray(preset.requires) && preset.pipeline) return preset;
@@ -39,13 +43,18 @@ function planForGenre(preset, { env = process.env, tab = 'script', genre = null,
   let aiChain;
   let stockChain;
   let source;
+  let videoDeclared = null;
+  let autoDeclared = null;
   if (def && Array.isArray(def.requires)) {
     source = 'registry';
     const stage = (s) => def.requires.find((r) => r.stage === s);
-    const ai = stage('ai_video') || stage('ai_visuals');
+    const video = stage('ai_video');
+    const art = stage('ai_visuals');
     const stock = stage('stock_video') || stage('cutaways');
-    aiChain = ai ? ai.providers.slice() : [];
-    stockChain = stock ? stock.providers.slice() : [];
+    if (video) videoDeclared = canonical(video.providers);
+    if (stage('ai_video_auto')) autoDeclared = canonical(stage('ai_video_auto').providers);
+    aiChain = [...new Set([...(videoDeclared || []), ...canonical(art ? art.providers : [])])];
+    stockChain = canonical(stock ? stock.providers : []);
   } else {
     source = 'preset';
     const allowed = !preset || preset.allowAiImage !== false;
@@ -60,8 +69,11 @@ function planForGenre(preset, { env = process.env, tab = 'script', genre = null,
   else if (!aiChain.length && mode === 'auto' && pipeline === 'stock_studio' && !zeroAi) {
     // Studio genres get generated A-roll by default; their B-roll stays stock video.
     const reg = cfg.registry();
-    const declared = reg && reg.STAGES && reg.STAGES.ai_visuals ? reg.STAGES.ai_visuals.chain : ['image_broll', 'image_secondary', 'image_diffusion'];
-    aiChain = declared.slice();
+    const st = (reg && reg.STAGES) || {};
+    const video = autoDeclared || (st.ai_video ? canonical(st.ai_video.chain) : null);
+    const art = st.ai_visuals ? canonical(st.ai_visuals.chain) : ['image_broll', 'image_secondary', 'image_diffusion'];
+    if (video) videoDeclared = video;
+    aiChain = [...new Set([...(video || []), ...art])];
   } else if (!aiChain.length) skipReason = zeroAi ? 'genre ' + id + ' allows no paid AI visuals' : 'genre ' + id + ' declares stock footage only';
 
   const order = (def && def.broll && def.broll.stockOrder) || [];
@@ -76,14 +88,22 @@ function planForGenre(preset, { env = process.env, tab = 'script', genre = null,
   if (def && reg && reg.preflightGenre) {
     try { preflight = reg.preflightGenre(def, { probe: reg.createProbe(env === process.env ? {} : { env }), admin: true }); } catch { preflight = null; }
   }
+  const videoChain = aiChain.length ? (videoDeclared || aiChain).filter((p) => p === 'image_broll' || p === 'image_secondary') : [];
+  const stockVideo = stockChain.filter((p) => names[p]);
+  const veo = /^veo/i.test(String(env.SI_GEMINI_VIDEO_MODEL || ''));
+  const mediaProviders = {
+    aRoll: videoChain.map((p) => (p === 'image_broll' ? (veo ? 'veo' : 'gemini-video') : 'grok-video')),
+    bRoll: stockVideo.length ? ['stock-video'] : [],
+  };
   return {
     genreId: id,
     source,
     pipeline,
     stockLed: pipeline === 'stock_studio',
     aiChain,
-    videoChain: aiChain.filter((p) => p === 'image_broll' || p === 'image_secondary'),
-    stockChain: stockChain.filter((p) => names[p]),
+    videoChain,
+    stockChain: stockVideo,
+    mediaProviders,
     skipReason,
     stylized: STYLIZED.test(id),
     style: String((preset && (preset.visualBible || preset.visualStyleBible)) || masterStyle((def && def.base) || (preset && preset.id) || id) || (preset && preset.visualStyle) || 'cinematic live-action footage').slice(0, 300),
@@ -97,7 +117,8 @@ function preflightPlan(plan, env = process.env) {
   const check = (id) => {
     const spec = cfg.providerSpec(id);
     const ready = !!cfg.providerKey(id, env);
-    return { id, ready, env: spec ? spec.env : [], message: ready ? id + ' ready' : id + ' skipped: missing ' + (spec ? spec.env.join(' or ') : 'key') };
+    const media = id === 'image_broll' ? (/^veo/i.test(String(env.SI_GEMINI_VIDEO_MODEL || '')) ? 'veo' : 'gemini-video') : id === 'image_secondary' ? 'grok-video' : 'stock-video';
+    return { id, media, ready, env: spec ? spec.env : [], message: ready ? id + ' ready' : id + ' skipped: missing ' + (spec ? spec.env.join(' or ') : 'key') };
   };
   const video = plan.videoChain.map(check);
   const stock = plan.stockChain.map(check);
@@ -112,4 +133,4 @@ function preflightPlan(plan, env = process.env) {
   return { video, stock, messages, genreStatus: plan.preflight ? plan.preflight.status : null };
 }
 
-module.exports = { planForGenre, preflightPlan, ZERO_AI };
+module.exports = { planForGenre, preflightPlan, ZERO_AI, canonical };

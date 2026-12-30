@@ -536,7 +536,23 @@ function voiceCulture(voiceId) {
 
 function speakWithSystemVoice(text, wavPath, voiceId) {
   const spoken = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!spoken || process.platform !== 'win32') return false;
+  if (!spoken) return false;
+  if (process.platform !== 'win32') {
+    const tts = require('./videoGenres/providers').systemTtsBin();
+    if (!tts) return false;
+    const { culture, gender } = voiceCulture(voiceId);
+    if (process.platform === 'darwin' && !process.env.SI_SYSTEM_TTS_PATH) {
+      const aiff = wavPath + '.aiff';
+      const r = spawnSync(tts, ['-o', aiff, spoken], { timeout: 60000 });
+      const ff = resolveLabFfmpeg();
+      const ok = r.status === 0 && ff.ok && spawnSync(ff.path, ['-y', '-i', aiff, wavPath], { timeout: 30000 }).status === 0;
+      try { fs.unlinkSync(aiff); } catch { /* ignore */ }
+      return ok && fs.existsSync(wavPath);
+    }
+    const voice = (culture === 'en-GB' ? 'en-gb' : culture === 'en' ? 'en-us' : culture) + (gender === 'Female' ? '+f3' : '');
+    const r = spawnSync(tts, ['-v', voice, '-s', '160', '-w', wavPath, '--stdin'], { input: spoken, timeout: 60000, windowsHide: true });
+    return !r.error && r.status === 0 && fs.existsSync(wavPath) && fs.statSync(wavPath).size > 1000;
+  }
   const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   if (!fs.existsSync(ps)) return false;
   const txtPath = `${wavPath}.txt`;
@@ -870,10 +886,13 @@ async function renderStudioMp4({
   const varietyEngine = require('./videoVariety/recipe');
   let recipe = null;
   let vMemory = null;
+  const genreDef = genrePreset && genrePreset.id && genrePreset.id !== 'auto'
+    ? require('./videoGenres').getGenre(genrePreset.genreRef?.tab || 'script', genrePreset.genreRef?.id || genrePreset.id)
+    : null;
   if (varietyEngine.isVarietyEnabled(variety)) {
     try {
       vMemory = varietyMemory || varietyEngine.createMemory();
-      recipe = varietyEngine.reserveRecipe({ videoId: videoId || filename || title, topic: topic || title, script: scriptText, genre: genrePreset?.id || genrePreset?.label || '', memory: vMemory, brandColor, captionStyle: captionStyleChosen ? captionStyle : null });
+      recipe = (genreDef ? (o) => require('./videoGenres/style').reserveGenreRecipe(genreDef, o) : varietyEngine.reserveRecipe)({ videoId: videoId || filename || title, topic: topic || title, script: scriptText, genre: genrePreset?.id || genrePreset?.label || '', memory: vMemory, brandColor, captionStyle: captionStyleChosen ? captionStyle : null });
     } catch { recipe = null; }
   }
   const vBroll = recipe ? require('./videoVariety/broll') : null;
@@ -912,7 +931,7 @@ async function renderStudioMp4({
         text: spokenText,
         outPath: rawWav,
         voiceId: voiceId || genrePreset?.voiceId || 'v_imperial_pro',
-        styleHint: genrePreset?.label || '',
+        styleHint: genreDef?.voice.tone || genrePreset?.label || '',
       });
       if (tts.ok && fs.existsSync(rawWav)) {
         const spokenDur = mediaDurationSec(bin.path, rawWav);
@@ -1007,7 +1026,7 @@ async function renderStudioMp4({
   if (!hasRealBackdrop && (!skipStockFetch || mediaDeps) && mediaLib.config.isEnabled(realMedia ?? (mediaDeps ? true : undefined))) {
     try {
       const env = (mediaDeps && mediaDeps.env) || process.env;
-      const plan = mediaLib.planForGenre(genrePreset, { env, topic: videoTopic });
+      const plan = mediaLib.planForGenre(genrePreset, { env, topic: videoTopic, genre: genreDef });
       const pf = mediaLib.preflightPlan(plan, env);
       const usable = pf.video.some((p) => p.ready) || pf.stock.some((p) => p.ready) || plan.aiChain.some((id) => mediaLib.config.providerKey(id, env)) || (mediaDeps && mediaDeps.force);
       if (usable) {
@@ -1064,7 +1083,7 @@ async function renderStudioMp4({
       });
       const aiFrames = await checkScenes(generated, async (sc, i) => {
         const prompt = `${videoTopic}. ${sc.text || ''}`;
-        const img = await generateAiSceneImage({ prompt: `${prompt}. Art direction: ${genrePreset.visualStyle}`, aspectRatio: aspectRatio || '9:16', outDir: work, prefix: 'ai-retry-' + (i + 1), faceSafeOverlays });
+        const img = await generateAiSceneImage({ prompt: `${prompt}. Art direction: ${genrePreset.visualBible || genrePreset.visualStyle}`, aspectRatio: aspectRatio || '9:16', outDir: work, prefix: 'ai-retry-' + (i + 1), faceSafeOverlays });
         return img ? { ...img, prompt } : null;
       });
       if (aiFrames.length > 0) {
@@ -1098,7 +1117,8 @@ async function renderStudioMp4({
     try {
       reportStage('Fetching zero-repeat HD B-roll footage…', 52);
       const { fetchRealVideoClips, buildMultiClipBackdrop } = require('./realFootageResolver');
-      const clipTarget = Math.min(4, Math.max(formatPreset?.splitScreen ? 4 : 3, Math.ceil(duration / 8)));
+      const baseTarget = Math.min(4, Math.max(formatPreset?.splitScreen ? 4 : 3, Math.ceil(duration / 8)));
+      const clipTarget = genreDef && !formatPreset?.splitScreen ? require('./videoGenres/style').clipCountFor(genreDef, duration, baseTarget) : baseTarget;
       const fetchOpts = {
         topic: videoTopic,
         aspectRatio: aspectRatio || '9:16',
@@ -1167,7 +1187,7 @@ async function renderStudioMp4({
   const pillW = isPortrait ? Math.min(Math.round(640 * scaleRatio), cw - pillX * 2) : Math.min(540, Math.round(cw * 0.48));
   const pillLines = burnTitle && fontFile ? wrapTextLines(String(title || 'Social Imperialism'), isPortrait ? 32 : 38, 3) : [];
   const { sanitizeViewerBadge, viewerGenreKicker } = require('./videoPreRenderLinter');
-  const genreKicker = viewerGenreKicker(genrePreset);
+  const genreKicker = viewerGenreKicker(genreDef || genrePreset);
   const brandKicker = sanitizeViewerBadge(brandName, { max: 32 });
   const viewerKicker = brandKicker || genreKicker;
   const badgeLabel = escapeDrawtext(String(viewerKicker).toUpperCase().slice(0, 26));

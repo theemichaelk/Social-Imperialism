@@ -17,7 +17,17 @@ const { withFaceSafePrompt, isRelevanceEnabled, createDecisionLog } = require('.
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const XAI_BASE = 'https://api.x.ai/v1';
 
+function loadEnvFileKeys() {
+  try {
+    const { readEnv, PROVIDERS } = require('./videoGenres/providers');
+    for (const id of ['image_broll', 'image_secondary', 'image_diffusion']) {
+      for (const n of PROVIDERS[id].env) if (!process.env[n]) { const v = readEnv([n]); if (v) process.env[n] = v; }
+    }
+  } catch { /* ignore */ }
+}
+
 function getGeminiImageKeys() {
+  loadEnvFileKeys();
   const vc = require('./videoMedia/config');
   const keys = [
     vc.readEnv(['GEMINI_BROLL_API_KEY']),
@@ -119,7 +129,48 @@ async function generateAiSceneImage({
     }
   }
 
-  // Backup 2: fal.ai Flux (`fal-ai/flux/schnell`)
+  // Backup 2: xAI Grok Imagine Image 2.0
+  const xaiKey = getXaiKey();
+  if (xaiKey) {
+    try {
+      const res = await fetch(`${XAI_BASE}/images/generations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${xaiKey}`,
+        },
+        body: JSON.stringify({
+          model: 'grok-imagine-image-2.0',
+          prompt: `${cleanPrompt}. Zero text or letters anywhere. Aspect ratio ${imgAspect}.`.slice(0, 1200),
+        }),
+        signal: AbortSignal.timeout(45_000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const item = data?.data?.[0];
+        if (item?.b64_json) {
+          const ext = String(item.mime_type || '').includes('jpeg') ? '.jpg' : '.png';
+          const outPath = path.join(outDir, `${prefix}-${crypto.randomBytes(4).toString('hex')}${ext}`);
+          fs.writeFileSync(outPath, Buffer.from(item.b64_json, 'base64'));
+          return { path: outPath, provider: 'xai:grok-imagine-image-2.0' };
+        }
+        if (item?.url) {
+          const imgRes = await fetch(item.url, { signal: AbortSignal.timeout(30_000) });
+          if (imgRes.ok) {
+            const buf = Buffer.from(await imgRes.arrayBuffer());
+            const ext = String(item.url).toLowerCase().includes('.jpg') ? '.jpg' : '.png';
+            const outPath = path.join(outDir, `${prefix}-${crypto.randomBytes(4).toString('hex')}${ext}`);
+            fs.writeFileSync(outPath, buf);
+            return { path: outPath, provider: 'xai:grok-imagine-image-2.0' };
+          }
+        }
+      }
+    } catch {
+      // fall through to null
+    }
+  }
+
+  // Backup 3: fal.ai Flux (`fal-ai/flux/schnell`)
   const falKey = getFalKey();
   if (falKey) {
     try {
@@ -161,47 +212,6 @@ async function generateAiSceneImage({
       }
     } catch {
       // fall through to Grok / null
-    }
-  }
-
-  // Backup 3: xAI Grok Imagine Image 2.0
-  const xaiKey = getXaiKey();
-  if (xaiKey) {
-    try {
-      const res = await fetch(`${XAI_BASE}/images/generations`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${xaiKey}`,
-        },
-        body: JSON.stringify({
-          model: 'grok-imagine-image-2.0',
-          prompt: `${cleanPrompt}. Zero text or letters anywhere. Aspect ratio ${imgAspect}.`.slice(0, 1200),
-        }),
-        signal: AbortSignal.timeout(45_000),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const item = data?.data?.[0];
-        if (item?.b64_json) {
-          const ext = String(item.mime_type || '').includes('jpeg') ? '.jpg' : '.png';
-          const outPath = path.join(outDir, `${prefix}-${crypto.randomBytes(4).toString('hex')}${ext}`);
-          fs.writeFileSync(outPath, Buffer.from(item.b64_json, 'base64'));
-          return { path: outPath, provider: 'xai:grok-imagine-image-2.0' };
-        }
-        if (item?.url) {
-          const imgRes = await fetch(item.url, { signal: AbortSignal.timeout(30_000) });
-          if (imgRes.ok) {
-            const buf = Buffer.from(await imgRes.arrayBuffer());
-            const ext = String(item.url).toLowerCase().includes('.jpg') ? '.jpg' : '.png';
-            const outPath = path.join(outDir, `${prefix}-${crypto.randomBytes(4).toString('hex')}${ext}`);
-            fs.writeFileSync(outPath, buf);
-            return { path: outPath, provider: 'xai:grok-imagine-image-2.0' };
-          }
-        }
-      }
-    } catch {
-      // fall through to null
     }
   }
 
@@ -250,7 +260,7 @@ async function generateAiStoryboardFrames({
   };
   const buildStyledPrompt = (b, i = 0) => {
     const basePrompt = subjectFor(b, i);
-    return `${basePrompt}. Art direction: ${genrePreset.visualStyle}. Ultra-detailed cinematic lighting, zero text, zero watermarks.`;
+    return `${basePrompt}. Art direction: ${genrePreset.visualBible || genrePreset.visualStyle}. Ultra-detailed cinematic lighting, zero text, zero watermarks.`;
   };
   const tag = (img, b, i) => (img ? { ...img, prompt: subjectFor(b, i), sceneText: b?.spoken || '', sceneIndex: i } : img);
 

@@ -1496,6 +1496,12 @@ export function ImperialVideoStudioPanel() {
               <option value="felt_tales_plush">Felt Tales</option>
               <option value="motion_director">Motion director</option>
               <option value="cgi_physics">3D physics</option>
+              <option value="cinematic_remix_v2v">Cinematic remix</option>
+              <option value="stickman_documentary">Stickman documentary</option>
+              <option value="paper_cutout_fable">Paper-cutout fable</option>
+              <option value="vehicle_stunt_physics">Vehicle stunt physics</option>
+              <option value="stylized_3d_documentary">Stylized 3D documentary</option>
+              <option value="painterly_historical_documentary">Painterly historical</option>
             </select>
           </label>
           <label>Presenter

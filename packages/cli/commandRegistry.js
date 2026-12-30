@@ -458,10 +458,10 @@ const CLI_COMMANDS = [
   },
   {
     name: 'video_genres',
-    cli: 'si video genres [--json]',
+    cli: 'si video genres [--tab <tab>] [--genre <id>] [--preflight] [--json]',
     category: 'Video Studio',
-    description: 'Show the canonical 10-genre telemetry table with per-genre shooting guidance (frame rate, lens, lighting, color, hook archetype).',
-    argsSchema: { json: 'boolean (optional)' },
+    description: 'Show the canonical 10-genre telemetry table with per-genre shooting guidance (frame rate, lens, lighting, color, hook archetype), plus every genre in the six video tabs and their readiness.',
+    argsSchema: { json: 'boolean (optional)', tab: 'string (optional)', genre: 'string (optional)', preflight: 'boolean (optional)', topic: 'string (optional)' },
   },
   {
     name: 'video_platforms',
@@ -739,12 +739,20 @@ async function executeCliCommand(name, args = {}, apiCall) {
       return apiCall(`/api/studio/video/outliers?q=${encodeURIComponent(args.query || 'marketing')}&minViews=${args.minViews || 50000}`, 'GET');
     case 'evaluate_video_originality':
       return apiCall('/api/invoke/evaluate-video-originality', 'POST', { args: [args] });
-    case 'generate_viral_video_manifest':
-      return apiCall('/api/invoke/generate-viral-video-blueprint', 'POST', { args: [args] });
+    case 'generate_viral_video_manifest': {
+      const reg = require('../core/src/videoGenres');
+      const g = args && args.genre ? reg.getGenre('script', args.genre) : null;
+      const payload = g && g.directorGenreId !== args.genre ? { ...args, genre: g.directorGenreId, genreId: g.id } : args;
+      return apiCall('/api/invoke/generate-viral-video-blueprint', 'POST', { args: [payload] });
+    }
     case 'run_autonomous_video_crew':
       return apiCall('/api/invoke/run-autonomous-video-crew', 'POST', { args: [args] });
-    case 'generate_code_motion_explainer':
-      return apiCall('/api/invoke/generate-code-motion-explainer', 'POST', { args: [args] });
+    case 'generate_code_motion_explainer': {
+      const reg = require('../core/src/videoGenres');
+      const g = args && args.styleId ? reg.getGenre('explainer', args.styleId) : null;
+      const payload = g ? { ...args, styleId: g.id, genre: !args.genre || args.genre === 'educational_explainer' ? g.directorGenreId : args.genre } : args;
+      return apiCall('/api/invoke/generate-code-motion-explainer', 'POST', { args: [payload] });
+    }
     case 'run_code_motion_readcheck':
       return apiCall('/api/invoke/run-code-motion-readcheck', 'POST', { args: [args] });
     case 'schedule_post_with_ai_disclosure':
@@ -1012,8 +1020,39 @@ async function executeCliCommand(name, args = {}, apiCall) {
         default: throw new Error('Unknown op: ' + op);
       }
     }
+    case 'video_genres': {
+      const a = args || {};
+      const base = await runKnowledgeCliCommand(name, a);
+      const reg = require('../core/src/videoGenres');
+      const tab = a.tab ? reg.getTab(a.tab) : null;
+      if (a.tab && !tab) return { ok: false, error: 'Unknown video tab. Use one of: ' + reg.listTabs().map((t) => t.id).join(', ') };
+      const genreId = a.genre || a.genreId;
+      if (a.produce === true || a.produce === 'true') {
+        if (!tab || tab.endpoint !== '/video/produce-mode') return { ok: false, error: 'Producing from the CLI supports the script, animated-doc and explainer tabs.' };
+        if (!a.topic) return { ok: false, error: 'topic is required.' };
+        const r = reg.resolveGenre(tab.id, genreId, a.topic);
+        if (r.source === 'fallback') return { ok: false, error: 'Unknown genre for ' + tab.id };
+        return apiCall('/api/studio/video/produce-mode', 'POST', { mode: tab.mode, topic: a.topic, genreId: r.genre.id, durationSec: a.durationSec, aspectRatio: a.aspectRatio, formatId: a.formatId });
+      }
+      if (a.preflight === true || a.preflight === 'true') {
+        const qs = [];
+        if (tab) qs.push('tab=' + encodeURIComponent(tab.id));
+        if (tab && genreId) qs.push('genreId=' + encodeURIComponent(genreId));
+        if (a.topic) qs.push('topic=' + encodeURIComponent(a.topic));
+        if (typeof apiCall === 'function') {
+          try { return await apiCall('/api/studio/video/genres/readiness' + (qs.length ? '?' + qs.join('&') : ''), 'GET'); } catch { /* fall back to this host */ }
+        }
+        const local = tab && genreId ? { genre: reg.preflight(tab.id, genreId, { topic: a.topic || '' }) } : reg.readinessReport({ tab: tab ? tab.id : undefined });
+        return { ok: true, scope: 'local', ...local };
+      }
+      if (tab && genreId) {
+        const g = reg.getGenre(tab.id, genreId);
+        return g ? { ok: true, genre: reg.publicGenre(g) } : { ok: false, error: 'Unknown genre for ' + tab.id };
+      }
+      const tabs = reg.listTabs().filter((t) => !tab || t.id === tab.id).map((t) => ({ ...t, genres: reg.listGenres(t.id).map(reg.publicGenre) }));
+      return { ...base, tabs };
+    }
     case 'video_pacing':
-    case 'video_genres':
     case 'video_platforms':
     case 'video_components':
     case 'video_shot_sheet':
