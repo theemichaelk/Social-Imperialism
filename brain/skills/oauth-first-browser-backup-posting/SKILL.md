@@ -36,3 +36,8 @@ Ensure multi-platform social posting, scheduling, and publishing never stall whe
 3. **Activate Browser Backup Automatically**: For every remaining non-OAuth channel (excluding platforms restricted to official connectors), open the platform's web composer or Meta Business Suite in the signed-in browser, upload media, paste the verified caption, and publish or natively schedule.
 4. **Handle Sign-In Walls Cleanly**: If any channel is logged out in the browser, check saved Vault logins first; if none is saved, record the exact sign-in URL, finish all other channels, and prompt the user via Secure Form (saving to Vault) or screen handoff.
 5. **Verify & Report**: Confirm every live URL or scheduled slot and deliver a per-channel status table (`OAuth` vs. `Browser Backup` vs. `Needs Sign-In`).
+
+## Facebook AI label at upload (December 2026)
+
+- On both routes (OAuth/Graph API and signed-in browser backup), Facebook posts keep the AI label ON by default. Images get the IPTC `trainedAlgorithmicMedia` marker before upload. Page posts published via the API get `is_ai_generated=true` right after publishing (Graph API v27.0 edit). In the browser composer, turn on "AI label off" then "Add AI label" before posting.
+- Per-post override: `aiLabel: false` for media that was not made with AI. Details: [facebook-ai-label-at-upload](../facebook-ai-label-at-upload/SKILL.md).

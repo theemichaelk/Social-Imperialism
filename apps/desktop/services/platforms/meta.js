@@ -376,6 +376,32 @@ function isImageMedia(postData, mediaUrl) {
 async function publish(postData = {}, accessToken, pageId, accountType, options = {}) {
   if (!accessToken) throw new Error('Meta access token required');
 
+  // Direct callers (not routed through publisher.publishPost) still get the Facebook
+  // AI label: tag the image unless publisher.publishPost already prepared it.
+  if (!isInstagramPost(postData, accountType) && !(postData && postData.__aiLabel)) {
+    const aiLabel = require('../facebookAiLabel');
+    const platformHint = postData && postData.platform ? postData : { ...(postData || {}), platform: 'Facebook' };
+    const prepared = await aiLabel.prepareFacebookAiLabel(platformHint, { ...(options.aiLabelOptions || {}), forceFacebook: true });
+    try {
+      const result = await publishPrepared(prepared.postData, accessToken, pageId, accountType, options);
+      if (prepared.report && result && typeof result === 'object') {
+        await aiLabel.applyFacebookAiDisclosure(result, {
+          accessToken,
+          http: options.aiLabelOptions && options.aiLabelOptions.http,
+          report: prepared.report,
+        }).catch(() => {});
+        result.aiLabel = prepared.report;
+      }
+      return result;
+    } finally {
+      prepared.cleanup();
+    }
+  }
+  return publishPrepared(postData, accessToken, pageId, accountType, options);
+}
+
+async function publishPrepared(postData = {}, accessToken, pageId, accountType, options = {}) {
+
   if (isInstagramPost(postData, accountType)) {
     return publishToInstagram({ ...postData, igUserId: postData.igUserId || pageId || undefined }, accessToken, options || {});
   }

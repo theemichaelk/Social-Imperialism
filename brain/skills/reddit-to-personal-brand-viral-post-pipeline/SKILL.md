@@ -108,3 +108,8 @@ Daily posting slots (America/Chicago): 8:00 AM, 12:00 PM, 4:00 PM, 8:30 PM, 11:0
 ## Guardrails
 - Draft/review first: nothing is published or scheduled without explicit approval.
 - Use official APIs or user-initiated actions only; never store passwords in chat or docs.
+
+## Facebook AI label at upload (December 2026)
+
+- On both routes (OAuth/Graph API and signed-in browser backup), Facebook posts keep the AI label ON by default. Images get the IPTC `trainedAlgorithmicMedia` marker before upload. Page posts published via the API get `is_ai_generated=true` right after publishing (Graph API v27.0 edit). In the browser composer, turn on "AI label off" then "Add AI label" before posting.
+- Per-post override: `aiLabel: false` for media that was not made with AI. Details: [facebook-ai-label-at-upload](../facebook-ai-label-at-upload/SKILL.md).

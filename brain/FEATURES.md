@@ -279,3 +279,14 @@ grok-close-browser, grok-build-prompt-preview
 - **Single Source of Truth:** `packages/core/src/knowledge/platformFeaturePlaybooks.js` (12 white-labeled, step-by-step How-To playbooks covering 6-Mode Edit Your Video Studio, Setup Wizard 30-Day Brand Flow, Live Data Gateway & 251k Shared Credit Pool, Viral Format Deconstructor & 24 Character Vaults, Commando 23-Platform Engagement, Video Engineering Knowledge Hub, Multi-Account OAuth & Calendar, Cloud S3 + Offline Local Sandbox, Design Studio & Notebook Infographics, 10-Specialist SEO War Room & Local Maps, Chief of Staff Command Prompt `Ctrl+K`, and Imperialism Brain + Live Support).
 - **Synced Surfaces:** Live Support (`POST /api/knowledge/support-answer`, `GET /api/knowledge/playbooks`, `POST /api/knowledge/how-to`, `FeatureHowToPlaybookHub` on `/support`), Imperialism Brain (`plannerGrounding`, `omniBrainPlanner.ts`), THEE_MICHAEL (`brain/thee-michael-capabilities.json`, `brain/THEE_MICHAEL_OVERLORD.md`), and Command Prompt (`Ctrl+K` `knowledge.how_to_playbook` DAG node + CLI `si knowledge howto [topic]`).
 - **Generated Doc:** `docs/knowledge/PLATFORM_HOW_TO_PLAYBOOK.md` (synced via `node scripts/sync-knowledge-docs.js`).
+
+## Facebook AI Label at Upload (December 2026)
+
+- Skill: [brain/skills/facebook-ai-label-at-upload/SKILL.md](skills/facebook-ai-label-at-upload/SKILL.md)
+- Every Facebook publish (personal profile Michael S Kaswatuka, Pages, Groups, stories) labels AI-made images at upload by default.
+- `apps/desktop/services/facebookAiLabelMetadata.js` embeds the IPTC XMP `Iptc4xmpExt:DigitalSourceType=trainedAlgorithmicMedia` marker (plus Credit "Made with AI") into a temp copy of each PNG/JPEG/WebP before upload, without re-encoding, and verifies it by reading it back.
+- `apps/desktop/services/facebookAiLabel.js` prepares the post in `publisher.publishPost` (API and signed-in browser routes) and in direct `meta.publish` calls. Remote image URLs are downloaded, tagged and uploaded as bytes.
+- Page posts published via the Graph API get `is_ai_generated=true` right after publishing through the Graph API v27.0 post edit (`POST /v27.0/{page-post-id}`). Best-effort; never fails the publish.
+- The signed-in browser composer turns on "Add AI label" before Post and reports `aiLabelToggle`.
+- Default ON. Per-post override `aiLabel: false` (also `facebookAiLabel`); `aiComposite: true` uses `compositeWithTrainedAlgorithmicMedia`; global `SI_FACEBOOK_AI_LABEL=off`.
+- Tests: `node --test tests/facebook-ai-label.test.js`.

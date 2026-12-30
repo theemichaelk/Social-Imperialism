@@ -516,11 +516,32 @@ async function publishFacebookPlacements(basePost, keys, linkedAccounts, options
 async function publishPost(postData, keys, linkedAccounts, options = {}) {
   const budgetHold = reserveCommandoScheduledBudget(postData, linkedAccounts, options);
   if (budgetHold && budgetHold.deferred) return budgetHold.result;
+  // Facebook AI label at upload (default ON, per-post override aiLabel/facebookAiLabel=false):
+  // embed the IPTC DigitalSourceType marker in the image before the API or browser upload.
+  const aiLabel = require('./facebookAiLabel');
+  let aiPrepared = { postData, report: null, cleanup: () => {} };
+  try {
+    aiPrepared = await aiLabel.prepareFacebookAiLabel(postData, options.aiLabelOptions || {});
+  } catch (_) { /* never block publishing on labeling prep */ }
+  postData = aiPrepared.postData;
   try {
     const result = await publishPostWithBudget(postData, keys, linkedAccounts, options);
+    if (aiPrepared.report && result && typeof result === 'object') {
+      try {
+        const token = resolveFacebookTokenForDisclosure(postData, keys, linkedAccounts);
+        await aiLabel.applyFacebookAiDisclosure(result, {
+          accessToken: token,
+          http: options.aiLabelOptions && options.aiLabelOptions.http,
+          report: aiPrepared.report,
+        });
+      } catch (_) { /* disclosure is best-effort */ }
+      result.aiLabel = aiPrepared.report;
+    }
+    aiPrepared.cleanup();
     settleCommandoBudget(budgetHold, !(result && result.success === false));
     return result;
   } catch (err) {
+    aiPrepared.cleanup();
     settleCommandoBudget(budgetHold, false);
     if (err && (err.status === 429 || /rate[- ]?limit|too many requests/i.test(String(err.message || ''))) && budgetHold && budgetHold.scope) {
       try { budgetHold.budget.recordPlatformRateLimit(budgetHold.scope, budgetHold.platform, { source: 'scheduled' }); } catch (_) {}
@@ -559,6 +580,20 @@ function reserveCommandoScheduledBudget(postData, linkedAccounts, options) {
     return { budget, scope, platform, reservationId: r.reservationId };
   } catch (_) {
     return null;
+  }
+}
+
+function resolveFacebookTokenForDisclosure(postData, keys, linkedAccounts) {
+  try {
+    const { account } = resolvePublishContext(postData, linkedAccounts);
+    const pageOwn = account && typeof account.pageAccessToken === 'string' && account.pageAccessToken.trim()
+      && String(account.type || '').toLowerCase().includes('page')
+      ? account.pageAccessToken.trim()
+      : null;
+    const tokens = account ? parseTokens(account) : null;
+    return pageOwn || tokens?.access_token || tokens?.accessToken || account?.accessToken || (keys && keys.metaAccess) || null;
+  } catch (_) {
+    return (keys && keys.metaAccess) || null;
   }
 }
 
