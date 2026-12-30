@@ -438,6 +438,7 @@ app.use('/api/commando/sourcing/extension', require('./routes/commandoExtensionC
 app.use('/api/commando', requireAuth, require('./routes/commando'));
 app.use('/api/onboarding', requireAuth, require('./routes/onboardingIntel'));
 app.use('/api/suite', requireAuth, require('./routes/imperialSuite'));
+app.use('/api/suite', requireAuth, require('./routes/campaignPlans'));
 app.use('/api/brand-groups', requireAuth, require('./routes/brandGroups'));
 // Social OAuth Intelligence (registry, preflight, discovery, smoke tests, refresh, campaign vault)
 app.use('/api/oauth/intelligence', requireAuth, require('./routes/oauthIntelligence'));

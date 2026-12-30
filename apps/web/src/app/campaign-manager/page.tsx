@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { PageShell } from '@/components/PageShell';
 import { CampaignKnowledgeMatrixPanel } from '@/components/knowledge/CampaignKnowledgeMatrixPanel';
 import { CampaignOperationsPanel } from '@/components/campaign/CampaignOperationsPanel';
+import CampaignPlanPanel from '@/components/campaign/CampaignPlanPanel';
 import { VerifiedNodesPanel } from '@/components/campaign/VerifiedNodesPanel';
 import { OnboardingWiringBanner } from '@/components/OnboardingWiringBanner';
 import { SuperpowersCampaignPanel } from '@/components/SuperpowersCampaignPanel';
@@ -81,6 +82,7 @@ function CampaignManagerPageInner() {
       {tab === 'campaigns' ? (
         <>
           <CampaignOperationsPanel onStatsChange={setFocusStats} />
+          <CampaignPlanPanel />
           <GroupRoomApprovalPanel />
           <SuperpowersCampaignPanel />
           <ResearchLibraryPanel surface="campaign-manager" />
