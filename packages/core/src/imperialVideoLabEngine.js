@@ -1022,7 +1022,32 @@ async function renderStudioMp4({
     }
   }
   let mediaReport = null;
+  let formatTrack = null;
   const mediaLib = require('./videoMedia');
+  const flat = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const beatsMatch = Array.isArray(beats) && flat(beats.map((b) => b && b.spoken).join(' ')) === flat(spokenText);
+  if (formatPreset?.card && beatsMatch && beats.length >= 2 && !skipStockFetch && !hasRealBackdrop && ch > cw * 1.5 && bin.drawtext) {
+    try {
+      formatTrack = await require('./videoFormats/render').renderFormatTrack({
+        bin: bin.path, key: formatPreset.key, beats, topic: videoTopic, subject: formatPreset.subject, title: burnTitle ? title : videoTopic,
+        duration, recipe, genrePreset, genreDef, recent: recipe ? vMemory.recentClips(recipe.videoId) : null,
+        workDir: work, output: backdropMp4, width: cw, height: ch, logger: relevanceLog, onStage: reportStage, realMedia, audio: audioPath,
+      });
+      if (formatTrack) {
+        hasRealBackdrop = true;
+        mediaReport = formatTrack.media;
+        footageClipsCount = formatTrack.clips.length;
+        footageProviders = [...new Set(formatTrack.clips.map((c) => c.provider).filter(Boolean))];
+        usedClipIds = formatTrack.clips.map((c) => c.id);
+        cues = formatTrack.cues.map((c) => ({ start: c.start, end: c.end, text: c.text }));
+        faceLog.log('format_layout', { key: formatPreset.key, reason: 'text and captions sit in their own bands outside the footage' });
+      }
+    } catch (err) {
+      createDecisionLog('media').log('format_layout_failed', { error: String(err && err.message).slice(0, 300), stack: String(err && err.stack).split('\n').slice(1, 4).join(' | ').slice(0, 500) });
+      formatTrack = null;
+      try { fs.unlinkSync(backdropMp4); } catch { /* ignore */ }
+    }
+  }
   if (!hasRealBackdrop && (!skipStockFetch || mediaDeps) && mediaLib.config.isEnabled(realMedia ?? (mediaDeps ? true : undefined))) {
     try {
       const env = (mediaDeps && mediaDeps.env) || process.env;
@@ -1238,7 +1263,7 @@ async function renderStudioMp4({
   let sprites = null;
   let overlayOpts = null;
   let faceAnalysis = null;
-  if (recipe && bin.drawtext) {
+  if (recipe && bin.drawtext && !formatTrack) {
     try {
       if (!hasRealBackdrop) {
         const pb = await vMotion.buildProceduralBackdrop({ ffmpegBin: bin.path, outputPath: backdropMp4, width: cw, height: ch, durationSec: duration, recipe: frameRecipe, runFfmpeg });
@@ -1271,7 +1296,9 @@ async function renderStudioMp4({
     } catch { varietyLayers = null; if (sprites) { sprites.dispose(); sprites = null; } }
   }
   const useBackdrop = hasRealBackdrop || proceduralBackdrop;
-  if (varietyLayers) {
+  if (formatTrack) {
+    videoFilter = 'fps=30,setsar=1';
+  } else if (varietyLayers) {
     const { applyFaceSafeLayout, joinLayout } = require('./videoSafety/faceSafeFilters');
     let joined;
     if (hasRealBackdrop && isFaceSafeEnabled(faceSafeOverlays)) {
@@ -1403,6 +1430,7 @@ async function renderStudioMp4({
     for (const file of [rawWav, fittedWav, srtPath, filterScriptPath, backdropMp4, tempMp4, outroMp4, concatList, finalMp4, mixedAudio].filter(Boolean)) {
       try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch { /* ignore */ }
     }
+    try { for (const d of fs.readdirSync(work)) if (d.startsWith('fmt-')) fs.rmSync(path.join(work, d), { recursive: true, force: true }); } catch { /* ignore */ }
     try { fs.rmdirSync(work); } catch { /* ignore */ }
   };
   if (result.missing) {
@@ -1482,11 +1510,12 @@ async function renderStudioMp4({
     mediaSummary: mediaReport ? mediaReport.summary : null,
     footageClipsCount,
     footageProviders,
-    formatApplied: formatPreset?.label || null,
+    formatApplied: formatTrack ? require('./videoFormats/plan').cardLabel(formatPreset.key) : formatPreset?.label || null,
+    formatLayout: formatTrack ? formatTrack.layout : null,
     genreApplied: genrePreset?.label || null,
     faceSafety: { enabled: isFaceSafeEnabled(faceSafeOverlays), decisions: faceLog.entries.slice(0, 80) },
     topicRelevance: { enabled: strictRelevance, decisions: relevanceLog.entries.slice(0, 80) },
-    variety: recipe ? { enabled: true, applied: !!varietyLayers, recipe: varietyEngine.summarize(recipe), motion: motionInfo, beatSync: beatsForCuts.length > 0, music: { synced: musicInfo.beats.length > 0, bpm: musicInfo.bpm, mixed: !!mixedAudio, cuts: cutList }, sprites: !!sprites } : { enabled: false },
+    variety: recipe ? { enabled: true, applied: !!varietyLayers || !!formatTrack, recipe: varietyEngine.summarize(recipe), motion: motionInfo, beatSync: beatsForCuts.length > 0, music: { synced: musicInfo.beats.length > 0, bpm: musicInfo.bpm, mixed: !!mixedAudio, cuts: cutList }, sprites: !!sprites } : { enabled: false },
   };
 }
 

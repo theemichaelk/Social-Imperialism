@@ -132,9 +132,9 @@ async function makeStill(s, prompt, aspectRatio, workDir, i) {
 }
 
 /** Run the A-roll cascade for one scene. */
-async function generateScene(s, scene, i, { topic, aspectRatio, seconds, workDir }) {
+async function generateScene(s, scene, i, { topic, aspectRatio, seconds, workDir, imagePath }) {
   const { subject, prompt } = buildScenePrompt({ topic, scene, style: s.plan.style, shot: s.plan.shots[i % s.plan.shots.length], index: i, faceSafeOverlays: s.opts.faceSafeOverlays });
-  const hash = promptHash([prompt, aspectRatio, Math.ceil(seconds), s.settings.resolution]);
+  const hash = promptHash([prompt, aspectRatio, Math.ceil(seconds), s.settings.resolution, ...(imagePath ? [crypto.createHash('sha1').update(fs.readFileSync(imagePath)).digest('hex')] : [])]);
   const cacheDir = path.join(s.dir, 'generated');
   const file = path.join(cacheDir, hash + '.mp4');
   const metaFile = path.join(cacheDir, hash + '.json');
@@ -159,7 +159,7 @@ async function generateScene(s, scene, i, { topic, aspectRatio, seconds, workDir
   };
   let budgetHit = false;
   for (const id of s.plan.videoChain) {
-    const r = await tryGenerate(s, id, { prompt, aspectRatio, seconds, outPath: tmp });
+    const r = await tryGenerate(s, id, { prompt, aspectRatio, seconds, imagePath, outPath: tmp });
     if (r.clip) return accept(r.clip);
     errors.push(r.error);
     s.logger.log('provider_fallback', { scene: i + 1, provider: id, reason: r.error });
@@ -167,7 +167,7 @@ async function generateScene(s, scene, i, { topic, aspectRatio, seconds, workDir
   }
   let still = null;
   const retry = s.plan.videoChain.filter((id) => cfg.providerKey(id, s.env) && !s.dead.has(id));
-  if (!budgetHit && retry.length && Date.now() < s.deadline) {
+  if (!imagePath && !budgetHit && retry.length && Date.now() < s.deadline) {
     still = await makeStill(s, subject + '. ' + s.plan.style, aspectRatio, workDir, i).catch(() => null);
     if (still && still.path) {
       for (const id of retry) {

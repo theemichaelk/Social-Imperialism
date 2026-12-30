@@ -1438,7 +1438,13 @@ async function runProduceModeJob({ project, body, onStage }) {
   const report = (stage, progress) => { if (typeof onStage === "function") onStage(stage, progress); };
   await require('../lib/videoMediaVault').loadVideoMediaVault(prisma);
     const mode = String(b.mode || 'script').trim().toLowerCase();
-    const topic = String(b.topic || b.title || '').trim();
+    let topic = String(b.topic || b.title || '').trim();
+    let source = null;
+    if (b.sourceUrl) {
+      report('Reading the page you linked…', 12);
+      try { source = await require('@si/core/src/videoFormats/source').readSource(b.sourceUrl); } catch (e) { return res.status(400).json({ ok: false, error: e.message }); }
+      topic = source.title || topic || source.description.slice(0, 100);
+    }
     if (!topic) return res.status(400).json({ ok: false, error: 'Enter a topic first to generate your video.' });
 
     let brandDna = { brandName: project.brandName || project.name || 'Social Imperialism' };
@@ -1466,11 +1472,21 @@ async function runProduceModeJob({ project, body, onStage }) {
         aspectRatio,
         durationSec,
         brandDna,
+        sourceText: source ? source.text : '',
+        formatCard: b.formatCard === true,
       });
       const filename = `animated-doc-${Date.now()}.mp4`;
       const outputPath = path.join(MEDIA_OUT_DIR, filename);
       report("Synthesizing narration & rendering documentary scenes (-14 LUFS)…", 55);
-      const rendered = await steps.renderSlides({
+      let rendered = null;
+      const docLib = require('@si/core/src/videoFormats/doc');
+      if (aspectRatio === '9:16' && b.formatCard !== false && docLib.lookFor(genre.id) && (b.formatCard === true || b.templateId)) {
+        try { rendered = await docLib.renderDoc({ outputPath, slides: plan.slides, topic: topic || plan.title, genre, genrePreset: plan.genrePreset }); } catch (e) {
+          require('@si/core/src/videoSafety/videoSafetyConfig').createDecisionLog('media').log('doc_layout_failed', { error: String(e && e.message).slice(0, 300) });
+          rendered = null;
+        }
+      }
+      if (!rendered) rendered = await steps.renderSlides({
         outputPath,
         slides: plan.slides,
         aspectRatio,
@@ -1686,6 +1702,8 @@ async function runProduceModeJob({ project, body, onStage }) {
       formatId,
       aspectRatio,
       brandDna,
+      sourceText: source ? source.text : '',
+      formatCard: (b.formatCard === true || (b.formatCard !== false && !!b.templateId)) && aspectRatio === '9:16' && !b.scriptText && !!require('@si/core/src/videoFormats/plan').cardKey(formatId),
     });
     const routed = { genre: genreRouting.registry.getGenre('script', plan.genrePreset.genreRef?.id || plan.genrePreset.id), source: plan.genreSource || 'selected', requested: plan.requestedGenre };
     const genre = routed.genre;
@@ -1704,7 +1722,7 @@ async function runProduceModeJob({ project, body, onStage }) {
       genreId: plan.genrePreset.id,
       genreLabel: plan.genrePreset.label,
       formatKey: plan.formatPreset.key,
-      formatLabel: plan.formatPreset.label,
+      formatLabel: plan.formatPreset.card ? require('@si/core/src/videoFormats/plan').cardLabel(plan.formatPreset.key) : plan.formatPreset.label,
       aspectRatio,
       captionStyle: requestedCaptionStyle || plan.genrePreset.captionStyle || 'imperial_gold',
       voiceId: requestedVoiceId || plan.genrePreset.voiceId || 'v_imperial_pro',
@@ -1779,7 +1797,7 @@ router.post('/video/produce-mode', async (req, res) => {
   try {
     const project = await getProject(req);
     const b = req.body || {};
-    const topic = String(b.topic || b.title || '').trim();
+    const topic = String(b.topic || b.title || b.sourceUrl || '').trim();
     if (!topic) return res.status(400).json({ ok: false, error: 'Enter a topic first to generate your video.' });
     const wantAsync = b.async === true || req.query?.async === '1' || req.query?.async === 'true';
     if (wantAsync) {

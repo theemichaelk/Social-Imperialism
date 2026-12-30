@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   FileText,
   Mic,
@@ -195,7 +194,6 @@ function HeroTabIcon({ id }: { id: HeroTabId }) {
 }
 
 export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
-  const router = useRouter();
   const [heroTab, setHeroTab] = useState<HeroTabId>('script');
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
@@ -347,44 +345,6 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       reader.onerror = () => reject(new Error('Could not read the selected file.'));
       reader.readAsDataURL(file);
     });
-
-  const createProjectAndOpen = async (payload: {
-    title: string;
-    mode: string;
-    formatTemplate?: string;
-    sourceUrl?: string;
-    aspectRatio?: string;
-    scriptText?: string;
-    templateId?: string;
-  }) => {
-    setBusy(true);
-    setErrorMsg('');
-    setStatusMsg('Creating studio project and opening Video Studio…');
-    try {
-      const created = await studioFetch<{ project?: { id?: string } }>('/video/projects', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: payload.title.trim() || 'Untitled Studio Video',
-          mode: payload.mode,
-          formatTemplate: payload.formatTemplate || 'B-roll Grid',
-          sourceUrl: payload.sourceUrl || undefined,
-          aspectRatio: payload.aspectRatio || '9:16',
-          scriptText: payload.scriptText || '',
-        }),
-      });
-      await loadRecentVideos();
-      const qs = new URLSearchParams();
-      if (created?.project?.id) qs.set('projectId', created.project.id);
-      qs.set('mode', payload.mode);
-      if (payload.templateId) { qs.set('templateId', payload.templateId); qs.set('tab', 'templates'); }
-      router.push(`/video-studio?${qs.toString()}`);
-    } catch (err: any) {
-      handleStudioError(err, 'Could not create the video project. Please try again.');
-    } finally {
-      setBusy(false);
-      setStatusMsg('');
-    }
-  };
 
   const produceVideoWithPolling = async <T extends { ok?: boolean; error?: string; async?: boolean; jobId?: string }>(
     payload: Record<string, unknown>,
@@ -775,22 +735,37 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
     if (!selectedFormat) return;
     setFormatError('');
 
-    if (formatTab === 'keywords') {
-      if (!formatKeywords.trim()) {
+    if (formatTab === 'keywords' || formatTab === 'url') {
+      const fromUrl = formatTab === 'url';
+      const sourceUrl = fromUrl ? formatUrl.trim() : '';
+      if (fromUrl) {
+        let validUrl = false;
+        try {
+          const parsed = new URL(sourceUrl);
+          validUrl = (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+        } catch {
+          validUrl = false;
+        }
+        if (!validUrl) {
+          setFormatError('Enter a valid http:// or https:// URL with a hostname.');
+          return;
+        }
+      } else if (!formatKeywords.trim()) {
         setFormatError('Enter a topic or keywords to generate this format.');
         return;
       }
       const fmt = selectedFormat.name;
       const tplId = selectedFormat.templateId;
-      const kw = formatKeywords.trim();
+      const kw = fromUrl ? '' : formatKeywords.trim();
+      const src = fromUrl ? { sourceUrl } : {};
       const isDocFormat = /documentary|doc/i.test(fmt);
-      const docStyle = /painterly/i.test(fmt) ? 'painterly' : (findVideoGenre('animated-doc', scriptGenreId) ? scriptGenreId : 'stylized_3d');
+      const docStyle = /painterly/i.test(fmt) ? 'painterly' : 'stylized_3d';
       setSelectedFormat(null);
-      setFormatKeywords('');
+      if (fromUrl) setFormatUrl(''); else setFormatKeywords('');
       setBusy(true);
       setErrorMsg('');
       setProducedResult(null);
-      setStatusMsg(`Rendering real HD footage video for "${kw}" (${fmt})…`);
+      setStatusMsg(fromUrl ? `Reading your link and building a ${fmt} video…` : `Rendering real HD footage video for "${kw}" (${fmt})…`);
       try {
         const res = await produceVideoWithPolling<{
           ok?: boolean;
@@ -801,15 +776,15 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
           presetReport?: { aiScriptEngine?: string; voiceEngine?: string; formatLabel?: string; genreLabel?: string; platformsPassed?: number };
         }>(
             isDocFormat
-              ? { mode: 'animated-doc', topic: kw, styleMode: docStyle, aspectRatio: '9:16', durationSec: 60, templateId: tplId, genreId: docStyle }
-              : { mode: 'script', topic: kw, formatId: fmt, templateId: tplId, genreId: scriptGenreId || undefined, durationSec: 60, aspectRatio: '9:16' }
+              ? { mode: 'animated-doc', topic: kw, ...src, formatCard: true, styleMode: docStyle, aspectRatio: '9:16', durationSec: 60, templateId: tplId, genreId: docStyle }
+              : { mode: 'script', topic: kw, ...src, formatId: fmt, formatCard: true, templateId: tplId, genreId: scriptGenreId || undefined, durationSec: 60, aspectRatio: '9:16' }
           , setStatusMsg);
         if (res?.ok === false) throw new Error(res.error || `Could not render ${fmt} video.`);
         await loadRecentVideos();
         const pr = res?.presetReport;
         setProducedResult({
           modeLabel: `${pr?.formatLabel || fmt} · Real HD Footage`,
-          title: res?.project?.title || kw,
+          title: res?.project?.title || kw || sourceUrl,
           outputUrl: res?.outputUrl || res?.project?.outputUrl || null,
           projectId: res?.project?.id || null,
           durationSec: res?.rendered?.durationSec ?? null,
@@ -829,50 +804,6 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         setStatusMsg('');
       }
       return;
-    }
-
-    if (formatTab === 'url') {
-      const cleaned = formatUrl.trim();
-      let validUrl = false;
-      try {
-        const parsed = new URL(cleaned);
-        validUrl = (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
-      } catch {
-        validUrl = false;
-      }
-      if (!validUrl) {
-        setFormatError('Enter a valid http:// or https:// URL with a hostname.');
-        return;
-      }
-      const fmt = selectedFormat.name;
-      const tplId = selectedFormat.templateId;
-      setSelectedFormat(null);
-      setFormatUrl('');
-      setBusy(true);
-      setStatusMsg('Pulling URL content and building your video storyboard…');
-      try {
-        await studioFetch('/video/url-to-ad', {
-          method: 'POST',
-          body: JSON.stringify({ url: cleaned, formatTemplate: fmt }),
-        });
-        await loadRecentVideos();
-        router.push('/video-studio?tab=templates&mode=url&format=' + encodeURIComponent(fmt) + '&templateId=' + encodeURIComponent(tplId));
-      } catch (err) {
-        if (isAuthError(err)) {
-          handleStudioError(err, 'Your session expired. Sign in again to continue.');
-          return;
-        }
-        await createProjectAndOpen({
-          title: `${fmt} from URL`,
-          mode: 'url',
-          formatTemplate: fmt,
-          sourceUrl: cleaned,
-          aspectRatio: '9:16',
-        });
-      } finally {
-        setBusy(false);
-        setStatusMsg('');
-      }
     }
   };
 

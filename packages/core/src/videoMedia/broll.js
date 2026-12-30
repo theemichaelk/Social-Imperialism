@@ -143,11 +143,11 @@ async function resolveBroll({ scenes, topic, keywords = [], script = '', aspectR
   const useCommons = chain.length > 0 && (commons ?? (cfg.flag('SI_VIDEO_COMMONS', true, env) && !fetchImpl));
   if (env.SI_SKIP_STOCK_FOOTAGE === '1' || !scenes.length) return scenes.map(() => null);
   const B = require('../videoVariety/broll');
-  const shotList = shots.length ? shots : (recipe && recipe.shotOrder) || ['wide shot', 'close up', 'medium shot', 'detail', 'aerial view'];
 
   const queries = scenes.map((s, i) => {
     const base = relevance.buildSceneQuery({ topic: subject, keywords, scene: s.text || '', query: s.query || '', index: i }) || subject;
-    return i === 0 ? base : (base + ' ' + shotList[i % shotList.length]).trim();
+    // Shot descriptors such as "aerial view" pull unrelated footage, so the search stays literal.
+    return base;
   });
   const plain = relevance.buildTopicQueries({ topic: subject, keywords, script, count: 3 });
 

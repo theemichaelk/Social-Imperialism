@@ -645,7 +645,8 @@ let edgeTtsProbeCache = null;
 function resolveEdgeTtsBin() {
   if (edgeTtsProbeCache !== null) return edgeTtsProbeCache;
   const { spawnSync } = require('child_process');
-  const candidates = [process.env.EDGE_TTS_PATH, 'edge-tts'].filter(Boolean);
+  const home = require('os').homedir();
+  const candidates = [process.env.EDGE_TTS_PATH, 'edge-tts', path.join(home, '.local', 'bin', 'edge-tts'), '/usr/local/bin/edge-tts'].filter(Boolean);
   for (const bin of candidates) {
     try {
       const r = spawnSync(bin, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
@@ -722,6 +723,8 @@ function pcmToWavBuffer(pcmBuffer, sampleRate = 24000, numChannels = 1, bitsPerS
   return Buffer.concat([header, pcmBuffer]);
 }
 
+const ttsCooldown = new Map();
+
 async function synthesizeSovereignVoiceWav({
   text,
   outPath,
@@ -732,17 +735,21 @@ async function synthesizeSovereignVoiceWav({
   if (!cleanText || !outPath) return { ok: false, provider: 'none', error: 'No text to speak' };
 
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  const geminiKey = getGeminiKey();
+  const vc = require('./videoMedia/config');
+  const ttsKeys = [...new Set([getGeminiKey(), vc.readEnv(['GEMINI_BROLL_API_KEY']), vc.readEnv(['GOOGLE_API_KEY'])].filter((k) => k && vc.isRealValue(k)))];
   const voiceName = GEMINI_VOICE_MAP[voiceId] || 'Orus';
 
-  if (geminiKey) {
+  if (ttsKeys.length) {
     const promptText = styleHint
       ? `Read the following narration aloud in a ${styleHint} tone. Speak ONLY the narration text verbatim with zero preamble:\n\n${cleanText}`
       : cleanText;
-    const models = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts'];
-    for (const model of models) {
+    const models = [...new Set([process.env.SI_TTS_MODEL, 'gemini-2.5-flash-preview-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-pro-preview-tts'].filter(Boolean))];
+    const attempts = [];
+    for (const model of models) for (const key of ttsKeys) attempts.push({ model, key });
+    const live = attempts.filter((a) => (ttsCooldown.get(a.model + '|' + a.key) || 0) < Date.now());
+    for (const { model, key: geminiKey } of (live.length ? live : attempts)) {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 55000);
+      const timer = setTimeout(() => ctrl.abort(), 90000);
       try {
         const res = await fetch(`${GEMINI_BASE}/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
           method: 'POST',
@@ -760,9 +767,13 @@ async function synthesizeSovereignVoiceWav({
           }),
           signal: ctrl.signal,
         });
-        clearTimeout(timer);
-        if (!res.ok) continue;
+        if (!res.ok) {
+          clearTimeout(timer);
+          if ([401, 403, 404, 429].includes(res.status)) ttsCooldown.set(model + '|' + geminiKey, Date.now() + 10 * 60000);
+          continue;
+        }
         const json = await res.json();
+        clearTimeout(timer);
         const parts = json?.candidates?.[0]?.content?.parts || [];
         const aud = parts.find((p) => p.inlineData?.data);
         if (!aud) continue;
@@ -838,6 +849,8 @@ async function planTab1StudioProduction({
   formatId = '',
   aspectRatio = '9:16',
   brandDna = {},
+  sourceText = '',
+  formatCard = false,
 }) {
   const cleanTopic = String(topic || 'Creator growth strategy').trim();
   const dur = Math.max(15, Math.min(180, Number(durationSec) || 85));
@@ -906,9 +919,22 @@ Return STRICT JSON ONLY:
   let aiObj = null;
   let aiProvider = 'system-director';
   let aiModel = 'director-fallback';
-  try {
+  const formatPlan = require('./videoFormats/plan');
+  let card = null;
+  if (formatCard && !autoFormat && formatPlan.isFormatCard(formatPreset.key)) {
+    card = await formatPlan.planFormat({ key: formatPreset.key, topic: cleanTopic, durationSec: dur, source: sourceText, tone: genreId ? genreDef.voice.tone : '', generate: require('./videoFormats/text').formatText, parse: parseJsonFromAi });
+    if (card) {
+      aiObj = { title: card.title, hook: card.beats[0].spoken, beats: card.beats };
+      aiProvider = card.provider;
+      aiModel = card.model || 'format-director';
+      formatPreset = { ...formatPreset, card: true, subject: card.subject };
+    } else {
+      formatPreset = { ...formatPreset, card: true, subject: cleanTopic };
+    }
+  }
+  if (!card) try {
     const ai = await genreText({
-      prompt,
+      prompt: sourceText ? prompt + '\n\nSOURCE MATERIAL (stay faithful to it):\n' + sourceText : prompt,
       systemInstruction: 'You are an elite viral video director and scriptwriter. Return ONLY valid JSON.',
       temperature: 0.72,
       jsonMode: true,
@@ -967,7 +993,7 @@ Return STRICT JSON ONLY:
     beats = gdir.offlineBeats(genreDef, cleanTopic, beatCount, { facts, brandName, maxFact: Math.max(80, Math.min(170, Math.round((dur / beatCount) * 14))) });
   }
   // Normalize beats cleanly
-  beats = beats.slice(0, 6).map((b, i) => ({
+  beats = card ? card.beats : beats.slice(0, 6).map((b, i) => ({
     index: i + 1,
     badge: (sanitizeViewerBadge(b.badge, { internalLabels: [formatPreset.label, formatPreset.key, genrePreset?.label, genrePreset?.id], max: 28 }) || formatPreset.defaultBadges[i % formatPreset.defaultBadges.length]).toUpperCase().slice(0, 28),
     callout: String(b.callout || '').trim().slice(0, 46),
@@ -975,6 +1001,7 @@ Return STRICT JSON ONLY:
     visualQuery: anchoredVisualQuery(cleanTopic, b.spoken || b.line || '', String(b.visualQuery || `${cleanTopic} ${genrePreset.stockModifiers[i % genrePreset.stockModifiers.length]}`).trim(), i),
     aiVisualPrompt: String(b.aiVisualPrompt || `${cleanTopic}. ${b.spoken || b.line || ''}, ${genrePreset.visualStyle}`).trim(),
   })).filter((b) => b.spoken);
+  if (formatPreset.card && !card) beats = formatPlan.fromBeats(formatPreset.key, beats, cleanTopic);
   genrePreset = enrichGenrePreset(genrePreset, genreDef);
 
   const scriptText = beats.map((b) => b.spoken).join(' ');
@@ -1034,6 +1061,8 @@ async function planAnimatedDocProduction({
   aspectRatio = '9:16',
   durationSec = 90,
   brandDna = {},
+  sourceText = '',
+  formatCard = false,
 }) {
   const cleanTopic = String(topic || 'How Ancient Engineers Built Subterranean Aqueducts').trim();
   const registry = require('./videoGenres');
@@ -1049,14 +1078,14 @@ async function planAnimatedDocProduction({
       ? 'Stylized 3D animated documentary (Pixar / Unreal Engine cinematic feel): volumetric rim lighting, expressive stylized characters, dynamic camera dollies.'
       : (docMaster ? docMaster.directive + ' ' + docMaster.visualBible + ' ' + docMaster.shotGrammar : genrePreset.visualStyle);
   const dur = Math.max(30, Math.min(180, Number(durationSec) || 90));
-  const sceneCount = dur <= 65 ? 4 : dur <= 125 ? 5 : 6;
+  const sceneCount = dur <= 40 ? 4 : dur <= 65 ? 5 : dur <= 125 ? 6 : 7;
   const brandName = String(brandDna?.brandName || 'Social Imperialism').trim();
 
   const prompt = `You are an award-winning ${styleLabel} Director for Social Imperialism.
 Build a topic-exact Character Sheet + ${sceneCount}-scene documentary storyboard for "${cleanTopic}" (${dur}s, ${aspectRatio}).
 
 STYLE DIRECTION:
-${styleDirection}${gdir.genrePromptBlock(genreDef)}
+${styleDirection}${gdir.genrePromptBlock(genreDef)}${sourceText ? '\n\nSOURCE MATERIAL (stay faithful to it):\n' + sourceText : ''}
 
 MANDATORY RULES:
 1. Write vivid, historically/factually grounded documentary narration strictly about "${cleanTopic}" — ZERO generic placeholders!
@@ -1086,8 +1115,8 @@ Return STRICT JSON ONLY:
   let aiProvider = 'system-director';
   let aiModel = 'doc-fallback';
   try {
-    const ai = await genreText({
-      prompt,
+    const ai = await (formatCard ? require('./videoFormats/text').formatText : genreText)({
+      prompt: formatCard && require('./videoFormats/doc').lookFor(genreDef.id) ? require('./videoFormats/doc').docPrompt({ topic: cleanTopic, look: require('./videoFormats/doc').lookFor(genreDef.id), sceneCount, durationSec: dur, sourceText }) : formatCard ? prompt.replace(/~22-35 words/, 'about ' + Math.max(12, Math.round((dur * 1.9) / sceneCount)) + ' words').replace('(22-35 words)', '(about ' + Math.max(12, Math.round((dur * 1.9) / sceneCount)) + ' words)') + '\n\nKeep every scene strictly about "' + cleanTopic + '". Do not mention brands, marketing or AI tools. Each artPrompt describes one single, different concrete scene. Keep people dressed for the period of that scene.' : prompt,
       systemInstruction: 'You are a master documentary writer & 3D art director. Return ONLY valid JSON.',
       temperature: 0.75,
       jsonMode: true,
@@ -1107,9 +1136,9 @@ Return STRICT JSON ONLY:
 
   const slides = rawScenes.map((sc, idx) => ({
     kicker: sanitizeViewerBadge(String(sc.kicker || '').split(styleLabel).join('').replace(/^[\s·:-]+/, ''), { internalLabels: [genrePreset.label, genrePreset.id], max: 48, fallback: idx === rawScenes.length - 1 ? 'Finale' : `Chapter ${idx + 1}` }),
-    title: String(sc.title || `${cleanTopic} (${idx + 1})`).slice(0, 52),
-    line: String(sc.line || sc.narration || '').replace(/\s+/g, ' ').trim(),
-    visualQuery: anchoredVisualQuery(cleanTopic, sc.line || sc.narration || '', String(sc.visualQuery || `${cleanTopic} scene ${idx + 1}`).trim(), idx),
+    title: require('./videoFormats/plan').tidy(sc.title || `${cleanTopic} (${idx + 1})`, 52),
+    line: formatCard ? require('./videoFormats/doc').fitLine(sc.line || sc.narration || '', Math.max(12, Math.round((dur * 2.1) / sceneCount))) : String(sc.line || sc.narration || '').replace(/\s+/g, ' ').trim(),
+    visualQuery: formatCard && sc.visualQuery ? String(sc.visualQuery).trim().slice(0, 80) : anchoredVisualQuery(cleanTopic, sc.line || sc.narration || '', String(sc.visualQuery || `${cleanTopic} scene ${idx + 1}`).trim(), idx),
     artPrompt: withFaceSafePrompt(String(sc.artPrompt || `${styleLabel} of ${cleanTopic}`).trim()),
     voiceId: genreDef.voice.id,
   }));
