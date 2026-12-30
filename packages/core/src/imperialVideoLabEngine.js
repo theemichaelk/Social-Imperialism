@@ -847,6 +847,8 @@ async function renderStudioMp4({
   musicPath = '',
   beatMusicPath = '',
   musicVolume = 0.16,
+  realMedia,
+  mediaDeps = null,
 }) {
   const reportStage = (stage, progress) => {
     if (typeof onStage === 'function') {
@@ -998,6 +1000,49 @@ async function renderStudioMp4({
         footageClipsCount = composed.clipsUsed;
         footageProviders = composed.providers || [];
       }
+    }
+  }
+  let mediaReport = null;
+  const mediaLib = require('./videoMedia');
+  if (!hasRealBackdrop && (!skipStockFetch || mediaDeps) && mediaLib.config.isEnabled(realMedia ?? (mediaDeps ? true : undefined))) {
+    try {
+      const env = (mediaDeps && mediaDeps.env) || process.env;
+      const plan = mediaLib.planForGenre(genrePreset, { env, topic: videoTopic });
+      const pf = mediaLib.preflightPlan(plan, env);
+      const usable = pf.video.some((p) => p.ready) || pf.stock.some((p) => p.ready) || plan.aiChain.some((id) => mediaLib.config.providerKey(id, env)) || (mediaDeps && mediaDeps.force);
+      if (usable) {
+        const count = mediaLib.sceneCount(duration, genrePreset?.pacingAslSec);
+        const scenes = mediaLib.planScenes({ beats, sceneTexts, queries: Array.isArray(queries) ? queries : [], count, topic: videoTopic });
+        const built = await mediaLib.buildSceneMedia({
+          scenes, topic: videoTopic, keywords, script: spokenText, aspectRatio: aspectRatio || '9:16', width: cw, height: ch, durationSec: duration,
+          workDir: work, genrePreset, recipe, recentClips: recipe ? vMemory.recentClips(recipe.videoId) : null,
+          topicRelevance, relevanceThreshold, faceSafeOverlays, onStage: reportStage,
+          deps: { bin: bin.path, plan, ...(mediaDeps || {}) },
+        });
+        mediaReport = built.report;
+        const clips = await checkScenes(built.clips);
+        if (clips.length < built.clips.length) {
+          const kept = new Set(clips.map((c) => c.sceneIndex + 1));
+          mediaReport.scenes = mediaReport.scenes.map((sc) => (sc.provider !== 'none' && !kept.has(sc.scene) ? { ...sc, provider: 'none', reason: 'dropped by the pre-render relevance check' } : sc));
+          mediaReport.summary = mediaLib.summarize(mediaReport.scenes);
+        }
+        if (clips.length) {
+          reportStage('Composing ' + clips.length + ' video scenes…', 66);
+          const { buildMultiClipBackdrop } = require('./realFootageResolver');
+          const composed = await composeClips(buildMultiClipBackdrop, clips);
+          if (composed.ok && fs.existsSync(backdropMp4)) {
+            hasRealBackdrop = true;
+            footageClipsCount = composed.clipsUsed;
+            footageProviders = composed.providers || [];
+          }
+        }
+        if (!hasRealBackdrop) mediaReport = { ...mediaReport, summary: 'No usable real-video scenes; standard path used', scenes: [], attempted: mediaReport.scenes };
+      } else {
+        mediaReport = { summary: 'No video providers connected', scenes: [], preflight: pf, genre: plan.genreId, pipeline: plan.pipeline };
+      }
+    } catch (err) {
+      createDecisionLog('media').log('real_media_failed', { error: String(err && err.message).slice(0, 200) });
+      mediaReport = { summary: 'Real-video media failed; standard path used', scenes: [], error: String(err && err.message).slice(0, 200) };
     }
   }
   if (!hasRealBackdrop && !skipStockFetch && genrePreset?.allowAiImage) {
@@ -1406,7 +1451,9 @@ async function renderStudioMp4({
     voiceEngine,
     lufsTarget: audioKind === 'speech' || mixedAudio ? -14 : null,
     aspectRatio: aspectRatio || '9:16',
-    footageSource: hasRealBackdrop ? 'real_stock_video' : 'studio_backdrop',
+    footageSource: hasRealBackdrop ? (mediaReport && mediaReport.scenes && mediaReport.scenes.some((x) => ['veo', 'gemini-video', 'grok-video'].includes(x.provider)) ? 'ai_generated_video' : 'real_stock_video') : 'studio_backdrop',
+    media: mediaReport,
+    mediaSummary: mediaReport ? mediaReport.summary : null,
     footageClipsCount,
     footageProviders,
     formatApplied: formatPreset?.label || null,

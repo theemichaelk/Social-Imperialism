@@ -257,6 +257,7 @@ router.post('/composer/generate-video', async (req, res) => {
     const project = await getProject(req);
     const prompt = String(req.body?.prompt || '').trim();
     if (!prompt) return res.status(400).json({ error: 'Enter a prompt or caption to generate a video.' });
+    await require('../lib/videoMediaVault').loadVideoMediaVault(prisma);
     const vid = await geminiGenerateVideo({
       prompt,
       outputDir: MEDIA_UPLOAD_DIR,

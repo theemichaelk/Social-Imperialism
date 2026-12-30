@@ -128,6 +128,7 @@ async function completeLabRender(project, existing, onStage = null) {
   const varietyOn = require('@si/core/src/videoVariety/recipe').isVarietyEnabled(pipelineSettings.variety ?? meta.variety);
   const exportMusicId = meta.musicId || (pipelineSettings.musicBed && pipelineSettings.musicBed !== 'none' ? (varietyOn && require('@si/core/src/videoVariety/beats').BEDS[pipelineSettings.musicBed] ? pipelineSettings.musicBed : 'soft-pad') : undefined);
   const beatMusicPath = varietyOn && ((exportMusicId && exportMusicId !== 'none') || meta.musicPath) ? steps.resolveExportBed({ musicId: exportMusicId, musicPath: meta.musicPath }, BEDS_DIR) : null;
+  await require('../lib/videoMediaVault').loadVideoMediaVault(prisma);
   const rendered = await renderStudioMp4({
     beatMusicPath: beatMusicPath || '',
     outputDir: MEDIA_OUT_DIR,
@@ -197,6 +198,7 @@ async function completeLabRender(project, existing, onStage = null) {
     },
     { bumpVersion: true, legacyStatus: 'ready' },
   );
+  if (rendered.media) nextMeta.mediaReport = rendered.media;
   const updated = await prisma.videoStudioProject.update({
     where: { id: existing.id },
     data: {
@@ -231,7 +233,7 @@ async function completeLabRender(project, existing, onStage = null) {
   });
   return {
     status: 200,
-    body: { ok: true, rendered, project: projectView(updated) },
+    body: { ok: true, rendered, mediaSummary: rendered.mediaSummary || null, mediaBudget: rendered.media?.budget || null, project: projectView(updated) },
   };
 }
 
@@ -358,6 +360,7 @@ router.post('/video/audiogram', async (req, res) => {
       } catch { /* keep fallback */ }
     }
     const audioAspect = req.body?.aspectRatio === '16:9' ? '16:9' : '9:16';
+    await require('../lib/videoMediaVault').loadVideoMediaVault(prisma);
     const rendered = await steps.renderAudiogram({
       audioPath: audio,
       outputPath: output,
@@ -1337,6 +1340,7 @@ async function runProduceModeJob({ project, body, onStage }) {
 
     const b = body || {};
   const report = (stage, progress) => { if (typeof onStage === "function") onStage(stage, progress); };
+  await require('../lib/videoMediaVault').loadVideoMediaVault(prisma);
     const mode = String(b.mode || 'script').trim().toLowerCase();
     const topic = String(b.topic || b.title || '').trim();
     if (!topic) return res.status(400).json({ ok: false, error: 'Enter a topic first to generate your video.' });
@@ -1365,6 +1369,7 @@ async function runProduceModeJob({ project, body, onStage }) {
       const outputPath = path.join(MEDIA_OUT_DIR, filename);
       report("Synthesizing narration & rendering documentary scenes (-14 LUFS)…", 55);
       const rendered = await steps.renderSlides({
+        genrePreset: plan.genrePreset,
         outputPath,
         slides: plan.slides,
         aspectRatio,
@@ -1399,6 +1404,8 @@ async function runProduceModeJob({ project, body, onStage }) {
         characterSheet: plan.characterSheet,
         cinemaVideoPrompt: plan.grokVideoPrompt,
         enginesConnected,
+        mediaSummary: rendered.mediaSummary || null,
+        mediaBudget: rendered.media?.budget || null,
       };
       const created = await prisma.videoStudioProject.create({
         data: {
@@ -1420,6 +1427,7 @@ async function runProduceModeJob({ project, body, onStage }) {
             videoPipeline: { pipelineStatus: 'ready', setupMode: 'animated-doc', version: 1 },
             animatedDoc: { styleMode, durationSec, slidesCount: plan.slides.length, characterSheet: plan.characterSheet },
             presetReport,
+            mediaReport: rendered.media || null,
           }),
         },
       });
@@ -1633,6 +1641,8 @@ async function runProduceModeJob({ project, body, onStage }) {
         voiceEngine: formatWhiteLabelVoiceEngine(outcome.body?.rendered?.voiceEngine),
         footageProviders: outcome.body?.rendered?.footageProviders || [],
         footageClipsCount: outcome.body?.rendered?.footageClipsCount || 0,
+        mediaSummary: outcome.body?.rendered?.mediaSummary || null,
+        mediaBudget: outcome.body?.rendered?.media?.budget || null,
       },
       outputUrl: outcome.body?.project?.outputUrl || null,
     });

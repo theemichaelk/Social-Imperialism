@@ -41,7 +41,23 @@ function colorPlate(dest, { w, h, color, caption, zeroText, accent = '0x00d4ff',
   return dest;
 }
 
+function isVideoFile(file) {
+  return /\.(mp4|webm|ogv|mov|m4v)$/i.test(String(file || ''));
+}
+
+function renderVideoClip(videoPath, outPath, { durationSec, aspectRatio, fps, lockedOff, move }) {
+  const { w, h } = canvasForAspect(aspectRatio);
+  const { videoMoveFilter } = require('../videoVariety/motion');
+  const base = !lockedOff && move
+    ? videoMoveFilter(move, { width: w, height: h, durationSec, amount: 0.03 })
+    : `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}`;
+  const res = runFfmpeg(['-y', '-stream_loop', '-1', '-i', videoPath, '-vf', base + `,fps=${fps},setsar=1,format=yuv420p`, '-t', String(durationSec), '-r', String(fps), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-an', outPath]);
+  if (res.status !== 0) throw new Error(res.stderr || 'video clip failed');
+  return outPath;
+}
+
 function renderStillClip(imagePath, outPath, { durationSec, aspectRatio, fps, lockedOff, move, amount }) {
+  if (isVideoFile(imagePath)) return renderVideoClip(imagePath, outPath, { durationSec, aspectRatio, fps, lockedOff, move });
   const args = lockedOff
     ? lockedOffStillArgs(imagePath, outPath, { durationSec, aspectRatio, fps })
     : zoompanFromStillArgs(imagePath, outPath, { durationSec, aspectRatio, fps });
@@ -269,7 +285,7 @@ async function planProduction(payload = {}, store) {
   };
 }
 
-async function renderProduction(payload = {}, store) {
+async function renderProduction(payload = {}, store, internal = {}) {
   if (!hasFfmpeg()) return { success: false, error: 'FFmpeg is required to render video.' };
   const plan = await planProduction(payload, store);
   const jobId = payload.jobId || `vp_${Date.now()}`;
@@ -289,7 +305,42 @@ async function renderProduction(payload = {}, store) {
   const vEng = require('../videoVariety/recipe');
   const vs = zeroText ? null : vEng.beginVariety({ enabled: payload.variety, videoId: jobId, topic: plan.topic, script: plan.script, genre: plan.genreId });
   const recipe = vs ? vs.recipe : null;
+  const mediaLib = require('../videoMedia');
+  const mediaDeps = (internal && internal.mediaDeps) || null;
+  const realOn = mediaLib.config.isEnabled(mediaDeps ? true : (payload.realMedia === false ? false : undefined));
+  const genrePreset = (() => {
+    const presets = require('../presetVideoDirector').GENRE_PRESET_RULES;
+    const alias = { explainer: 'educational', breaking_news: 'news', how_to: 'howto', review: 'reviews', branded: 'marketing', paid_social: 'advertising', stylized_3d_documentary: 'stylized_3d_doc', painterly_historical_documentary: 'painterly_historical', cgi_physics: 'cgi_physics_3d', product: 'reviews' };
+    const p = presets[plan.genreId] || presets[alias[plan.genreId]];
+    const style = plan.genreProfile?.visualStyleBible || p?.visualStyle;
+    return { ...(p || { id: plan.genreId, allowAiImage: true }), ...(style ? { visualStyle: style, visualStyleBible: style } : {}) };
+  })();
+  const mediaEnv = realOn && !mediaDeps ? mediaLib.config.envWithStore(store) : process.env;
+  const arollJob = realOn ? (async () => {
+    const env = (mediaDeps && mediaDeps.env) || mediaEnv;
+    const s = mediaLib.createSession({ env, ...(mediaDeps || {}), genrePreset, bin: ffmpegBin(), faceSafeOverlays: payload.faceSafeOverlays, topic: plan.topic });
+    const seconds = Math.max(4, Math.ceil(durationTarget / 4) + 1);
+    const estimate = mediaLib.estimateCost({ count: 1, seconds, plan: s.plan, settings: s.settings, ledger: s.ledger, env });
+    s.logger.log('preflight', { genre: s.plan.genreId, messages: s.preflight.messages, estimate });
+    let r = s.plan.videoChain.length ? await mediaLib.generateScene(s, { text: plan.formatPlan.passages[0] || plan.topic }, 0, { topic: plan.topic, aspectRatio: plan.aspectRatio, seconds, workDir: assets }) : { error: s.plan.skipReason };
+    if (r.clip && !r.clip.cached && s.vision.enabled && isRelevanceEnabled(payload.topicRelevance) && mediaLib.config.flag('SI_VIDEO_VISION_AROLL', true, env)) {
+      const v = await s.vision.check(r.clip.path, { topic: plan.topic, scene: plan.formatPlan.passages[0] || plan.topic });
+      if (v && !v.relevant) {
+        s.logger.log('vision_rejected', { scene: 1, score: v.score, reason: v.reason });
+        try { fs.unlinkSync(r.clip.path); fs.unlinkSync(r.clip.path.replace(/\.mp4$/, '.json')); } catch { /* ignore */ }
+        r = { error: 'generated clip failed the visual relevance check (' + v.score + ')' };
+      } else if (v) r = { clip: { ...r.clip, relevance: v.score } };
+    }
+    let still = r.still || null;
+    if (!r.clip && !still && s.plan.aiChain.some((id) => mediaLib.config.providerKey(id, env))) {
+      still = mediaDeps && mediaDeps.makeStill ? await mediaDeps.makeStill({ prompt: plan.topic, workDir: assets }) : (mediaDeps && mediaDeps.fetchImpl) || !s.plan.aiChain.some((id) => mediaLib.config.providerKey(id) && mediaLib.config.providerKey(id) === mediaLib.config.providerKey(id, env)) ? null : await require('../aiSceneGenerator').generateAiSceneImage({ prompt: plan.topic + '. ' + s.plan.style, aspectRatio: plan.aspectRatio, outDir: assets, prefix: 'aroll', faceSafeOverlays: payload.faceSafeOverlays }).catch(() => null);
+    }
+    return { ...r, still, preflight: s.preflight, budget: { estimate, generatedClips: s.generated, spentUsd: +s.spentUsd.toFixed(2), month: s.ledger.snapshot() } };
+  })().catch((e) => ({ error: String(e && e.message).slice(0, 160) })) : Promise.resolve(null);
   const media = await buildMediaManifest({
+    aspectRatio: plan.aspectRatio,
+    realMedia: realOn,
+    mediaDeps: mediaDeps ? { ...mediaDeps, fetchImpl: mediaDeps.stockFetchImpl || mediaDeps.fetchImpl } : (payload.preview || mediaEnv !== process.env ? { ...(payload.preview ? { commons: false } : {}), ...(mediaEnv !== process.env ? { env: mediaEnv } : {}) } : null),
     recipe,
     recentClips: vs ? vs.recentClips : null,
     topic: plan.topic,
@@ -329,10 +380,30 @@ async function renderProduction(payload = {}, store) {
     });
   }
 
+  const aroll = await arollJob;
   const stills = [];
+  const sceneMedia = [];
   const colors = ['0x04101f', '0x12081f', '0x041612', '0x1a1206', '0x1a0810'];
   for (let i = 0; i < 5; i += 1) {
+    if (i === 0 && aroll) {
+      const ctx = relevance.buildContext({ topic: plan.topic, keywords: payload.keywords || [], script: plan.script });
+      if (aroll.clip && fs.existsSync(aroll.clip.path)) {
+        stills.push(aroll.clip.path);
+        sceneMedia.push({ scene: 1, role: 'a_roll', provider: aroll.clip.provider, model: aroll.clip.model, relevance: aroll.clip.relevance ?? relevance.scoreCandidate(aroll.clip, ctx).score, reason: aroll.clip.reason });
+        continue;
+      }
+      if (aroll.still && aroll.still.path && fs.existsSync(aroll.still.path)) {
+        stills.push(aroll.still.path);
+        sceneMedia.push({ scene: 1, role: 'a_roll', provider: 'image-fallback', relevance: relevance.scoreCandidate({ prompt: plan.topic }, ctx).score, reason: 'animated image fallback: ' + aroll.error });
+        continue;
+      }
+      sceneMedia.push({ scene: 1, role: 'a_roll', provider: 'none', relevance: 0, reason: 'local motion fallback: ' + aroll.error });
+    }
     const live = media.segments.find((s) => s.media?.localPath && stills.every((st) => st !== s.media.localPath));
+    if (i > 0 && i < 4) {
+      const m = live?.media?.localPath && fs.existsSync(live.media.localPath) ? live.media : null;
+      sceneMedia.push({ scene: i + 1, role: 'b_roll', provider: !m ? 'none' : m.mediaType === 'video' ? 'stock-video' : 'image-fallback', source: m ? m.provider : null, relevance: m ? (m.relevance ?? 0) : 0, reason: !m ? 'no relevant media found' : m.mediaType === 'video' ? (m.relevanceReason || 'stock video') : 'photo fallback: no relevant stock video found' });
+    }
     const dest = path.join(assets, `still-${i + 1}.png`);
     if (live?.media?.localPath && fs.existsSync(live.media.localPath) && i > 0) {
       stills.push(live.media.localPath);
@@ -438,7 +509,7 @@ async function renderProduction(payload = {}, store) {
   if (sized.status !== 0) fs.copyFileSync(muxedPath, finalPath);
   const probe = runFfprobe(finalPath);
   const checklist = eightPointChecklist({
-    aRollProvider: 'local-motion',
+    aRollProvider: aroll && aroll.clip ? aroll.clip.provider : 'local-motion',
     aspectRatio: plan.aspectRatio,
     templates: plan.templates,
     treatments,
@@ -460,6 +531,7 @@ async function renderProduction(payload = {}, store) {
     status: 'complete',
     plan,
     media,
+    mediaReport: aroll ? { summary: mediaLib.summarize(sceneMedia), scenes: sceneMedia, preflight: aroll.preflight || null, budget: aroll.budget || null } : null,
     outputPath: finalPath,
     publicHint: `/api/video-production/media/${jobId}`,
     probe,

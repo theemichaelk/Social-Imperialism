@@ -36,7 +36,7 @@ const GEMINI_MODELS = {
   ttsAlt: 'gemini-3.8-flash-tts',
   music: 'lyria-3-pro-preview',
   transcribe: 'gemini-3.5-transcribe',
-  video: 'nano-banana / fal-flux + ffmpeg-motion',
+  video: 'gemini-omni-1.2-flash',
 };
 
 const API_ENV_PATH = path.resolve(__dirname, '../../../apps/api/.env');
@@ -106,6 +106,10 @@ function setRuntimeProviderKeys(patch = {}) {
     runtimeOverrides.OPENROUTER_API_KEY = String(patch.openrouter).trim();
     process.env.OPENROUTER_API_KEY = runtimeOverrides.OPENROUTER_API_KEY;
   }
+  if (patch.xai) {
+    runtimeOverrides.XAI_API_KEY = String(patch.xai).trim();
+    process.env.XAI_API_KEY = runtimeOverrides.XAI_API_KEY;
+  }
   if (patch.fal) {
     runtimeOverrides.FAL_KEY = String(patch.fal).trim();
     runtimeOverrides.FAL_API_KEY = runtimeOverrides.FAL_KEY;
@@ -125,10 +129,18 @@ function getProviderStatus() {
   const gemini = getGeminiKey();
   const openrouter = getOpenRouterKey();
   const fal = getFalKey();
+  const xai = resolveEnvKey(['XAI_API_KEY']);
+  let videoMedia = null;
+  try {
+    const vc = require('./videoMedia/config');
+    const st = vc.getSettings();
+    videoMedia = { ...st, month: vc.createLedger({ budgetUsd: st.monthlyBudgetUsd }).snapshot(), geminiModel: require('./videoMedia/generators').geminiModel(), grokModel: require('./videoMedia/generators').grokModel() };
+  } catch { videoMedia = null; }
   const shared = resolveEnvKey(['PLATFORM_SHARED_AI_KEYS']) !== 'false';
   const agyStatus = getAntigravityCliStatusSync();
   return {
     sharedWithClients: shared,
+    videoMedia,
     antigravityCli: agyStatus,
     providers: {
       antigravityCli: {
@@ -144,13 +156,18 @@ function getProviderStatus() {
       gemini: {
         configured: !!gemini,
         masked: maskKey(gemini),
-        capabilities: ['Gemini 3.5 / 4 Text & Strategy Fallback', 'Nano Banana Image', 'Notebook Multi-Speaker Audio TTS', 'Transcription', 'Infographic Research'],
+        capabilities: ['Gemini 3.5 / 4 Text & Strategy Fallback', 'Nano Banana Image', 'Gemini Omni Video', 'Notebook Multi-Speaker Audio TTS', 'Transcription', 'Infographic Research'],
         models: GEMINI_MODELS,
       },
       openrouter: {
         configured: !!openrouter,
         masked: maskKey(openrouter),
         capabilities: ['Multi-Model Reasoning Failover', 'Copywriting & Brand Strategy', 'Structured JSON Synthesis'],
+      },
+      xai: {
+        configured: !!xai,
+        masked: maskKey(xai),
+        capabilities: ['Grok Imagine Video', 'Grok Imagine Image'],
       },
       fal: {
         configured: !!fal,
@@ -964,7 +981,6 @@ function animateImageToMp4({ imagePath, outputPath, aspectRatio = '9:16', durati
     const vf = `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},zoompan=z='min(zoom+0.0012,1.15)':d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${w}x${h}:fps=${fps},format=yuv420p`;
     const args = [
       '-y',
-      '-loop', '1',
       '-i', imagePath,
       '-f', 'lavfi',
       '-i', `sine=frequency=330:duration=${durationSec}`,
@@ -991,8 +1007,41 @@ function animateImageToMp4({ imagePath, outputPath, aspectRatio = '9:16', durati
   });
 }
 
-async function geminiGenerateVideo({ prompt, outputDir, aspectRatio = '9:16', durationSec = 5, brandName = 'Social Imperialism' }) {
+async function geminiGenerateVideo({ prompt, outputDir, aspectRatio = '9:16', durationSec = 5, brandName = 'Social Imperialism', deps = {} }) {
   fs.mkdirSync(outputDir, { recursive: true });
+
+  // Real generated video first: Gemini video, then Grok Imagine Video, then image-to-video.
+  let fallbackReason = 'real video generation is off';
+  const media = require('./videoMedia');
+  if (media.config.isEnabled(deps.enabled)) {
+    const s = media.createSession({ ...deps, genrePreset: { id: 'composer', allowAiImage: true, visualStyle: 'cinematic commercial footage for ' + brandName } });
+    const estimate = media.estimateCost({ count: 1, seconds: durationSec, plan: s.plan, settings: s.settings, ledger: s.ledger, env: s.env });
+    s.logger.log('preflight', { messages: s.preflight.messages, estimate });
+    const r = await media.generateScene(s, { text: prompt }, 0, { topic: prompt, aspectRatio, seconds: durationSec, workDir: outputDir }).catch((e) => ({ error: String(e && e.message).slice(0, 160) }));
+    if (r.clip) {
+      const filename = `si_ai_vid_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.mp4`;
+      const outPath = path.join(outputDir, filename);
+      const [w, h] = aspectRatio === '16:9' ? [1280, 720] : aspectRatio === '1:1' ? [720, 720] : [720, 1280];
+      const ok = await media.clips.normalizeClip({ bin: s.bin, input: r.clip.path, output: outPath, width: w, height: h, durationSec: Math.max(1, Math.min(durationSec, r.clip.durationSec || durationSec)) });
+      if (ok) {
+        const thumbName = filename.replace(/\.mp4$/, '.jpg');
+        await media.clips.ffmpeg(s.bin, ['-y', '-i', outPath, '-frames:v', '1', '-q:v', '3', path.join(outputDir, thumbName)], 20000);
+        const caption = deps.skipCaption ? null : await geminiGenerateText({
+          prompt: `Write a punchy 2-sentence social video caption & hook for this video concept: ${prompt}`,
+          systemInstruction: `You are the Social Imperialism creative director for ${brandName}. Output ONLY the ready-to-post caption.`,
+          model: GEMINI_MODELS.text,
+        }).catch(() => null);
+        return {
+          ok: true, filename, url: `/api/studio-media/${filename}`,
+          thumbnailUrl: fs.existsSync(path.join(outputDir, thumbName)) ? `/api/studio-media/${thumbName}` : null,
+          sizeBytes: fs.statSync(outPath).size, mimeType: 'video/mp4', script: caption?.text || prompt,
+          model: r.clip.model, provider: r.clip.provider, mode: r.clip.mode, reason: r.clip.reason, budget: estimate, isAiVideo: true,
+        };
+      }
+      fallbackReason = 'generated clip could not be decoded';
+    } else fallbackReason = r.error;
+    s.logger.log('image_fallback', { reason: fallbackReason });
+  }
 
   // 1. Generate a real cinematic keyframe via Nano Banana / Fal AI Flux
   const img = await geminiGenerateImage({
@@ -1031,6 +1080,8 @@ async function geminiGenerateVideo({ prompt, outputDir, aspectRatio = '9:16', du
     mimeType: 'video/mp4',
     script: scriptRes?.text || prompt,
     model: `${img.model} + ${scriptRes?.model || GEMINI_MODELS.text}`,
+    provider: 'image-fallback',
+    reason: fallbackReason,
     isAiVideo: true,
   };
 }

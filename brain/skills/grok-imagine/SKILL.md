@@ -63,6 +63,10 @@ await ipcRenderer.invoke('grok-imagine', { prompt: 'futuristic dashboard, neon c
 - **Session expired:** Run `grok-connect` or open grok.com in Edge test tab from Settings.
 - **Wrong image captured:** Page may show prior Imagine results — re-run with a fresh prompt or improve `collectImagineAssets` filtering.
 
+## Studio video API
+
+Video Studio A-roll does not use this browser session. It calls the Grok video API with `XAI_API_KEY` through `packages/core/src/videoMedia/generators.js`.
+
 ## Related channels
 
 | Channel | Use |

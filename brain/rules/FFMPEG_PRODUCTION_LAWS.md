@@ -24,8 +24,11 @@ Every video composition pipeline, pre-render linter, and Live Support diagnostic
 - Enforce `noFaceOverlay: true` on documentary portraits (keep overlays out of upper-third face zones).
 - **Face-safe overlays on every render (default on):** `packages/core/src/videoSafety/` detects faces on sampled frames of the rendered picture and moves, shrinks or drops text, captions, logos and graphics so none intersect a padded face box. Captions are always kept, in a reserved solid band when no free zone exists. Disable only with `SI_FACE_SAFE_OVERLAYS=0`. AI image/video prompts include "leave clear space for captions; no text over faces". Tuning: `SI_FACE_MAX_SAMPLES` (12), `SI_FACE_ANALYSIS_SIZE` (352), `SI_FACE_SCORE_THRESHOLD` (0.55), `SI_VIDEO_SAFETY_LOG=0` to silence decision logs.
 
-## 6. Strict Rule — Every A-Roll Image Must Be Intelligently Animated
-- **Non-Negotiable:** Zero static/frozen generated images are allowed inside A-roll. Every single image created for a video MUST receive intelligent camera animation (`selectCameraMode`: dolly push-in on hooks/hero beats, crane pull-out on closing reveals, lateral pan, diagonal drift, vertical tilt reveal, or breathing arc push) with **no two adjacent shots sharing the same motion**.
+## 6. Strict Rule — A-Roll Is Real Generated Video; Fallback Images Must Be Animated
+- **Real video first:** `packages/core/src/videoMedia/` generates A-roll as real video clips. Order: primary studio video engine, backup studio video engine, image-to-video from a generated still, then relevant stock video or a reused generated clip, and only then an animated still. Every fallback is logged with its reason.
+- **Normalize clips:** each scene clip is trimmed, scaled, cropped and fps-normalized to the timeline with `setsar=1,format=yuv420p`. Short clips are slowed by at most 1.5x and then looped.
+- **Light motion on real video:** real video clips keep the variety engine's camera moves at a light amount (at most 0.03). Heavy push-ins are reserved for still images.
+- **Non-Negotiable for fallback stills:** Zero static/frozen generated images are allowed inside A-roll. Every single image created for a video MUST receive intelligent camera animation (`selectCameraMode`: dolly push-in on hooks/hero beats, crane pull-out on closing reveals, lateral pan, diagonal drift, vertical tilt reveal, or breathing arc push) with **no two adjacent shots sharing the same motion**.
 - **Implementation:** `packages/core/src/aiSceneGenerator.js` enforces this without `-loop 1` and with `format=yuv420p` normalization.
 - **Linter Enforcement:** `videoPreRenderLinter.lintVideoSpec()` flags `AROLL_STATIC_IMAGE_FORBIDDEN` whenever `aRollAnimated === false` or `staticImageCount > 0`.
 

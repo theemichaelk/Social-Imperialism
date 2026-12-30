@@ -1352,6 +1352,7 @@ function getConnectedVideoEnginesSummary() {
     pixabay: !!process.env.PIXABAY_API_KEY,
     unsplash: !!(process.env.UNSPLASH_ACCESS_KEY || process.env.UNSPLASH_API_KEY),
     flickr: !!(process.env.FLICKR_API_KEY || process.env.FLICKR_BACKUP_API_KEY),
+    aiVideoEngine: !!require('./videoMedia/config').providerKey('image_broll') || !!require('./videoMedia/config').providerKey('image_secondary'),
     cinemaPromptSpec: true,
     ffmpegReady: !!resolveLabFfmpeg().ok,
     loudnessTarget: '-14 LUFS',

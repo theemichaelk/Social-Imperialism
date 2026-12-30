@@ -336,6 +336,7 @@ router.get('/ai-providers', async (_req, res) => {
     const { getProviderStatus } = require('@si/core/src/imperialGeminiEngine');
     const { probeAntigravityCli } = require('@si/core/src/antigravityCliEngine');
     await probeAntigravityCli(false);
+    await require('../lib/videoMediaVault').loadVideoMediaVault(prisma);
     res.json({ success: true, ...getProviderStatus() });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -353,6 +354,11 @@ router.put('/ai-providers', async (req, res) => {
     const gemini = typeof b.gemini === 'string' && b.gemini.trim() ? b.gemini.trim() : null;
     const openrouter = typeof b.openrouter === 'string' && b.openrouter.trim() ? b.openrouter.trim() : null;
     const fal = typeof b.fal === 'string' && b.fal.trim() ? b.fal.trim() : null;
+    const xai = typeof b.xai === 'string' && b.xai.trim() && !/[\r\n]/.test(b.xai.trim()) ? b.xai.trim() : null;
+    if (b.videoMedia && typeof b.videoMedia === 'object') {
+      const { maxClipsPerVideo, monthlyBudgetUsd, resolution } = b.videoMedia;
+      if ([maxClipsPerVideo, monthlyBudgetUsd, resolution].some((v) => v != null)) require('@si/core/src/videoMedia/config').saveSettings({ maxClipsPerVideo, monthlyBudgetUsd, resolution });
+    }
     const sharedWithClients = typeof b.sharedWithClients === 'boolean' ? b.sharedWithClients : null;
     const agyPatch = b.antigravityCli && typeof b.antigravityCli === 'object' ? b.antigravityCli : null;
 
@@ -364,6 +370,7 @@ router.put('/ai-providers', async (req, res) => {
       ...(gemini ? { gemini } : {}),
       ...(openrouter ? { openrouter } : {}),
       ...(fal ? { fal } : {}),
+      ...(xai ? { xai } : {}),
     });
 
     const envPath = path.resolve(__dirname, '../../.env');
@@ -376,6 +383,7 @@ router.put('/ai-providers', async (req, res) => {
       };
       if (gemini) upsertEnv('GEMINI_API_KEY', gemini);
       if (openrouter) upsertEnv('OPENROUTER_API_KEY', openrouter);
+      if (xai) upsertEnv('XAI_API_KEY', xai);
       if (fal) {
         upsertEnv('FAL_KEY', fal);
         upsertEnv('FAL_API_KEY', fal);
@@ -414,6 +422,7 @@ router.put('/ai-providers', async (req, res) => {
       if (gemini) map.gemini = gemini;
       if (openrouter) map.openrouter = openrouter;
       if (fal) map.falKey = fal;
+      if (xai) map.xaiApiKey = xai;
       await prisma.orgSetting.upsert({
         where: { organizationId_key: { organizationId: orgId, key: 'globalApiKeys' } },
         create: { organizationId: orgId, key: 'globalApiKeys', value: JSON.stringify(map) },

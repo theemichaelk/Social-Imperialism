@@ -466,7 +466,7 @@ async function encodeMotionCard({ bin, font, outputPath, duration, audioPath = n
     draws.splice(0, draws.length, ...restyle(draws));
     captionDraws.splice(0, captionDraws.length, ...restyle(captionDraws));
     const move = vm.cameraSequence(recipe, index + 1)[index];
-    videoPrep = vm.videoMoveFilter(move, { width, height, durationSec: d, amount: recipe.style.camera.amount });
+    videoPrep = vm.videoMoveFilter(move, { width, height, durationSec: d, amount: Math.min(0.04, recipe.style.camera.amount / 2) });
     if (recipe.style.palette.light && hasRealMedia) {
       // Light panels need to be nearly opaque for dark text over footage.
       draws.splice(0, draws.length, ...draws.map((f) => f.replace(/color=(0x[0-9A-F]+)@0\.78:t=fill/, 'color=$1@0.9:t=fill')));
@@ -1177,7 +1177,7 @@ async function downloadFile(url, dest) {
   }
 }
 
-async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = '', colorGrade = '', styleLabel = '', skipStockFetch = false, variety, videoId = '' }) {
+async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = '', colorGrade = '', styleLabel = '', skipStockFetch = false, variety, videoId = '', genre = null, genrePreset = null, mediaDeps = null }) {
   const { bin, error } = binOrFail();
   if (error) return error;
   const items = (Array.isArray(slides) ? slides : []).slice(0, 8);
@@ -1196,7 +1196,37 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
   let stockVideos = [];
   let stockStills = [];
   const needsMedia = items.some((s) => !s?.videoPath && !s?.imagePath && !s?.imageUrl);
-  if (needsMedia && !skipStockFetch) {
+  const sceneClips = new Map();
+  let mediaReport = null;
+  if (needsMedia && (!skipStockFetch || mediaDeps) && (genrePreset || genre || mediaDeps) && require('./videoMedia/config').isEnabled(mediaDeps ? true : undefined)) {
+    try {
+      const lib = require('./videoMedia');
+      const env = (mediaDeps && mediaDeps.env) || process.env;
+      const plan = lib.planForGenre(genrePreset, { env, tab: 'animated-doc', genre });
+      if (mediaDeps || [...plan.aiChain, ...plan.stockChain].some((id) => lib.config.providerKey(id, env))) {
+        const idx = items.map((s, i) => (!s?.videoPath && !s?.imagePath && !s?.imageUrl ? i : -1)).filter((i) => i >= 0);
+        const built = await lib.buildSceneMedia({
+          scenes: idx.map((i) => ({ text: String(items[i]?.line || items[i]?.title || ''), query: items[i]?.visualQuery || '', visual: items[i]?.artPrompt || '', role: plan.videoChain.length ? 'a_roll' : 'b_roll' })),
+          topic: topic || items[0]?.title || '', script: items.map((s) => s?.line || '').join(' '), aspectRatio, width, height,
+          durationSec: idx.length * 8, workDir: work, genrePreset, recipe, recentClips: vs ? vs.recentClips : null,
+          deps: { bin: bin.path, plan, ...(mediaDeps || {}) },
+        });
+        mediaReport = built.report;
+        let made = built.clips;
+        if (isRelevanceEnabled() && made.length) {
+          const checked = await relevance.preRenderRelevanceCheck(made.map((m) => ({ media: m, text: m.sceneText || '', query: m.query || '' })), { topic: topic || items[0]?.title || '', script: items.map((s) => s?.line || '').join(' '), logger: createDecisionLog('relevance') });
+          made = checked.scenes.map((s) => s.media).filter(Boolean);
+          if (made.length < built.clips.length) {
+            const kept = new Set(made.map((c) => c.sceneIndex + 1));
+            mediaReport.scenes = mediaReport.scenes.map((sc) => (sc.provider !== 'none' && !kept.has(sc.scene) ? { ...sc, provider: 'none', reason: 'dropped by the pre-render relevance check' } : sc));
+            mediaReport.summary = lib.summarize(mediaReport.scenes);
+          }
+        }
+        for (const c of made) sceneClips.set(idx[c.sceneIndex], c);
+      }
+    } catch (e) { notes.push('Scene video generation was skipped.'); }
+  }
+  if (needsMedia && !skipStockFetch && sceneClips.size < items.filter((s) => !s?.videoPath && !s?.imagePath && !s?.imageUrl).length) {
     try {
       const { fetchRealVideoClips, fetchRealVisualStills } = require('./realFootageResolver');
       const strict = isRelevanceEnabled();
@@ -1279,7 +1309,7 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
     const title = String(slide.title || `Slide ${i + 1}`).trim();
     const { audio, duration, provider } = slideAudios[i];
     if (provider !== 'none' && voiceEngine === 'none') voiceEngine = provider;
-    let videoPath = slide.videoPath || null;
+    let videoPath = slide.videoPath || sceneClips.get(i)?.path || null;
     let image = slide.imagePath || null;
     if (!videoPath && !image && slide.imageUrl) {
       const dest = path.join(work, `img${i}`);
@@ -1339,7 +1369,7 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
   if (!joined.ok || !fs.existsSync(outputPath)) {
     return { ok: false, note: joined.note || 'Slides export failed.' };
   }
-  if (vs) vs.commit([...stockVideos, ...stockStills].map((c) => c.id));
+  if (vs) vs.commit([...stockVideos, ...stockStills, ...sceneClips.values()].map((c) => c.id));
   if (joined.motion === 'crossfade') notes.push('Each scene crossfades smoothly with real cinema visuals.');
   else notes.push('Each scene cuts cleanly with real cinema visuals.');
   return {
@@ -1349,7 +1379,9 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
     realVisualsCount,
     voiceEngine,
     lufsTarget: -14,
-    footageSource: realVisualsCount > 0 ? 'real_stock_video' : 'studio_backdrop',
+    footageSource: [...sceneClips.values()].some((c) => ['veo', 'gemini-video', 'grok-video'].includes(c.source)) ? 'ai_generated_video' : realVisualsCount > 0 ? 'real_stock_video' : 'studio_backdrop',
+    media: mediaReport,
+    mediaSummary: mediaReport ? mediaReport.summary : null,
     durationSec: round2(probeDuration(bin.path, outputPath)),
     sizeBytes: fs.statSync(outputPath).size,
     motion: joined.motion,

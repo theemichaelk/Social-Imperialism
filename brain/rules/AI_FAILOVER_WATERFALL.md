@@ -19,10 +19,12 @@ Every generation request routes through ordered health-aware tiers so a single q
 3. **Router / Diffusion Fallback** (`OPENROUTER_API_KEY`, `FAL_API_KEY`) — fast image fallback when higher tiers are throttled.
 
 ### Motion / Video A-Roll
-1. **Primary Video Engine** (`GEMINI_API_KEY` / `GEMINI_BROLL_API_KEY`)
-2. **Secondary Video Queue** (`KIE_API_KEY`, `KIE_BACKUP_API_KEY`)
-3. **Direct Video Backup** (`XAI_API_KEY`)
-4. **Diffusion Video Fallback** (`FAL_API_KEY`)
+1. **Primary Video Engine** (`GEMINI_BROLL_API_KEY` / `GEMINI_API_KEY` / `GOOGLE_API_KEY`) — text-to-video through `packages/core/src/videoMedia/generators.js`.
+2. **Direct Video Backup** (`XAI_API_KEY`) — text-to-video with polling.
+3. **Image-to-Video Retry** — the same engines animate a generated still.
+4. **Stock Video or Animated Still** — relevant stock video, a reused generated clip, or an animated still (`FAL_API_KEY` can supply the still).
+
+The queue engine (`KIE_API_KEY`, `KIE_BACKUP_API_KEY`) is only credit-checked today and is not part of this cascade. Generation is capped by `SI_VIDEO_MAX_GENERATED_CLIPS` and `SI_VIDEO_MONTHLY_BUDGET_USD`.
 
 ### Zero-Cost Stock Media (Always Tried Before Paid AI)
 - Tier-1 stock APIs: `PEXELS_API_KEY`, `PIXABAY_API_KEY`, `UNSPLASH_ACCESS_KEY`, `FLICKR_API_KEY`, `FLICKR_BACKUP_KEY` (`FLICKR_BACKUP_SECRET`).

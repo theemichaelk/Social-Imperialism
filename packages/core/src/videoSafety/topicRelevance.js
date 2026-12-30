@@ -257,7 +257,7 @@ async function llmRescore(candidates, ctx, { llm, threshold, timeoutMs = 8000 } 
 }
 
 function judge(media, ctx, threshold) {
-  if (typeof media.relevanceReason === 'string' && media.relevanceReason.startsWith('llm relevance')) {
+  if (typeof media.relevanceReason === 'string' && (media.relevanceReason.startsWith('llm relevance') || media.relevanceReason.startsWith('vision relevance'))) {
     return { score: media.relevance, relevant: media.relevance >= relevanceThreshold(threshold), reason: media.relevanceReason };
   }
   return scoreCandidate(media, ctx, { threshold });

@@ -18,10 +18,11 @@ const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const XAI_BASE = 'https://api.x.ai/v1';
 
 function getGeminiImageKeys() {
+  const vc = require('./videoMedia/config');
   const keys = [
-    process.env.GEMINI_BROLL_API_KEY,
-    process.env.GEMINI_API_KEY,
-    process.env.GOOGLE_API_KEY,
+    vc.readEnv(['GEMINI_BROLL_API_KEY']),
+    vc.readEnv(['GEMINI_API_KEY']),
+    vc.readEnv(['GOOGLE_API_KEY']),
   ]
     .map((k) => String(k || '').trim())
     .filter(Boolean);
@@ -29,7 +30,7 @@ function getGeminiImageKeys() {
 }
 
 function getXaiKey() {
-  return String(process.env.XAI_API_KEY || '').trim();
+  return require('./videoMedia/config').providerKey('image_secondary');
 }
 
 function getFalKey() {
@@ -500,7 +501,16 @@ async function buildAiFramesBackdrop({
   return { ok: false, clipsUsed: 0, providers: [] };
 }
 
+/** Generate one real AI video scene through the A-roll cascade (Gemini video, Grok Imagine Video, image-to-video). */
+async function generateAiSceneVideo({ topic, scene = '', genrePreset = null, aspectRatio = '9:16', durationSec = 6, workDir, deps = {} }) {
+  const media = require('./videoMedia');
+  const s = media.createSession({ ...deps, genrePreset: genrePreset || { id: 'auto', allowAiImage: true } });
+  const r = await media.generateScene(s, { text: scene || topic }, 0, { topic, aspectRatio, seconds: durationSec, workDir });
+  return r.clip || null;
+}
+
 module.exports = {
+  generateAiSceneVideo,
   getGeminiImageKeys,
   getFalKey,
   getXaiKey,

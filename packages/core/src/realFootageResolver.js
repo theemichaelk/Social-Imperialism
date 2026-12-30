@@ -188,11 +188,15 @@ async function downloadToCache(url, cacheDir, ext = '.mp4', minBytes = 25_000, t
   }
 }
 
-function pickBestPexelsVideoFile(videoFiles = [], isPortrait = true) {
+function pickBestPexelsVideoFile(videoFiles = [], isPortrait = true, aspectRatio = '') {
   const mp4s = (Array.isArray(videoFiles) ? videoFiles : []).filter(
     (f) => f && f.link && /mp4/i.test(String(f.file_type || f.link))
   );
   if (!mp4s.length) return null;
+  if (aspectRatio) {
+    const best = require('./videoMedia/broll').pickRendition(mp4s.map((f) => ({ url: f.link, width: f.width, height: f.height, size: f.size, f })), aspectRatio);
+    if (best) return best.f;
+  }
   // Prefer crisp 720p-1080p HD streams (favoring fast 720p downloads for rapid interactive web renders)
   const scored = mp4s.map((f) => {
     const w = Number(f.width) || 0;
@@ -226,7 +230,7 @@ async function searchPexelsVideoBatch({ query, orientation = 'portrait', perPage
     const isPortrait = orientation === 'portrait';
     return (Array.isArray(data.videos) ? data.videos : [])
       .map((v) => {
-        const file = pickBestPexelsVideoFile(v.video_files, isPortrait);
+        const file = pickBestPexelsVideoFile(v.video_files, isPortrait, orientation === 'landscape' ? '16:9' : orientation === 'square' ? '1:1' : '9:16');
         if (!file?.link) return null;
         return {
           id: `pexels_${v.id}`,
@@ -250,7 +254,7 @@ async function searchPexelsVideoBatch({ query, orientation = 'portrait', perPage
   }
 }
 
-async function searchPixabayVideoBatch({ query, perPage = 6, apiKey, fetchImpl }) {
+async function searchPixabayVideoBatch({ query, perPage = 6, apiKey, fetchImpl, aspectRatio = '9:16' }) {
   if (!apiKey) return [];
   const doFetch = fetchImpl || global.fetch;
   const ctrl = new AbortController();
@@ -262,7 +266,7 @@ async function searchPixabayVideoBatch({ query, perPage = 6, apiKey, fetchImpl }
     const data = await res.json();
     return (Array.isArray(data.hits) ? data.hits : [])
       .map((h) => {
-        const vid = h.videos?.medium || h.videos?.small || h.videos?.large;
+        const vid = require('./videoMedia/broll').pickRendition(Object.values(h.videos || {}), aspectRatio);
         if (!vid?.url) return null;
         return {
           id: `pixabay_${h.id}`,
@@ -274,6 +278,7 @@ async function searchPixabayVideoBatch({ query, perPage = 6, apiKey, fetchImpl }
           credit: h.user || 'Pixabay',
           query,
           pageUrl: h.pageURL || '',
+          title: relevance.slugText(h.pageURL || ''),
           tags: String(h.tags || ''),
         };
       })
@@ -347,6 +352,9 @@ async function fetchRealVideoClips({
   const orientation = aspectRatio === '16:9' ? 'landscape' : (aspectRatio === '1:1' ? 'square' : 'portrait');
   const strict = isRelevanceEnabled(relevanceOpts.topicRelevance);
   const opts = { ...relevanceOpts, fetchImpl };
+  const mediaCfg = require('./videoMedia/config');
+  const strictBroll = strict && mediaCfg.isEnabled(opts.realMedia);
+  if (strictBroll && opts.relevanceThreshold == null) opts.relevanceThreshold = mediaCfg.getSettings().brollThreshold;
   const rawTopic = topic || (Array.isArray(queries) ? queries.join(' ') : '');
   const topicText = strict ? relevance.subjectTopic(rawTopic, opts.script || (Array.isArray(opts.scenes) ? opts.scenes.join(' ') : '')) : rawTopic;
   const queryList = strict
@@ -383,6 +391,7 @@ async function fetchRealVideoClips({
         perPage,
         apiKey: keys.pixabay,
         fetchImpl,
+        aspectRatio,
       });
       return [...pexelsHits, ...pixabayHits];
   };
@@ -437,11 +446,25 @@ async function fetchRealVideoClips({
     picked.map(async (clip) => {
       const localPath = await downloadToCache(clip.url, cacheDir, '.mp4', 25_000, 22_000, fetchImpl);
       if (!localPath) return null;
-      return { ...clip, path: localPath };
+      return { ...clip, path: localPath, mediaType: 'video', lightMotion: true };
     })
   );
 
-  return downloaded.filter(Boolean);
+  const ready = downloaded.filter(Boolean);
+  if (strictBroll && ready.length && !fetchImpl) {
+    const settings = mediaCfg.getSettings();
+    const vision = require('./videoMedia/vision').createVisionChecker({ key: mediaCfg.providerKey('image_broll'), bin: require('./mediaRuntimePaths').resolveFfmpegBin(), settings, logger: opts.logger });
+    if (vision.enabled) {
+      const kept = [];
+      for (const c of ready) {
+        const v = await vision.check(c.path, { topic: topicText, scene: (opts.scenes || [])[c.queryIndex] || '' });
+        if (v && !v.relevant) { (opts.logger || createDecisionLog('relevance')).log('vision_rejected', { id: c.id, score: v.score, reason: v.reason }); continue; }
+        kept.push(v ? { ...c, relevance: v.score, relevanceReason: 'vision relevance ' + v.score } : c);
+      }
+      return kept;
+    }
+  }
+  return ready;
 }
 
 /**

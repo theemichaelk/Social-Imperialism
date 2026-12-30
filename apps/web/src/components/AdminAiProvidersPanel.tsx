@@ -32,11 +32,13 @@ interface AntigravityCliStatus {
 interface ProviderStatusPayload {
   sharedWithClients: boolean;
   antigravityCli?: AntigravityCliStatus;
+  videoMedia?: { maxClipsPerVideo: number; monthlyBudgetUsd: number; resolution: string; month?: { spentUsd: number; clips: number } } | null;
   providers: {
     antigravityCli?: ProviderInfo;
     gemini: ProviderInfo;
     openrouter: ProviderInfo;
     fal: ProviderInfo;
+    xai?: ProviderInfo;
   };
 }
 
@@ -45,6 +47,9 @@ export function AdminAiProvidersPanel() {
   const [geminiKey, setGeminiKey] = useState('');
   const [openrouterKey, setOpenrouterKey] = useState('');
   const [falKey, setFalKey] = useState('');
+  const [xaiKey, setXaiKey] = useState('');
+  const [maxClips, setMaxClips] = useState(6);
+  const [monthlyBudget, setMonthlyBudget] = useState(50);
   const [sharedWithClients, setSharedWithClients] = useState(true);
   const [agyEnabled, setAgyEnabled] = useState(true);
   const [agyModel, setAgyModel] = useState('auto');
@@ -78,6 +83,10 @@ export function AdminAiProvidersPanel() {
       const res = (await apiFetch('/api/admin/ai-providers')) as unknown as ProviderStatusPayload;
       setStatus(res);
       setSharedWithClients(res.sharedWithClients !== false);
+      if (res.videoMedia) {
+        setMaxClips(res.videoMedia.maxClipsPerVideo);
+        setMonthlyBudget(res.videoMedia.monthlyBudgetUsd);
+      }
       if (res.antigravityCli) {
         setAgyEnabled(res.antigravityCli.enabled !== false);
         if (res.antigravityCli.model) setAgyModel(res.antigravityCli.model);
@@ -161,6 +170,11 @@ export function AdminAiProvidersPanel() {
           gemini: geminiKey.trim() || undefined,
           openrouter: openrouterKey.trim() || undefined,
           fal: falKey.trim() || undefined,
+          xai: xaiKey.trim() || undefined,
+          videoMedia: status?.videoMedia ? {
+            ...(maxClips !== status.videoMedia.maxClipsPerVideo ? { maxClipsPerVideo: maxClips } : {}),
+            ...(monthlyBudget !== status.videoMedia.monthlyBudgetUsd ? { monthlyBudgetUsd: monthlyBudget } : {}),
+          } : undefined,
           sharedWithClients,
           antigravityCli: {
             enabled: agyEnabled,
@@ -173,6 +187,7 @@ export function AdminAiProvidersPanel() {
       setGeminiKey('');
       setOpenrouterKey('');
       setFalKey('');
+      setXaiKey('');
       setMsg('Platform AI Provider keys updated and synced live for Admin & Client workspaces.');
     } catch (err) {
       setMsg((err as Error).message);
@@ -212,6 +227,7 @@ export function AdminAiProvidersPanel() {
     { key: 'gemini', title: 'Google Gemini API Arsenal', sub: 'REST Text Fallback, Nano Banana Image, Notebook Audio TTS & Infographic Research', info: status?.providers?.gemini },
     { key: 'openrouter', title: 'OpenRouter Failover', sub: 'Multi-model reasoning & copywriting automatic fallback', info: status?.providers?.openrouter },
     { key: 'fal', title: 'Fal AI Visual & Video Engine', sub: 'Flux Schnell / Pro studio visuals, infographic posters & video frames', info: status?.providers?.fal },
+    { key: 'xai', title: 'xAI Grok Imagine Video', sub: 'Backup A-roll video generation after Gemini video', info: status?.providers?.xai },
   ];
 
   return (
@@ -298,6 +314,18 @@ export function AdminAiProvidersPanel() {
           <label style={{ fontSize: 11.5, color: '#cbd5e1' }}>
             Update Fal AI Key
             <input type="password" style={{ ...inputStyle, marginTop: 4 }} value={falKey} onChange={(e) => setFalKey(e.target.value)} placeholder="Leave blank to keep connected key" />
+          </label>
+          <label style={{ fontSize: 11.5, color: '#cbd5e1' }}>
+            Update xAI API Key
+            <input type="password" style={{ ...inputStyle, marginTop: 4 }} value={xaiKey} onChange={(e) => setXaiKey(e.target.value)} placeholder="Leave blank to keep connected key" />
+          </label>
+          <label style={{ fontSize: 11.5, color: '#cbd5e1' }}>
+            Max AI video clips per video
+            <input type="number" min={0} max={30} style={{ ...inputStyle, marginTop: 4 }} value={maxClips} onChange={(e) => setMaxClips(Math.max(0, Number(e.target.value) || 0))} />
+          </label>
+          <label style={{ fontSize: 11.5, color: '#cbd5e1' }}>
+            Monthly AI video budget (USD){status?.videoMedia?.month ? ' · $' + status.videoMedia.month.spentUsd.toFixed(2) + ' used' : ''}
+            <input type="number" min={0} step={5} style={{ ...inputStyle, marginTop: 4 }} value={monthlyBudget} onChange={(e) => setMonthlyBudget(Math.max(0, Number(e.target.value) || 0))} />
           </label>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#cbd5e1' }}>

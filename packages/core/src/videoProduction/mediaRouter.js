@@ -244,7 +244,7 @@ function tagARollSegment(segment) {
   };
 }
 
-async function buildMediaManifest({ topic, script, scenes = [], genre = 'explainer', destDir, store, keys, keywords = [], topicRelevance, relevanceThreshold, recipe = null, recentClips = null } = {}) {
+async function buildMediaManifest({ topic, script, scenes = [], genre = 'explainer', destDir, store, keys, keywords = [], topicRelevance, relevanceThreshold, recipe = null, recentClips = null, aspectRatio = '9:16', realMedia, mediaDeps = null } = {}) {
   const resolvedKeys = envKeys(keys);
   const used = usedSet(store);
   const manifest = [];
@@ -257,10 +257,37 @@ async function buildMediaManifest({ topic, script, scenes = [], genre = 'explain
     }
   }
   const strict = isRelevanceEnabled(topicRelevance);
-  const images = await fetchLiveInternetImagesForTopic(topic || script, keywords, destDir, store, 3, { script, topicRelevance, relevanceThreshold, keys: resolvedKeys, recipe, recentClips });
+  const mediaCfg = require('../videoMedia/config');
+  let videos = [];
+  if (brollScenes.length && mediaCfg.isEnabled(realMedia ?? (mediaDeps ? true : undefined))) {
+    const deps = mediaDeps || {};
+    let env = deps.env || process.env;
+    if (!deps.env && keys && (resolvedKeys.pexels !== process.env.PEXELS_API_KEY || resolvedKeys.pixabay !== process.env.PIXABAY_API_KEY)) {
+      env = { ...process.env, PEXELS_API_KEY: resolvedKeys.pexels || '', PIXABAY_API_KEY: resolvedKeys.pixabay || '', GEMINI_API_KEY: mediaCfg.providerKey('image_broll') };
+    }
+    const settings = mediaCfg.getSettings({}, { env });
+    const logger = deps.logger || createDecisionLog('media');
+    const vision = deps.vision || require('../videoMedia/vision').createVisionChecker({ key: mediaCfg.providerKey('image_broll', env), bin: require('../mediaRuntimePaths').resolveFfmpegBin(), settings, fetchImpl: deps.fetchImpl, env, logger });
+    try {
+      videos = await require('../videoMedia/broll').resolveBroll({
+        scenes: brollScenes.map((s) => ({ text: s.text || '', query: s.query || '' })), topic: topic || script, keywords, script, aspectRatio,
+        settings, env, dir: deps.dir || destDir, fetchImpl: deps.fetchImpl, recipe, recent: new Set([...(recentClips || []), ...used]),
+        vision, topicRelevance, threshold: relevanceThreshold, logger, allowPhotos: false, commons: deps.commons,
+      });
+    } catch (e) { logger.log('broll_video_failed', { error: String(e.message).slice(0, 120) }); }
+    markUsed(store, videos.filter(Boolean).map((v) => v.id));
+    if (videos.some((v) => !v)) logger.log('photo_fallback', { scenes: videos.filter((v) => !v).length, reason: 'no relevant stock video found' });
+  }
+  const needImages = !brollScenes.length || !videos.length || videos.some((v) => !v);
+  const images = needImages ? await fetchLiveInternetImagesForTopic(topic || script, keywords, destDir, store, 3, { script, topicRelevance, relevanceThreshold, keys: resolvedKeys, recipe, recentClips }) : [];
   const taken = new Set();
   let imgIdx = 0;
-  for (const scene of brollScenes) {
+  for (const [bi, scene] of brollScenes.entries()) {
+    const clip = videos[bi];
+    if (clip) {
+      manifest.push({ ...scene, track_role: 'B_ROLL', query: clip.query, api: clip.provider, cost_tier: 'ZERO_STOCK', media: { ...clip, localPath: clip.path }, paidCap: PAID_CAPS[genre] ?? 0.1 });
+      continue;
+    }
     const query = strict
       ? relevance.buildSceneQuery({ topic: topic || script, keywords, scene: scene.text || '', query: scene.query || '', index: imgIdx })
       : literalQuery(scene.query || topic, scene.text || '');
@@ -299,6 +326,7 @@ async function buildMediaManifest({ topic, script, scenes = [], genre = 'explain
       flickr: !!resolvedKeys.flickr,
     },
     liveImages: images.length,
+    liveVideos: videos.filter(Boolean).length,
     segments: manifest,
     gettyEnabled: true,
   };

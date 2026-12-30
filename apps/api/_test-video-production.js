@@ -224,6 +224,7 @@ const memory = {
         format: 'do_dont',
         genreId: 'explainer',
         preview: true,
+        realMedia: false,
         presenterGender: 'female',
       }, memory);
       assert.strictEqual(job.success, true, job.error);

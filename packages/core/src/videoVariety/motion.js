@@ -257,7 +257,8 @@ async function buildVariedBackdrop({ ffmpegBin, clips, outputPath, width, height
       // Start the cut effect partway into the transition so it is still visible once the shot lands.
       const fx = i > 0 ? cutEffect(recipe.style.transitions.fx, { width, height, palette: recipe.style.palette, at: 0.2 })
         : recipe.style.intro === 'zoom_in' ? cutEffect('zoom_punch', { width, height, palette: recipe.style.palette }) : '';
-      const vf = [videoMoveFilter(moves[i], { width, height, durationSec: len, amount: recipe.style.camera.amount }), 'setsar=1', 'format=yuv420p', fx, grade, frame, 'format=yuv420p'].filter(Boolean).join(',');
+      const amount = clips[i].lightMotion ? Math.min(0.03, recipe.style.camera.amount / 3) : clips[i].stillAnimated ? 0.02 : recipe.style.camera.amount;
+      const vf = [videoMoveFilter(moves[i], { width, height, durationSec: len, amount: +amount.toFixed(3) }), 'setsar=1', 'format=yuv420p', fx, grade, frame, 'format=yuv420p'].filter(Boolean).join(',');
       const res = await runFfmpeg(ffmpegBin, ['-y', '-stream_loop', '-1', '-i', clips[i].path, '-t', len.toFixed(3), '-an', '-vf', vf, '-r', '30', '-video_track_timescale', '15360', '-c:v', 'libx264', '-preset', 'ultrafast', '-threads', '2', '-crf', '23', '-pix_fmt', 'yuv420p', segs[i]], work, 90000);
       return res.code === 0 && fs.existsSync(segs[i]) ? null : String(res.stderr || 'segment failed').slice(-300);
     };
