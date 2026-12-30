@@ -672,7 +672,7 @@ export function LiveSupportPanel({
         brainGuideNote += `\n\nBRAND SMART MEMORY:\n${memLines}`;
       }
 
-      const tAi = pushTrace('Gemini synthesis · grounded in verified blueprints');
+      const tAi = pushTrace('Imperial AI synthesis · grounded in verified blueprints');
       let knowledgeIntel = '';
       try {
         const kg = await withBudget(apiFetch(`/api/knowledge/grounding?q=${encodeURIComponent(trimmed.slice(0, 500))}`) as Promise<{ grounding?: string }>, 3000, null);
@@ -688,7 +688,7 @@ export function LiveSupportPanel({
       });
       const reply = await Promise.race([
         invoke<string>('generate-ai', prompt),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Gemini took too long to reply — please try again.')), 25000)),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Imperial AI took too long to reply — please try again.')), 25000)),
       ]);
       let raw = sanitizeAgentReply(String(reply || '').trim()) || 'Hmm — I did not get a response. Try again or open Integrations to check connections.';
       if (brainCitations.length) {

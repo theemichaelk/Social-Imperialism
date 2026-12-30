@@ -493,11 +493,11 @@ export default function QuoraTrafficPage() {
               </div>
               <label className="ac-label" style={{ marginTop: 12 }}>AI model</label>
               <select className="input" value={aiModel} onChange={(e) => { setAiModel(e.target.value); saveSettings({ model: e.target.value }); }}>
-                <option value="gemini">Gemini (recommended)</option>
-                <option value="openai/gpt-4o-mini">GPT-4o Mini</option>
-                <option value="openai/gpt-4o">GPT-4o</option>
+                <option value="gemini">Imperial AI (recommended)</option>
+                <option value="openai/gpt-4o-mini">Imperial AI Fast</option>
+                <option value="openai/gpt-4o">Imperial AI Pro</option>
                 <option value="anthropic/claude-3.5-sonnet">Claude 3.5 Sonnet</option>
-                <option value="google/gemini-2.0-flash-001">Gemini 2.0 Flash</option>
+                <option value="google/gemini-2.0-flash-001">Imperial AI Flash</option>
               </select>
               <button type="button" className="btn primary" style={{ marginTop: 12 }} onClick={generateAnswer} disabled={loading || !selected}>
                 Generate answer

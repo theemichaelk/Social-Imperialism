@@ -15,7 +15,7 @@ export function chartShortLabel(name: string, max = 8): string {
     'AI Workflows': 'Workflow',
     'Content Studio': 'Content',
     'OpenRouter': 'OpenRtr',
-    'Gemini AI': 'Gemini',
+    'Gemini AI': 'Imperial AI',
     'LinkedIn': 'LinkedIn',
     'YouTube': 'YouTube',
     'Twitch': 'Twitch',

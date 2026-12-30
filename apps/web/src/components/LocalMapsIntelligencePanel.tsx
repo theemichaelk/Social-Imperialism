@@ -223,7 +223,7 @@ export function LocalMapsIntelligencePanel() {
     if (!activeJob) return;
     setAnalyzing(true);
     setIsError(false);
-    setStatusMsg('Synthesizing local SEO gaps, pain points, authority post & outreach lines with Gemini…');
+    setStatusMsg('Synthesizing local SEO gaps, pain points, authority post & outreach lines with Imperial AI…');
     try {
       const res = await invoke<{ success?: boolean; analysis?: LocalAiAnalysis; error?: string }>('analyze-local-maps-leads', {
         jobId: activeJob.id,
@@ -450,7 +450,7 @@ export function LocalMapsIntelligencePanel() {
                 Export JSON
               </button>
               <button type="button" className="btn primary" onClick={handleAnalyzeLeads} disabled={analyzing}>
-                {analyzing ? 'Synthesizing with Gemini…' : 'AI Pain-Point & Outreach Synthesis'}
+                {analyzing ? 'Synthesizing with Imperial AI…' : 'AI Pain-Point & Outreach Synthesis'}
               </button>
             </>
           )}
@@ -533,7 +533,7 @@ export function LocalMapsIntelligencePanel() {
           {activeJob.aiAnalysis && (
             <div className="post-card" style={{ borderColor: 'rgba(56, 189, 248, 0.45)', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <span className="badge" style={{ color: '#38bdf8' }}>GEMINI LOCAL MARKET SYNTHESIS</span>
+                <span className="badge" style={{ color: '#38bdf8' }}>IMPERIAL AI LOCAL MARKET SYNTHESIS</span>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {activeJob.aiAnalysis.authoritySocialPost && (
                     <button type="button" className="btn primary" style={{ fontSize: '0.78rem' }} onClick={() => sendPostToComposer(activeJob.aiAnalysis!.authoritySocialPost!)}>

@@ -40,7 +40,7 @@ export const SITE_PLAYBOOKS: SitePlaybook[] = [
       { n: 1, title: 'Product Keywords', action: 'Map {keywords} to buyer-intent clusters — run KGR and PAA in SEO Tools.' },
       { n: 2, title: 'Store Positioning', action: 'Embed "{description}" in product reply templates and Quora answer angles.' },
       { n: 3, title: 'Reddit Prospector', action: 'Scan subreddits for purchase-intent threads matching {keywords}.' },
-      { n: 4, title: 'Stock Media', action: 'Pull product lifestyle images via Unsplash/Pexels for {keywords} campaigns.' },
+      { n: 4, title: 'Stock Media', action: 'Pull product lifestyle images via licensed free stock libraries for {keywords} campaigns.' },
       { n: 5, title: 'TinyURL Tracking', action: 'Shorten product links with UTM params for social posts.' },
       { n: 6, title: 'Conversion Monitor', action: 'Track DomDetailer DA growth and Serp rankings for {keywords} weekly.' },
     ],

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { invoke } from '@/lib/api';
+import { whiteLabelModelLabel } from '@/lib/whiteLabelLabels';
 import { FacebookPublishOptions, FacebookPlacement, FacebookTarget, isFacebookPlatformName } from '@/components/FacebookPublishOptions';
 import {
   WORKFLOW_STEPS,
@@ -148,7 +149,7 @@ export function ImperialContentStudio() {
     if (!keywords.trim()) { setMsg('Add keywords or save your brand profile first'); return; }
     if (!selectedTemplates.length) { setMsg('Select at least one template style'); return; }
     setLoading(true);
-    const grokNote = model === 'grok-browser' ? ' (Grok browser for text + Imagine/Video visuals)' : '';
+    const grokNote = model === 'grok-browser' ? ' (Imperial AI browser session for text + image/video visuals)' : '';
     const humanNote = humanizationLevel !== 'off' ? ` + ${humanizationLevel} humanization` : '';
     setMsg(`Generating ${selectedTemplates.length} template type(s) × ${count}${grokNote}${humanNote}…`);
     try {
@@ -378,7 +379,7 @@ export function ImperialContentStudio() {
           <textarea className="input" rows={2} value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="marketing automation, brand growth, …" />
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-            <label className="ac-label" style={{ margin: 0 }}>Start from a format (Grok generates visuals for image/video/carousel types)</label>
+            <label className="ac-label" style={{ margin: 0 }}>Start from a format (AI visuals are generated for image, video and carousel types)</label>
             <button type="button" className="btn" style={{ fontSize: '0.75rem' }} onClick={() => setSelectedTemplates(ALL_TEMPLATE_IDS)}>Select all</button>
           </div>
           <TemplatePicker selected={selectedTemplates} onChange={setSelectedTemplates} />
@@ -406,8 +407,8 @@ export function ImperialContentStudio() {
             <div>
               <label className="ac-label">AI model</label>
               <select className="input" value={model} onChange={(e) => setModel(e.target.value)}>
-                {(config.models || [{ id: 'grok-browser', label: 'Grok (browser)' }, { id: 'gemini', label: 'Gemini' }]).map((m) => (
-                  <option key={m.id} value={m.id}>{m.label}</option>
+                {(config.models || [{ id: 'grok-browser', label: 'Imperial AI (browser session)' }, { id: 'gemini', label: 'Imperial AI' }]).map((m) => (
+                  <option key={m.id} value={m.id}>{whiteLabelModelLabel(m)}</option>
                 ))}
               </select>
             </div>
@@ -439,7 +440,7 @@ export function ImperialContentStudio() {
           </div>
 
           <button type="button" className="btn primary" style={{ marginTop: 16 }} onClick={generateBatch} disabled={loading || !selectedTemplates.length}>
-            {loading ? 'Generating…' : model === 'grok-browser' ? 'Generate with Grok' : 'Generate Posts'}
+            {loading ? 'Generating…' : model === 'grok-browser' ? 'Generate with Imperial AI' : 'Generate Posts'}
           </button>
         </div>
       )}

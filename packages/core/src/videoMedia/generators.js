@@ -27,6 +27,7 @@ class GenError extends Error {
     super(message);
     this.status = status;
     this.fatal = fatal || [401, 403, 404, 429].includes(status);
+    this.timedOut = false;
     this.billed = billed;
   }
 }
@@ -63,7 +64,9 @@ async function request(fetchImpl, url, opts, deadline) {
     return await fetchImpl(url, { ...opts, signal: AbortSignal.timeout(Math.max(1, left)) });
   } catch (e) {
     const timed = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
-    const err = new GenError(timed ? 'timed out' : 'network error: ' + String(e && e.message).slice(0, 80), { fatal: true });
+    // A slow clip is not a broken provider: timeouts stay non-fatal so later scenes still try this engine.
+    const err = new GenError(timed ? 'timed out' : 'network error: ' + String(e && e.message).slice(0, 80), { fatal: !timed });
+    err.timedOut = !!timed;
     err.network = !timed;
     throw err;
   }
@@ -116,7 +119,10 @@ async function generateOmni({ key, model, prompt, aspectRatio, durationSec, reso
     model,
     input,
     store: true,
-    background: false,
+    // Background mode returns an id straight away and the clip is collected by polling.
+    // A synchronous request holds one HTTP connection open for the whole generation, which
+    // stalled past 240 s in live tests; polling survives idle-connection drops.
+    background: true,
     stream: false,
     response_format: { type: 'video', aspect_ratio: aspectRatio === '16:9' ? '16:9' : '9:16', resolution: res, duration: durationSec + 's', delivery: 'uri' },
   };
@@ -125,7 +131,11 @@ async function generateOmni({ key, model, prompt, aspectRatio, durationSec, reso
     await sleep(pollMs);
     out = await json(await request(fetchImpl, GEMINI_BASE + '/interactions/' + encodeURIComponent(out.id), { headers }, deadline), 'video poll');
   }
-  if (out.status && out.status !== 'completed') throw new GenError('video ' + out.status);
+  if (out.status && out.status !== 'completed') {
+    const detail = (Array.isArray(out.errors) ? out.errors : []).map((x) => (x && (x.message || x.code)) || '').filter(Boolean).join('; ').slice(0, 140);
+    const quota = /RESOURCE_EXHAUSTED|quota|rate.?limit|too_many_requests/i.test(detail);
+    throw new GenError('video ' + out.status + (detail ? ': ' + detail : ''), quota ? { status: 429 } : {});
+  }
   const v = findOmniVideo(out);
   if (!v) throw new GenError('no video in response');
   if (v.data) { save(Buffer.from(v.data, 'base64'), outPath); return; }

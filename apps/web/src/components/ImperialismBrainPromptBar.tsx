@@ -286,7 +286,7 @@ export function ImperialismBrainPromptBar() {
 
       const raw = await Promise.race([
         invoke<string>('generate-ai', prompt),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Gemini planner timed out — loaded instant blueprint.')), 22000)),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Imperial AI planner timed out — loaded instant blueprint.')), 22000)),
       ]);
       const parsed = parseBlueprintJson(String(raw || ''), trimmed);
       const bp = parsed || fallbackBlueprint(trimmed);
@@ -296,8 +296,8 @@ export function ImperialismBrainPromptBar() {
       setMsg(bp.requiresApproval
         ? `Requires ${OMNI_BRAIN_ADMIN} approval before live execution.`
         : docCitations.length
-          ? `Workflow blueprint ready (Gemini + ${docCitations.length} verified guidebooks).`
-          : 'Workflow blueprint ready (Gemini).');
+          ? `Workflow blueprint ready (Imperial AI + ${docCitations.length} verified guidebooks).`
+          : 'Workflow blueprint ready (Imperial AI).');
     } catch (e) {
       const bp = fallbackBlueprint(trimmed);
       setBlueprint(bp);

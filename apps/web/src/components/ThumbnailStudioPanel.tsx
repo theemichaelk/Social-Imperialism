@@ -70,7 +70,7 @@ export function ThumbnailStudioPanel({
         }
         setStatus(`Generated ${res.thumbnails.length} thumbnail(s)`);
       } else {
-        setStatus('No image returned — check FAL/Grok keys in Settings');
+        setStatus('No image returned — check the image AI keys in Settings → API Keys');
       }
     } catch (e) {
       setStatus((e as Error).message);

@@ -85,7 +85,7 @@ const ENGINES: EngineSpec[] = [
     badge: '7-Platform Originality Gate · Free Stock First',
     title: 'Viral Video Director & Cost-Aware Media Router',
     summary:
-      'Engineer high-retention videos across 10 genres while protecting A-Roll strictly as AI-managed and routing every B-Roll cutaway through Tier-1 Free Stock (Pexels → Pixabay → Unsplash → Flickr) before gated Tier-2 AI.',
+      'Engineer high-retention videos across 10 genres while protecting A-Roll strictly as AI-managed and routing every B-Roll cutaway through Tier-1 Free Stock libraries before gated Tier-2 AI.',
     href: '/video-studio',
     ctaLabel: 'Open Video Director →',
     accent: '#f59e0b',

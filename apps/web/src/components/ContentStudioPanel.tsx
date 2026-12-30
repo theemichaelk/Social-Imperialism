@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { whiteLabelModelLabel } from '@/lib/whiteLabelLabels';
 import { enrichGeneratedItem } from '@/lib/imperialContentTemplates';
 import { SocialPostCard } from '@/components/SocialPostCard';
 
@@ -137,7 +138,7 @@ export function ContentStudioPanel() {
         <div>
           <label className="ac-label">AI Model</label>
           <select className="input" value={model} onChange={(e) => setModel(e.target.value)}>
-            {(config.models || []).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            {(config.models || []).map((m) => <option key={m.id} value={m.id}>{whiteLabelModelLabel(m)}</option>)}
           </select>
           <label className="ac-label" style={{ marginTop: 8, display: 'block' }}>Count per type</label>
           <input className="input" type="number" min={1} max={10} value={count} onChange={(e) => setCount(parseInt(e.target.value, 10) || 1)} />

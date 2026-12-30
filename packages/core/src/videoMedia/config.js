@@ -21,8 +21,8 @@ const DEFAULTS = {
   monthlyBudgetUsd: 50,
   concurrency: 3,
   resolution: '720p',
-  clipTimeoutMs: 120000,
-  stageTimeoutMs: 160000,
+  clipTimeoutMs: 240000,
+  stageTimeoutMs: 600000,
   brollThreshold: 0.4,
   visionThreshold: 0.6,
   visionMaxCalls: 8,
@@ -92,6 +92,27 @@ function providerKey(rawId, env = process.env) {
     }
   } catch { /* ignore */ }
   return '';
+}
+
+/**
+ * Every distinct configured key for a provider, in priority order.
+ * Gemini video lists GEMINI_BROLL_API_KEY first, then GEMINI_API_KEY, then GOOGLE_API_KEY,
+ * so a 429 (quota) on one key can fall back to the next key of the same provider.
+ */
+function providerKeys(rawId, env = process.env) {
+  const id = ALIASES[rawId] || rawId;
+  const spec = providerSpec(id);
+  if (!spec) return [];
+  const out = [];
+  const add = (v) => { const k = String(v == null ? '' : v).trim(); if (isRealValue(k) && !out.includes(k)) out.push(k); };
+  for (const n of spec.env) add(env[n]);
+  if (env === process.env) {
+    const f = envFileValues();
+    for (const n of spec.env) add(f[n]);
+    if (id === 'image_broll') { try { add(require('../imperialGeminiEngine').getGeminiBrollKey()); } catch { /* ignore */ } }
+  }
+  if (!out.length) add(providerKey(id, env));
+  return out;
 }
 
 /** Fill empty env slots from the platform admin vault. Returns the env names filled. */
@@ -244,6 +265,6 @@ function isEnabled(value, env = process.env) {
 }
 
 module.exports = {
-  PROVIDERS, DEFAULTS, isRealValue, readEnv, registry, providerSpec, providerKey, applyVaultKeys, envWithStore,
+  PROVIDERS, DEFAULTS, isRealValue, readEnv, registry, providerSpec, providerKey, providerKeys, applyVaultKeys, envWithStore,
   dataDir, pruneCache, readJson, writeJson, getSettings, saveSettings, createLedger, flag, isEnabled,
 };

@@ -63,6 +63,7 @@ function createSession(opts = {}) {
     opts, env, dir, settings, ledger, plan, logger, bin, vision,
     preflight: preflightPlan(plan, env),
     dead: new Map(),
+    badKeys: new Set(),
     generated: 0,
     spentUsd: 0,
     deadline: Date.now() + settings.stageTimeoutMs,
@@ -71,29 +72,56 @@ function createSession(opts = {}) {
 
 async function tryGenerate(s, id, { prompt, aspectRatio, seconds, imagePath, outPath }) {
   const g = gen.GENERATORS[id];
-  const key = cfg.providerKey(id, s.env);
-  if (!key) return { error: id + ' skipped: missing ' + cfg.providerSpec(id).env.join(' or ') };
+  const keys = (cfg.providerKeys ? cfg.providerKeys(id, s.env) : [cfg.providerKey(id, s.env)]).filter((k) => k && !(s.badKeys && s.badKeys.has(k)));
+  if (!keys.length) {
+    if (cfg.providerKey(id, s.env)) return { error: id + ' unavailable: every configured key was rejected or out of quota' };
+    return { error: id + ' skipped: missing ' + cfg.providerSpec(id).env.join(' or ') };
+  }
   if (s.dead.has(id)) return { error: id + ' unavailable: ' + s.dead.get(id) };
   if (Date.now() >= s.deadline) return { error: 'generation time limit reached' };
   const model = g.model(s.env);
   const secs = gen.clipSeconds(model, seconds);
   const cost = +(gen.costPerSecond(model, s.settings.resolution) * secs).toFixed(4);
   if (!s.ledger.reserve(cost)) return { error: 'monthly budget of $' + s.settings.monthlyBudgetUsd + ' reached', budget: true };
-  try {
-    const out = await gen.generateClip(id, {
-      key, model, prompt, aspectRatio, durationSec: secs, resolution: s.settings.resolution, imagePath, outPath,
-      fetchImpl: s.opts.fetchImpl, env: s.env, pollMs: s.opts.pollMs ?? 4000,
-      deadline: Math.min(s.deadline, Date.now() + s.settings.clipTimeoutMs),
-    });
-    const info = await clips.probe(s.bin, outPath);
-    if (!info.video || info.duration <= 0) throw new gen.GenError('returned file is not a playable video', { billed: true });
-    s.spentUsd += cost;
-    return { clip: { ...out, costUsd: cost } };
-  } catch (e) {
-    if (e.billed || /timed out/.test(e.message)) s.spentUsd += cost; else s.ledger.refund(cost);
-    if (e.fatal) s.dead.set(id, e.message);
-    return { error: g.label(model) + ' failed: ' + e.message };
+  const keyNotes = [];
+  let last = null;
+  for (let ki = 0; ki < keys.length; ki++) {
+    const key = keys[ki];
+    if (Date.now() >= s.deadline) { s.ledger.refund(cost); last = { error: 'generation time limit reached', stop: true }; break; }
+    try {
+      const out = await gen.generateClip(id, {
+        key, model, prompt, aspectRatio, durationSec: secs, resolution: s.settings.resolution, imagePath, outPath,
+        fetchImpl: s.opts.fetchImpl, env: s.env, pollMs: s.opts.pollMs ?? 4000,
+        deadline: Math.min(s.deadline, Date.now() + s.settings.clipTimeoutMs),
+      });
+      const info = await clips.probe(s.bin, outPath);
+      if (!info.video || info.duration <= 0) throw new gen.GenError('returned file is not a playable video', { billed: true });
+      s.spentUsd += cost;
+      const note = keyNotes.length ? ' (after ' + keyNotes.join('; ') + ')' : '';
+      return { clip: { ...out, costUsd: cost, keyFallback: note || undefined } };
+    } catch (e) {
+      const spent = !!(e.billed || /timed out/.test(e.message));
+      if (spent) s.spentUsd += cost;
+      last = { e, spent };
+      const keyLevel = [401, 403, 429].includes(e.status);
+      if (keyLevel) {
+        s.badKeys.add(key);
+        if (ki < keys.length - 1) {
+          keyNotes.push('key ' + (ki + 1) + ' of ' + keys.length + ' returned HTTP ' + e.status + ', trying next key');
+          s.logger.log('key_fallback', { provider: id, status: e.status, nextKey: ki + 2, keys: keys.length });
+          continue;
+        }
+      }
+      break;
+    }
   }
+  if (last && last.stop) return { error: last.error };
+  const e = last.e;
+  if (!last.spent) s.ledger.refund(cost);
+  // Only disable the provider for the rest of the render when every one of its keys failed fatally.
+  if (e.fatal) s.dead.set(id, e.message);
+  const prefix = keyNotes.length ? keyNotes.join('; ') + '; ' : '';
+  return { error: g.label(model) + ' failed: ' + prefix + e.message };
 }
 
 async function makeStill(s, prompt, aspectRatio, workDir, i) {

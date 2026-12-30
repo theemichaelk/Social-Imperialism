@@ -1,7 +1,7 @@
 export const PROMPT_VAULT_FEATURES = [
   { id: 'general', label: 'General / Brain', icon: '🧠' },
   { id: 'content-hub', label: 'Content Hub', icon: '✏️' },
-  { id: 'grok', label: 'Grok & Visual', icon: '✨' },
+  { id: 'grok', label: 'AI & Visual', icon: '✨' },
   { id: 'keywords', label: 'Keywords', icon: '🏷️' },
   { id: 'replies', label: 'AI Replies', icon: '💬' },
   { id: 'engagement', label: 'Engagement Queue', icon: '👥' },

@@ -26,7 +26,7 @@ export const PUBLIC_VIDEOS: PublicVideo[] = [
     duration: 'PT20S',
     uploadDate: '2026-12-26',
     category: 'Product atmosphere',
-    credit: 'Pexels — royalty-free stock footage',
+    credit: 'Royalty-free stock footage',
   },
   {
     id: 'network-intelligence',
@@ -38,7 +38,7 @@ export const PUBLIC_VIDEOS: PublicVideo[] = [
     duration: 'PT40S',
     uploadDate: '2026-12-26',
     category: 'Discovery',
-    credit: 'Pexels — royalty-free stock footage',
+    credit: 'Royalty-free stock footage',
   },
   {
     id: 'global-publishing',
@@ -50,7 +50,7 @@ export const PUBLIC_VIDEOS: PublicVideo[] = [
     duration: 'PT20S',
     uploadDate: '2026-12-26',
     category: 'Publishing',
-    credit: 'Pexels — royalty-free stock footage',
+    credit: 'Royalty-free stock footage',
   },
   {
     id: 'operator-workflow',
@@ -62,7 +62,7 @@ export const PUBLIC_VIDEOS: PublicVideo[] = [
     duration: 'PT12S',
     uploadDate: '2026-12-26',
     category: 'Workflow',
-    credit: 'Pexels — royalty-free stock footage',
+    credit: 'Royalty-free stock footage',
   },
   {
     id: 'analytics-console',
@@ -74,7 +74,7 @@ export const PUBLIC_VIDEOS: PublicVideo[] = [
     duration: 'PT12S',
     uploadDate: '2026-12-26',
     category: 'Analytics',
-    credit: 'Pexels — royalty-free stock footage',
+    credit: 'Royalty-free stock footage',
   },
   {
     id: 'ai-automation',
@@ -86,7 +86,7 @@ export const PUBLIC_VIDEOS: PublicVideo[] = [
     duration: 'PT13S',
     uploadDate: '2026-12-26',
     category: 'Automation',
-    credit: 'Pexels — royalty-free stock footage',
+    credit: 'Royalty-free stock footage',
   },
   {
     id: 'last-monkey-king',

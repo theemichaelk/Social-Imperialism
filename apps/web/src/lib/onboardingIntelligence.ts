@@ -88,7 +88,7 @@ export function formatBrandResearchError(err: unknown): string {
     return 'Request blocked by security review — open Settings → Guardian & API → Security Control, then retry.';
   }
   if (/gemini|openrouter|openai|anthropic|api key|no ai|provider/i.test(msg)) {
-    return `AI provider unavailable${msg ? ` (${msg})` : ''} — add Gemini or OpenRouter keys under Integrations → Connections.`;
+    return `AI provider unavailable${msg ? ` (${msg})` : ''} — add your AI provider keys under Settings → API Keys.`;
   }
   if (/fetch failed|network|ECONNREFUSED|ENOTFOUND|502|503|504|timeout/i.test(msg)) {
     return `Cannot reach the API server${msg ? ` (${msg})` : ''} — check your connection or retry in a moment.`;

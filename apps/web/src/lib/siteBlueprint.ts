@@ -123,7 +123,7 @@ export function getSiteCapabilities() {
   return [
     { label: 'IPC Channels', value: BLUEPRINT_METRICS.ipcChannels, sub: 'full desktop parity' },
     { label: 'Platforms', value: BLUEPRINT_METRICS.platformLabel, sub: 'OAuth & live APIs' },
-    { label: 'AI Models', value: BLUEPRINT_METRICS.aiModels, sub: 'Gemini & OpenRouter' },
+    { label: 'AI Models', value: BLUEPRINT_METRICS.aiModels, sub: 'Imperial AI engines' },
     { label: 'App Modules', value: String(modules), sub: '20 embedded AI skills' },
   ] as const;
 }

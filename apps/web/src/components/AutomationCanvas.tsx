@@ -323,7 +323,7 @@ export function AutomationCanvas() {
                 { key: 'twitter', label: 'X' },
                 { key: 'linkedin', label: 'LinkedIn' },
                 { key: 'serp', label: 'SerpAPI' },
-                { key: 'gemini', label: 'Gemini' },
+                { key: 'gemini', label: 'Imperial AI' },
               ].map(({ key, label }) => (
                 <span key={key} className={`api-status-chip ${apiStatus[key] ? 'on' : 'off'}`}>
                   {label}

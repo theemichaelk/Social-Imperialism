@@ -487,7 +487,7 @@ export default function ImperialCreativeArsenalPanel({ initialMode = 'infographi
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 18 }}>
           <form onSubmit={generateAudio} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <p style={{ margin: 0, fontSize: 12.5, color: '#94a3b8', lineHeight: 1.5 }}>
-              Turn any brand URL, campaign brief, blog post, or notes into a Notebook-style <strong>2-Host Audio Overview podcast</strong> (Alex &amp; Maya) synthesized with real Gemini Multi-Speaker Audio TTS — complete with chapters, takeaways, and promo copy.
+              Turn any brand URL, campaign brief, blog post, or notes into a Notebook-style <strong>2-Host Audio Overview podcast</strong> (Alex &amp; Maya) synthesized with real Imperial AI Multi-Speaker Audio TTS — complete with chapters, takeaways, and promo copy.
             </p>
 
             <label style={{ fontSize: 12, fontWeight: 600, color: '#cbd5e1' }}>
@@ -532,7 +532,7 @@ export default function ImperialCreativeArsenalPanel({ initialMode = 'infographi
 
             <button type="submit" disabled={aBusy} className="btn primary" style={{ justifyContent: 'center', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
               <Mic size={15} aria-hidden="true" />
-              {aBusy ? 'Synthesizing 2-Host Gemini Audio Overview…' : 'Generate Notebook Audio Overview'}
+              {aBusy ? 'Synthesizing 2-Host Imperial AI Audio Overview…' : 'Generate Notebook Audio Overview'}
             </button>
           </form>
 

@@ -169,7 +169,7 @@ function buildSuggestedBrief(
     return `60-second documentary-style ${pipeline} for ${brandName} — slower pacing, stock montage`;
   }
   if (concept?.id === 'burst') {
-    return `30-second vertical ${pipeline} for ${brandName} — fast cuts, Grok motion clips`;
+    return `30-second vertical ${pipeline} for ${brandName} — fast cuts, AI motion clips`;
   }
   return `60-second ${pipeline} for ${brandName} — ${topicHint}`;
 }
@@ -729,7 +729,7 @@ export function ImperialVideoStudioPanel() {
                 </tr>
                 <tr>
                   <td>Extra stock</td>
-                  <td>Pexels + Unsplash + Pixabay</td>
+                  <td>Licensed free stock libraries</td>
                   <td>Free stock footage/images (developer keys are free to get)</td>
                 </tr>
                 <tr>
@@ -761,7 +761,7 @@ export function ImperialVideoStudioPanel() {
             </p>
             <p className="muted" style={{ fontSize: '0.78rem', margin: '0 0 6px' }}>
               <strong>Two free-ish paths:</strong> (1) <em>zero-key</em> — Piper + public-domain stock + Remotion/HyperFrames + FFmpeg;
-              (2) <em>free developer keys</em> — Pexels / Pixabay / Unsplash for larger stock libraries (no paid subscription).
+              (2) <em>free developer keys</em> — free stock library keys for larger stock libraries (no paid subscription).
             </p>
             <ul className="muted ivs-prereqs-list" style={{ fontSize: '0.78rem', margin: '0 0 8px' }}>
               <li>
@@ -915,8 +915,8 @@ export function ImperialVideoStudioPanel() {
               <li><strong>FAL_KEY</strong> — FLUX images, Kling / Veo / MiniMax video, Recraft (<a href="https://fal.ai/dashboard/keys" target="_blank" rel="noopener noreferrer">fal.ai</a>)</li>
               <li><strong>GOOGLE_API_KEY</strong> — Google Imagen images, Google TTS (700+ voices) (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">AI Studio</a>)</li>
               <li><strong>ELEVENLABS_API_KEY</strong> — premium TTS, AI music, sound effects (<a href="https://elevenlabs.io" target="_blank" rel="noopener noreferrer">elevenlabs.io</a>)</li>
-              <li><strong>OPENAI_API_KEY</strong> — OpenAI TTS, GPT Image 2 images, Sora video</li>
-              <li><strong>XAI_API_KEY</strong> — Grok image edits/generation + Grok video</li>
+              <li><strong>OPENAI_API_KEY</strong> — premium AI voice, image and video generation</li>
+              <li><strong>XAI_API_KEY</strong> — Imperial AI image edits/generation + AI video</li>
               <li><strong>HEYGEN_API_KEY</strong> — VEO, Sora, Runway, Kling via single gateway</li>
               <li><strong>RUNWAY_API_KEY</strong> — Runway Gen-4 direct</li>
               <li><strong>VIDEO_GEN_LOCAL_ENABLED=true</strong> — free local video gen with a GPU (<code>diffusers</code> stack)</li>
@@ -1004,7 +1004,7 @@ export function ImperialVideoStudioPanel() {
                 </tr>
                 <tr>
                   <td>Documentary Montage</td>
-                  <td>Thematic montage from a CLIP-indexed corpus of free stock and open archives (Pexels, Archive.org, NASA, Wikimedia, Unsplash)</td>
+                  <td>Thematic montage from a CLIP-indexed corpus of free stock and open archives (free stock libraries, Archive.org, NASA, Wikimedia)</td>
                   <td>Video essays, mood pieces, retrieval-first B-roll, real-footage without paid gen APIs</td>
                 </tr>
                 <tr>

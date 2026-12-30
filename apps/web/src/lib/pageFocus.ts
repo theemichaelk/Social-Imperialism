@@ -131,7 +131,7 @@ export const PAGE_FOCUS: Record<string, PageFocusConfig> = {
     flow: ['Reference or brief', 'Pick pipeline', 'Approve gates', 'Compose & publish'],
     actions: [
       { label: 'Run pipeline', href: '/video-studio#run', primary: true },
-      { label: 'Media & Grok', href: '/content-hub?tab=media' },
+      { label: 'Media & AI', href: '/content-hub?tab=media' },
       { label: 'Design captions', href: '/design-studio' },
     ],
     related: [

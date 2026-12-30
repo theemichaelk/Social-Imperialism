@@ -189,7 +189,7 @@ function setupGuideSubtitle(
       case 'review':
         return `${label} — Brand profile saved. Review which integrations are live, then connect API keys and OAuth below.`;
       case 'connect':
-        return `${label} — ${live} API${live === 1 ? '' : 's'} connected. Add Gemini, OpenRouter, or SerpAPI keys — each field tests live before you continue.`;
+        return `${label} — ${live} API${live === 1 ? '' : 's'} connected. Add your AI and search API keys — each field tests live before you continue.`;
       case 'test':
         return `${label} — ${live} APIs live. Run live probes in the panel below, then continue to Keywords & Platforms.`;
       case 'continue':

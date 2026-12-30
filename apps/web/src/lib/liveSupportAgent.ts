@@ -266,7 +266,7 @@ export function buildConnectPlatformReply(): string {
     '**Connect a platform**',
     '',
     '1. **Account Hub** — OAuth for LinkedIn, X, Meta, Reddit, etc.',
-    '2. **Integrations → Connections** — API keys (SerpAPI, Gemini/OpenRouter) if you have not added them yet.',
+    '2. **Integrations → Connections** — API keys (search and AI providers) if you have not added them yet.',
     '',
     'Taking you to **Account Hub** now.',
   ].join('\n');

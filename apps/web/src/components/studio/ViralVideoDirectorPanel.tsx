@@ -132,7 +132,7 @@ export function ViralVideoDirectorPanel() {
     setStatus(
       mode === 'autonomous'
         ? 'Running 5-Agent Autonomous Video Crew (Angle -> 7-Platform Gate -> NLE Pacing -> Zero-Cost Media Director -> Queue)…'
-        : 'Running 5-Agent Viral Video Director & resolving Tier-1 Free Stock (Pexels -> Pixabay -> Unsplash -> Flickr)…',
+        : 'Running 5-Agent Viral Video Director & resolving Tier-1 Free Stock libraries…',
     );
     try {
       if (mode === 'autonomous') {
@@ -240,7 +240,7 @@ export function ViralVideoDirectorPanel() {
           </span>
           <h3 style={{ margin: '4px 0' }}>Manual &amp; Automatic Video Engineering Studio</h3>
           <p className="settings-panel-desc" style={{ margin: 0 }}>
-            Enforces 2026 7-platform originality (OS &ge; 80, Universal &ge; 85, Safe Zone x:120–885 / y:288–1248, -14 LUFS), protects <strong>A_ROLL_AI_MANAGED</strong> segments strictly, and routes Non-A-Roll B-roll through Free Stock (Pexels → Pixabay → Unsplash → Flickr) before genre-capped Kie AI.
+            Enforces 2026 7-platform originality (OS &ge; 80, Universal &ge; 85, Safe Zone x:120–885 / y:288–1248, -14 LUFS), protects <strong>A_ROLL_AI_MANAGED</strong> segments strictly, and routes Non-A-Roll B-roll through Free Stock libraries before genre-capped Kie AI.
           </p>
         </div>
         <div role="tablist" aria-label="Director mode" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

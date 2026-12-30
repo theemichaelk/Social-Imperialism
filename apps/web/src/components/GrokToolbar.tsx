@@ -6,6 +6,7 @@ import { invoke } from '@/lib/api';
 import { DataPanel } from '@/components/DashboardViz';
 import { PromptVaultPicker } from '@/components/PromptVaultPicker';
 import { getGrokToolbarActions } from '@/lib/grokPageActions';
+import { whiteLabelText } from '@/lib/whiteLabelLabels';
 
 type GrokResult = {
   success?: boolean;
@@ -39,7 +40,7 @@ export function GrokToolbar({
   onMedia,
   pageId = 'content-hub',
   compact,
-  title = 'Grok Engine',
+  title = 'Imperial AI Engine',
   showInfraHints = false,
   suppressCloudBanner = false,
 }: Props) {
@@ -58,7 +59,7 @@ export function GrokToolbar({
       setGrokStatus(st || {});
       setStatusLoadError('');
     } catch (e) {
-      setStatusLoadError((e as Error).message || 'Could not load Grok status');
+      setStatusLoadError(whiteLabelText((e as Error).message) || 'Could not load Imperial AI status');
     }
   };
 
@@ -68,14 +69,14 @@ export function GrokToolbar({
     || !!(grokStatus as { settings?: { sessionValid?: boolean } }).settings?.sessionValid;
   const rawHint = String((grokStatus as { connectionHint?: string }).connectionHint || '');
   const requiresWindows = !!(grokStatus as { requiresWindows?: boolean }).requiresWindows;
-  const connectionHint = (!showInfraHints && compact && /nodriver|python/i.test(rawHint))
-    ? 'Grok browser tools — configure in Settings → Grok when needed.'
-    : rawHint;
+  const connectionHint = whiteLabelText((!showInfraHints && compact && /nodriver|python/i.test(rawHint))
+    ? 'Imperial AI browser tools — configure in Settings → API Keys when needed.'
+    : rawHint);
   const canAutomate = (grokStatus as { canAutomate?: boolean }).canAutomate !== false
     && !requiresWindows;
   const statusMessage = statusLoadError
     || connectionHint
-    || (loggedIn ? '' : 'Not connected — save credentials and Connect in Settings → Grok');
+    || (loggedIn ? '' : 'Not connected — save credentials and Connect in Settings → API Keys');
   const nodriverReady = !!(grokStatus as { nodriverReady?: boolean }).nodriverReady;
   const selectedBrowser = (grokStatus as { nativeBrowser?: { selectedBrowser?: { label?: string; installed?: boolean } } })
     .nativeBrowser?.selectedBrowser;
@@ -85,20 +86,20 @@ export function GrokToolbar({
 
   function formatGrokError(message: string) {
     if (/requires windows|desktop app|localhost:4000/i.test(message)) {
-      return `${message} Open Settings → Grok on a Windows machine with the desktop app or local dev server.`;
+      return `${message} Open Settings → API Keys on a Windows machine with the desktop app or local dev server.`;
     }
     if (/edge not found|chrome not found|not found.*native browser/i.test(message)) {
-      return `${message} Go to Settings → Grok → Native Browser and pick Chrome or Edge (both are installed on this PC).`;
+      return `${message} Go to Settings → API Keys → Native Browser and pick Chrome or Edge (both are installed on this PC).`;
     }
     if (/not connected|connect in settings|click connect/i.test(message)) {
-      return `${message} Settings → Grok → save credentials → Connect & Authorize.`;
+      return `${message} Settings → API Keys → save credentials → Connect & Authorize.`;
     }
     return message;
   }
 
   async function run(channel: string, payload: Record<string, unknown>) {
     if (!canAutomate) {
-      setStatus(formatGrokError(connectionHint || 'Grok browser automation is not available on this API host.'));
+      setStatus(whiteLabelText(formatGrokError(connectionHint || 'Imperial AI browser automation is not available on this API host.')));
       return;
     }
     if (!localPrompt.trim() && channel !== 'grok-get-status') {
@@ -109,7 +110,7 @@ export function GrokToolbar({
     try {
       const res = await invoke<GrokResult>(channel, payload);
       if (res?.success === false) {
-        setStatus(formatGrokError(res.error || 'Grok action failed'));
+        setStatus(whiteLabelText(formatGrokError(res.error || 'Imperial AI action failed')));
         await refreshGrokStatus();
         return;
       }
@@ -131,7 +132,7 @@ export function GrokToolbar({
         setStatus('Complete');
       }
     } catch (e) {
-      setStatus(formatGrokError((e as Error).message));
+      setStatus(whiteLabelText(formatGrokError((e as Error).message)));
       await refreshGrokStatus();
     }
   }
@@ -144,14 +145,14 @@ export function GrokToolbar({
         { content: localPrompt, pageId },
       );
       if (res?.success === false || !res?.prompt) {
-        setStatus(res?.error || 'Could not rebuild prompt — check active campaign and keywords');
+        setStatus(whiteLabelText(res?.error || '') || 'Could not rebuild prompt — check active campaign and keywords');
         return;
       }
       setLocalPrompt(res.prompt);
       const kw = res.primaryKeyword ? ` (primary: ${res.primaryKeyword})` : '';
       setStatus(`Prompt rebuilt with campaign keywords${kw}`);
     } catch (e) {
-      setStatus((e as Error).message || 'Rebuild prompt failed');
+      setStatus(whiteLabelText((e as Error).message) || 'Rebuild prompt failed');
     }
   }
 
@@ -159,17 +160,17 @@ export function GrokToolbar({
     <>
       {!compact && (
         <p className="settings-panel-desc">
-          Grok Text, Imagine, Video, and Infographics use a native browser session at grok.com — not an API key.
-          {' '}Use <strong>Connect &amp; Authorize</strong> below to sign in at grok.com.
+          Imperial AI Text, Image, Video, and Infographics use a native browser session — not an API key.
+          {' '}Use <strong>Connect &amp; Authorize</strong> below to sign in to your AI account.
         </p>
       )}
       <div className="post-card" style={{ fontSize: '0.85rem', marginBottom: 12 }}>
         {loggedIn
-          ? <span className="status-ok">Grok session active{selectedBrowser?.label ? ` · ${selectedBrowser.label}` : ''}</span>
+          ? <span className="status-ok">Imperial AI session active{selectedBrowser?.label ? ` · ${selectedBrowser.label}` : ''}</span>
           : statusMessage && <span className="status-partial">{statusMessage}</span>}
         {!loggedIn && !statusLoadError && (
           <p style={{ margin: '8px 0 0', fontSize: '0.8rem' }}>
-            Save x.ai credentials in the toolbar below, then <strong>Connect &amp; Authorize</strong>
+            Save your AI account credentials in the toolbar below, then <strong>Connect &amp; Authorize</strong>
           </p>
         )}
         {showInfraHints && !nodriverReady && (
@@ -186,7 +187,7 @@ export function GrokToolbar({
           <p style={{ margin: '8px 0 0', color: '#f59e0b', fontSize: '0.8rem' }}>
             {requiresWindows
               ? 'Cloud API cannot launch Edge/Chrome. Use localhost:3000 with a local API, or the desktop app.'
-              : 'Browser automation is not ready on this host — check Settings → Grok → Native Browser.'}
+              : 'Browser automation is not ready on this host — check Settings → API Keys → Native Browser.'}
             {' '}<Link href="/download">Download desktop app</Link>
           </p>
         )}
@@ -208,13 +209,13 @@ export function GrokToolbar({
       />
       <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
         {actions.text && (
-          <button type="button" className="btn" disabled={!canAutomate} onClick={() => run('grok-ask-text', { content: localPrompt, pageId })}>Grok Text</button>
+          <button type="button" className="btn" disabled={!canAutomate} onClick={() => run('grok-ask-text', { content: localPrompt, pageId })}>AI Text</button>
         )}
         {actions.imagine && (
-          <button type="button" className="btn" disabled={!canAutomate} onClick={() => run('grok-imagine', { content: localPrompt, pageId })}>Grok Imagine</button>
+          <button type="button" className="btn" disabled={!canAutomate} onClick={() => run('grok-imagine', { content: localPrompt, pageId })}>AI Image</button>
         )}
         {actions.video && (
-          <button type="button" className="btn" disabled={!canAutomate} onClick={() => run('grok-generate-video', { content: localPrompt, pageId })}>Grok Video</button>
+          <button type="button" className="btn" disabled={!canAutomate} onClick={() => run('grok-generate-video', { content: localPrompt, pageId })}>AI Video</button>
         )}
         {actions.infographic && (
           <button type="button" className="btn" disabled={!canAutomate} onClick={() => run('grok-generate-infographic', { content: localPrompt, pageId })}>Infographic</button>
@@ -233,7 +234,7 @@ export function GrokToolbar({
         <div style={{ marginTop: 8 }}>
           {mediaPreview.endsWith('.mp4') || mediaPreview.includes('video')
             ? <video src={mediaPreview} controls style={{ maxWidth: '100%', borderRadius: 8 }} />
-            : <img src={mediaPreview} alt="Grok asset" style={{ maxWidth: '100%', borderRadius: 8 }} />}
+            : <img src={mediaPreview} alt="AI-generated asset" style={{ maxWidth: '100%', borderRadius: 8 }} />}
         </div>
       )}
     </>
