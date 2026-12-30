@@ -55,3 +55,7 @@ Before any past/current/future update, comply with [AUDIT_ACCURACY_RULE.md](./AU
 ## Publishing compliance capability (December 2026)
 
 - Facebook AI label at upload is part of the publishing map: see [FEATURES.md](../FEATURES.md) and [brain/skills/facebook-ai-label-at-upload/SKILL.md](../skills/facebook-ai-label-at-upload/SKILL.md). Facebook images are tagged with the IPTC AI marker before upload, Page posts get the v27.0 `is_ai_generated` disclosure after publishing, and the browser composer turns on "Add AI label".
+
+## Posting Campaign Import
+
+External posting campaigns are registered inside Social Imperialism (see [../../docs/POSTING_CAMPAIGN_IMPORT.md](../../docs/POSTING_CAMPAIGN_IMPORT.md) and skill brain/skills/si-posting-campaign-import). Campaign Manager (/campaign-manager), Brand Brain Bridge & Outbox (/brand-brain), Calendar (/calendar) and Content Hub Posts Board (/content-hub?tab=posts) are the surfaces that show them. This adds no public page and changes no blueprint counts.

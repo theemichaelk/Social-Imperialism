@@ -290,3 +290,10 @@ grok-close-browser, grok-build-prompt-preview
 - The signed-in browser composer turns on "Add AI label" before Post and reports `aiLabelToggle`.
 - Default ON. Per-post override `aiLabel: false` (also `facebookAiLabel`); `aiComposite: true` uses `compositeWithTrainedAlgorithmicMedia`; global `SI_FACEBOOK_AI_LABEL=off`.
 - Tests: `node --test tests/facebook-ai-label.test.js`.
+
+## Posting Campaign Import (December 2026)
+
+- scripts/import-posting-campaigns.js loads external posting campaigns into SI as campaigns with draft + pending-approval posts, writing the campaigns, scheduled_posts, linkedAccounts_<id> and brandBrainAutomation_si_outbox settings plus the ScheduledPost table.
+- Idempotent: posts match by id or by campaignId | platform | scheduleTime | mediaUrl; approved or published posts are never downgraded.
+- Production campaigns: camp_fb_puzzles_personal (35 Facebook drafts) and camp_reddit_tech_personal_daily (25 drafts across Facebook, Instagram, LinkedIn, Pinterest, X).
+- Skill: brain/skills/si-posting-campaign-import/SKILL.md. Doc: docs/POSTING_CAMPAIGN_IMPORT.md.
