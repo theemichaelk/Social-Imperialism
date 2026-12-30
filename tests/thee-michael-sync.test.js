@@ -60,6 +60,19 @@ test('manifest reflects live capability counts', () => {
   assert.ok(m.chiefOfStaff.present);
 });
 
+test('--check ignores untracked local skill files that CI checkouts do not have', () => {
+  const rel = 'brain/skills/ci-untracked-local-skill/SKILL.md';
+  const abs = path.join(ROOT, rel);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, '# local-only skill\n');
+  try {
+    const chk = run(['--check']);
+    assert.equal(chk.code, 0, chk.out);
+  } finally {
+    fs.rmSync(path.dirname(abs), { recursive: true, force: true });
+  }
+});
+
 test('--check detects drift in the manifest and in doc blocks', () => {
   const manifestPath = path.join(ROOT, sync.MANIFEST_REL);
   const docPath = path.join(ROOT, sync.DOC_TARGETS[0]);

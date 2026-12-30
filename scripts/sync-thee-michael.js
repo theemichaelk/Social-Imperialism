@@ -14,9 +14,9 @@
  *
  * Determinism: every list is sorted, JSON keys are emitted in a fixed order, and no
  * timestamps, commit hashes or environment-specific values are written. In a git
- * work tree, tracked sources are read from the index so unrelated uncommitted edits
- * never leak into the manifest; untracked files are read from disk only when they
- * live under the Commando / THEE_MICHAEL allowlist below.
+ * work tree, sources are read from the index so untracked local files never leak
+ * into the committed manifest. Pass --worktree to include allowlisted working-tree
+ * files that are not yet committed.
  */
 const fs = require('fs');
 const path = require('path');
@@ -109,16 +109,17 @@ if (inGit) {
 }
 
 function readSrc(rel) {
-  // Commando / THEE_MICHAEL allowlisted sources are read from the working tree even when
-  // modified but uncommitted, so newly added capabilities are reflected before commit.
-  if (inGit && indexFiles.has(rel) && !allowedUntracked(rel)) {
+  // Default git mode reads tracked/staged files only, so a dirty local tree cannot
+  // produce a manifest that CI (clean checkout) will reject. --worktree restores
+  // the older allowlisted working-tree read for uncommitted capability adds.
+  if (inGit && indexFiles.has(rel) && !(USE_DISK && allowedUntracked(rel))) {
     if (!dirtyVsIndex.has(rel)) {
       try { return fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n'); } catch (_) {}
     }
     const v = readIndex(rel);
     if (v != null) return v.replace(/\r\n/g, '\n');
   }
-  if (inGit && !allowedUntracked(rel)) return null;
+  if (inGit && !(USE_DISK && allowedUntracked(rel))) return null;
   try { return fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n'); } catch (_) { return null; }
 }
 
@@ -134,7 +135,7 @@ function walkFiles(rel, pred) {
     for (const e of entries) {
       const full = dir + '/' + e.name;
       if (e.isDirectory()) { if (e.name !== 'node_modules' && e.name !== 'dist') walk(full); }
-      else if (pred(full) && (!inGit || indexFiles.has(full) || allowedUntracked(full))) acc.add(full);
+      else if (pred(full) && (!inGit || indexFiles.has(full) || (USE_DISK && allowedUntracked(full)))) acc.add(full);
     }
   };
   walk(rel);
