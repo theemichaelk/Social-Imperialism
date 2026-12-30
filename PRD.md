@@ -10,6 +10,7 @@
 **Target Audience:** Brand owners, affiliate marketers, content creators, and agencies managing multiple client brands who want to put their social media growth on autopilot.
 
 ## 2. Complete Product & Feature Blueprint
+- Brand Campaign Builder: per-brand campaign plans (objective, KPIs, pillars, cadence, calendar) stored in campaignPlan_<id> and imported through scripts/import-posting-campaigns.js.
 
 ### 1. Core Concept & Flow
 #### 1.1 User Journey (High-Level)
