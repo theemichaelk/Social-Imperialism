@@ -17,6 +17,7 @@ export default function DeveloperAutomationPanel() {
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -34,14 +35,20 @@ export default function DeveloperAutomationPanel() {
   const addWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!url.trim()) return;
-    await studioFetch('/webhooks', {
-      method: 'POST',
-      body: JSON.stringify({ name: name.trim() || 'Automation Webhook', url: url.trim(), events: ['*'] }),
-    });
-    setName('');
-    setUrl('');
-    setMsg('Signed HMAC-SHA256 webhook registered!');
-    await load();
+    setErrMsg(null);
+    setMsg(null);
+    try {
+      await studioFetch('/webhooks', {
+        method: 'POST',
+        body: JSON.stringify({ name: name.trim() || 'Automation Webhook', url: url.trim(), events: ['*'] }),
+      });
+      setName('');
+      setUrl('');
+      setMsg('Signed HMAC-SHA256 webhook registered!');
+      await load();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to register webhook.');
+    }
   };
 
   return (
@@ -61,6 +68,7 @@ export default function DeveloperAutomationPanel() {
         </a>
       </div>
 
+      {errMsg && <div role="alert" className="rounded-lg bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-xs text-rose-200">{errMsg}</div>}
       {msg && <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-2 text-xs text-emerald-200">{msg}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -83,9 +91,14 @@ export default function DeveloperAutomationPanel() {
                     <button
                       type="button"
                       onClick={async () => {
-                        await studioFetch(`/webhooks/${w.id}/test`, { method: 'POST' });
-                        setMsg(`Dispatched signed test event to ${w.name}.`);
-                        await load();
+                        setErrMsg(null);
+                        try {
+                          await studioFetch(`/webhooks/${w.id}/test`, { method: 'POST' });
+                          setMsg(`Dispatched signed test event to ${w.name}.`);
+                          await load();
+                        } catch (err) {
+                          setErrMsg(err instanceof Error ? err.message : `Failed to test webhook ${w.name}.`);
+                        }
                       }}
                       className="text-sky-300 hover:underline"
                     >

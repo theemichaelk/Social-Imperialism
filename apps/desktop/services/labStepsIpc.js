@@ -155,6 +155,100 @@ function registerLabStepsHandlers(options = {}) {
         imagePath: image,
       }));
   });
+
+  // Content Hub video compliance check + async desktop render jobs
+  const productionJobs = new Map();
+  const MAX_PRODUCTION_JOBS = 40;
+  function pruneProductionJobs() {
+    if (productionJobs.size <= MAX_PRODUCTION_JOBS) return;
+    const keys = [...productionJobs.keys()];
+    for (let i = 0; i < keys.length - MAX_PRODUCTION_JOBS; i += 1) {
+      productionJobs.delete(keys[i]);
+    }
+  }
+
+  ipcMain.handle('evaluate-video-compliance', async (_event, payload = {}) => {
+    const engine = loadCoreModule('videoComplianceEngine');
+    const rawScript = String(payload.script || payload.topic || '').trim();
+    const cleanedScript = rawScript.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+    const aspectRatio = ['9:16', '16:9', '1:1'].includes(payload.aspectRatio) ? payload.aspectRatio : '9:16';
+    const durationSec = Math.max(5, Math.min(600, Number(payload.durationSec) || 30));
+    const evaluation = engine.evaluateCompliance({
+      id: 'content-hub-draft',
+      title: cleanedScript.slice(0, 80) || 'Draft Video',
+      scriptText: cleanedScript,
+      settings: {
+        aspectRatio,
+        durationSec,
+        watermark: !!payload.watermark,
+        formatId: payload.formatId || 'brand_organic',
+      },
+    });
+    return {
+      ok: true,
+      ...evaluation,
+      retention: {
+        script: cleanedScript,
+        wordCount: cleanedScript ? cleanedScript.split(/\s+/).length : 0,
+      },
+    };
+  });
+
+  ipcMain.handle('render-video-production', async (_event, payload = {}) => {
+    pruneProductionJobs();
+    const jobId = `vp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const topic = String(payload.topic || payload.script || 'Social Imperialism Video').trim();
+    const aspectRatio = ['9:16', '16:9', '1:1'].includes(payload.aspectRatio) ? payload.aspectRatio : '9:16';
+    const durationSec = Math.max(6, Math.min(120, Number(payload.durationSec) || (payload.preview ? 12 : 24)));
+    const job = {
+      jobId,
+      status: 'running',
+      startedAt: Date.now(),
+      outputPath: null,
+      posterPath: null,
+      captureMode: null,
+      error: null,
+    };
+    productionJobs.set(jobId, job);
+
+    setImmediate(async () => {
+      try {
+        const renderer = loadCoreModule('desktopBatchVideoRenderer');
+        const outDir = path.join(os.tmpdir(), 'si-desktop-lab', 'production');
+        const result = await renderer.renderDesktopBatchExplainerMp4({
+          topic,
+          aspectRatio,
+          durationSec,
+          outputDir: outDir,
+          genre: payload.genre || 'educational_explainer',
+          brandContext: payload.brandContext || {},
+        });
+        if (result && result.success && result.mp4Path && fs.existsSync(result.mp4Path)) {
+          job.status = 'complete';
+          job.outputPath = result.mp4Path;
+          job.posterPath = result.posterPath || null;
+          job.captureMode = result.captureMode || 'mp4';
+        } else {
+          job.status = 'error';
+          job.error = (result && (result.error || result.ffmpegErrorNote)) || 'Render did not produce a valid MP4.';
+        }
+      } catch (err) {
+        job.status = 'error';
+        job.error = (err && err.message) || String(err);
+      } finally {
+        job.elapsedMs = Date.now() - job.startedAt;
+      }
+    });
+
+    return { ok: true, jobId, status: 'running' };
+  });
+
+  ipcMain.handle('get-video-production-job', async (_event, payload = {}) => {
+    const jobId = String(payload.jobId || '');
+    const job = productionJobs.get(jobId);
+    if (!job) return { ok: false, status: 'error', error: 'Production job not found.' };
+    return { ok: true, ...job };
+  });
 }
 
 module.exports = { registerLabStepsHandlers };

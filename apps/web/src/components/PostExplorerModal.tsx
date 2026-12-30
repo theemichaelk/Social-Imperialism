@@ -122,7 +122,7 @@ export function PostExplorerModal({ post, onClose, onDraft }: Props) {
       <div className="modal-content post-explorer-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h3 className="modal-title">Post Explorer — {post.platform}</h3>
-          <button type="button" className="close-btn" onClick={onClose}>×</button>
+          <button type="button" className="close-btn" onClick={onClose} aria-label="Close post explorer" title="Close post explorer">×</button>
         </div>
         <div className="post-details-box">{toDisplayText(post.content)}</div>
         {post.author && <p style={{ fontSize: '0.8rem', color: '#64748b' }}>By {post.author}</p>}

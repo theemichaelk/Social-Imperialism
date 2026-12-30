@@ -53,7 +53,7 @@ test('imperialLabStepsApi propagates 503 on ffmpegMissing and fails clip-shorts 
 
 test('desktopBatchVideoRenderer does not report success:true when MP4 was not created', () => {
   const rendererSrc = fs.readFileSync(path.join(ROOT, 'packages/core/src/desktopBatchVideoRenderer.js'), 'utf8');
-  assert.ok(rendererSrc.includes('success: mp4Exists,'));
+  assert.ok(rendererSrc.includes('success: mp4Valid,') || rendererSrc.includes('success: mp4Exists,'));
   assert.ok(rendererSrc.includes('ffmpegMissing,'));
   assert.ok(rendererSrc.includes('ffmpegErrorNote'));
 });

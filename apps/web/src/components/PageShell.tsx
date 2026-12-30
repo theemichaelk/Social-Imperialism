@@ -2,7 +2,6 @@
 
 import type { ReactNode } from 'react';
 import { PageHeader } from '@/components/PageHeader';
-import { PageFocusRail } from '@/components/PageFocusRail';
 import { CommandoModuleStrip } from '@/components/CommandoModuleStrip';
 import { ModuleKnowledgeStrip } from '@/components/knowledge/ModuleKnowledgeStrip';
 import type { FocusAction } from '@/lib/pageFocus';
@@ -19,16 +18,13 @@ type Props = {
   children?: ReactNode;
 };
 
-/** PageHeader + outcome-driven focus rail — use on every authenticated module page */
+/** Compact page header + module strips — navigation lives in the sidebar and page tabs, not a second focus rail */
 export function PageShell({
   title,
   subtitle,
   eyebrow,
   actions,
-  useFocusSubtitle = true,
-  focusStats,
-  onFocusAction,
-  onFocusTab,
+  useFocusSubtitle = false,
   children,
 }: Props) {
   return (
@@ -40,7 +36,6 @@ export function PageShell({
         actions={actions}
         useFocusSubtitle={useFocusSubtitle}
       />
-      <PageFocusRail stats={focusStats} onAction={onFocusAction} onTabAction={onFocusTab} />
       <CommandoModuleStrip />
       <ModuleKnowledgeStrip />
       {children}

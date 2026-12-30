@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PageShell } from '@/components/PageShell';
 import { KnowledgePackImportPanel } from '@/components/knowledge/KnowledgePackImportPanel';
-import { invoke } from '@/lib/api';
+import { getApiBase, getProjectId, getToken, invoke } from '@/lib/api';
 import { FacebookPublishOptions, FacebookPlacement, FacebookTarget } from '@/components/FacebookPublishOptions';
 import TrendingFeedPanel from './TrendingFeedPanel';
 
@@ -124,16 +124,29 @@ export default function SheetAutomationPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [rulesRes, histRes, accRes, bgRes] = await Promise.all([
+      const fetchBrandGroups = async (): Promise<BrandGroup[]> => {
+        const token = getToken();
+        const projectId = getProjectId();
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        if (projectId) headers['x-project-id'] = projectId;
+        const res = await fetch(`${getApiBase()}/api/brand-groups`, { headers });
+        if (!res.ok) return [];
+        const data = await res.json().catch(() => ({}));
+        return Array.isArray(data?.brandGroups)
+          ? data.brandGroups
+          : (Array.isArray(data?.groups) ? data.groups : []);
+      };
+
+      const [rulesRes, histRes, accRes, groups] = await Promise.all([
         invoke<{ success: boolean; rules: SheetRule[] }>('sheet-auto-list-rules').catch(() => ({ success: false, rules: [] })),
         invoke<{ success: boolean; history: RunHistoryItem[] }>('sheet-auto-get-history').catch(() => ({ success: false, history: [] })),
         invoke<LinkedAccount[]>('get-linked-accounts').catch(() => []),
-        invoke<{ groups?: BrandGroup[] } | BrandGroup[]>('list-brand-groups').catch(() => []),
+        fetchBrandGroups().catch(() => []),
       ]);
       setRules(Array.isArray(rulesRes?.rules) ? rulesRes.rules : []);
       setHistory(Array.isArray(histRes?.history) ? histRes.history : []);
       setAccounts(Array.isArray(accRes) ? accRes : []);
-      const groups = Array.isArray(bgRes) ? bgRes : (Array.isArray(bgRes?.groups) ? bgRes.groups : []);
       setBrandGroups(groups);
     } finally {
       setLoading(false);

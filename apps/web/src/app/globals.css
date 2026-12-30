@@ -134,6 +134,37 @@ a:hover { text-decoration: underline; }
   cursor: pointer;
 }
 .sidebar-search-clear:hover { color: var(--text); border-color: var(--accent); }
+.sidebar-search-kbd {
+  flex-shrink: 0; font-size: 0.62rem; color: var(--muted);
+  border: 1px solid rgba(56, 189, 248, 0.22); background: rgba(15, 23, 42, 0.7);
+  border-radius: 5px; padding: 0.14rem 0.34rem; line-height: 1.2; pointer-events: none;
+}
+.sidebar-search-meta {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-top: 5px; font-size: 0.66rem; color: var(--muted); padding: 0 2px;
+}
+.sidebar-search-enter { color: var(--accent); font-weight: 600; }
+.nav-link-row {
+  display: flex; align-items: center; position: relative;
+}
+.nav-link-row .nav-link { flex: 1; min-width: 0; }
+.nav-link.is-kbd-selected {
+  background: rgba(56, 189, 248, 0.16);
+  color: #f0f9ff;
+  outline: 1px solid rgba(56, 189, 248, 0.55);
+  outline-offset: -1px;
+}
+.nav-pin-btn {
+  flex-shrink: 0; background: transparent; border: none; cursor: pointer;
+  color: rgba(148, 163, 184, 0.45); font-size: 0.78rem; padding: 0.25rem 0.45rem;
+  opacity: 0; transition: opacity 0.15s, color 0.15s; border-radius: 6px;
+}
+.nav-link-row:hover .nav-pin-btn,
+.nav-link-row:focus-within .nav-pin-btn,
+.nav-pin-btn.is-pinned { opacity: 1; }
+.nav-pin-btn:hover { color: #fbbf24; }
+.nav-pin-btn.is-pinned { color: #fbbf24; }
+.sidebar-collapsed .nav-pin-btn { display: none; }
 .sidebar-search-input:focus { outline: none; border-color: var(--accent); box-shadow: var(--neon-cyan); }
 .sidebar-nav-scroll { flex: 1; overflow-y: auto; padding: 0.35rem 0 0.5rem; }
 .sidebar-footer {

@@ -64,6 +64,7 @@
     "test:lead-capture": "node apps/api/_test-lead-capture.js",
     "test:plugins": "node apps/api/_test-plugins.js",
     "test:video-production": "node apps/api/_test-video-production.js",
+    "smoke:video-live": "node apps/api/_smoke-video-live.js",
     "si-serp:setup": "node apps/desktop/scripts/setup-si-serp-desktop.mjs",
     "si-serp:start": "powershell -ExecutionPolicy Bypass -File apps/desktop/scripts/start-si-serp-desktop.ps1",
     "si-serp:watch": "powershell -ExecutionPolicy Bypass -File apps/desktop/scripts/si-serp-watchdog.ps1",

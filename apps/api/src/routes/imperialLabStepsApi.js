@@ -125,6 +125,7 @@ async function completeLabRender(project, existing, onStage = null) {
   const effectiveTitle = String(pipelineSettings.textOverlay || existing.title || '').trim();
   const genrePreset = meta.genrePreset || resolveGenrePreset(pipelineSettings.genre || meta.studioSpec?.genreId || '');
   const formatPreset = meta.formatPreset || resolveFormatPreset(meta.studioSpec?.formatId || existing.formatTemplate || '');
+  const requestedMusicId = meta.musicId || (pipelineSettings.musicBed && pipelineSettings.musicBed !== 'none' ? 'soft-pad' : undefined);
   const rendered = await renderStudioMp4({
     outputDir: MEDIA_OUT_DIR,
     filename,
@@ -141,6 +142,9 @@ async function completeLabRender(project, existing, onStage = null) {
     formatPreset,
     genrePreset,
     beats: Array.isArray(meta.beats) ? meta.beats : null,
+    musicId: requestedMusicId || 'none',
+    musicVolume: meta.musicVolume || 0.14,
+    bedsDir: BEDS_DIR,
     onStage,
   });
   if (!rendered.ok) {
@@ -153,9 +157,10 @@ async function completeLabRender(project, existing, onStage = null) {
       },
     };
   }
+  // Skip redundant second FFmpeg mixBed pass when renderStudioMp4 already mixed soft-pad pre-loudnorm!
   const effectiveMeta = {
     ...meta,
-    musicId: meta.musicId || (pipelineSettings.musicBed && pipelineSettings.musicBed !== 'none' ? 'soft-pad' : undefined),
+    musicId: rendered.musicMixed ? 'none' : requestedMusicId,
   };
   const finished = await steps.applyExportExtras({
     videoPath: rendered.path,
@@ -334,25 +339,42 @@ router.post('/video/audiogram', async (req, res) => {
     const output = path.join(MEDIA_OUT_DIR, `audiogram-${Date.now()}.mp4`);
     let captionText = String(req.body?.scriptText || '').trim();
     const audioTitle = String(req.body?.title || 'Audio to Video').trim();
-    if (!captionText) {
-      try {
-        const aiCap = await geminiGenerateText({
+    const audioAspect = req.body?.aspectRatio === '16:9' ? '16:9' : '9:16';
+    const audioTopic = req.body?.topic || audioTitle || 'podcast studio audio';
+
+    // Run AI caption generation AND stock studio backdrop fetch IN PARALLEL!
+    const captionTask = captionText
+      ? Promise.resolve(captionText)
+      : geminiGenerateText({
           preferCli: false,
           temperature: 0.6,
           systemInstruction: 'Write one crisp 12-18 word punchy caption summary for a vertical podcast audiogram. Return ONLY the single sentence.',
           prompt: `Podcast clip title: ${audioTitle}`,
-        });
-        if (aiCap?.text) captionText = aiCap.text.replace(/^["']|["']$/g, '').trim().slice(0, 140);
-      } catch { /* keep fallback */ }
-    }
-    const audioAspect = req.body?.aspectRatio === '16:9' ? '16:9' : '9:16';
+        })
+          .then((aiCap) => (aiCap?.text ? aiCap.text.replace(/^["']|["']$/g, '').trim().slice(0, 140) : ''))
+          .catch(() => '');
+
+    const backdropTask = (async () => {
+      try {
+        const { fetchRealVideoClips } = require('@si/core/src/realFootageResolver');
+        const clips = await fetchRealVideoClips({ topic: audioTopic, aspectRatio: audioAspect, count: 1 });
+        return clips[0]?.path && fs.existsSync(clips[0].path) ? clips[0].path : null;
+      } catch {
+        return null;
+      }
+    })();
+
+    const [resolvedCaption, preFetchedBackdropPath] = await Promise.all([captionTask, backdropTask]);
+    captionText = resolvedCaption || captionText;
+
     const rendered = await steps.renderAudiogram({
       audioPath: audio,
       outputPath: output,
       title: audioTitle,
-      topic: req.body?.topic || audioTitle || 'podcast studio audio',
+      topic: audioTopic,
       scriptText: captionText,
       aspectRatio: audioAspect,
+      preFetchedBackdropPath,
     });
     if (!rendered.ok) return res.status(rendered.ffmpegMissing ? 503 : 500).json({ ok: false, error: rendered.note, rendered });
     const copied = await copyRenderToOrgStorage({
@@ -409,33 +431,40 @@ router.post('/video/clip-shorts', async (req, res) => {
     if (!source) return res.status(400).json({ error: 'Upload a video to cut into shorts.' });
     let clips = Array.isArray(req.body?.clips) ? req.body.clips.slice(0, 8) : [];
     if (clips.length < 1 && req.body?.autoDetect !== false) {
-      clips = steps.autoDetectViralClips(source, Number(req.body?.clipCount) || 3);
+      const requestedCount = Math.max(1, Math.min(3, Number(req.body?.clipCount) || 3));
       const clipTopic = String(req.body?.topic || req.body?.title || '').trim();
-      if (clipTopic && clips.length) {
-        try {
-          const aiHooks = await geminiGenerateText({
-            preferCli: false,
-            temperature: 0.65,
-            systemInstruction: `Write ${clips.length} punchy 4-7 word viral short hook titles (one per line, no numbering, no quotes) for a video about the given topic.`,
-            prompt: `Video topic: ${clipTopic}`,
-          });
-          const lines = String(aiHooks?.text || '')
-            .split(/\r?\n/)
-            .map((l) => l.replace(/^[\s\d.*\-•)]+/, '').replace(/^["']|["']$/g, '').trim())
-            .filter(Boolean);
-          clips = clips.map((c, idx) => ({
-            ...c,
-            title: lines[idx] ? lines[idx].slice(0, 64) : c.title,
-          }));
-        } catch { /* keep default clip titles */ }
-      }
+      // Run non-blocking viral boundary detection AND AI viral hook generation IN PARALLEL!
+      const [detectedClips, hookLines] = await Promise.all([
+        steps.autoDetectViralClipsAsync(source, requestedCount),
+        clipTopic
+          ? geminiGenerateText({
+              preferCli: false,
+              temperature: 0.65,
+              systemInstruction: `Write ${requestedCount} punchy 4-7 word viral short hook titles (one per line, no numbering, no quotes) for a video about the given topic.`,
+              prompt: `Video topic: ${clipTopic}`,
+            })
+              .then((aiHooks) =>
+                String(aiHooks?.text || '')
+                  .split(/\r?\n/)
+                  .map((l) => l.replace(/^[\s\d.*\-•)]+/, '').replace(/^["']|["']$/g, '').trim())
+                  .filter(Boolean)
+              )
+              .catch(() => [])
+          : Promise.resolve([]),
+      ]);
+      clips = detectedClips.map((c, idx) => ({
+        ...c,
+        title: hookLines[idx] ? hookLines[idx].slice(0, 64) : c.title,
+      }));
     }
     if (clips.length < 1) return res.status(400).json({ error: 'Add at least one start and end.' });
     const targetAspect = ['9:16', '16:9', '1:1'].includes(String(req.body?.aspectRatio)) ? String(req.body.aspectRatio) : '9:16';
-    const made = [];
-    for (let i = 0; i < clips.length; i += 1) {
-      const clip = clips[i] || {};
-      const output = path.join(MEDIA_OUT_DIR, `short-${Date.now()}-${i}.mp4`);
+    const { getRenderConcurrency, mapWithConcurrency } = require('@si/core/src/realFootageResolver');
+    const batchTs = Date.now();
+    // Slice all viral shorts IN PARALLEL with bounded concurrency, preserving exact clip order!
+    const made = await mapWithConcurrency(clips, getRenderConcurrency(3), async (clipItem, i) => {
+      const clip = clipItem || {};
+      const output = path.join(MEDIA_OUT_DIR, `short-${batchTs}-${i}.mp4`);
       const clipTitle = String(clip.title || `Viral Short #${i + 1}`).slice(0, 120);
       const cut = await steps.clipRange({
         inputPath: source,
@@ -446,8 +475,7 @@ router.post('/video/clip-shorts', async (req, res) => {
         hookTitle: clipTitle,
       });
       if (!cut.ok) {
-        made.push({ ok: false, error: cut.note, ffmpegMissing: !!cut.ffmpegMissing, index: i });
-        continue;
+        return { ok: false, error: cut.note, ffmpegMissing: !!cut.ffmpegMissing, index: i };
       }
       const script = `Clip from ${clip.start}s to ${clip.end}s.`;
       const sizeBytes = fs.existsSync(output) ? fs.statSync(output).size : null;
@@ -476,7 +504,7 @@ router.post('/video/clip-shorts', async (req, res) => {
           title: clipTitle,
           mode: 'talking_head',
           formatTemplate: 'Viral Short',
-          aspectRatio: ['9:16', '16:9', '1:1'].includes(String(req.body?.aspectRatio)) ? String(req.body.aspectRatio) : '9:16',
+          aspectRatio: targetAspect,
           scriptText: script,
           transcriptJson: JSON.stringify(buildTranscriptFromScript(script)),
           brollJson: '[]',
@@ -489,8 +517,8 @@ router.post('/video/clip-shorts', async (req, res) => {
           }),
         },
       });
-      made.push({ ok: true, project: projectView(created), durationSec: cut.durationSec, sizeBytes });
-    }
+      return { ok: true, project: projectView(created), durationSec: cut.durationSec, sizeBytes };
+    });
     const succeeded = made.filter((c) => c.ok);
     if (!succeeded.length) {
       const anyFfmpegMissing = made.some((c) => c.ffmpegMissing);

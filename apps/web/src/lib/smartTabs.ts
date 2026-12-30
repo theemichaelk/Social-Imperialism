@@ -32,6 +32,10 @@ export const CONTENT_HUB_LEGACY_TAB_MAP: Record<string, ContentHubTabId> = {
   home: 'studio',
   standard: 'compose',
   wizard: 'compose',
+  templates: 'compose',
+  'quick-prompt': 'compose',
+  posts: 'queue',
+  campaign: 'automation',
   rss: 'automation',
   batch: 'automation',
   grok: 'media',
@@ -107,9 +111,9 @@ export const INTEGRATIONS_COLLAPSE_GROUPS = ['Advanced'];
 
 /** Dashboard — merge Q&A into Growth */
 export const DASHBOARD_TABS = [
-  { id: 'overview', label: 'Overview', group: "Today's Focus", locked: true },
-  { id: 'feed', label: 'Live Feed', group: "Today's Focus" },
-  { id: 'growth', label: 'Growth & Q&A', group: "Today's Focus" },
+  { id: 'overview', label: 'Overview', group: 'Main', locked: true },
+  { id: 'feed', label: 'Live Feed', group: 'Main' },
+  { id: 'growth', label: 'Growth & Q&A', group: 'Main' },
   { id: 'worker', label: 'Worker', group: 'Advanced' },
   { id: 'analytics', label: 'Analytics', group: 'Advanced' },
 ] as const;

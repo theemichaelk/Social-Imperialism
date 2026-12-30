@@ -188,14 +188,14 @@ export function CalendarGrid({ posts, onRefresh, onApplyTime }: Props) {
     <div className="calendar-grid-wrap">
       <div className="calendar-toolbar">
         <div className="month-controls">
-          <button type="button" className="month-btn" onClick={navPrev} disabled={viewMode === 'list'}>←</button>
+          <button type="button" className="month-btn" onClick={navPrev} disabled={viewMode === 'list'} aria-label="Previous period" title="Previous period">←</button>
           <span className="current-month">
             {viewMode === 'week'
               ? `${weekDays[0].toLocaleDateString([], { month: 'short', day: 'numeric' })} – ${weekDays[6].toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}`
               : monthLabel}
           </span>
-          <button type="button" className="month-btn" onClick={navNext} disabled={viewMode === 'list'}>→</button>
-          <button type="button" className="month-btn" onClick={() => setCursor(startOfMonth(new Date()))} title="Today">●</button>
+          <button type="button" className="month-btn" onClick={navNext} disabled={viewMode === 'list'} aria-label="Next period" title="Next period">→</button>
+          <button type="button" className="month-btn" onClick={() => setCursor(startOfMonth(new Date()))} aria-label="Jump to today" title="Today">●</button>
         </div>
         <div className="calendar-view-toggle">
           {(['month', 'week', 'list'] as ViewMode[]).map((m) => (

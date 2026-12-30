@@ -5,10 +5,65 @@
 (function (global) {
   const PREFIX = 'si-tab-layout:';
 
+  function uniqueStrings(arr) {
+    if (!Array.isArray(arr)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of arr) {
+      if (typeof item !== 'string' || !item || seen.has(item)) continue;
+      seen.add(item);
+      out.push(item);
+    }
+    return out;
+  }
+
+  function sanitizeLayout(catalog, parsed) {
+    const catalogIds = new Set(catalog.map((t) => t.id));
+    const lockedIds = new Set(catalog.filter((t) => t.locked).map((t) => t.id));
+    const hidden = uniqueStrings(parsed?.hidden).filter((id) => catalogIds.has(id) && !lockedIds.has(id));
+    const hiddenSet = new Set(hidden);
+    const catalogById = new Map(catalog.map((t) => [t.id, t]));
+    const seenCustom = new Set();
+    const seenSignatures = new Set();
+    const customTabs = [];
+    for (const t of parsed?.customTabs || []) {
+      if (!t?.id || seenCustom.has(t.id) || catalogIds.has(t.id)) continue;
+      const normLabel = String(t.label || '').trim().toLowerCase();
+      if (!normLabel) continue;
+      const target = t.targetTabId ? String(t.targetTabId).trim() : undefined;
+      if (target && catalogById.has(target) && !hiddenSet.has(target)) {
+        const builtIn = catalogById.get(target);
+        if (String(builtIn.label || '').trim().toLowerCase() === normLabel) continue;
+      }
+      const sig = `${normLabel}::${target || ''}`;
+      if (seenSignatures.has(sig)) continue;
+      seenSignatures.add(sig);
+      seenCustom.add(t.id);
+      customTabs.push({ ...t, label: String(t.label).trim(), targetTabId: target });
+    }
+    const allIds = new Set([...catalogIds, ...seenCustom]);
+    const order = uniqueStrings(parsed?.order).filter((id) => allIds.has(id));
+    catalog.forEach((t) => {
+      if (!order.includes(t.id) && !hiddenSet.has(t.id)) order.push(t.id);
+    });
+    customTabs.forEach((t) => {
+      if (!order.includes(t.id)) order.push(t.id);
+    });
+    return {
+      version: 1,
+      order,
+      hidden,
+      collapsedGroups: uniqueStrings(parsed?.collapsedGroups),
+      navCollapsed: !!(parsed && parsed.navCollapsed),
+      groupOverrides: (parsed && parsed.groupOverrides && typeof parsed.groupOverrides === 'object') ? { ...parsed.groupOverrides } : {},
+      customTabs,
+    };
+  }
+
   function defaultLayout(catalog) {
     return {
       version: 1,
-      order: catalog.map((t) => t.id),
+      order: uniqueStrings(catalog.map((t) => t.id)),
       hidden: [],
       collapsedGroups: [],
       navCollapsed: false,
@@ -22,25 +77,7 @@
       const raw = localStorage.getItem(PREFIX + pageId);
       if (!raw) return defaultLayout(catalog);
       const parsed = JSON.parse(raw);
-      const catalogIds = new Set(catalog.map((t) => t.id));
-      const customIds = new Set((parsed.customTabs || []).map((t) => t.id));
-      const allIds = new Set([...catalogIds, ...customIds]);
-      const order = (parsed.order || []).filter((id) => allIds.has(id));
-      catalog.forEach((t) => {
-        if (!order.includes(t.id) && !(parsed.hidden || []).includes(t.id)) order.push(t.id);
-      });
-      (parsed.customTabs || []).forEach((t) => {
-        if (!order.includes(t.id)) order.push(t.id);
-      });
-      return {
-        version: 1,
-        order,
-        hidden: (parsed.hidden || []).filter((id) => catalogIds.has(id)),
-        collapsedGroups: parsed.collapsedGroups || [],
-        navCollapsed: !!parsed.navCollapsed,
-        groupOverrides: parsed.groupOverrides || {},
-        customTabs: parsed.customTabs || [],
-      };
+      return sanitizeLayout(catalog, parsed);
     } catch {
       return defaultLayout(catalog);
     }
@@ -53,14 +90,23 @@
   function visibleTabs(catalog, layout) {
     const map = new Map(catalog.map((t) => [t.id, t]));
     const customMap = new Map((layout.customTabs || []).map((t) => [t.id, t]));
-    return layout.order
-      .filter((id) => customMap.has(id) || (map.has(id) && !layout.hidden.includes(id)))
-      .map((id) => {
-        const c = customMap.get(id);
-        if (c) return { id: c.id, label: c.label, group: c.group || 'Shortcuts', custom: true, targetTabId: c.targetTabId, locked: false };
-        const b = map.get(id);
-        return { ...b, group: layout.groupOverrides[id] || b.group };
-      });
+    const seen = new Set();
+    const out = [];
+    for (const id of layout.order || []) {
+      if (!id || seen.has(id)) continue;
+      const c = customMap.get(id);
+      if (c) {
+        seen.add(id);
+        out.push({ id: c.id, label: c.label, group: c.group || 'Shortcuts', custom: true, targetTabId: c.targetTabId, locked: false });
+        continue;
+      }
+      const b = map.get(id);
+      if (b && !(layout.hidden || []).includes(id)) {
+        seen.add(id);
+        out.push({ ...b, group: (layout.groupOverrides || {})[id] || b.group });
+      }
+    }
+    return out;
   }
 
   function mount(root, options) {
@@ -69,6 +115,7 @@
     let dragId = null;
 
     function persist() {
+      layout = sanitizeLayout(catalog, layout);
       saveLayout(pageId, layout);
       render();
     }
@@ -107,16 +154,30 @@
           const pick = prompt('Restore tab id:\n' + hidden.map((t) => t.id).join(', '));
           if (pick && layout.hidden.includes(pick)) {
             layout.hidden = layout.hidden.filter((x) => x !== pick);
-            layout.order.push(pick);
+            if (!layout.order.includes(pick)) layout.order.push(pick);
             setActive(pick);
             persist();
           }
         } else {
           const label = prompt('Shortcut tab name:');
-          if (!label) return;
-          const target = prompt('Target tab id (optional):');
+          if (!label || !label.trim()) return;
+          const target = (prompt('Target tab id (optional):') || '').trim() || undefined;
+          const norm = label.trim().toLowerCase();
+          const builtIn = catalog.find((t) => (target ? t.id === target && String(t.label || '').trim().toLowerCase() === norm : String(t.label || '').trim().toLowerCase() === norm));
+          if (builtIn) {
+            layout.hidden = layout.hidden.filter((x) => x !== builtIn.id);
+            if (!layout.order.includes(builtIn.id)) layout.order.push(builtIn.id);
+            setActive(builtIn.id);
+            persist();
+            return;
+          }
+          const existing = (layout.customTabs || []).find((t) => String(t.label || '').trim().toLowerCase() === norm && (t.targetTabId || undefined) === target);
+          if (existing) {
+            setActive(existing.targetTabId || existing.id);
+            return;
+          }
           const id = 'custom_' + Date.now();
-          layout.customTabs.push({ id, label, group: 'Shortcuts', targetTabId: target || undefined });
+          layout.customTabs.push({ id, label: label.trim(), group: 'Shortcuts', targetTabId: target });
           layout.order.push(id);
           persist();
           if (target) setActive(target);
@@ -176,7 +237,7 @@
                 layout.customTabs = layout.customTabs.filter((t) => t.id !== tab.id);
                 layout.order = layout.order.filter((x) => x !== tab.id);
               } else {
-                layout.hidden.push(tab.id);
+                if (!layout.hidden.includes(tab.id)) layout.hidden.push(tab.id);
                 layout.order = layout.order.filter((x) => x !== tab.id);
               }
               if (getActive() === tab.id) {

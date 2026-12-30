@@ -206,6 +206,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
   const htmlPath = path.join(workDir, 'scene.html');
   const wavPath = path.join(workDir, 'audio.wav');
   const mp4Path = path.join(outDir, `${storyboard.id || jobId}.mp4`);
+  const tmpMp4Path = path.join(workDir, 'out.tmp.mp4');
   const posterPath = path.join(outDir, `${storyboard.id || jobId}-poster.png`);
   fs.writeFileSync(htmlPath, standaloneHtml, 'utf8');
 
@@ -227,6 +228,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
   let captureMode = 'html_and_audio_package';
   let renderedFrames = 0;
   let ffmpegErrorNote = null;
+  let mp4Valid = false;
 
   // Step 2: Deterministic Headless Chromium Frame Stepping (when Playwright + FFmpeg are available)
   if (pw && ffmpeg) {
@@ -267,8 +269,9 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
         mp4Path,
       ];
       const ff = spawnSync(ffmpeg, ffArgs, { encoding: 'utf8', windowsHide: true, timeout: 180000 });
-      if (ff.status === 0 && fs.existsSync(mp4Path)) {
+      if (ff.status === 0 && fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 10_000) {
         captureMode = 'deterministic_chromium_ffmpeg_1080p_mp4';
+        mp4Valid = true;
       }
     } catch {
       if (browser) await browser.close().catch(() => {});
@@ -276,12 +279,12 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
   }
 
   // Fallback whenever Chromium is absent or skipped: composite real moving HD B-roll + translucent glass kinetic scene cards + -14 LUFS Foley audio
-  if (!fs.existsSync(mp4Path) && ffmpeg) {
+  if (!mp4Valid && ffmpeg) {
     const bgHex = String(storyboard.palette?.bg || '#050b18').replace('#', '0x');
     const surfaceHex = String(storyboard.palette?.surface || '#111827').replace('#', '0x');
     const primaryHex = String(storyboard.palette?.primary || '#38bdf8').replace('#', '0x');
     const accentHex = String(storyboard.palette?.accent || '#f59e0b').replace('#', '0x');
-    const { escapeDrawtext, escapeFontPath, resolveFontFile, wrapTextLines, runFfmpeg, mediaDurationSec } = require('./imperialVideoLabEngine');
+    const { escapeDrawtext, escapeFontPath, resolveFontFile, wrapTextLines, getFfmpegThreads, runFfmpeg, mediaDurationSec } = require('./imperialVideoLabEngine');
     const fontFile = resolveFontFile();
     const scenes = Array.isArray(payload.customScenes) && payload.customScenes.length
       ? payload.customScenes
@@ -290,12 +293,15 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
         : [{ kicker: '01 · MOTION', headline: storyboard.title || 'Motion Explainer', narration: storyboard.style?.name || 'Code-Motion', startSec: 0, endSec: storyboard.durationSec }];
     let dur = Math.max(4, Number(storyboard.durationSec) || 12);
 
-    // Optional Sovereign Neural Voice (Gemini TTS) mixed cleanly over 48 kHz procedural Foley + BGM
+    // Run Sovereign Neural Voice TTS AND real HD stock B-roll fetch IN PARALLEL (zero sequential stall!)
     const voiceWav = path.join(workDir, 'explainer-voice.wav');
-    let hasVoice = false;
-    let voiceEngine = 'foley-only';
+    const backdropMp4 = path.join(workDir, 'explainer-backdrop.mp4');
     const fullNarration = scenes.map((s) => String(s.narration || s.headline || '').trim()).filter(Boolean).join(' ');
-    if (!payload.skipStockFetch && payload.enableVoice !== false && fullNarration.length > 10) {
+
+    const ttsTask = (async () => {
+      if (payload.skipStockFetch || payload.enableVoice === false || fullNarration.length <= 10) {
+        return { hasVoice: false, voiceEngine: 'foley-only', vDur: 0 };
+      }
       try {
         const { synthesizeSovereignVoiceWav } = require('./presetVideoDirector');
         const tts = await synthesizeSovereignVoiceWav({
@@ -305,151 +311,313 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
           styleHint: 'energetic clear motion explainer narrator',
         });
         if (tts.ok && fs.existsSync(voiceWav)) {
-          hasVoice = true;
-          voiceEngine = tts.provider || 'imperial-neural-tts';
-          const vDur = mediaDurationSec(ffmpeg, voiceWav);
-          if (vDur > dur && vDur <= 60) {
-            dur = Math.ceil(vDur + 0.6);
-            const step = dur / scenes.length;
-            scenes.forEach((sc, idx) => {
-              sc.startSec = Number((idx * step).toFixed(2));
-              sc.endSec = Number(((idx + 1) * step).toFixed(2));
-            });
-          }
+          return {
+            hasVoice: true,
+            voiceEngine: tts.provider || 'imperial-neural-tts',
+            vDur: mediaDurationSec(ffmpeg, voiceWav),
+          };
         }
       } catch { /* keep procedural foley */ }
-    }
+      return { hasVoice: false, voiceEngine: 'foley-only', vDur: 0 };
+    })();
 
-    // Fetch real topic-matched moving HD B-roll backdrop using per-scene Gemini visual queries!
-    const backdropMp4 = path.join(workDir, 'explainer-backdrop.mp4');
-    let hasRealBackdrop = false;
-    if (!payload.skipStockFetch) {
+    const stockTask = (async () => {
+      if (payload.skipStockFetch) return [];
       try {
-        const { fetchRealVideoClips, buildMultiClipBackdrop } = require('./realFootageResolver');
+        const { fetchRealVideoClips } = require('./realFootageResolver');
         const sceneQueries = scenes.map((s) => s.visualQuery).filter(Boolean);
-        const clips = await fetchRealVideoClips({
+        return await fetchRealVideoClips({
           topic: payload.topic || storyboard.title || 'futuristic motion graphics tech',
           queries: sceneQueries.length ? sceneQueries : null,
           aspectRatio: storyboard.aspectRatio || '9:16',
           count: Math.min(4, Math.max(2, scenes.length)),
         });
-        if (clips.length) {
-          const composed = await buildMultiClipBackdrop({
-            ffmpegBin: ffmpeg,
-            clips,
-            outputPath: backdropMp4,
-            width,
-            height,
-            durationSec: dur,
-            grade: 'dark_glass',
-            runFfmpeg,
-          });
-          if (composed.ok && fs.existsSync(backdropMp4)) hasRealBackdrop = true;
-        }
+      } catch {
+        return [];
+      }
+    })();
+
+    const [ttsInfo, fetchedClips] = await Promise.all([ttsTask, stockTask]);
+    const hasVoice = ttsInfo.hasVoice;
+    const voiceEngine = ttsInfo.voiceEngine;
+    if (hasVoice && ttsInfo.vDur > dur && ttsInfo.vDur <= 60) {
+      dur = Math.ceil(ttsInfo.vDur + 0.6);
+      const step = dur / scenes.length;
+      scenes.forEach((sc, idx) => {
+        sc.startSec = Number((idx * step).toFixed(2));
+        sc.endSec = Number(((idx + 1) * step).toFixed(2));
+      });
+    }
+
+    let hasRealBackdrop = false;
+    let detectedFaceBoxes = null;
+    if (fetchedClips.length) {
+      try {
+        const { buildMultiClipBackdrop } = require('./realFootageResolver');
+        const { analyzeAndFilterClipsByTopic } = require('./faceSafeOverlayLayout');
+        const vis = await analyzeAndFilterClipsByTopic({
+          ffmpegBin: ffmpeg,
+          clips: fetchedClips,
+          topic: payload.topic || storyboard.title || '',
+          minTopicScore: 45,
+          desiredCount: Math.min(4, Math.max(2, scenes.length)),
+          skipVision: Boolean(payload.skipStockFetch),
+        });
+        const keptClips = vis.clips.length ? vis.clips : fetchedClips;
+        if (vis.analyzedCount > 0) detectedFaceBoxes = vis.faceBoxes;
+        // Render multi-clip backdrop at 720p (2.25x faster encode+decode) while keeping cards/text razor-sharp at 1080p
+        const bgW = isPortrait ? 720 : 1280;
+        const bgH = isPortrait ? 1280 : 720;
+        const composed = await buildMultiClipBackdrop({
+          ffmpegBin: ffmpeg,
+          clips: keptClips,
+          outputPath: backdropMp4,
+          width: bgW,
+          height: bgH,
+          durationSec: dur,
+          grade: 'cinema',
+          runFfmpeg,
+        });
+        if (composed.ok && fs.existsSync(backdropMp4)) hasRealBackdrop = true;
       } catch { /* fallback cleanly if offline */ }
     }
 
+    const { computeFaceSafeLayout } = require('./faceSafeOverlayLayout');
     const padX = isPortrait ? 72 : 110;
-    const cardY = Math.round(height * 0.24);
-    const cardH = Math.round(height * 0.44);
-    const cardAlpha = hasRealBackdrop ? '0.68' : '0.88';
-    const filters = [
-      `drawbox=x=0:y=0:w=22:h=${height}:color=${primaryHex}@0.95:t=fill`,
-      `drawbox=x=${padX}:y=${cardY}:w=${width - padX * 2}:h=${cardH}:color=${surfaceHex}@${cardAlpha}:t=fill`,
-      `drawbox=x=${padX}:y=${cardY}:w=${width - padX * 2}:h=6:color=${primaryHex}@1:t=fill`,
-      `drawbox=x=${padX}:y=${height - 130}:w=${width - padX * 2}:h=10:color=0x1e293b@0.85:t=fill`,
-      `drawbox=x=${padX}:y=${height - 130}:w='min(${width - padX * 2}\\,max(12\\,(t/${dur.toFixed(2)})*${width - padX * 2}))':h=10:color=${accentHex}@1:t=fill`,
+    const hasBackdropFaces = Array.isArray(detectedFaceBoxes) && detectedFaceBoxes.length > 0;
+    const cardH = Math.round(height * (hasRealBackdrop && hasBackdropFaces ? 0.36 : 0.50));
+    const explainerLayout = computeFaceSafeLayout({
+      width,
+      height,
+      aspectRatio: storyboard.aspectRatio || '9:16',
+      faceBoxes: hasRealBackdrop ? detectedFaceBoxes : [],
+      explainerCardH: cardH,
+    });
+    const cardY = hasRealBackdrop && hasBackdropFaces
+      ? Math.min(explainerLayout.explainerCardY, Math.round(height * 0.44))
+      : Math.round(height * 0.21);
+    const subBaseY = hasRealBackdrop && hasBackdropFaces
+      ? Math.min(height - 230, cardY + cardH + 18)
+      : Math.round(height * 0.77);
+    const cardW = width - padX * 2;
+    const cardAlpha = hasRealBackdrop ? '0.78' : '0.92';
+    const baseChromeFilters = [
+      `drawbox=x=0:y=0:w=18:h=${height}:color=${primaryHex}@0.95:t=fill`,
+      `drawbox=x=${padX}:y=${cardY}:w=${cardW}:h=${cardH}:color=${surfaceHex}@${cardAlpha}:t=fill`,
+      `drawbox=x=${padX}:y=${cardY}:w=${cardW}:h=${cardH}:color=${primaryHex}@0.28:t=2`,
+      `drawbox=x=${padX}:y=${cardY}:w=${cardW}:h=6:color=${primaryHex}@1:t=fill`,
+      `drawbox=x=${padX}:y=${height - 130}:w=${cardW}:h=10:color=0x1e293b@0.85:t=fill`,
     ];
-    if (fontFile) {
-      const fp = escapeFontPath(fontFile);
-      const badge = escapeDrawtext(`${storyboard.style?.name || 'Code-Motion Explainer'} · $0 Code + Foley`.slice(0, 54));
-      filters.push(
-        `drawtext=fontfile=${fp}:text='${badge}':fontsize=${isPortrait ? 28 : 26}:fontcolor=${accentHex}:x=${padX}:y=${isPortrait ? 120 : 72}`
-      );
-      const step = dur / scenes.length;
-      scenes.forEach((sc, idx) => {
-        const sStart = Number.isFinite(Number(sc.startSec)) ? Number(sc.startSec) : idx * step;
-        const sEnd = Number.isFinite(Number(sc.endSec)) ? Number(sc.endSec) : (idx + 1) * step;
-        const en = `between(t\\,${sStart.toFixed(2)}\\,${sEnd.toFixed(2)})`;
-        const kicker = escapeDrawtext(String(sc.kicker || `0${idx + 1} · SCENE`).slice(0, 34));
-        filters.push(
-          `drawtext=fontfile=${fp}:text='${kicker}':fontsize=${isPortrait ? 26 : 24}:fontcolor=${primaryHex}:x=${padX + 36}:y=${cardY + 46}:enable='${en}'`
+    const progressFillFilter = `drawbox=x=${padX}:y=${height - 130}:w='min(${cardW}\\,max(12\\,(t/${dur.toFixed(2)})*${cardW}))':h=10:color=${accentHex}@1:t=fill`;
+
+    // Pre-render 1 RGBA PNG card per scene ONCE (4 frames total instead of 70 drawtext/drawbox passes x 660 frames = 10x+ faster!)
+    const step = dur / scenes.length;
+    const sceneCards = [];
+    const buildSceneFilters = (sc, idx) => {
+      const sFilters = [...baseChromeFilters];
+      if (fontFile) {
+        const fp = escapeFontPath(fontFile);
+        const badge = escapeDrawtext(`${storyboard.style?.name || 'Code-Motion Explainer'} · $0 Code + Foley`.slice(0, 54)).replace(/\\%/g, '%');
+        sFilters.push(
+          `drawtext=fontfile=${fp}:expansion=none:text='${badge}':fontsize=${isPortrait ? 28 : 26}:fontcolor=${accentHex}:x=${padX}:y=${isPortrait ? 120 : 72}`
         );
-        const headLines = wrapTextLines(String(sc.headline || sc.title || storyboard.title || `Scene ${idx + 1}`), isPortrait ? 24 : 36, 3);
+        const dotSize = isPortrait ? 14 : 12;
+        const dotGap = isPortrait ? 26 : 22;
+        const dotsStartX = width - padX - (scenes.length * dotGap - (dotGap - dotSize));
+        const dotsY = isPortrait ? 128 : 78;
+        scenes.forEach((_, di) => {
+          const dx = dotsStartX + di * dotGap;
+          const color = di === idx ? `${accentHex}@1` : '0x334155@0.85';
+          sFilters.push(`drawbox=x=${dx}:y=${dotsY}:w=${dotSize}:h=${dotSize}:color=${color}:t=fill`);
+        });
+        const kicker = escapeDrawtext(String(sc.kicker || `0${idx + 1} · SCENE`).slice(0, 34)).replace(/\\%/g, '%');
+        sFilters.push(
+          `drawtext=fontfile=${fp}:expansion=none:text='${kicker}':fontsize=${isPortrait ? 26 : 24}:fontcolor=${primaryHex}:x=${padX + 40}:y=${cardY + 46}`
+        );
+        const headLines = wrapTextLines(String(sc.headline || sc.title || storyboard.title || `Scene ${idx + 1}`), isPortrait ? 26 : 38, 4);
         headLines.forEach((hl, hi) => {
-          filters.push(
-            `drawtext=fontfile=${fp}:expansion=none:text='${escapeDrawtext(hl).replace(/\\%/g, '%')}':fontsize=${isPortrait ? 46 : 50}:fontcolor=white:x=${padX + 36}:y=${cardY + 102 + hi * 58}:enable='${en}'`
+          sFilters.push(
+            `drawtext=fontfile=${fp}:expansion=none:text='${escapeDrawtext(hl).replace(/\\%/g, '%')}':fontsize=${isPortrait ? 44 : 46}:fontcolor=white:x=${padX + 40}:y=${cardY + 100 + hi * 56}`
+          );
+        });
+        const divY = cardY + 116 + headLines.length * 56;
+        sFilters.push(`drawbox=x=${padX + 40}:y=${divY}:w=${cardW - 80}:h=2:color=${primaryHex}@0.30:t=fill`);
+        const metrics = Array.isArray(sc.metrics) && sc.metrics.length ? sc.metrics.slice(0, 3) : [];
+        const barAreaTop = divY + (isPortrait ? 38 : 26);
+        const barRowH = isPortrait ? 104 : 68;
+        const barMaxW = cardW - 80;
+        const barH = isPortrait ? 24 : 18;
+        metrics.forEach((m, mi) => {
+          const ry = barAreaTop + mi * barRowH;
+          if (ry + 60 > cardY + cardH - 120) return;
+          const pct = Math.max(10, Math.min(100, Number(m.value) || 75));
+          const targetW = Math.max(24, Math.round(barMaxW * (pct / 100)));
+          const barColor = mi === 0 ? primaryHex : (mi === 1 ? accentHex : '0x10b981');
+          const mLabel = escapeDrawtext(String(m.label || 'Signal').slice(0, 28)).replace(/\\%/g, '%');
+          const mVal = escapeDrawtext(String(m.display || `${pct}%`).slice(0, 14)).replace(/\\%/g, '%');
+          sFilters.push(
+            `drawtext=fontfile=${fp}:expansion=none:text='${mLabel}':fontsize=${isPortrait ? 24 : 20}:fontcolor=0xcbd5e1:x=${padX + 40}:y=${ry}`,
+            `drawtext=fontfile=${fp}:expansion=none:text='${mVal}':fontsize=${isPortrait ? 24 : 20}:fontcolor=${barColor}:x=${padX + cardW - 40}-text_w:y=${ry}`,
+            `drawbox=x=${padX + 40}:y=${ry + (isPortrait ? 36 : 28)}:w=${barMaxW}:h=${barH}:color=0x0b1220@0.90:t=fill`,
+            `drawbox=x=${padX + 40}:y=${ry + (isPortrait ? 36 : 28)}:w=${targetW}:h=${barH}:color=${barColor}@0.96:t=fill`
           );
         });
         const callout = escapeDrawtext(String(sc.callout || '').slice(0, 40)).replace(/\\%/g, '%');
         if (callout) {
-          filters.push(
-            `drawtext=fontfile=${fp}:expansion=none:text='${callout}':fontsize=${isPortrait ? 26 : 24}:fontcolor=${accentHex}:box=1:boxcolor=black@0.55:boxborderw=12:x=${padX + 36}:y=${cardY + cardH - 110}:enable='${en}'`
+          sFilters.push(
+            `drawtext=fontfile=${fp}:expansion=none:text='${callout}':fontsize=${isPortrait ? 24 : 22}:fontcolor=${accentHex}:box=1:boxcolor=black@0.55:boxborderw=12:x=${padX + 40}:y=${cardY + cardH - 96}`
           );
         }
-        const subLines = wrapTextLines(String(sc.narration || sc.body || sc.subtitle || ''), isPortrait ? 34 : 58, 3);
+        const subLines = wrapTextLines(String(sc.narration || sc.body || sc.subtitle || ''), isPortrait ? 36 : 58, 3);
         subLines.forEach((sl, si) => {
-          filters.push(
-            `drawtext=fontfile=${fp}:expansion=none:text='${escapeDrawtext(sl).replace(/\\%/g, '%')}':fontsize=${isPortrait ? 30 : 28}:fontcolor=white:box=1:boxcolor=black@0.68:boxborderw=14:x=(w-text_w)/2:y=${Math.round(height * 0.75) + si * 46}:enable='${en}'`
+          sFilters.push(
+            `drawtext=fontfile=${fp}:expansion=none:text='${escapeDrawtext(sl).replace(/\\%/g, '%')}':fontsize=${isPortrait ? 30 : 28}:fontcolor=white:box=1:boxcolor=black@0.68:boxborderw=14:x=(w-text_w)/2:y=${subBaseY + si * 46}`
           );
         });
-      });
+      }
+      return sFilters;
+    };
+
+    const renderedCards = await Promise.all(
+      scenes.map(async (sc, idx) => {
+        const sStart = Number.isFinite(Number(sc.startSec)) ? Number(sc.startSec) : idx * step;
+        const sEnd = Number.isFinite(Number(sc.endSec)) ? Number(sc.endSec) : (idx + 1) * step;
+        const cardPng = path.join(workDir, `scene-card-${idx}.png`);
+        const vf = `format=rgba,${buildSceneFilters(sc, idx).join(',')}`;
+        const r = await runFfmpeg(
+          ffmpeg,
+          ['-y', '-f', 'lavfi', '-i', `color=c=0x00000000:s=${width}x${height}:d=0.1`, '-vf', vf, '-frames:v', '1', cardPng],
+          workDir,
+          30000
+        );
+        return r.code === 0 && fs.existsSync(cardPng) ? { path: cardPng, startSec: sStart, endSec: sEnd } : null;
+      })
+    );
+    for (const c of renderedCards) {
+      if (c) sceneCards.push(c);
     }
+
+    // Step A: Master voice + 48kHz Foley bed to a single PCM WAV FIRST (avoids FFmpeg 8.x amix+loudnorm+overlay graph deadlock!)
+    const masterWavPath = path.join(workDir, 'master-audio.wav');
+    let audioInputPath = wavPath;
+    if (hasVoice) {
+      const mixRes = await runFfmpeg(
+        ffmpeg,
+        [
+          '-y',
+          '-stream_loop', '-1', '-t', dur.toFixed(3), '-i', wavPath,
+          '-i', voiceWav,
+          '-filter_complex', `[0:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.22[bed];[1:a]highpass=f=80,aformat=sample_rates=48000:channel_layouts=stereo,volume=1.0[vo];[bed][vo]amix=inputs=2:duration=first:dropout_transition=0,loudnorm=I=-14:TP=-1:LRA=11,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${dur.toFixed(3)},asetpts=PTS-STARTPTS[aout]`,
+          '-map', '[aout]',
+          '-c:a', 'pcm_s16le',
+          '-ar', '48000',
+          '-ac', '2',
+          masterWavPath,
+        ],
+        workDir,
+        60000
+      );
+      if (mixRes.code === 0 && fs.existsSync(masterWavPath) && fs.statSync(masterWavPath).size > 10_000) {
+        audioInputPath = masterWavPath;
+      }
+    }
+
     const bgArgs = hasRealBackdrop
       ? ['-i', backdropMp4]
       : ['-f', 'lavfi', '-i', `color=c=${bgHex}:s=${width}x${height}:r=${fps}:d=${dur}`];
-    const ffArgs = hasVoice
-      ? [
-          '-y',
-          ...bgArgs,
-          '-stream_loop', '-1', '-i', wavPath,
-          '-i', voiceWav,
-          '-filter_complex', `[0:v]${filters.join(',')}[vout];[1:a]volume=0.22[bed];[2:a]highpass=f=80,volume=1.0[vo];[bed][vo]amix=inputs=2:duration=longest:dropout_transition=0,loudnorm=I=-14:TP=-1:LRA=11[aout]`,
-          '-map', '[vout]',
-          '-map', '[aout]',
-          '-t', dur.toFixed(3),
-          '-c:v', 'libx264',
-          '-preset', 'veryfast',
-          '-pix_fmt', 'yuv420p',
-          '-c:a', 'aac',
-          '-b:a', '192k',
-          '-movflags', '+faststart',
-          mp4Path,
-        ]
-      : [
-          '-y',
-          ...bgArgs,
-          '-i', wavPath,
-          '-vf', filters.join(','),
-          '-c:v', 'libx264',
-          '-preset', 'veryfast',
-          '-pix_fmt', 'yuv420p',
-          '-af', 'loudnorm=I=-14:TP=-1:LRA=11',
-          '-c:a', 'aac',
-          '-b:a', '192k',
-          '-movflags', '+faststart',
-          '-shortest',
-          mp4Path,
-        ];
-    const ff = spawnSync(ffmpeg, ffArgs, { encoding: 'utf8', windowsHide: true, timeout: 150000 });
-    if (ff.status === 0 && fs.existsSync(mp4Path)) {
-      captureMode = hasVoice ? 'ffmpeg_kinetic_scene_voice_foley_mp4' : 'ffmpeg_kinetic_scene_mastered_mp4';
-      storyboard.durationSec = dur;
-      storyboard.voiceEngine = voiceEngine;
-      spawnSync(ffmpeg, ['-y', '-ss', '1.0', '-i', mp4Path, '-frames:v', '1', posterPath], { windowsHide: true, timeout: 15000 });
+    const audioInputOffset = 2;
+    const cardInputs = sceneCards.flatMap((c) => ['-i', c.path]);
+    const videoScalePrefix = hasRealBackdrop ? `scale=${width}:${height}:flags=fast_bilinear,setsar=1,` : '';
+    let vGraph;
+    if (sceneCards.length) {
+      const ovSteps = [`[0:v]${videoScalePrefix}format=yuv420p[vb0]`];
+      let prev = 'vb0';
+      sceneCards.forEach((c, idx) => {
+        const next = idx === sceneCards.length - 1 ? 'vov' : `vb${idx + 1}`;
+        const en = `between(t\\,${c.startSec.toFixed(2)}\\,${c.endSec.toFixed(2)})`;
+        ovSteps.push(`[${prev}][${audioInputOffset + idx}:v]overlay=0:0:enable='${en}'[${next}]`);
+        prev = next;
+      });
+      ovSteps.push(`[vov]${progressFillFilter}[vout]`);
+      vGraph = ovSteps.join(';');
     } else {
-      ffmpegErrorNote = String(ff.stderr || ff.error?.message || 'FFmpeg explainer render failed.').slice(-400);
+      vGraph = `[0:v]${videoScalePrefix}${baseChromeFilters.join(',')},${progressFillFilter}[vout]`;
+    }
+
+    // Step B: Pure video overlay + pre-mastered audio mux (zero amix/loudnorm backpressure!)
+    const aFilter = audioInputPath === masterWavPath
+      ? '[1:a]anull[aout]'
+      : `[1:a]loudnorm=I=-14:TP=-1:LRA=11,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${dur.toFixed(3)},asetpts=PTS-STARTPTS[aout]`;
+    const ffArgs = [
+      '-y',
+      ...bgArgs,
+      '-i', audioInputPath,
+      ...cardInputs,
+      '-filter_complex', `${vGraph};${aFilter}`,
+      '-map', '[vout]',
+      '-map', '[aout]',
+      '-t', dur.toFixed(3),
+      '-r', String(fps),
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',
+      '-bf', '0',
+      '-threads', getFfmpegThreads(),
+      '-crf', '22',
+      '-pix_fmt', 'yuv420p',
+      '-colorspace', 'bt709',
+      '-color_primaries', 'bt709',
+      '-color_trc', 'bt709',
+      '-c:a', 'aac',
+      '-ar', '48000',
+      '-ac', '2',
+      '-b:a', '192k',
+      '-movflags', '+faststart',
+      tmpMp4Path,
+    ];
+    // Async non-blocking FFmpeg encode to temp path + atomic commit (never leaves corrupt partial MP4 at mp4Path!)
+    const renderTimeoutMs = Math.max(300000, Math.round(dur * 15000));
+    const ff = await runFfmpeg(ffmpeg, ffArgs, workDir, renderTimeoutMs);
+    if (ff.code === 0 && fs.existsSync(tmpMp4Path) && fs.statSync(tmpMp4Path).size > 10_000) {
+      try {
+        fs.renameSync(tmpMp4Path, mp4Path);
+      } catch {
+        fs.copyFileSync(tmpMp4Path, mp4Path);
+        try { fs.unlinkSync(tmpMp4Path); } catch { /* ignore */ }
+      }
+      mp4Valid = fs.existsSync(mp4Path) && fs.statSync(mp4Path).size > 10_000;
+      if (mp4Valid) {
+        captureMode = hasVoice ? 'ffmpeg_kinetic_scene_voice_foley_mp4' : 'ffmpeg_kinetic_scene_mastered_mp4';
+        storyboard.durationSec = dur;
+        storyboard.voiceEngine = voiceEngine;
+        await runFfmpeg(ffmpeg, ['-y', '-ss', '1.0', '-i', mp4Path, '-frames:v', '1', posterPath], workDir, 20000);
+      }
+    } else {
+      try { if (fs.existsSync(tmpMp4Path)) fs.unlinkSync(tmpMp4Path); } catch { /* ignore */ }
+      try { if (fs.existsSync(mp4Path)) fs.unlinkSync(mp4Path); } catch { /* ignore */ }
+      ffmpegErrorNote = String(ff.stderr || 'FFmpeg explainer render failed.').slice(-400);
     }
   }
 
-  // Cleanup PNG frames after encoding to keep disk lean
+  // Cleanup temporary encode intermediates & PNG frames to keep disk lean (preserve htmlPath/wavPath returned in outputs)
   try { fs.rmSync(framesDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  for (const tmpName of ['explainer-voice.wav', 'explainer-backdrop.mp4', 'master-audio.wav', 'out.tmp.mp4']) {
+    try {
+      const p = path.join(workDir, tmpName);
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    } catch { /* ignore */ }
+  }
+  try {
+    for (const f of fs.readdirSync(workDir)) {
+      if (/^scene-card-\d+\.png$/i.test(f)) {
+        try { fs.unlinkSync(path.join(workDir, f)); } catch { /* ignore */ }
+      }
+    }
+  } catch { /* ignore */ }
 
-  const mp4Exists = fs.existsSync(mp4Path);
   const ffmpegMissing = !ffmpeg;
   const { FFMPEG_MISSING_NOTE } = require('./imperialVideoLabEngine');
   return {
-    success: mp4Exists,
+    success: mp4Valid,
     ffmpegMissing,
     mode: captureMode,
     jobId,
@@ -467,13 +635,13 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     outputs: {
       htmlPath,
       wavPath,
-      mp4Path: mp4Exists ? mp4Path : null,
-      mp4SizeBytes: mp4Exists ? fs.statSync(mp4Path).size : 0,
-      posterPath: fs.existsSync(posterPath) ? posterPath : null,
+      mp4Path: mp4Valid ? mp4Path : null,
+      mp4SizeBytes: mp4Valid ? fs.statSync(mp4Path).size : 0,
+      posterPath: mp4Valid && fs.existsSync(posterPath) ? posterPath : null,
     },
     readcheck,
     elapsedMs: Date.now() - startMs,
-    note: mp4Exists
+    note: mp4Valid
       ? `Rendered 1080p H.264 MP4 mastered to -14 LUFS (${captureMode}).`
       : ffmpegMissing
         ? FFMPEG_MISSING_NOTE

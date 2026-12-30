@@ -710,6 +710,97 @@ function isPlaceholderTopic(topic) {
     || t.includes('stop paying per second');
 }
 
+function buildTopicDrivenFallbackScenes(subject, style, durationSec, brandName) {
+  const count = 4;
+  const step = Number((durationSec / count).toFixed(2));
+  const styleName = String(style?.name || 'Code motion');
+  const brand = String(brandName || 'Social Imperialism');
+  const clean = String(subject || '').replace(/\s+/g, ' ').trim();
+  const shortTopic = clean.split(/\s+/).slice(0, 10).join(' ');
+  const pctMatch = clean.match(/(\d{1,3})\s*%/);
+  const secMatch = clean.match(/(\d+)\s*(?:s|sec|second|seconds)\b/i);
+  const heroPct = pctMatch ? Math.max(10, Math.min(100, Number(pctMatch[1]))) : 85;
+  const heroSec = secMatch ? `${secMatch[1]}s` : '3s';
+  // Extract a clean subject phrase without dangling prepositions or trailing truncation
+  const stripped = clean
+    .replace(/^(why|how|what|when|where|stop|the truth about|the secret to)\s+/i, '')
+    .replace(/[?.!]+$/, '')
+    .trim();
+  const danglingRx = /\b(in|on|at|to|for|of|with|by|from|and|or|the|a|an|that|into|over|under)$/i;
+  const rawWords = stripped.split(/\s+/).slice(0, 6);
+  while (rawWords.length > 2 && danglingRx.test(rawWords[rawWords.length - 1])) rawWords.pop();
+  const shortPhrase = (rawWords.length >= 2 && stripped.split(/\s+/).length <= 6)
+    ? stripped.toLowerCase()
+    : 'your next video';
+
+  return [
+    {
+      index: 1,
+      startSec: 0,
+      endSec: step,
+      kicker: '01 · THE HOOK',
+      headline: shortTopic.slice(0, 72),
+      callout: `${heroSec.toUpperCase()} ATTENTION WINDOW`,
+      narration: `Most viewers decide inside ${heroSec}. Here is what changes ${shortPhrase} immediately.`.slice(0, 140),
+      camera: 'zoom-in',
+      sfx: 'impact',
+      metrics: [
+        { label: 'Attention Drop Risk', value: heroPct, display: pctMatch ? `${heroPct}%` : 'High' },
+        { label: 'First Frame Window', value: 92, display: heroSec },
+        { label: 'Visual Hook Clarity', value: 88, display: 'Key' },
+      ],
+    },
+    {
+      index: 2,
+      startSec: step,
+      endSec: Number((step * 2).toFixed(2)),
+      kicker: '02 · WHAT BREAKS FIRST',
+      headline: `Why slow intros lose momentum fast`.slice(0, 72),
+      callout: 'CUT DEAD AIR & FLUFF',
+      narration: `Delayed payoffs kill retention. Open directly on the strongest claim and proof.`.slice(0, 140),
+      camera: 'pan-right',
+      sfx: 'whoosh',
+      metrics: [
+        { label: 'Instant Clarity', value: 94, display: '94%' },
+        { label: 'Pacing Velocity', value: 86, display: 'Fast' },
+        { label: 'Fluff Removed', value: 90, display: 'Clean' },
+      ],
+    },
+    {
+      index: 3,
+      startSec: Number((step * 2).toFixed(2)),
+      endSec: Number((step * 3).toFixed(2)),
+      kicker: '03 · THE FRAMEWORK',
+      headline: `Lead with proof, contrast, and motion`.slice(0, 72),
+      callout: styleName.toUpperCase().slice(0, 42),
+      narration: `Pair every spoken beat with crisp visual change so viewers lock in through the reveal.`.slice(0, 140),
+      camera: 'zoom-out',
+      sfx: 'pop',
+      metrics: [
+        { label: 'Beat Visual Change', value: 91, display: 'Every 3s' },
+        { label: 'Proof Density', value: 88, display: '88%' },
+        { label: 'Safe-Zone Fit', value: 100, display: '100%' },
+      ],
+    },
+    {
+      index: 4,
+      startSec: Number((step * 3).toFixed(2)),
+      endSec: durationSec,
+      kicker: '04 · NEXT ACTION',
+      headline: `Test one sharper hook on your next cut`.slice(0, 72),
+      callout: brand.toUpperCase().slice(0, 42),
+      narration: `Apply this pattern to ${shortPhrase} today and ship the tighter version first.`.slice(0, 140),
+      camera: 'hold',
+      sfx: 'chime',
+      metrics: [
+        { label: 'Retention Readiness', value: 95, display: '95%' },
+        { label: 'Audio Master', value: 100, display: '-14 LUFS' },
+        { label: 'Ready to Ship', value: 100, display: 'Now' },
+      ],
+    },
+  ];
+}
+
 function buildFallbackScenes(topic, style, durationSec, brandName, genre) {
   const g = genre && genre.sample ? genre : findGenre(genre && genre.id ? genre.id : genre);
   const sample = g.sample || {};
@@ -719,6 +810,9 @@ function buildFallbackScenes(topic, style, durationSec, brandName, genre) {
   const sampleTopic = String(sample.topic || 'One brief. Every network.');
   const subject = isPlaceholderTopic(topic) ? sampleTopic : String(topic || sampleTopic).trim();
   const useSample = subject === sampleTopic;
+  if (!useSample) {
+    return buildTopicDrivenFallbackScenes(subject, style, durationSec, brandName);
+  }
   const styleName = String(style?.name || 'Code motion');
   const brand = String(brandName || 'Social Imperialism');
   const cameras = ['zoom-in', 'pan-right', 'zoom-out', 'hold'];
@@ -726,7 +820,7 @@ function buildFallbackScenes(topic, style, durationSec, brandName, genre) {
 
   return Array.from({ length: count }, (_, i) => {
     const beat = beats[i] || {};
-    const rawHead = useSample ? (beat.headline || sampleTopic) : (beat.withTopic || beat.headline || '{topic}');
+    const rawHead = beat.headline || sampleTopic;
     const metrics = (Array.isArray(beat.metrics) ? beat.metrics : []).slice(0, 3).map((m) => ({
       label: fillMotionTokens(m.label, subject, brand, styleName).slice(0, 28),
       value: Math.max(10, Math.min(100, Number(m.value) || 80)),
@@ -743,9 +837,9 @@ function buildFallbackScenes(topic, style, durationSec, brandName, genre) {
       camera: cameras[i],
       sfx: sfx[i],
       metrics: metrics.length >= 2 ? metrics : [
-        { label: 'Offer', value: 80, display: 'Named' },
-        { label: 'Proof', value: 70, display: 'Named' },
-        { label: 'Ask', value: 60, display: 'Named' },
+        { label: 'Clarity', value: 85, display: 'High' },
+        { label: 'Pacing', value: 80, display: 'Tight' },
+        { label: 'Ready', value: 90, display: 'Yes' },
       ],
     };
   });

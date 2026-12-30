@@ -30,10 +30,10 @@ test('canvasSize returns Full HD master dimensions and safe-zone caption margins
   assert.deepEqual(labEngine.canvasSize('16:9'), { size: '1280x720', marginV: 115, fsCap: 42 });
 });
 
-test('renderStudioMp4 produces Full HD 1080x1920 30fps H.264 BT.709 + 44.1kHz stereo 192k AAC + faststart + branded outro', async () => {
+test('renderStudioMp4 produces Full HD 1080x1920 30fps H.264 BT.709 + 48kHz stereo 192k AAC + faststart + branded outro', async () => {
   const ff = labEngine.resolveLabFfmpeg();
-  const fp = labEngine.resolveLabFfprobe();
-  if (!ff.ok || !fp.ok) return;
+  const fp = labEngine.resolveLabFfprobe(ff.path);
+  if (!ff.ok || !fp) return;
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'si-parity-test-'));
   try {
@@ -53,12 +53,12 @@ test('renderStudioMp4 produces Full HD 1080x1920 30fps H.264 BT.709 + 44.1kHz st
     assert.equal(res.width, 1080);
     assert.equal(res.height, 1920);
     assert.equal(res.fps, 30);
-    assert.equal(res.audioSampleRate, 44100);
+    assert.equal(res.audioSampleRate, 48000);
     assert.equal(res.audioChannels, 2);
     assert.equal(res.outroApplied, true);
     assert.equal(checkFaststart(res.path), true, 'moov atom must precede mdat (+faststart)');
 
-    const probe = spawnSync(fp.path, ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', res.path], { encoding: 'utf8', windowsHide: true });
+    const probe = spawnSync(fp, ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', res.path], { encoding: 'utf8', windowsHide: true });
     assert.equal(probe.status, 0);
     const data = JSON.parse(probe.stdout);
     const v = data.streams.find((s) => s.codec_type === 'video');
@@ -75,7 +75,7 @@ test('renderStudioMp4 produces Full HD 1080x1920 30fps H.264 BT.709 + 44.1kHz st
     assert.equal(v.avg_frame_rate, '30/1');
     assert.equal(v.color_space, 'bt709');
     assert.equal(a.codec_name, 'aac');
-    assert.equal(a.sample_rate, '44100');
+    assert.equal(a.sample_rate, '48000');
     assert.equal(a.channels, 2);
     assert.equal(a.channel_layout, 'stereo');
   } finally {

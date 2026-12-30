@@ -36,7 +36,13 @@ export function isNavItemActive(item: NavItem, ctx: NavActiveContext): boolean {
   if (item.id === 'dashboard-admin' && pathname === '/dashboard/admin') return true;
   if (item.id === 'dashboard-issues' && pathname === '/dashboard/issues') return true;
 
-  if (item.href !== pathname) return false;
+  if (item.href !== pathname) {
+    // Highlight parent module for nested sub-routes (e.g. /account-hub/browser-connect -> account-hub)
+    if (item.href !== '/dashboard' && item.href !== '/' && pathname.startsWith(`${item.href}/`)) {
+      return true;
+    }
+    return false;
+  }
 
   if (pathname === '/dashboard' && item.id === 'dashboard') {
     return !tab || !DASHBOARD_SILOED_TABS.has(tab);

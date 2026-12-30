@@ -225,6 +225,8 @@ function DashboardPageInner() {
   const [feedMinEngage, setFeedMinEngage] = useState('0');
   const [loadError, setLoadError] = useState('');
   const dashboardTabs = useMemo(() => [...DASHBOARD_TABS], []);
+  const dashboardFocusTabs = useMemo(() => [...DASHBOARD_FOCUS_TABS], []);
+  const dashboardCollapseGroups = useMemo(() => [...DASHBOARD_COLLAPSE_GROUPS], []);
 
   const setTabAndUrl = useCallback((id: string) => {
     const siloed = DASHBOARD_SILOED_TAB_ROUTES[id];
@@ -613,182 +615,53 @@ function DashboardPageInner() {
       <ResearchLibraryPanel surface="dashboard" />
       <MultiAccountOperationsPanel surface="dashboard" />
 
-      {/* Imperial Unified Suite Quick-Launch Strip */}
+      {/* Competitor Reports anchor bar — module navigation lives in the Sidebar and Command Home Quick Links */}
       <div
         className="card"
         style={{
           marginBottom: 16,
-          borderRadius: 16,
-          border: '1px solid rgba(56, 189, 248, 0.32)',
-          background: 'rgba(7, 17, 36, 0.95)',
-          padding: 16,
-          boxShadow: '0 10px 28px rgba(2, 6, 23, 0.45)',
+          borderRadius: 14,
+          border: '1px solid rgba(56, 189, 248, 0.28)',
+          background: 'rgba(7, 17, 36, 0.92)',
+          padding: '12px 16px',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
         }}
       >
-        <div
+        <div>
+          <span
+            style={{
+              display: 'block',
+              fontSize: 10.5,
+              textTransform: 'uppercase',
+              letterSpacing: '0.1em',
+              color: '#fbbf24',
+              fontWeight: 700,
+            }}
+          >
+            Competitor Intelligence &amp; White-Label Reports
+          </span>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#e2e8f0', marginTop: 2 }}>
+            Benchmark competitors, best-time heatmaps, and scheduled PDF reports below
+          </div>
+        </div>
+        <a
+          href="#imperial-analytics-suite"
           style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            marginBottom: 12,
+            padding: '7px 13px',
+            borderRadius: 8,
+            background: '#fbbf24',
+            color: '#020617',
+            fontSize: 12,
+            fontWeight: 700,
+            textDecoration: 'none',
           }}
         >
-          <div>
-            <span
-              style={{
-                display: 'block',
-                fontSize: 10.5,
-                textTransform: 'uppercase',
-                letterSpacing: '0.1em',
-                color: '#fbbf24',
-                fontWeight: 700,
-              }}
-            >
-              Social Imperialism Unified Suite
-            </span>
-            <div style={{ fontSize: 14, fontWeight: 700, color: '#f8fafc', marginTop: 2 }}>
-              AI Video Lab, 27 Brand-Token Layouts, 30-Day Website Campaigns &amp; Compliance
-            </div>
-          </div>
-          <a
-            href="#imperial-analytics-suite"
-            style={{
-              padding: '7px 13px',
-              borderRadius: 8,
-              background: '#fbbf24',
-              color: '#020617',
-              fontSize: 12,
-              fontWeight: 700,
-              textDecoration: 'none',
-            }}
-          >
-            Jump to Competitor Reports ↓
-          </a>
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          <Link
-            href="/content-hub"
-            style={{
-              padding: '7px 12px',
-              borderRadius: 8,
-              background: 'rgba(14, 165, 233, 0.18)',
-              border: '1px solid rgba(56, 189, 248, 0.42)',
-              color: '#e0f2fe',
-              fontSize: 12,
-              fontWeight: 600,
-              textDecoration: 'none',
-            }}
-          >
-            30-Day Website Campaign &amp; Composer
-          </Link>
-          <Link
-            href="/design-studio"
-            style={{
-              padding: '7px 12px',
-              borderRadius: 8,
-              background: 'rgba(251, 191, 36, 0.16)',
-              border: '1px solid rgba(251, 191, 36, 0.42)',
-              color: '#fef3c7',
-              fontSize: 12,
-              fontWeight: 600,
-              textDecoration: 'none',
-            }}
-          >
-            Talking-Head, Avatar &amp; URL-to-Video Lab
-          </Link>
-          <Link
-            href="/brand"
-            style={{
-              padding: '7px 12px',
-              borderRadius: 8,
-              background: 'rgba(15, 23, 42, 0.9)',
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              color: '#e2e8f0',
-              fontSize: 12,
-              fontWeight: 600,
-              textDecoration: 'none',
-            }}
-          >
-            Brand Command &amp; Document OCR
-          </Link>
-          <Link
-            href="/calendar"
-            style={{
-              padding: '7px 12px',
-              borderRadius: 8,
-              background: 'rgba(15, 23, 42, 0.9)',
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              color: '#e2e8f0',
-              fontSize: 12,
-              fontWeight: 600,
-              textDecoration: 'none',
-            }}
-          >
-            Drag-and-Drop Planner &amp; Client Approvals
-          </Link>
-          <Link
-            href="/scheduler"
-            style={{
-              padding: '7px 12px',
-              borderRadius: 8,
-              background: 'rgba(15, 23, 42, 0.9)',
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              color: '#e2e8f0',
-              fontSize: 12,
-              fontWeight: 600,
-              textDecoration: 'none',
-            }}
-          >
-            AI Video Disclosure Scheduler
-          </Link>
-          <Link
-            href="/engagement"
-            style={{
-              padding: '7px 12px',
-              borderRadius: 8,
-              background: 'rgba(15, 23, 42, 0.9)',
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              color: '#e2e8f0',
-              fontSize: 12,
-              fontWeight: 600,
-              textDecoration: 'none',
-            }}
-          >
-            Unified Social Inbox
-          </Link>
-          <Link
-            href="/automations"
-            style={{
-              padding: '7px 12px',
-              borderRadius: 8,
-              background: 'rgba(15, 23, 42, 0.9)',
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              color: '#e2e8f0',
-              fontSize: 12,
-              fontWeight: 600,
-              textDecoration: 'none',
-            }}
-          >
-            RSS &amp; Evergreen Recipes
-          </Link>
-          <Link
-            href="/settings"
-            style={{
-              padding: '7px 12px',
-              borderRadius: 8,
-              background: 'rgba(15, 23, 42, 0.9)',
-              border: '1px solid rgba(148, 163, 184, 0.3)',
-              color: '#e2e8f0',
-              fontSize: 12,
-              fontWeight: 600,
-              textDecoration: 'none',
-            }}
-          >
-            Sovereign CLI, OpenAPI &amp; Webhooks
-          </Link>
-        </div>
+          Jump to Competitor Reports ↓
+        </a>
       </div>
 
       <PredictiveMotivationPanel status={setup as Record<string, unknown>} />
@@ -797,12 +670,12 @@ function DashboardPageInner() {
 
       <ManageableTabNav
         pageId="dashboard"
-        catalog={[...dashboardTabs]}
+        catalog={dashboardTabs}
         active={tab}
         onChange={onDashboardTab}
         grouped
-        focusTabIds={[...DASHBOARD_FOCUS_TABS]}
-        collapseGroups={[...DASHBOARD_COLLAPSE_GROUPS]}
+        focusTabIds={dashboardFocusTabs}
+        collapseGroups={dashboardCollapseGroups}
       />
 
       {loadError && (

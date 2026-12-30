@@ -623,7 +623,9 @@ function escapeFontPath(file) {
   return String(file).replace(/\\/g, '/').replace(/:/g, '\\\\:');
 }
 
+let cachedFontFile;
 function resolveFontFile() {
+  if (cachedFontFile !== undefined) return cachedFontFile;
   const candidates = [
     'C:/Windows/Fonts/arialbd.ttf',
     'C:/Windows/Fonts/arial.ttf',
@@ -631,11 +633,18 @@ function resolveFontFile() {
     '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf',
     '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf',
     '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
-    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
     '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
     '/Library/Fonts/Arial.ttf',
   ];
-  return candidates.find((file) => fs.existsSync(file)) || null;
+  cachedFontFile = candidates.find((file) => fs.existsSync(file)) || null;
+  return cachedFontFile;
+}
+
+function getFfmpegThreads() {
+  const lowMem = typeof os.totalmem === 'function' && os.totalmem() < 2.5 * 1024 * 1024 * 1024;
+  if (lowMem) return '2';
+  const cpus = typeof os.cpus === 'function' ? os.cpus().length : 2;
+  return String(Math.max(2, Math.min(4, cpus)));
 }
 
 function captionColors(captionStyle) {
@@ -758,21 +767,31 @@ async function renderBrandedOutroClip({
     'fade=t=out:st=' + Math.max(0.5, dur - 0.6).toFixed(2) + ':d=0.6',
   ].join(',');
 
-  const chordExpr = '0.25*(sin(2*PI*130.81*t)+0.65*sin(2*PI*196*t)+0.55*sin(2*PI*246.94*t)+0.45*sin(2*PI*293.66*t)+0.35*sin(2*PI*329.63*t))';
-  const aFilter = 'aformat=sample_rates=44100:channel_layouts=stereo,lowpass=f=1100,volume=0.22,afade=t=in:st=0:d=0.45,afade=t=out:st=' + Math.max(0.5, dur - 0.8).toFixed(2) + ':d=0.8,loudnorm=I=-14:TP=-1:LRA=11,aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo';
+  // FFmpeg Production Law #3: native sine + amix (NEVER aevalsrc!) for fast, low-CPU ambient outro chord, locked to 48kHz stereo
+  const exactDur = Math.round(dur * 30) / 30;
+  const fadeOutStart = Math.max(0.5, exactDur - 0.8).toFixed(2);
+  const filterGraph = [
+    `[0:v]${vFilters}[vout]`,
+    `[1:a][2:a][3:a]amix=inputs=3:duration=first:dropout_transition=0,aformat=sample_rates=48000:channel_layouts=stereo,lowpass=f=1100,volume=0.28,afade=t=in:st=0:d=0.45,afade=t=out:st=${fadeOutStart}:d=0.8,loudnorm=I=-14:TP=-1:LRA=11,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${exactDur.toFixed(3)},asetpts=PTS-STARTPTS[aout]`,
+  ].join(';');
 
   const args = [
     '-y',
-    '-f', 'lavfi', '-i', 'color=c=0x071A26:s=' + width + 'x' + height + ':r=30:d=' + dur.toFixed(2),
-    '-f', 'lavfi', '-i', 'aevalsrc=' + chordExpr + ':s=44100:d=' + dur.toFixed(2),
-    '-vf', vFilters,
-    '-af', aFilter,
-    '-t', dur.toFixed(2),
+    '-f', 'lavfi', '-i', 'color=c=0x071A26:s=' + width + 'x' + height + ':r=30:d=' + exactDur.toFixed(3),
+    '-f', 'lavfi', '-i', 'sine=frequency=196:sample_rate=48000:duration=' + exactDur.toFixed(3),
+    '-f', 'lavfi', '-i', 'sine=frequency=247:sample_rate=48000:duration=' + exactDur.toFixed(3),
+    '-f', 'lavfi', '-i', 'sine=frequency=294:sample_rate=48000:duration=' + exactDur.toFixed(3),
+    '-filter_complex', filterGraph,
+    '-map', '[vout]',
+    '-map', '[aout]',
+    '-frames:v', String(Math.round(exactDur * 30)),
+    '-t', exactDur.toFixed(3),
     '-r', '30',
     '-video_track_timescale', '15360',
     '-c:v', 'libx264',
     '-preset', 'ultrafast',
-    '-threads', '2',
+    '-bf', '0',
+    '-threads', getFfmpegThreads(),
     '-crf', '23',
     '-pix_fmt', 'yuv420p',
     '-colorspace', 'bt709',
@@ -780,13 +799,13 @@ async function renderBrandedOutroClip({
     '-color_trc', 'bt709',
     '-c:a', 'aac',
     '-b:a', '192k',
-    '-ar', '44100',
+    '-ar', '48000',
     '-ac', '2',
     '-movflags', '+faststart',
     outputPath,
   ];
   const res = await runFfmpeg(ffmpegBin, args, cwd, 90000);
-  return { ok: res.code === 0 && fs.existsSync(outputPath), durationSec: dur };
+  return { ok: res.code === 0 && fs.existsSync(outputPath), durationSec: exactDur };
 }
 
 async function renderStudioMp4({
@@ -809,6 +828,9 @@ async function renderStudioMp4({
   formatPreset = null,
   genrePreset = null,
   beats = null,
+  musicId = 'none',
+  musicVolume = 0.14,
+  bedsDir = null,
   onStage = null,
 }) {
   const reportStage = (stage, progress) => {
@@ -849,92 +871,69 @@ async function renderStudioMp4({
   const concatList = path.join(work, 'concat.txt');
   const finalMp4 = path.join(work, 'final.mp4');
 
-  // Sovereign Neural Voice (Gemini 2.5 Flash TTS -> works identically on Linux EC2 & Windows!)
-  reportStage('Synthesizing Sovereign Neural Voice narration…', 36);
-  let audioKind = 'silent';
-  let voiceEngine = 'none';
-  let audioPath = null;
-  if (!skipStockFetch && spokenText.trim()) {
-    try {
-      const { synthesizeSovereignVoiceWav } = require('./presetVideoDirector');
-      const tts = await synthesizeSovereignVoiceWav({
-        text: spokenText,
-        outPath: rawWav,
-        voiceId: voiceId || genrePreset?.voiceId || 'v_imperial_pro',
-        styleHint: genrePreset?.label || '',
-      });
-      if (tts.ok && fs.existsSync(rawWav)) {
-        const spokenDur = mediaDurationSec(bin.path, rawWav);
-        if (spokenDur > 1.5) {
-          const oldDur = Math.max(1, duration);
-          duration = Math.round(Math.max(4, Math.min(180, spokenDur + 0.6)) * 30) / 30;
-          const scale = duration / oldDur;
-          cues = cues.map((c) => ({ ...c, start: +(c.start * scale).toFixed(2), end: +(c.end * scale).toFixed(2) }));
-        }
-        if (fitSpeechToDuration(bin.path, rawWav, fittedWav, duration)) {
-          audioKind = 'speech';
-          voiceEngine = tts.provider || 'imperial-neural-tts';
-          audioPath = fittedWav;
-        }
-      }
-    } catch { /* fallback to system voice below */ }
-  }
-  if (!audioPath) {
-    const spoke = speakWithSystemVoice(spokenText, rawWav, voiceId);
-    if (spoke && fitSpeechToDuration(bin.path, rawWav, fittedWav, duration)) {
-      audioKind = 'speech';
-      voiceEngine = 'system-tts';
-      audioPath = fittedWav;
-    }
-  }
-  writeSrtFile(srtPath, cues);
-
-  // For AI/3D/CGI/Cartoon/Animated genres (e.g. bible_story_3d), generate real consistent AI scene
-  // frames first (Gemini 3.1 Flash Image -> 2.5 Flash Image -> Grok Imagine) and animate with Ken Burns.
-  let hasRealBackdrop = false;
-  let footageClipsCount = 0;
-  let footageProviders = [];
-  if (!skipStockFetch && genrePreset?.allowAiImage) {
-    try {
-      const { generateAiStoryboardFrames, buildAiFramesBackdrop } = require('./aiSceneGenerator');
-      reportStage(`Generating AI ${genrePreset.label} scenes…`, 48);
-      const aiSceneTarget = Math.min(4, Math.max(3, Math.ceil(duration / 10)));
-      const aiFrames = await generateAiStoryboardFrames({
-        beats: Array.isArray(beats) ? beats : [],
-        topic: topic || title || scriptText,
-        genrePreset,
-        aspectRatio: aspectRatio || '9:16',
-        workDir: work,
-        maxScenes: aiSceneTarget,
-      });
-      if (aiFrames.length > 0) {
-        reportStage(`Animating ${aiFrames.length} AI scenes with cinematic camera motion…`, 64);
-        const aiComposed = await buildAiFramesBackdrop({
-          ffmpegBin: bin.path,
-          frames: aiFrames,
-          outputPath: backdropMp4,
-          width: cw,
-          height: ch,
-          durationSec: duration,
-          colorGrade: genrePreset?.colorGrade || '',
-          runFfmpeg,
+  // Run Sovereign Neural Voice TTS AND Visual Discovery (AI frames or HD Stock Clips) IN PARALLEL!
+  reportStage('Synthesizing Sovereign Neural Voice & discovering visual scenes in parallel…', 36);
+  const ttsTask = (async () => {
+    let audioKind = 'silent';
+    let voiceEngine = 'none';
+    let audioPath = null;
+    let nextDuration = duration;
+    let nextCues = cues;
+    if (!skipStockFetch && spokenText.trim()) {
+      try {
+        const { synthesizeSovereignVoiceWav } = require('./presetVideoDirector');
+        const tts = await synthesizeSovereignVoiceWav({
+          text: spokenText,
+          outPath: rawWav,
+          voiceId: voiceId || genrePreset?.voiceId || 'v_imperial_pro',
+          styleHint: genrePreset?.label || '',
         });
-        if (aiComposed.ok && fs.existsSync(backdropMp4)) {
-          hasRealBackdrop = true;
-          footageClipsCount = aiComposed.clipsUsed;
-          footageProviders = aiComposed.providers;
+        if (tts.ok && fs.existsSync(rawWav)) {
+          const spokenDur = mediaDurationSec(bin.path, rawWav);
+          if (spokenDur > 1.5) {
+            const oldDur = Math.max(1, nextDuration);
+            nextDuration = Math.round(Math.max(4, Math.min(180, spokenDur + 0.6)) * 30) / 30;
+            const scale = nextDuration / oldDur;
+            nextCues = nextCues.map((c) => ({ ...c, start: +(c.start * scale).toFixed(2), end: +(c.end * scale).toFixed(2) }));
+          }
+          if (fitSpeechToDuration(bin.path, rawWav, fittedWav, nextDuration)) {
+            audioKind = 'speech';
+            voiceEngine = tts.provider || 'imperial-neural-tts';
+            audioPath = fittedWav;
+          }
         }
-      }
-    } catch {
-      /* fall through cleanly to Tier-1 stock footage */
+      } catch { /* fallback to system voice below */ }
     }
-  }
+    if (!audioPath && spokenText.trim()) {
+      const spoke = speakWithSystemVoice(spokenText, rawWav, voiceId);
+      if (spoke && fitSpeechToDuration(bin.path, rawWav, fittedWav, nextDuration)) {
+        audioKind = 'speech';
+        voiceEngine = 'system-tts';
+        audioPath = fittedWav;
+      }
+    }
+    return { audioKind, voiceEngine, audioPath, duration: nextDuration, cues: nextCues };
+  })();
 
-  // Fallback / default: Fetch zero-repeat real HD moving video clips matched to Director's visual queries
-  if (!skipStockFetch && !hasRealBackdrop) {
+  const visualsTask = (async () => {
+    if (skipStockFetch) return { kind: 'none', aiFrames: [], clips: [] };
+    if (genrePreset?.allowAiImage) {
+      try {
+        const { generateAiStoryboardFrames } = require('./aiSceneGenerator');
+        const aiSceneTarget = Math.min(4, Math.max(3, Math.ceil(duration / 10)));
+        const aiFrames = await generateAiStoryboardFrames({
+          beats: Array.isArray(beats) ? beats : [],
+          topic: topic || title || scriptText,
+          genrePreset,
+          aspectRatio: aspectRatio || '9:16',
+          workDir: work,
+          maxScenes: aiSceneTarget,
+        });
+        if (aiFrames.length > 0) return { kind: 'ai', aiFrames, clips: [] };
+      } catch { /* fall through cleanly to Tier-1 stock footage */ }
+    }
     try {
-      reportStage('Fetching zero-repeat HD B-roll footage…', 52);
-      const { fetchRealVideoClips, buildMultiClipBackdrop } = require('./realFootageResolver');
+      const { fetchRealVideoClips } = require('./realFootageResolver');
       const clipTarget = Math.min(4, Math.max(formatPreset?.splitScreen ? 4 : 3, Math.ceil(duration / 8)));
       const clips = await fetchRealVideoClips({
         topic: topic || title || scriptText,
@@ -942,8 +941,96 @@ async function renderStudioMp4({
         aspectRatio: aspectRatio || '9:16',
         count: clipTarget,
       });
+      if (clips.length) return { kind: 'stock', aiFrames: [], clips };
+    } catch { /* fallback cleanly if offline */ }
+    return { kind: 'none', aiFrames: [], clips: [] };
+  })();
+
+  const [ttsResult, visualAssets] = await Promise.all([ttsTask, visualsTask]);
+  const audioKind = ttsResult.audioKind;
+  const voiceEngine = ttsResult.voiceEngine;
+  const audioPath = ttsResult.audioPath;
+  duration = ttsResult.duration;
+  cues = ttsResult.cues;
+  writeSrtFile(srtPath, cues);
+
+  let hasRealBackdrop = false;
+  let footageClipsCount = 0;
+  let footageProviders = [];
+  let detectedFaceBoxes = null;
+  let topicFilteredOutCount = 0;
+  let topicScores = [];
+  let visionAnalyzedCount = 0;
+  if (visualAssets.kind === 'ai' && visualAssets.aiFrames.length > 0) {
+    try {
+      const { analyzeAndFilterClipsByTopic } = require('./faceSafeOverlayLayout');
+      const aiVis = await analyzeAndFilterClipsByTopic({
+        ffmpegBin: bin.path,
+        clips: visualAssets.aiFrames.map((f) => ({ ...f, durationSec: duration / visualAssets.aiFrames.length })),
+        topic: topic || title || scriptText,
+        minTopicScore: 0, // AI frames were generated specifically for the topic; inspect mainly for face boxes
+        desiredCount: visualAssets.aiFrames.length,
+        skipVision: skipStockFetch,
+      });
+      if (aiVis.analyzedCount > 0) {
+        detectedFaceBoxes = aiVis.faceBoxes;
+        visionAnalyzedCount = aiVis.analyzedCount;
+        topicScores = aiVis.topicScores;
+      }
+      const { buildAiFramesBackdrop } = require('./aiSceneGenerator');
+      reportStage(`Animating ${visualAssets.aiFrames.length} AI scenes with cinematic camera motion…`, 60);
+      const aiComposed = await buildAiFramesBackdrop({
+        ffmpegBin: bin.path,
+        frames: visualAssets.aiFrames,
+        outputPath: backdropMp4,
+        width: cw,
+        height: ch,
+        durationSec: duration,
+        colorGrade: genrePreset?.colorGrade || '',
+        runFfmpeg,
+      });
+      if (aiComposed.ok && fs.existsSync(backdropMp4)) {
+        hasRealBackdrop = true;
+        footageClipsCount = aiComposed.clipsUsed;
+        footageProviders = aiComposed.providers;
+      }
+    } catch { /* fall through to stock if AI animation failed */ }
+  }
+
+  if (!skipStockFetch && !hasRealBackdrop) {
+    try {
+      const { fetchRealVideoClips, buildMultiClipBackdrop } = require('./realFootageResolver');
+      const { analyzeAndFilterClipsByTopic } = require('./faceSafeOverlayLayout');
+      let clips = visualAssets.clips;
+      const clipTarget = Math.min(4, Math.max(formatPreset?.splitScreen ? 4 : 3, Math.ceil(duration / 8)));
+      if (!clips.length) {
+        reportStage('Fetching zero-repeat HD B-roll footage…', 56);
+        clips = await fetchRealVideoClips({
+          topic: topic || title || scriptText,
+          queries: Array.isArray(queries) && queries.length ? queries : null,
+          aspectRatio: aspectRatio || '9:16',
+          count: Math.min(6, clipTarget + 2),
+        });
+      }
       if (clips.length) {
-        reportStage(`Composing ${clips.length} HD footage scenes…`, 66);
+        // Vision face-detection + topic-relevance gate (1 cached frame per clip, swaps off-topic clips automatically)
+        reportStage('Verifying topic relevance & face-safe overlay zones…', 62);
+        const vis = await analyzeAndFilterClipsByTopic({
+          ffmpegBin: bin.path,
+          clips,
+          topic: topic || title || scriptText,
+          minTopicScore: 45,
+          desiredCount: clipTarget,
+          skipVision: skipStockFetch,
+        });
+        clips = vis.clips.length ? vis.clips : clips.slice(0, clipTarget);
+        if (vis.analyzedCount > 0) {
+          detectedFaceBoxes = vis.faceBoxes;
+          visionAnalyzedCount = vis.analyzedCount;
+          topicFilteredOutCount = vis.filteredOutCount;
+          topicScores = vis.topicScores;
+        }
+        reportStage(`Composing ${clips.length} HD footage scenes in parallel…`, 66);
         const composed = await buildMultiClipBackdrop({
           ffmpegBin: bin.path,
           clips,
@@ -967,6 +1054,25 @@ async function renderStudioMp4({
     }
   }
 
+  // Compute face-safe overlay positions so titles, format HUD badges, and captions NEVER cover faces
+  const isPortrait = ch > cw;
+  const scaleRatio = cw / 1080;
+  const pillLines = burnTitle && fontFile ? wrapTextLines(String(title || 'Social Imperialism'), isPortrait ? 32 : 38, 3) : [];
+  const titleFontSize = isPortrait ? Math.max(20, Math.round(28 * scaleRatio)) : 24;
+  const lineStep = Math.round(titleFontSize * 1.2);
+  const pillH = Math.round(52 * Math.max(0.78, scaleRatio)) + pillLines.length * lineStep;
+  const capFs = fsCap || (isPortrait ? 50 : 42);
+  const { computeFaceSafeLayout } = require('./faceSafeOverlayLayout');
+  const faceLayout = computeFaceSafeLayout({
+    width: cw,
+    height: ch,
+    aspectRatio: aspectRatio || '9:16',
+    faceBoxes: detectedFaceBoxes,
+    titleH: pillLines.length ? pillH : 0,
+    hudH: formatPreset ? 108 : 0,
+    captionH: Math.round(capFs * 2.3),
+  });
+
   let formatHudFilters = [];
   if (formatPreset && fontFile) {
     try {
@@ -978,6 +1084,7 @@ async function renderStudioMp4({
         height: ch,
         durationSec: duration,
         fontFile,
+        layout: faceLayout,
       });
     } catch { /* ignore */ }
   }
@@ -992,17 +1099,11 @@ async function renderStudioMp4({
     ...formatHudFilters,
   ].join(',');
 
-  // Upper-left floating safe-zone topic pill (proportionally scaled inside 9:16 safe zone)
-  const isPortrait = ch > cw;
-  const scaleRatio = cw / 1080;
-  const pillX = isPortrait ? Math.max(44, Math.round(116 * scaleRatio)) : 48;
-  const pillY = isPortrait ? Math.round(ch * 0.15) : 40;
-  const pillW = isPortrait ? Math.min(Math.round(640 * scaleRatio), cw - pillX * 2) : Math.min(540, Math.round(cw * 0.48));
-  const pillLines = burnTitle && fontFile ? wrapTextLines(String(title || 'Social Imperialism'), isPortrait ? 32 : 38, 3) : [];
+  // Face-safe topic pill positioned strictly outside detected faces / central portrait face corridor
+  const pillX = isPortrait ? Math.max(44, Math.round(faceLayout.titlePillX)) : 48;
+  const pillY = Math.max(20, Math.round(faceLayout.titlePillY));
+  const pillW = isPortrait ? Math.min(Math.round(720 * scaleRatio), cw - pillX * 2) : Math.min(540, Math.round(cw * 0.48));
   const badgeLabel = escapeDrawtext(String(brandName || genrePreset?.label || 'STUDIO BRIEF').toUpperCase().slice(0, 26));
-  const titleFontSize = isPortrait ? Math.max(20, Math.round(28 * scaleRatio)) : 24;
-  const lineStep = Math.round(titleFontSize * 1.2);
-  const pillH = Math.round(52 * Math.max(0.78, scaleRatio)) + pillLines.length * lineStep;
   const titleFilter = pillLines.length
     ? [
         'drawbox=x=' + pillX + ':y=' + pillY + ':w=' + pillW + ':h=' + pillH + ':color=0x0F172A@0.86:t=fill',
@@ -1015,9 +1116,8 @@ async function renderStudioMp4({
       ].join(',')
     : '';
 
-  // Punchy 3-word kinetic uppercase captions in universal 9:16 safe zone (crisp thick stroke, no heavy black box)
-  const capY = ch - marginV;
-  const capFs = fsCap || (isPortrait ? 50 : 42);
+  // Punchy 3-word kinetic uppercase captions in face-safe lower zone (below chin & above platform UI buttons)
+  const capY = Math.max(24, Math.min(ch - Math.round(capFs * 2.4), Math.round(faceLayout.captionY)));
   const useMinimalPill = captionStyle === 'clean_minimal';
   const drawtextCaptions = cues.map((cue, idx) => {
     const font = fontFile ? 'fontfile=' + escapeFontPath(fontFile) + ':' : '';
@@ -1046,25 +1146,85 @@ async function renderStudioMp4({
     ? ['-y', '-i', backdropMp4]
     : ['-y', '-f', 'lavfi', '-i', 'color=c=0x071124:s=' + size + ':r=30:d=' + duration.toFixed(3)];
   if (audioPath) args.push('-i', audioPath);
-  else args.push('-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo:d=' + duration.toFixed(3));
-  const filterScriptPath = path.join(work, 'video_filter.txt');
-  if (videoFilter) {
-    // Pass -vf directly (compatible across FFmpeg 4, 5, 6, 7, and 8+, where legacy -filter_script:v was removed)
-    args.push('-vf', videoFilter);
+  else args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo:d=' + duration.toFixed(3));
+
+  // Single-pass ambient soft-pad mixing BEFORE loudnorm (pure-Node cached 48kHz WAV — ~8ms, zero FFmpeg spawn!)
+  let softPadPath = null;
+  let musicMixed = false;
+  if (musicId === 'soft-pad') {
+    const padDest = path.join(bedsDir || path.join(os.tmpdir(), 'si-audio-beds'), 'soft-pad-48k.wav');
+    try {
+      if (fs.existsSync(padDest) && fs.statSync(padDest).size > 100_000) {
+        softPadPath = padDest;
+      } else {
+        fs.mkdirSync(path.dirname(padDest), { recursive: true });
+        const sr = 48000;
+        const padDur = 12;
+        const samples = sr * padDur;
+        const buf = Buffer.alloc(44 + samples * 4);
+        buf.write('RIFF', 0);
+        buf.writeUInt32LE(36 + samples * 4, 4);
+        buf.write('WAVE', 8);
+        buf.write('fmt ', 12);
+        buf.writeUInt32LE(16, 16);
+        buf.writeUInt16LE(1, 20);
+        buf.writeUInt16LE(2, 22);
+        buf.writeUInt32LE(sr, 24);
+        buf.writeUInt32LE(sr * 4, 28);
+        buf.writeUInt16LE(4, 32);
+        buf.writeUInt16LE(16, 34);
+        buf.write('data', 36);
+        buf.writeUInt32LE(samples * 4, 40);
+        const freqs = [196, 247, 294];
+        for (let i = 0; i < samples; i += 1) {
+          const t = i / sr;
+          const loopEnv = Math.min(1, t / 0.5, (padDur - t) / 0.5);
+          let val = 0;
+          for (let f = 0; f < freqs.length; f += 1) {
+            val += Math.sin(2 * Math.PI * freqs[f] * t);
+          }
+          const s = Math.max(-1, Math.min(1, (val / freqs.length) * 0.32 * loopEnv));
+          const pcm = Math.round(s * 32767);
+          const off = 44 + i * 4;
+          buf.writeInt16LE(pcm, off);
+          buf.writeInt16LE(pcm, off + 2);
+        }
+        fs.writeFileSync(padDest, buf);
+        softPadPath = padDest;
+      }
+    } catch { /* fallback cleanly without soft-pad */ }
   }
-  if (audioPath) {
-    // C-10 Broadcast Vocal Chain: 80 Hz HPF + -14 LUFS / -1 dBTP Loudness Master, locked to 44.1 kHz stereo
-    args.push('-af', 'highpass=f=80,loudnorm=I=-14:TP=-1:LRA=11,aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo');
+  const filterScriptPath = path.join(work, 'video_filter.txt');
+  const clampedBedVol = Math.min(0.35, Math.max(0.05, Number(musicVolume) || 0.14));
+  if (softPadPath) {
+    args.push('-stream_loop', '-1', '-i', softPadPath);
+    const vChain = videoFilter ? `[0:v]${videoFilter}[vout]` : '[0:v]copy[vout]';
+    const aChain = audioPath
+      ? `[1:a]highpass=f=80[vo];[2:a]volume=${clampedBedVol.toFixed(3)}[bed];[vo][bed]amix=inputs=2:duration=first:dropout_transition=0,loudnorm=I=-14:TP=-1:LRA=11,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS[aout]`
+      : `[2:a]volume=${Math.max(0.18, clampedBedVol).toFixed(3)},loudnorm=I=-14:TP=-1:LRA=11,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS[aout]`;
+    args.push('-filter_complex', `${vChain};${aChain}`, '-map', '[vout]', '-map', '[aout]');
+    musicMixed = true;
   } else {
-    args.push('-af', 'aformat=sample_rates=44100:channel_layouts=stereo');
+    if (videoFilter) {
+      // Pass -vf directly (compatible across FFmpeg 4, 5, 6, 7, and 8+, where legacy -filter_script:v was removed)
+      args.push('-vf', videoFilter);
+    }
+    if (audioPath) {
+      // C-10 Broadcast Vocal Chain: 80 Hz HPF + -14 LUFS / -1 dBTP Loudness Master, locked to 48 kHz stereo
+      args.push('-af', `highpass=f=80,loudnorm=I=-14:TP=-1:LRA=11,aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS`);
+    } else {
+      args.push('-af', `aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:${duration.toFixed(3)},asetpts=PTS-STARTPTS`);
+    }
   }
   args.push(
+    '-frames:v', String(Math.round(duration * 30)),
     '-t', duration.toFixed(3),
     '-r', '30',
     '-video_track_timescale', '15360',
     '-c:v', 'libx264',
     '-preset', 'superfast',
-    '-threads', '2',
+    '-bf', '0',
+    '-threads', getFfmpegThreads(),
     '-crf', '23',
     '-pix_fmt', 'yuv420p',
     '-colorspace', 'bt709',
@@ -1072,14 +1232,34 @@ async function renderStudioMp4({
     '-color_trc', 'bt709',
     '-c:a', 'aac',
     '-b:a', '192k',
-    '-ar', '44100',
+    '-ar', '48000',
     '-ac', '2',
     '-movflags', '+faststart',
     tempMp4,
   );
 
   const renderTimeoutMs = Math.max(240000, Math.round(duration * 3000));
-  const result = await runFfmpeg(bin.path, args, work, renderTimeoutMs);
+  const wantOutro = !skipOutro && outro !== false && outro?.enabled !== false;
+  // Render branded outro IN PARALLEL with the main caption/HUD burn pass (zero extra wait!)
+  const outroPromise = wantOutro
+    ? renderBrandedOutroClip({
+        ffmpegBin: bin.path,
+        outputPath: outroMp4,
+        width: cw,
+        height: ch,
+        brandName: brandName || 'Social Imperialism',
+        tagline: outro?.tagline || 'Build Faster. Ship Daily.',
+        accentHex: chromePrimary,
+        durationSec: outro?.durationSec || 4,
+        fontFile,
+        cwd: work,
+      })
+    : Promise.resolve({ ok: false, durationSec: 0 });
+
+  const [result, outroRes] = await Promise.all([
+    runFfmpeg(bin.path, args, work, renderTimeoutMs),
+    outroPromise,
+  ]);
   const cleanup = () => {
     for (const file of [rawWav, fittedWav, srtPath, filterScriptPath, backdropMp4, tempMp4, outroMp4, concatList, finalMp4]) {
       try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch { /* ignore */ }
@@ -1104,35 +1284,22 @@ async function renderStudioMp4({
   let outputSource = tempMp4;
   let outroApplied = false;
   let totalDuration = duration;
-  const wantOutro = !skipOutro && outro !== false && outro?.enabled !== false;
-  if (wantOutro) {
-    reportStage('Rendering branded end-card & finalizing MP4…', 91);
-    const outroRes = await renderBrandedOutroClip({
-      ffmpegBin: bin.path,
-      outputPath: outroMp4,
-      width: cw,
-      height: ch,
-      brandName: brandName || 'Social Imperialism',
-      tagline: outro?.tagline || 'Build Faster. Ship Daily.',
-      accentHex: chromePrimary,
-      durationSec: outro?.durationSec || 4,
-      fontFile,
-      cwd: work,
-    });
-    if (outroRes.ok) {
-      const listContent = "file '" + tempMp4.replace(/\\/g, '/').replace(/'/g, "'\\''") + "'\nfile '" + outroMp4.replace(/\\/g, '/').replace(/'/g, "'\\''") + "'\n";
-      fs.writeFileSync(concatList, listContent, 'utf8');
-      const concatRes = await runFfmpeg(
-        bin.path,
-        ['-y', '-f', 'concat', '-safe', '0', '-i', concatList, '-c', 'copy', '-movflags', '+faststart', finalMp4],
-        work,
-        90000
-      );
-      if (concatRes.code === 0 && fs.existsSync(finalMp4)) {
-        outputSource = finalMp4;
-        outroApplied = true;
-        totalDuration = Number((duration + outroRes.durationSec).toFixed(2));
-      }
+  if (wantOutro && outroRes?.ok && fs.existsSync(outroMp4)) {
+    reportStage('Finalizing branded end-card & mastering MP4…', 94);
+    const listContent =
+      "file '" + tempMp4.replace(/\\/g, '/').replace(/'/g, "'\\''") + "'\n" +
+      "file '" + outroMp4.replace(/\\/g, '/').replace(/'/g, "'\\''") + "'\n";
+    fs.writeFileSync(concatList, listContent, 'utf8');
+    const concatRes = await runFfmpeg(
+      bin.path,
+      ['-y', '-f', 'concat', '-safe', '0', '-i', concatList, '-c:v', 'copy', '-video_track_timescale', '15360', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', '192k', '-movflags', '+faststart', finalMp4],
+      work,
+      90000
+    );
+    if (concatRes.code === 0 && fs.existsSync(finalMp4)) {
+      outputSource = finalMp4;
+      outroApplied = true;
+      totalDuration = Number((duration + outroRes.durationSec).toFixed(2));
     }
   }
 
@@ -1145,9 +1312,10 @@ async function renderStudioMp4({
     width: cw,
     height: ch,
     fps: 30,
-    audioSampleRate: 44100,
+    audioSampleRate: 48000,
     audioChannels: 2,
     audioBitrate: '192k',
+    musicMixed,
     outroApplied,
     title,
     durationSec: Number(totalDuration.toFixed(2)),
@@ -1159,6 +1327,13 @@ async function renderStudioMp4({
     footageSource: hasRealBackdrop ? 'real_stock_video' : 'studio_backdrop',
     footageClipsCount,
     footageProviders,
+    faceAvoidance: {
+      layoutMode: faceLayout.layoutMode,
+      facesDetected: faceLayout.facesDetected,
+      visionAnalyzedCount,
+      topicFilteredOutCount,
+      topicScores,
+    },
     formatApplied: formatPreset?.label || null,
     genreApplied: genrePreset?.label || null,
   };
@@ -1188,6 +1363,7 @@ module.exports = {
   wrapTextLines,
   escapeFontPath,
   resolveFontFile,
+  getFfmpegThreads,
   runFfmpeg,
   writeSrtFile,
   activeTranscriptWords,

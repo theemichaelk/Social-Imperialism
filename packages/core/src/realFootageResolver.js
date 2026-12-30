@@ -21,6 +21,29 @@ const path = require('path');
 const { getMediaRoutingKeys } = require('./autonomousMediaDirector');
 
 const DEFAULT_CACHE_DIR = path.join(os.tmpdir(), 'si-real-footage-cache');
+
+function getRenderConcurrency(maxWorkers = 4) {
+  const lowMem = typeof os.totalmem === 'function' && os.totalmem() < 3 * 1024 * 1024 * 1024;
+  if (lowMem) return Math.min(2, maxWorkers);
+  const cpus = typeof os.cpus === 'function' ? os.cpus().length : 2;
+  return Math.max(2, Math.min(maxWorkers, cpus - 1 || 2));
+}
+
+async function mapWithConcurrency(items, concurrency, fn) {
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) return [];
+  const limit = Math.max(1, Math.min(Number(concurrency) || 2, list.length));
+  const results = new Array(list.length);
+  let nextIdx = 0;
+  const worker = async () => {
+    while (nextIdx < list.length) {
+      const idx = nextIdx++;
+      results[idx] = await fn(list[idx], idx);
+    }
+  };
+  await Promise.all(Array.from({ length: limit }, () => worker()));
+  return results;
+}
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'that', 'this', 'with', 'your', 'from', 'have', 'will',
   'about', 'into', 'they', 'their', 'what', 'when', 'where', 'here', 'there',
@@ -48,9 +71,47 @@ function cleanSearchTerm(raw) {
     .trim();
 }
 
+function extractTopicKeywords(topic) {
+  return cleanSearchTerm(topic)
+    .toLowerCase()
+    .split(' ')
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+}
+
+function extractPexelsSlug(url) {
+  const m = String(url || '').match(/pexels\.com\/video\/([^/?#]+?)(?:-\d+)?\/?$/i);
+  if (!m) return '';
+  return m[1].replace(/[-_]+/g, ' ').trim();
+}
+
+function scoreCandidateRelevance(candidate, topicKeywords = []) {
+  if (!candidate) return 0;
+  const hay = [
+    candidate.slug || '',
+    candidate.tags || '',
+    candidate.alt || '',
+    candidate.query || '',
+  ].join(' ').toLowerCase();
+  if (!topicKeywords.length) return 50;
+  let score = 0;
+  let matches = 0;
+  for (const kw of topicKeywords) {
+    if (hay.includes(kw)) {
+      matches += 1;
+      // Stronger weight for descriptive slug/tags/alt than simply echoing the search query back
+      const metaOnly = `${candidate.slug || ''} ${candidate.tags || ''} ${candidate.alt || ''}`.toLowerCase();
+      score += metaOnly.includes(kw) ? 30 : 8;
+    }
+  }
+  if (matches === 0) score -= 25;
+  // Slightly prefer aspect-matched HD clips when topic relevance ties
+  if (candidate.width > 0 && candidate.height > 0) score += 5;
+  return score;
+}
+
 /**
- * Expand a single topic into N distinct visual search queries so every scene cut
- * gets fresh, relevant HD footage without repetition.
+ * Expand a single topic into N distinct, STRICTLY topic-anchored visual search queries
+ * so every scene cut stays on-topic without drifting into generic unrelated neon/nature clips.
  */
 function buildVisualSearchQueries(topic, count = 4) {
   const clean = cleanSearchTerm(topic);
@@ -73,29 +134,33 @@ function buildVisualSearchQueries(topic, count = 4) {
     }
   }
 
-  // Extract content keywords to create secondary distinct angles
-  const keywords = clean
-    .toLowerCase()
-    .split(' ')
-    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+  // Extract content keywords to create secondary distinct angles strictly anchored to the user's topic
+  const keywords = extractTopicKeywords(clean);
   if (keywords.length >= 2) {
     push(`${keywords[0]} ${keywords[1]}`);
-    push(`${keywords[keywords.length - 1]} cinematic`);
-  } else if (keywords.length === 1) {
-    push(`${keywords[0]} cinematic`);
     push(`${keywords[0]} closeup`);
+    push(`${keywords[1]} action`);
+    push(`${keywords[0]} ${keywords[keywords.length - 1]}`);
+    push(`${keywords[keywords.length - 1]} detail`);
+  } else if (keywords.length === 1) {
+    push(`${keywords[0]} closeup`);
+    push(`${keywords[0]} action`);
+    push(`${keywords[0]} process`);
+    push(`${keywords[0]} detail`);
   }
 
-  // Universal high-craft visual fallbacks if query list is still short
-  const fallbacks = [
-    'cinematic neon city night',
-    'modern creative studio lighting',
-    'abstract futuristic light motion',
-    'dramatic nature aerial landscape',
-  ];
-  for (const fb of fallbacks) {
-    if (queries.length >= desired) break;
-    push(fb);
+  // Only fall back to neutral cinematic query when the caller gave NO topic keywords at all
+  if (!queries.length) {
+    const fallbacks = [
+      'cinematic b-roll scene',
+      'minimal studio background',
+      'modern workspace detail',
+      'natural daylight texture',
+    ];
+    for (const fb of fallbacks) {
+      if (queries.length >= desired) break;
+      push(fb);
+    }
   }
 
   return queries.slice(0, desired);
@@ -103,6 +168,39 @@ function buildVisualSearchQueries(topic, count = 4) {
 
 function hashUrl(url) {
   return crypto.createHash('sha1').update(String(url)).digest('hex').slice(0, 16);
+}
+
+const lastPruneAtByDir = new Map();
+function pruneCacheDir(cacheDir, { maxFiles = 120, maxAgeMs = 7 * 24 * 60 * 60 * 1000, minIntervalMs = 10 * 60 * 1000 } = {}) {
+  try {
+    if (!cacheDir || !fs.existsSync(cacheDir)) return 0;
+    const now = Date.now();
+    const prev = lastPruneAtByDir.get(cacheDir) || 0;
+    if (now - prev < minIntervalMs) return 0;
+    lastPruneAtByDir.set(cacheDir, now);
+    const entries = fs.readdirSync(cacheDir)
+      .map((name) => {
+        const full = path.join(cacheDir, name);
+        try {
+          const st = fs.statSync(full);
+          if (!st.isFile()) return null;
+          return { full, mtimeMs: st.mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    let removed = 0;
+    for (let i = 0; i < entries.length; i += 1) {
+      if (i >= maxFiles || (now - entries[i].mtimeMs) > maxAgeMs) {
+        try { fs.unlinkSync(entries[i].full); removed += 1; } catch { /* ignore */ }
+      }
+    }
+    return removed;
+  } catch {
+    return 0;
+  }
 }
 
 async function downloadToCache(url, cacheDir, ext = '.mp4', minBytes = 25_000, timeoutMs = 22_000, fetchImpl) {
@@ -123,6 +221,7 @@ async function downloadToCache(url, cacheDir, ext = '.mp4', minBytes = 25_000, t
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length < minBytes || buf.length > 25 * 1024 * 1024) return null;
     fs.writeFileSync(target, buf);
+    pruneCacheDir(cacheDir, { maxFiles: 120, maxAgeMs: 7 * 24 * 60 * 60 * 1000 });
     return target;
   } catch {
     return null;
@@ -179,6 +278,7 @@ async function searchPexelsVideoBatch({ query, orientation = 'portrait', perPage
           height: file.height || 0,
           durationSec: Number(v.duration) || 6,
           credit: v.user?.name || 'Pexels',
+          slug: extractPexelsSlug(v.url),
           query,
         };
       })
@@ -212,6 +312,7 @@ async function searchPixabayVideoBatch({ query, perPage = 6, apiKey, fetchImpl }
           height: vid.height || 0,
           durationSec: Number(h.duration) || 6,
           credit: h.user || 'Pixabay',
+          tags: String(h.tags || ''),
           query,
         };
       })
@@ -238,7 +339,7 @@ async function searchRealStillsBatch({ query, orientation = 'portrait', count = 
         const data = await res.json();
         for (const p of data.photos || []) {
           const url = p.src?.large2x || p.src?.large || p.src?.original;
-          if (url) out.push({ id: `pexels_img_${p.id}`, provider: 'Pexels', url, credit: p.photographer || 'Pexels', query });
+          if (url) out.push({ id: `pexels_img_${p.id}`, provider: 'Pexels', url, credit: p.photographer || 'Pexels', alt: String(p.alt || ''), query });
         }
       }
     } catch { /* ignore */ } finally { clearTimeout(timer); }
@@ -256,7 +357,7 @@ async function searchRealStillsBatch({ query, orientation = 'portrait', count = 
         const data = await res.json();
         for (const p of data.results || []) {
           const url = p.urls?.regular || p.urls?.full;
-          if (url) out.push({ id: `unsplash_${p.id}`, provider: 'Unsplash', url, credit: p.user?.name || 'Unsplash', query });
+          if (url) out.push({ id: `unsplash_${p.id}`, provider: 'Unsplash', url, credit: p.user?.name || 'Unsplash', alt: String(p.alt_description || p.description || ''), query });
         }
       }
     } catch { /* ignore */ } finally { clearTimeout(timer); }
@@ -318,14 +419,20 @@ async function fetchRealVideoClips({
     }
   }
 
-  // Spread selection across queries so we get maximum visual variety (zero repeats!)
+  // Score every candidate against actual topic keywords so off-topic hits get demoted before downloading
+  const topicKeywords = extractTopicKeywords(`${topic} ${Array.isArray(queries) ? queries.join(' ') : ''}`);
+  for (const c of candidates) {
+    c.relevanceScore = scoreCandidateRelevance(c, topicKeywords);
+  }
+
+  // Spread selection across queries (highest topic relevance first inside each bucket) for maximum variety & accuracy
   const picked = [];
   const byQuery = new Map();
   for (const c of candidates) {
     if (!byQuery.has(c.query)) byQuery.set(c.query, []);
     byQuery.get(c.query).push(c);
   }
-  const buckets = [...byQuery.values()];
+  const buckets = [...byQuery.values()].map((b) => b.sort((x, y) => (y.relevanceScore || 0) - (x.relevanceScore || 0)));
   let round = 0;
   while (picked.length < desired && buckets.some((b) => round < b.length)) {
     for (const b of buckets) {
@@ -371,9 +478,10 @@ async function fetchRealVisualStills({
 
   const picked = [];
   const seen = new Set();
-  for (const q of queryList) {
-    if (picked.length >= desired) break;
-    const hits = await searchRealStillsBatch({ query: q, orientation, count: 2, keys, fetchImpl });
+  const perQueryHits = await Promise.all(
+    queryList.map((q) => searchRealStillsBatch({ query: q, orientation, count: 2, keys, fetchImpl }))
+  );
+  for (const hits of perQueryHits) {
     for (const h of hits) {
       if (picked.length >= desired) break;
       if (!seen.has(h.id)) {
@@ -381,6 +489,7 @@ async function fetchRealVisualStills({
         picked.push(h);
       }
     }
+    if (picked.length >= desired) break;
   }
 
   const downloaded = await Promise.all(
@@ -424,15 +533,15 @@ async function buildMultiClipBackdrop({
         ? 'eq=brightness=-0.22:contrast=1.10:saturation=1.12'
         : 'eq=brightness=-0.06:contrast=1.08:saturation=1.14';
 
-  // Non-split-screen fast low-RAM path: encode 1 clip at a time (<100 MB peak RAM, zero swap thrashing) then stream-copy concat!
+  // Non-split-screen fast parallel path: encode clips with bounded concurrency (RAM-safe) then stream-copy concat!
   if (!splitScreen || validClips.length < 2) {
     const segDur = Math.max(2.0, totalDur / validClips.length);
     const segWork = fs.mkdtempSync(path.join(os.tmpdir(), 'si-seg-'));
-    const segFiles = [];
     const listFile = path.join(segWork, 'segs.txt');
+    let segFiles = [];
     try {
-      for (let i = 0; i < validClips.length; i += 1) {
-        const clip = validClips[i];
+      const workers = getRenderConcurrency(3);
+      const encoded = await mapWithConcurrency(validClips, workers, async (clip, i) => {
         const segOut = path.join(segWork, `seg_${i}.mp4`);
         const segArgs = [
           '-y',
@@ -452,9 +561,11 @@ async function buildMultiClipBackdrop({
         ];
         const sRes = await runFfmpeg(ffmpegBin, segArgs, segWork, 60000);
         if (sRes.code === 0 && fs.existsSync(segOut) && fs.statSync(segOut).size > 5000) {
-          segFiles.push(segOut);
+          return segOut;
         }
-      }
+        return null;
+      });
+      segFiles = encoded.filter(Boolean);
       if (!segFiles.length) {
         return { ok: false, note: 'Multi-clip backdrop segment render failed.' };
       }
@@ -527,8 +638,8 @@ async function buildMultiClipBackdrop({
       botTags.push(`[b${idx}]`);
       idx += 1;
     }
-    filterParts.push(`${topTags.join('')}concat=n=${topTags.length}:v=1:a=0[vtop]`);
-    filterParts.push(`${botTags.join('')}concat=n=${botTags.length}:v=1:a=0[vbot]`);
+    filterParts.push(`${topTags.join('')}concat=n=${topTags.length}:v=1:a=0,format=yuv420p[vtop]`);
+    filterParts.push(`${botTags.join('')}concat=n=${botTags.length}:v=1:a=0,format=yuv420p[vbot]`);
     filterParts.push(isWideSplit ? '[vtop][vbot]hstack=inputs=2[vout]' : '[vtop][vbot]vstack=inputs=2[vout]');
   }
 
@@ -564,6 +675,11 @@ async function buildMultiClipBackdrop({
 
 module.exports = {
   DEFAULT_CACHE_DIR,
+  getRenderConcurrency,
+  mapWithConcurrency,
+  pruneCacheDir,
+  extractTopicKeywords,
+  scoreCandidateRelevance,
   buildVisualSearchQueries,
   fetchRealVideoClips,
   fetchRealVisualStills,

@@ -380,7 +380,9 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
     let consecutiveErrors = 0;
     const maxPolls = 300; // up to 10 minutes for long HD multi-clip FFmpeg renders
     for (let i = 0; i < maxPolls; i++) {
-      await new Promise((r) => setTimeout(r, 2000));
+      // Adaptive polling: 1s for fast initial completion, tapering to 1.5s then 2s for long encodes
+      const pollIntervalMs = i < 15 ? 1000 : i < 40 ? 1500 : 2000;
+      await new Promise((r) => setTimeout(r, pollIntervalMs));
       let poll: {
         ok?: boolean;
         job?: {
@@ -410,7 +412,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
       } catch (err: any) {
         if (err?.status === 401 || err?.authExpired || err?.status === 404) throw err;
         consecutiveErrors += 1;
-        if (consecutiveErrors >= 6) throw err;
+        if (consecutiveErrors >= 5) throw err;
         continue;
       }
       const job = poll?.job;

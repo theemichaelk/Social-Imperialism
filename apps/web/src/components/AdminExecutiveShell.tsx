@@ -3,15 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Bell,
   Blocks,
   ChartNoAxesCombined,
   LayoutDashboard,
   Package,
   RefreshCw,
-  Settings,
   Users,
-  UsersRound,
 } from '@/components/ui/app-dashboard-shell-utils/icons';
 import {
   AppDashboardShell,
@@ -335,22 +332,8 @@ export function AdminExecutiveShell() {
           { id: 'guide', label: 'Live Guide & Health', icon: Blocks },
         ],
       },
-      {
-        label: 'Platform Shortcuts',
-        items: [
-          {
-            id: 'jump-issues',
-            label: 'Issue Control',
-            icon: Bell,
-            badge: activeIssuesCount > 0 ? String(activeIssuesCount) : undefined,
-          },
-          { id: 'jump-integrations', label: 'Integrations', icon: Package },
-          { id: 'jump-settings', label: 'Billing & Settings', icon: Settings },
-          { id: 'jump-account', label: 'My Account', icon: UsersRound },
-        ],
-      },
     ],
-    [orgs.length, activeIssuesCount],
+    [orgs.length],
   );
 
   const handleNavigate = useCallback(

@@ -19,6 +19,7 @@ import {
 import {
   defaultLayout,
   loadTabLayout,
+  sanitizeTabLayout,
   saveTabLayout,
   type TabCatalogItem,
 } from '@/lib/manageableTabs';
@@ -210,15 +211,12 @@ export function applyGuideTabRestore(pageId: string, catalog: TabCatalogItem[], 
     saveTabLayout(pageId, next);
     return next;
   }
-  const next = {
+  const next = sanitizeTabLayout(catalog, {
     ...layout,
     hidden: layout.hidden.filter((id) => !idsToRestore.includes(id)),
     collapsedGroups: layout.collapsedGroups.filter((g) => g !== 'Advanced' && g !== 'Pipeline' && g !== 'Partner'),
-    order: [...layout.order],
-  };
-  for (const id of idsToRestore) {
-    if (!next.order.includes(id)) next.order.push(id);
-  }
+    order: [...layout.order, ...idsToRestore],
+  });
   saveTabLayout(pageId, next);
   return next;
 }

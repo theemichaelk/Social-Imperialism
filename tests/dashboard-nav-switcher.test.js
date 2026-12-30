@@ -78,7 +78,11 @@ test('Sidebar mounts CampaignSwitcher in sidebar variant with persistence, event
   assert.ok(switcher.includes("variant === 'sidebar'"), 'CampaignSwitcher must support sidebar variant');
   assert.ok(switcher.includes('SI_CAMPAIGN_CHANGED'), 'CampaignSwitcher must sync via SI_CAMPAIGN_CHANGED');
   assert.ok(switcher.includes('set-active-campaign'), 'CampaignSwitcher must call set-active-campaign');
-  assert.ok(switcher.includes('siActiveCampaignId'), 'CampaignSwitcher must persist active campaign in localStorage');
+  const campaignCtx = read('apps/web/src/lib/campaignContext.ts');
+  assert.ok(
+    switcher.includes('siActiveCampaignId') || (switcher.includes('setStoredActiveCampaignId') && campaignCtx.includes("ACTIVE_CAMPAIGN_STORAGE_KEY = 'siActiveCampaignId'")),
+    'CampaignSwitcher must persist active campaign in localStorage via siActiveCampaignId',
+  );
   assert.ok(switcher.includes('/settings?tab=campaigns'), 'Sidebar CampaignSwitcher must link to Campaign Manager');
   assert.ok(switcher.includes('Offline — reconnect API'), 'Sidebar CampaignSwitcher must handle offline API gracefully');
 });

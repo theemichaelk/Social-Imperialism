@@ -784,7 +784,7 @@ export default function AccountHubPage() {
                   {a.linkedAt && <span>linked {new Date(a.linkedAt).toLocaleDateString()}</span>}
                 </div>
               </div>
-              <button className="btn" onClick={(e) => { e.stopPropagation(); setDisconnectScope('campaign'); setDisconnectTarget(a); }}>Disconnect</button>
+              <button type="button" className="btn" onClick={(e) => { e.stopPropagation(); setDisconnectScope('campaign'); setDisconnectTarget(a); }}>Disconnect</button>
             </div>
           ))}
           {!accounts.length && <p style={{ color: '#94a3b8' }}>No accounts linked. Connect a platform below.</p>}
@@ -802,6 +802,7 @@ export default function AccountHubPage() {
               const linked = accounts.some((a) => a.platform === p);
               return (
                 <button
+                  type="button"
                   key={p}
                   className="btn"
                   style={{ opacity: linked ? 1 : 0.7, fontSize: '0.8rem' }}
@@ -940,6 +941,7 @@ export default function AccountHubPage() {
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button
+              type="button"
               className="btn primary"
               onClick={() => connect('credentials')}
               disabled={connecting}
@@ -948,6 +950,7 @@ export default function AccountHubPage() {
               {connecting ? 'Saving & connecting…' : 'Save password & connect'}
             </button>
             <button
+              type="button"
               className="btn"
               onClick={() => connect('oauth')}
               disabled={connecting}
@@ -1010,19 +1013,19 @@ export default function AccountHubPage() {
                   <option key={p.id} value={p.id}>{p.label} — {p.host}:{p.port}</option>
                 ))}
               </select>
-              <button className="btn primary" style={{ marginTop: 8 }} onClick={saveAccountProxy}>Save connection route</button>
+              <button type="button" className="btn primary" style={{ marginTop: 8 }} onClick={saveAccountProxy}>Save connection route</button>
             </div>
 
             <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-              <button className="btn primary" disabled={refreshing} onClick={refreshProfile}>
+              <button type="button" className="btn primary" disabled={refreshing} onClick={refreshProfile}>
                 {refreshing ? 'Refreshing…' : 'Refresh Profile'}
               </button>
-              <button className="btn" onClick={discoverSubAccounts}>Link Sub-Accounts</button>
-              <button className="btn" onClick={async () => {
+              <button type="button" className="btn" onClick={discoverSubAccounts}>Link Sub-Accounts</button>
+              <button type="button" className="btn" onClick={async () => {
                 const g = await invoke('get-account-groups', selected.id);
                 setMsg(`Groups: ${JSON.stringify(g).slice(0, 120)}`);
               }}>Load Groups</button>
-              <button className="btn" onClick={async () => {
+              <button type="button" className="btn" onClick={async () => {
                 const d = await invoke('discover-sub-accounts', selected.id);
                 setMsg(`Discovered: ${JSON.stringify(d).slice(0, 120)}`);
                 refresh();
@@ -1054,8 +1057,8 @@ export default function AccountHubPage() {
             ))}
             {targets.length > 0 && (
               <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                <button className="btn" onClick={() => setTargets((prev) => prev.map((t) => ({ ...t, automationEnabled: true })))}>Enable All</button>
-                <button className="btn primary" onClick={saveTargets}>Save Automation Targets</button>
+                <button type="button" className="btn" onClick={() => setTargets((prev) => prev.map((t) => ({ ...t, automationEnabled: true })))}>Enable All</button>
+                <button type="button" className="btn primary" onClick={saveTargets}>Save Automation Targets</button>
               </div>
             )}
           </div>
@@ -1118,12 +1121,13 @@ export default function AccountHubPage() {
           ))}
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <button
+              type="button"
               className="btn primary"
               onClick={() => confirmSelection(pendingSelection.filter((a) => selectionChecked[a.id] !== false))}
             >
               Link Selected ({pendingSelection.filter((a) => selectionChecked[a.id] !== false).length})
             </button>
-            <button className="btn" onClick={() => { setShowSelection(false); setPendingSelection([]); setSelectionChecked({}); }}>Cancel</button>
+            <button type="button" className="btn" onClick={() => { setShowSelection(false); setPendingSelection([]); setSelectionChecked({}); }}>Cancel</button>
           </div>
         </div>
       )}

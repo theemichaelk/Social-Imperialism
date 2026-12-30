@@ -616,7 +616,7 @@ document.getElementById('scanDomainAutoBtn')?.addEventListener('click', async ()
         + `<a href="video-studio.html" class="btn-secondary" style="font-size:0.74rem;padding:0.3rem 0.65rem;text-decoration:none;">Video Studio</a>`
         + `<a href="keywords.html" class="btn-secondary" style="font-size:0.74rem;padding:0.3rem 0.65rem;text-decoration:none;">Keywords</a>`
         + `<a href="seo-tools.html" class="btn-secondary" style="font-size:0.74rem;padding:0.3rem 0.65rem;text-decoration:none;">SEO Tools</a>`
-        + `<a href="prompt-vault.html" class="btn-secondary" style="font-size:0.74rem;padding:0.3rem 0.65rem;text-decoration:none;">Prompt Vault</a>`
+        + `<a href="#" data-saas-path="/prompt-vault" onclick="event.preventDefault(); if(window.siOpenSaasModule){window.siOpenSaasModule('/prompt-vault');}else{require('./sidebar-nav').openSaasModule('/prompt-vault');}" class="btn-secondary" style="font-size:0.74rem;padding:0.3rem 0.65rem;text-decoration:none;">Prompt Vault</a>`
         + `<a href="rules.html" class="btn-secondary" style="font-size:0.74rem;padding:0.3rem 0.65rem;text-decoration:none;">Auto-Rules</a>`
         + `</div>`;
     }

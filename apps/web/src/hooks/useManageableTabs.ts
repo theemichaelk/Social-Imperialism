@@ -9,6 +9,7 @@ import {
   defaultLayout,
   loadTabLayout,
   resolveVisibleTabs,
+  sanitizeTabLayout,
   saveTabLayout,
 } from '@/lib/manageableTabs';
 
@@ -40,8 +41,8 @@ export function useManageableTabs(
   const visibleTabs = useMemo(() => resolveVisibleTabs(catalog, layout), [catalog, layout]);
 
   const persist = useCallback((patch: Partial<TabLayoutStorage> | ((prev: TabLayoutStorage) => TabLayoutStorage)) => {
-    setLayout((prev) => (typeof patch === 'function' ? patch(prev) : { ...prev, ...patch }));
-  }, []);
+    setLayout((prev) => sanitizeTabLayout(catalog, typeof patch === 'function' ? patch(prev) : { ...prev, ...patch }));
+  }, [catalog]);
 
   const closeTab = useCallback((id: string) => {
     const item = catalog.find((t) => t.id === id);
@@ -76,12 +77,34 @@ export function useManageableTabs(
   const addCustomTab = useCallback((label: string, opts?: { group?: string; targetTabId?: string; href?: string }) => {
     const trimmed = label.trim();
     if (!trimmed) return null;
+    const norm = trimmed.toLowerCase();
+    const target = opts?.targetTabId?.trim() || undefined;
+    const existingBuiltIn = catalog.find(
+      (t) => (target ? t.id === target && t.label.trim().toLowerCase() === norm : t.label.trim().toLowerCase() === norm),
+    );
+    if (existingBuiltIn) {
+      persist((prev) => ({
+        ...prev,
+        hidden: prev.hidden.filter((x) => x !== existingBuiltIn.id),
+        order: prev.order.includes(existingBuiltIn.id) ? prev.order : [...prev.order, existingBuiltIn.id],
+      }));
+      return existingBuiltIn.id;
+    }
+    const existingCustom = layout.customTabs.find(
+      (t) =>
+        t.label.trim().toLowerCase() === norm &&
+        (t.targetTabId?.trim() || undefined) === target &&
+        (t.href || undefined) === opts?.href,
+    );
+    if (existingCustom) {
+      return existingCustom.targetTabId || existingCustom.id;
+    }
     const id = `custom_${Date.now()}`;
     const custom: CustomTabItem = {
       id,
       label: trimmed,
       group: opts?.group || 'Shortcuts',
-      targetTabId: opts?.targetTabId,
+      targetTabId: target,
       href: opts?.href,
     };
     persist((prev) => ({
@@ -90,7 +113,7 @@ export function useManageableTabs(
       order: [...prev.order, id],
     }));
     return id;
-  }, [persist]);
+  }, [catalog, layout.customTabs, persist]);
 
   const reorderTab = useCallback((dragId: string, dropId: string, dropGroup?: string) => {
     if (dragId === dropId) return;

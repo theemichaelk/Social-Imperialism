@@ -43,7 +43,9 @@ export function PageHeader({
         <div className="dash-page-header-content">
           <div className="dash-page-header-row">
             <div className="dash-page-header-title-group">
-              <span className="home-section-eyebrow dash-eyebrow-compact">{sectionLabel}</span>
+              {sectionLabel.trim().toLowerCase() !== title.trim().toLowerCase() && (
+                <span className="home-section-eyebrow dash-eyebrow-compact">{sectionLabel}</span>
+              )}
               <h1 className="page-title dash-gradient-title dash-title-compact">{title}</h1>
               {resolvedSubtitle && (
                 <button

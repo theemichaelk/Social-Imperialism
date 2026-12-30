@@ -376,8 +376,10 @@ test('desktop sync rejects path-traversal projectId values for managed staging',
 
 test('web /video-studio mounts the Videos tab and VideosPipelineHub with projectId deep links', () => {
   const page = read('apps/web/src/app/video-studio/page.tsx');
+  const workflow = read('apps/web/src/components/studio/videoCommandWorkflow.ts');
   assert.match(page, /VideosPipelineHub/);
-  assert.match(page, /\{ id: 'videos', label:/);
+  assert.match(page, /VideoCommandFlow/);
+  assert.match(workflow, /videos:\s*\{\s*id:\s*'videos'/);
   assert.match(page, /tab === 'videos'/);
   assert.match(page, /searchParams\.get\('projectId'\)/);
   assert.match(page, /selectedProjectId=\{activeProjectId\}/);
@@ -549,9 +551,10 @@ function listTree(rel) {
 
 test('web /video-studio exposes a first-class Video Editor tab with ?tab=editor&projectId deep links', () => {
   const page = read('apps/web/src/app/video-studio/page.tsx');
+  const workflow = read('apps/web/src/components/studio/videoCommandWorkflow.ts');
   assert.match(page, /'videos' \| 'editor' \| 'templates'/);
   assert.match(page, /VIDEO_STUDIO_TABS: VideoStudioTab\[\] = \['videos', 'editor',/);
-  assert.match(page, /\{ id: 'editor', label: 'Video Editor/);
+  assert.match(workflow, /fullLabel:\s*'Video Editor \(Timeline NLE\)'/);
   assert.match(page, /tab === 'editor' && \(/);
   assert.match(page, /<ImperialVideoEditorPanel/);
   assert.match(page, /tab=editor&projectId=/);

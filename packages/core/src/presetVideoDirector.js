@@ -13,8 +13,11 @@
  *   - Format-specific visual HUD overlays (Tier List, Do & Don't, 2/3 Column, Pop-out Card, Split Screen, Green Screen, Logo List, Long List, Step HUD)
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const TTS_CACHE_DIR = path.join(os.tmpdir(), 'si-tts-cache');
 const {
   geminiGenerateText,
   parseJsonFromAi,
@@ -687,6 +690,76 @@ function pcmToWavBuffer(pcmBuffer, sampleRate = 24000, numChannels = 1, bitsPerS
   return Buffer.concat([header, pcmBuffer]);
 }
 
+function runCommandAsync(bin, args, timeoutMs = 35000) {
+  const { spawn } = require('child_process');
+  return new Promise((resolve) => {
+    const proc = spawn(bin, args, { windowsHide: true });
+    let stderr = '';
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { proc.kill('SIGKILL'); } catch { /* ignore */ }
+      resolve({ status: -1, stderr: `${stderr}\nTimed out after ${timeoutMs}ms` });
+    }, timeoutMs);
+    proc.stdout?.on('data', () => {});
+    proc.stderr?.on('data', (chunk) => { stderr += chunk.toString(); });
+    proc.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ status: -1, stderr: err.message });
+    });
+    proc.on('close', (status) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ status, stderr });
+    });
+  });
+}
+
+async function synthesizeEdgeTtsWavAsync({ text, outPath, voiceId = 'v_imperial_pro' }) {
+  const edgeBin = resolveEdgeTtsBin();
+  if (!edgeBin) return { ok: false, provider: 'none', error: 'edge-tts CLI not found' };
+  const { resolveLabFfmpeg, mediaDurationSec } = require('./imperialVideoLabEngine');
+  const ff = resolveLabFfmpeg();
+  if (!ff.ok) return { ok: false, provider: 'none', error: 'FFmpeg required for WAV conversion' };
+  const edgeVoice = EDGE_TTS_VOICE_MAP[voiceId] || 'en-US-AndrewNeural';
+  const tmpMp3 = outPath + '.edge.mp3';
+  try {
+    const tts = await runCommandAsync(edgeBin, ['--voice', edgeVoice, '--text', text, '--write-media', tmpMp3], 35000);
+    if (tts.status !== 0 || !fs.existsSync(tmpMp3) || fs.statSync(tmpMp3).size < 256) {
+      return { ok: false, provider: 'none', error: (tts.stderr || 'edge-tts failed').slice(0, 160) };
+    }
+    const conv = await runCommandAsync(ff.path, ['-y', '-i', tmpMp3, '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', outPath], 25000);
+    if (conv.status !== 0 || !fs.existsSync(outPath) || fs.statSync(outPath).size < 512) {
+      return { ok: false, provider: 'none', error: 'WAV conversion failed' };
+    }
+    const durationSec = Math.max(1, Number((mediaDurationSec(ff.path, outPath) || 3).toFixed(2)));
+    return {
+      ok: true,
+      path: outPath,
+      provider: 'imperial-neural-voice-cli',
+      voiceName: edgeVoice,
+      durationSec,
+      sizeBytes: fs.statSync(outPath).size,
+    };
+  } catch (e) {
+    return { ok: false, provider: 'none', error: e.message };
+  } finally {
+    try { if (fs.existsSync(tmpMp3)) fs.unlinkSync(tmpMp3); } catch { /* ignore */ }
+  }
+}
+
+function ttsCacheKey(text, voiceId, styleHint) {
+  return crypto
+    .createHash('sha1')
+    .update(`${voiceId}|${styleHint || ''}|${text}`)
+    .digest('hex')
+    .slice(0, 20);
+}
+
 async function synthesizeSovereignVoiceWav({
   text,
   outPath,
@@ -697,6 +770,35 @@ async function synthesizeSovereignVoiceWav({
   if (!cleanText || !outPath) return { ok: false, provider: 'none', error: 'No text to speak' };
 
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  const cachePath = path.join(TTS_CACHE_DIR, `tts_${ttsCacheKey(cleanText, voiceId, styleHint)}.wav`);
+  try {
+    if (fs.existsSync(cachePath) && fs.statSync(cachePath).size > 1024) {
+      fs.copyFileSync(cachePath, outPath);
+      const sizeBytes = fs.statSync(outPath).size;
+      const durationSec = Math.max(1, Number(((sizeBytes - 44) / (24000 * 2)).toFixed(2)));
+      return {
+        ok: true,
+        path: outPath,
+        provider: 'imperial-neural-tts-cached',
+        voiceName: GEMINI_VOICE_MAP[voiceId] || voiceId,
+        durationSec,
+        sizeBytes,
+        cached: true,
+      };
+    }
+  } catch { /* proceed to live TTS */ }
+
+  const saveCache = () => {
+    try {
+      if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1024) {
+        fs.mkdirSync(TTS_CACHE_DIR, { recursive: true });
+        fs.copyFileSync(outPath, cachePath);
+        const { pruneCacheDir } = require('./realFootageResolver');
+        pruneCacheDir(TTS_CACHE_DIR, { maxFiles: 200, maxAgeMs: 14 * 24 * 60 * 60 * 1000 });
+      }
+    } catch { /* ignore cache write errors */ }
+  };
+
   const geminiKey = getGeminiKey();
   const voiceName = GEMINI_VOICE_MAP[voiceId] || 'Orus';
 
@@ -707,7 +809,7 @@ async function synthesizeSovereignVoiceWav({
     const models = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts'];
     for (const model of models) {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 55000);
+      const timer = setTimeout(() => ctrl.abort(), 45000);
       try {
         const res = await fetch(`${GEMINI_BASE}/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
           method: 'POST',
@@ -741,6 +843,7 @@ async function synthesizeSovereignVoiceWav({
           wavBuf = pcmToWavBuffer(rawBuf, sampleRate, 1, 16);
         }
         fs.writeFileSync(outPath, wavBuf);
+        saveCache();
         const durationSec = Math.max(1, Number(((wavBuf.length - 44) / (sampleRate * 2)).toFixed(2)));
         return {
           ok: true,
@@ -757,16 +860,20 @@ async function synthesizeSovereignVoiceWav({
     }
   }
 
-  // Tier 2: Local Neural Voice CLI (edge-tts -> 24 kHz WAV)
+  // Tier 2: Non-blocking Local Neural Voice CLI (edge-tts -> 24 kHz WAV)
   try {
-    const edgeRes = synthesizeEdgeTtsWav({ text: cleanText, outPath, voiceId });
-    if (edgeRes.ok) return edgeRes;
+    const edgeRes = await synthesizeEdgeTtsWavAsync({ text: cleanText, outPath, voiceId });
+    if (edgeRes.ok) {
+      saveCache();
+      return edgeRes;
+    }
   } catch { /* ignore */ }
 
   // Tier 3: Local OS voice fallback when neural TTS is offline
   try {
     const { speakWithSystemVoice } = require('./imperialVideoLabEngine');
     if (speakWithSystemVoice(cleanText, outPath, voiceId) && fs.existsSync(outPath)) {
+      saveCache();
       return {
         ok: true,
         path: outPath,
@@ -933,15 +1040,24 @@ Return STRICT JSON ONLY:
     }));
   }
 
-  // Normalize beats cleanly
-  beats = beats.slice(0, 6).map((b, i) => ({
-    index: i + 1,
-    badge: String(b.badge || formatPreset.defaultBadges[i % formatPreset.defaultBadges.length]).toUpperCase().slice(0, 28),
-    callout: String(b.callout || '').trim().slice(0, 46),
-    spoken: String(b.spoken || b.line || '').replace(/\s+/g, ' ').trim(),
-    visualQuery: String(b.visualQuery || `${cleanTopic} ${genrePreset.stockModifiers[i % genrePreset.stockModifiers.length]}`).trim(),
-    aiVisualPrompt: String(b.aiVisualPrompt || `${cleanTopic}, ${genrePreset.visualStyle}`).trim(),
-  })).filter((b) => b.spoken);
+  // Normalize beats cleanly & enforce zero-repeat visual queries across beats
+  const seenBeatQueries = new Set();
+  beats = beats.slice(0, 6).map((b, i) => {
+    const modifier = genrePreset.stockModifiers[i % genrePreset.stockModifiers.length];
+    let vq = String(b.visualQuery || `${cleanTopic} ${modifier}`).trim();
+    if (seenBeatQueries.has(vq.toLowerCase())) {
+      vq = `${vq} ${modifier}`.trim();
+    }
+    seenBeatQueries.add(vq.toLowerCase());
+    return {
+      index: i + 1,
+      badge: String(b.badge || formatPreset.defaultBadges[i % formatPreset.defaultBadges.length]).toUpperCase().slice(0, 28),
+      callout: String(b.callout || '').trim().slice(0, 46),
+      spoken: String(b.spoken || b.line || '').replace(/\s+/g, ' ').trim(),
+      visualQuery: vq,
+      aiVisualPrompt: String(b.aiVisualPrompt || `${cleanTopic}, ${genrePreset.visualStyle}`).trim(),
+    };
+  }).filter((b) => b.spoken);
 
   const scriptText = beats.map((b) => b.spoken).join(' ');
   const directorGenre = findGenre(genrePreset.directorGenreId);
@@ -1047,6 +1163,7 @@ Return STRICT JSON ONLY:
       systemInstruction: 'You are a master documentary writer & 3D art director. Return ONLY valid JSON.',
       temperature: 0.75,
       preferCli: false,
+      jsonMode: true,
     });
     if (ai?.text) {
       aiObj = parseJsonFromAi(ai.text, null);
@@ -1158,6 +1275,7 @@ Return STRICT JSON ONLY:
       systemInstruction: 'Return ONLY valid JSON with exactly 4 topic-specific scenes.',
       temperature: 0.7,
       preferCli: false,
+      jsonMode: true,
     });
     const parsed = parseJsonFromAi(ai?.text, null);
     if (parsed && Array.isArray(parsed.scenes) && parsed.scenes.length >= 3) {
@@ -1192,6 +1310,7 @@ function buildFormatOverlayFilters({
   height = 1280,
   durationSec = 20,
   fontFile = null,
+  layout = null,
 }) {
   if (!fontFile || !formatPreset) return [];
   const { escapeDrawtext, escapeFontPath } = require('./imperialVideoLabEngine');
@@ -1203,8 +1322,10 @@ function buildFormatOverlayFilters({
     ? beats
     : formatPreset.defaultBadges.map((badge, i) => ({ index: i + 1, badge, callout: '' }));
   const segDur = Math.max(1.5, durationSec / list.length);
-  const pillY = isWide ? 196 : (height <= 750 ? 228 : Math.max(350, Math.round(height * 0.285)));
-  const pillX = isWide ? 56 : 44;
+  // Face-safe HUD placement: keep central portrait/landscape face band clear (never default to 28.5% eye-line!)
+  const fallbackPillY = isWide ? Math.round(height * 0.62) : (height <= 750 ? Math.round(height * 0.60) : Math.round(height * 0.61));
+  const pillY = Number.isFinite(Number(layout?.hudY)) ? Math.round(layout.hudY) : fallbackPillY;
+  const pillX = Number.isFinite(Number(layout?.hudX)) ? Math.round(layout.hudX) : (isWide ? 56 : 44);
   const pillW = Math.min(width - pillX * 2, isWide ? 560 : 540);
   const accent = formatPreset.accentHex || '0xF5C04A';
   const kind = formatPreset.hudKind || 'broll_grid';

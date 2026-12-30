@@ -166,6 +166,9 @@ export default function CommandHomeStrip() {
 
   const goal = summary?.activeGoal || null;
   const allDone = !!summary && summary.goals.length > 0 && !goal;
+  const uniqueQuickLinks = (summary?.quickLinks || []).filter(
+    (q, idx, arr) => q?.href && arr.findIndex((item) => item.href === q.href) === idx,
+  );
 
   return (
     <section aria-label="Command Home" className="rounded-2xl border border-amber-400/25 bg-[#071124]/95 p-4 shadow-xl" style={{ marginBottom: 16 }}>
@@ -198,7 +201,7 @@ export default function CommandHomeStrip() {
           </div>
           {!summary && !error && <p className="text-[11px] text-slate-500">Loading quick links…</p>}
           <div className="flex flex-wrap gap-2">
-            {(summary?.quickLinks || []).map((q) => (
+            {uniqueQuickLinks.map((q) => (
               <Link key={q.href} href={q.href} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/10 border border-sky-500/30 text-sky-100 hover:border-sky-300">{q.label} →</Link>
             ))}
           </div>

@@ -160,7 +160,7 @@ export default function MediaAssetManagerPanel() {
             ))}
             <form onSubmit={addFolder} className="pt-2 border-t border-slate-800 flex gap-1">
               <input value={newFolder} onChange={(e) => setNewFolder(e.target.value)} placeholder="New folder" className="flex-1 rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs text-white" />
-              <button type="submit" className="px-2 py-1 rounded bg-sky-500 text-slate-950 text-xs font-bold">+</button>
+              <button type="submit" className="px-2 py-1 rounded bg-sky-500 text-slate-950 text-xs font-bold" aria-label="Create folder" title="Create folder">+</button>
             </form>
           </div>
 
