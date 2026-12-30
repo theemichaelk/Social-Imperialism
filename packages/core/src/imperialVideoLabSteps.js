@@ -10,6 +10,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const engine = require('./imperialVideoLabEngine');
 const relevance = require('./videoSafety/topicRelevance');
+const { sanitizeViewerBadge, viewerGenreKicker } = require('./videoPreRenderLinter');
 const { isFaceSafeEnabled, isRelevanceEnabled, createDecisionLog } = require('./videoSafety/videoSafetyConfig');
 
 async function faceSafeChain(bin, { inputPath, width, height, durationSec, startSec = 0, isImage = false, prepFilter = '', layers, logger }) {
@@ -89,7 +90,7 @@ function keepRanges(total, silences, padSec) {
   return keep;
 }
 
-async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32, aspectRatio = '', formatTemplate = '', captionStyle = '' }) {
+async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32, aspectRatio = '', formatTemplate = '', captionStyle = '', kicker = '' }) {
   const { bin, error } = binOrFail();
   if (error) return { ...error, originalSec: 0, finalSec: 0 };
   if (!inputPath || !fs.existsSync(inputPath)) {
@@ -105,8 +106,10 @@ async function cutSilence({ inputPath, outputPath, pace = 'tight', noiseDb = -32
   const targetRatio = ['9:16', '16:9', '1:1'].includes(String(aspectRatio)) ? String(aspectRatio) : '';
   const [tw, th] = targetRatio === '9:16' ? [720, 1280] : (targetRatio === '1:1' ? [720, 720] : (targetRatio === '16:9' ? [1280, 720] : [0, 0]));
   const accentHex = captionStyle === 'cyber_cyan' ? '0x7DE6F5' : '0xF5C04A';
-  let badgeFilter = formatTemplate && font && tw > 0
-    ? `,drawbox=x=36:y=72:w=${Math.min(tw - 72, 420)}:h=44:color=0x071124@0.76:t=fill,drawbox=x=36:y=72:w=8:h=44:color=${accentHex}@1:t=fill,drawtext=fontfile=${engine.escapeFontPath(font)}:expansion=none:text='${engine.escapeDrawtext(String(formatTemplate).toUpperCase().slice(0, 28)).replace(/\\%/g, '%')}':fontsize=20:fontcolor=${accentHex}:x=56:y=84`
+  // formatTemplate is an internal preset name and is never drawn; only a viewer kicker is.
+  const kickerText = sanitizeViewerBadge(kicker, { internalLabels: [formatTemplate], max: 28 });
+  let badgeFilter = kickerText && font && tw > 0
+    ? `,drawbox=x=36:y=72:w=${Math.min(tw - 72, 420)}:h=44:color=0x071124@0.76:t=fill,drawbox=x=36:y=72:w=8:h=44:color=${accentHex}@1:t=fill,drawtext=fontfile=${engine.escapeFontPath(font)}:expansion=none:text='${engine.escapeDrawtext(kickerText.toUpperCase()).replace(/\\%/g, '%')}':fontsize=20:fontcolor=${accentHex}:x=56:y=84`
     : '';
   if (badgeFilter && isFaceSafeEnabled()) {
     const safe = await faceSafeChain(bin, { inputPath, width: tw, height: th, durationSec: originalSec, layers: [{ filters: badgeFilter.slice(1), kind: 'decor', label: 'badge' }] });
@@ -575,7 +578,7 @@ async function joinSlides(bin, parts, outputPath, { width = 720, height = 1280, 
   };
 }
 
-async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth story', topic = '', scriptText = '', aspectRatio = '9:16', skipStockFetch = false, variety }) {
+async function renderAudiogram({ kicker = '', audioPath, outputPath, title = 'Weekly growth story', topic = '', scriptText = '', aspectRatio = '9:16', skipStockFetch = false, variety }) {
   const { bin, error } = binOrFail();
   if (error) return error;
   if (!audioPath || !fs.existsSync(audioPath)) return { ok: false, note: 'Audio upload was not found.' };
@@ -587,8 +590,8 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
   const ch = isWide ? 720 : 1280;
   const font = engine.resolveFontFile();
   const spoken = String(scriptText || '').replace(/\s+/g, ' ').trim();
-  const caption = spoken || 'The bars follow this upload. Words appear when a script is open.';
-  const wrappedCaption = engine.wrapTextLines(caption, isWide ? 56 : 36, isWide ? 3 : 4);
+  const caption = spoken;
+  const wrappedCaption = caption ? engine.wrapTextLines(caption, isWide ? 56 : 36, isWide ? 3 : 4) : [];
 
   // Fetch real moving HD studio/topic backdrop so Audio to Video is never a flat navy blanket!
   let realBackdropPath = null;
@@ -641,7 +644,7 @@ async function renderAudiogram({ audioPath, outputPath, title = 'Weekly growth s
       max: isWide ? 54 : 42,
     }),
     drawLine(font, {
-      text: 'Audio to Video · Studio Edition',
+      text: sanitizeViewerBadge(kicker, { max: 44 }),
       size: 18,
       color: '0xF5C04A',
       y: isWide ? '108' : '140',
@@ -789,8 +792,9 @@ async function clipRange({ inputPath, outputPath, startSec, endSec, aspectRatio 
   const font = engine.resolveFontFile();
   const isVertical = aspectRatio === '9:16';
   const [tw, th] = isVertical ? [720, 1280] : (aspectRatio === '1:1' ? [720, 720] : [1280, 720]);
-  let hookDraw = hookTitle && font
-    ? `,drawbox=x=40:y=96:w=${tw - 80}:h=72:color=0x071124@0.78:t=fill,drawbox=x=40:y=96:w=10:h=72:color=0xF5C04A@1:t=fill,drawtext=fontfile=${engine.escapeFontPath(font)}:expansion=none:text='${engine.escapeDrawtext(String(hookTitle).slice(0, 38)).replace(/\\%/g, '%')}':fontsize=26:fontcolor=white:x=68:y=118`
+  const hookText = sanitizeViewerBadge(hookTitle, { max: 38 });
+  let hookDraw = hookText && font
+    ? `,drawbox=x=40:y=96:w=${tw - 80}:h=72:color=0x071124@0.78:t=fill,drawbox=x=40:y=96:w=10:h=72:color=0xF5C04A@1:t=fill,drawtext=fontfile=${engine.escapeFontPath(font)}:expansion=none:text='${engine.escapeDrawtext(hookText).replace(/\\%/g, '%')}':fontsize=26:fontcolor=white:x=68:y=118`
     : '';
   const vs = hookDraw ? stepVariety(outputPath, hookTitle, '', variety) : null;
   let hookStore = null;
@@ -914,7 +918,7 @@ async function appendEndCard({ videoPath, outputPath, cta = 'Open Video Studio f
       max: 40,
     }),
     drawLine(font, {
-      text: 'Campaign cut',
+      text: '',
       size: 20,
       color: 'white',
       y: '(h/2)-28',
@@ -922,7 +926,7 @@ async function appendEndCard({ videoPath, outputPath, cta = 'Open Video Studio f
       max: 40,
     }),
     drawLine(font, {
-      text: cta || 'Open Video Studio for the next cut',
+      text: cta || 'Follow for more',
       size: 26,
       y: 'if(lt(t,0.35),h-40,(h/2)+36)',
       alpha: 'min(1,t/0.45)',
@@ -1306,7 +1310,7 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
   for (let i = 0; i < items.length; i += 1) {
     const slide = items[i] || {};
     const line = String(slide.line || slide.title || `Slide ${i + 1}`).trim();
-    const title = String(slide.title || `Slide ${i + 1}`).trim();
+    const title = String(slide.title || topic || '').trim();
     const { audio, duration, provider } = slideAudios[i];
     if (provider !== 'none' && voiceEngine === 'none') voiceEngine = provider;
     let videoPath = slide.videoPath || sceneClips.get(i)?.path || null;
@@ -1344,7 +1348,7 @@ async function renderSlides({ outputPath, slides, aspectRatio = '9:16', topic = 
       index: i,
       topic: topic || title,
       lines: [
-        { text: slide.kicker || 'Campaign cut', size: 18, color: '0xF5C04A', y: isWide ? '100' : '150', alpha: 'min(1,t/0.35)', max: 44 },
+        { text: sanitizeViewerBadge(slide.kicker, { internalLabels: [styleLabel, genrePreset?.label, genrePreset?.id], max: 44 }) || viewerGenreKicker(genrePreset || genre), size: 18, color: '0xF5C04A', y: isWide ? '100' : '150', alpha: 'min(1,t/0.35)', max: 44 },
         { text: title, size: isWide ? 42 : (recipe ? 40 : 34), y: isWide ? 'if(lt(t,0.45),240,190)' : 'if(lt(t,0.45),340,250)', alpha: 'min(1,t/0.4)', max: isWide ? 50 : 32 },
         ...wrappedSlide.map((seg, li) => ({
           text: seg,

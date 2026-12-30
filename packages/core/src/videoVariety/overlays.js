@@ -7,6 +7,7 @@
 const FONTS = require('./fontMetrics');
 const { ff, fontFile, contrast } = require('./recipe');
 const { topKeywords } = require('../videoSafety/topicRelevance');
+const { sanitizeViewerBadge, viewerFormatBeat } = require('../videoPreRenderLinter');
 
 const R = Math.round;
 const q = (e) => "'" + String(e).replace(/,/g, '\\,') + "'";
@@ -767,9 +768,9 @@ function formatSlot(c, h) {
 function formatLayer(c, format, duration) {
   const { p, u } = c;
   const kind = format.kind || 'broll_grid';
-  const list = (format.beats || []).slice(0, 8);
-  if (!list.length) return [];
-  const withCallout = kind !== 'broll_grid' && list.some((b) => clean(b.callout) && !/Part \d+$/i.test(clean(b.callout)));
+  const list = (format.beats || []).slice(0, 8).map((b, i) => viewerFormatBeat(b, i, { ...format, kind }));
+  if (!list.some((b) => b.badge)) return [];
+  const withCallout = kind !== 'broll_grid' && list.some((b) => clean(b.callout));
   const h = R((withCallout ? 128 : 72) * u);
   const slot = formatSlot(c, h);
   const seg = Math.max(1.5, duration / list.length);
@@ -784,7 +785,8 @@ function formatLayer(c, format, duration) {
     prevEnd = e;
     if (g.kind === 'minimal' && Number.isFinite(hold)) a = Math.max(a, hold + 0.1);
     if (e - a < 0.3 || a >= duration) return;
-    const badge = clean(b.badge || format.label).toUpperCase().slice(0, 30);
+    const badge = clean(b.badge).toUpperCase().slice(0, 30);
+    if (!badge) return;
     const callout = withCallout ? clean(b.callout).slice(0, 44) : '';
     const maxW = slot.w - R(60 * u);
     const size = fit(badge, c.bId, R(36 * u), maxW);
@@ -810,7 +812,11 @@ function formatLayer(c, format, duration) {
   return o;
 }
 
-function buildOverlayLayers({ recipe, width, height, duration, title, kicker, cues = [], topic = '', lowerThird, lowerSub, fallbackFont, hud = [], skipDecor = false, sprites = null, beats = null, unframed = false, format = null }) {
+function buildOverlayLayers({ recipe, width, height, duration, title, kicker: rawKicker, cues = [], topic = '', lowerThird: rawLower, lowerSub: rawLowerSub, fallbackFont, hud = [], skipDecor = false, sprites = null, beats = null, unframed = false, format = null }) {
+  const internalLabels = format ? [format.label, format.key, format.kind].filter(Boolean) : [];
+  const kicker = sanitizeViewerBadge(rawKicker, { internalLabels, max: 32 });
+  const lowerThird = sanitizeViewerBadge(rawLower, { internalLabels, max: 32 });
+  const lowerSub = sanitizeViewerBadge(rawLowerSub, { internalLabels, max: 32 });
   const c = context(recipe, width, height, fallbackFont);
   if (!c.display || !c.body) return null;
   if (fallbackFont && needsSystemFont(title, kicker, topic, lowerThird, lowerSub, cues.map((x) => x.text).join(' '), format && format.beats ? format.beats.map((b) => (b.badge || '') + ' ' + (b.callout || '')).join(' ') : '')) {

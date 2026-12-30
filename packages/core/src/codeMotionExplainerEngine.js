@@ -11,6 +11,18 @@ const {
   findGenre,
   evaluateVideoOriginality,
 } = require('./videoOriginalityEngine');
+const { sanitizeViewerBadge } = require('./videoPreRenderLinter');
+
+/** Strips style names and beat ids from the text a viewer sees on an explainer scene. */
+function viewerExplainerScene(scene, index, style = {}) {
+  const internalLabels = [style && style.name, style && style.id].filter(Boolean);
+  const n = String(index + 1).padStart(2, '0');
+  return {
+    ...scene,
+    kicker: sanitizeViewerBadge(scene.kicker, { internalLabels, max: 36, fallback: n + ' · INSIGHT' }),
+    callout: sanitizeViewerBadge(scene.callout, { internalLabels, max: 48, fallback: 'KEY POINT' }),
+  };
+}
 
 // ---------------------------------------------------------------------------
 // 1. 24 Broadcast Code-Motion Styles Across 8 Categories (100% White-Labeled)
@@ -451,7 +463,10 @@ function runCodeMotionReadcheck(storyboard = {}) {
 // 3. Deterministic Standalone HTML5 `window.seekTo(t)` Scene Generator
 // ---------------------------------------------------------------------------
 function buildStandaloneExplainerHtml(storyboard) {
-  const safeJson = JSON.stringify(storyboard).replace(/<\/script>/gi, '<\\/script>');
+  const viewerBoard = Array.isArray(storyboard.scenes)
+    ? { ...storyboard, scenes: storyboard.scenes.map((sc, i) => viewerExplainerScene(sc, i, storyboard.style)) }
+    : storyboard;
+  const safeJson = JSON.stringify(viewerBoard).replace(/<\/script>/gi, '<\\/script>');
   const isPortrait = storyboard.aspectRatio === '9:16';
   const W = isPortrait ? 1080 : 1920;
   const H = isPortrait ? 1920 : 1080;
@@ -544,7 +559,7 @@ function renderFrame(t) {
   for (let y = -step + shift; y < H; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 
   // 2. Eyebrow pill inside Safe Zone
-  const eyText = (scene.kicker || ('BEAT 0' + scene.index + ' · ' + SPEC.style.name)).toUpperCase();
+  const eyText = String(scene.kicker || ('0' + scene.index + ' · INSIGHT')).toUpperCase();
   ctx.save();
   ctx.globalAlpha = enter;
   ctx.font = '700 ' + (isPortrait ? 20 : 22) + 'px system-ui, -apple-system, sans-serif';
@@ -812,9 +827,9 @@ async function generateCodeMotionStoryboard({
     index: i + 1,
     startSec: Number((i * step).toFixed(2)),
     endSec: i === rawScenes.length - 1 ? dur : Number(((i + 1) * step).toFixed(2)),
-    kicker: String(sc.kicker || `0${i + 1} · BEAT`).slice(0, 36),
+    kicker: viewerExplainerScene(sc, i, style).kicker,
     headline: String(sc.headline || fallbackScenes[i % fallbackScenes.length].headline).slice(0, 72),
-    callout: String(sc.callout || 'PROOF POINT').slice(0, 48),
+    callout: viewerExplainerScene(sc, i, style).callout,
     narration: String(sc.narration || '').slice(0, 140),
     camera: ['zoom-in', 'zoom-out', 'pan-right', 'hold'].includes(sc.camera) ? sc.camera : 'zoom-in',
     sfx: ['impact', 'whoosh', 'pop', 'click', 'riser', 'chime'].includes(sc.sfx) ? sc.sfx : 'whoosh',
@@ -830,7 +845,7 @@ async function generateCodeMotionStoryboard({
   const events = scenes.map((sc) => ({ t: sc.startSec, sfx: sc.sfx, sceneIndex: sc.index }));
   const storyboard = {
     id: `cm_${Date.now()}`,
-    title: String(aiData?.title || `${cleanTopic} · ${style.name}`).slice(0, 96),
+    title: String(aiData?.title || cleanTopic).slice(0, 96),
     physicalBrief: String(
       aiData?.physicalBrief ||
       fillMotionTokens(

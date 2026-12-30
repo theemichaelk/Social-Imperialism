@@ -1166,7 +1166,11 @@ async function renderStudioMp4({
   const pillY = isPortrait ? Math.round(ch * 0.15) : 40;
   const pillW = isPortrait ? Math.min(Math.round(640 * scaleRatio), cw - pillX * 2) : Math.min(540, Math.round(cw * 0.48));
   const pillLines = burnTitle && fontFile ? wrapTextLines(String(title || 'Social Imperialism'), isPortrait ? 32 : 38, 3) : [];
-  const badgeLabel = escapeDrawtext(String(brandName || genrePreset?.label || 'STUDIO BRIEF').toUpperCase().slice(0, 26));
+  const { sanitizeViewerBadge, viewerGenreKicker } = require('./videoPreRenderLinter');
+  const genreKicker = viewerGenreKicker(genrePreset);
+  const brandKicker = sanitizeViewerBadge(brandName, { max: 32 });
+  const viewerKicker = brandKicker || genreKicker;
+  const badgeLabel = escapeDrawtext(String(viewerKicker).toUpperCase().slice(0, 26));
   const titleFontSize = isPortrait ? Math.max(20, Math.round(28 * scaleRatio)) : 24;
   const lineStep = Math.round(titleFontSize * 1.2);
   const pillH = Math.round(52 * Math.max(0.78, scaleRatio)) + pillLines.length * lineStep;
@@ -1174,8 +1178,10 @@ async function renderStudioMp4({
     ? [
         'drawbox=x=' + pillX + ':y=' + pillY + ':w=' + pillW + ':h=' + pillH + ':color=0x0F172A@0.86:t=fill',
         'drawbox=x=' + pillX + ':y=' + pillY + ':w=' + pillW + ':h=' + pillH + ':color=' + chromePrimary + '@0.72:t=2',
-        'drawbox=x=' + (pillX + 14) + ':y=' + (pillY + 12) + ':w=' + Math.min(240, pillW - 28) + ':h=22:color=' + chromePrimary + '@0.95:t=fill',
-        'drawtext=fontfile=' + escapeFontPath(fontFile) + ":expansion=none:text='" + badgeLabel + "':fontsize=14:fontcolor=0x06101B:x=" + (pillX + 22) + ':y=' + (pillY + 16),
+        ...(badgeLabel ? [
+          'drawbox=x=' + (pillX + 14) + ':y=' + (pillY + 12) + ':w=' + Math.min(240, pillW - 28) + ':h=22:color=' + chromePrimary + '@0.95:t=fill',
+          'drawtext=fontfile=' + escapeFontPath(fontFile) + ":expansion=none:text='" + badgeLabel + "':fontsize=14:fontcolor=0x06101B:x=" + (pillX + 22) + ':y=' + (pillY + 16),
+        ] : []),
         ...pillLines.map((line, idx) =>
           'drawtext=fontfile=' + escapeFontPath(fontFile) + ":expansion=none:text='" + escapeDrawtext(line).replace(/\\%/g, '%') + "':fontsize=" + titleFontSize + ':fontcolor=white:x=' + (pillX + 14) + ':y=' + (pillY + 42 + idx * lineStep)
         ),
@@ -1223,11 +1229,11 @@ async function renderStudioMp4({
         ? require('./presetVideoDirector').buildFormatOverlayFilters({ formatPreset: { ...formatPreset, accentHex: varietyEngine.ff(recipe.style.palette.accent) }, beats: Array.isArray(beats) ? beats : [], width: cw, height: ch, durationSec: duration, fontFile: varietyEngine.fontFile(recipe.style.fonts.body) || fontFile })
         : [];
       overlayOpts = {
-        recipe, width: cw, height: ch, duration, title: burnTitle ? title : '', kicker: brandName || genrePreset?.label || '',
-        cues, topic: videoTopic, lowerThird: genrePreset?.label || String(videoTopic || '').split(/\s+/).slice(0, 3).join(' '), lowerSub: brandName || '', fallbackFont: fontFile, hud,
+        recipe, width: cw, height: ch, duration, title: burnTitle ? title : '', kicker: viewerKicker,
+        cues, topic: videoTopic, lowerThird: genreKicker || String(videoTopic || '').split(/\s+/).slice(0, 3).join(' '), lowerSub: brandKicker, fallbackFont: fontFile, hud,
         beats: musicInfo.beats, unframed: !framed,
         format: formatPreset ? {
-          kind: formatPreset.hudKind || 'broll_grid', label: formatPreset.label || '',
+          kind: formatPreset.hudKind || 'broll_grid', key: formatPreset.key || '', label: formatPreset.label || '', defaultBadges: formatPreset.defaultBadges || [],
           beats: Array.isArray(beats) && beats.length ? beats : (formatPreset.defaultBadges || []).map((badge) => ({ badge })),
           pops: !formatPreset.splitScreen && formatPreset.hudKind !== 'versus' && formatPreset.hudKind !== 'pip_frame',
         } : null,

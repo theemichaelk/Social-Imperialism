@@ -16,6 +16,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const relevance = require('./videoSafety/topicRelevance');
+const { sanitizeViewerBadge } = require('./videoPreRenderLinter');
 const { isFaceSafeEnabled, isRelevanceEnabled, createDecisionLog } = require('./videoSafety/videoSafetyConfig');
 const {
   generateCodeMotionStoryboard,
@@ -303,7 +304,7 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
       ? payload.customScenes
       : Array.isArray(storyboard.scenes) && storyboard.scenes.length
         ? storyboard.scenes
-        : [{ kicker: '01 · MOTION', headline: storyboard.title || 'Motion Explainer', narration: storyboard.style?.name || 'Code-Motion', startSec: 0, endSec: storyboard.durationSec }];
+        : [{ kicker: '01 · INSIGHT', headline: storyboard.title || payload.topic || '', narration: '', startSec: 0, endSec: storyboard.durationSec }];
     let dur = Math.max(4, Number(storyboard.durationSec) || 12);
 
     // Optional Sovereign Neural Voice (Gemini TTS) mixed cleanly over 48 kHz procedural Foley + BGM
@@ -401,27 +402,30 @@ async function renderDesktopBatchExplainerMp4(payload = {}) {
     ];
     if (fontFile) {
       const fp = escapeFontPath(fontFile);
-      const badge = escapeDrawtext(`${storyboard.style?.name || 'Code-Motion Explainer'} · $0 Code + Foley`.slice(0, 54));
-      filters.push(
-        `drawtext=fontfile=${fp}:text='${badge}':fontsize=${isPortrait ? 28 : 26}:fontcolor=${accentHex}:x=${padX}:y=${isPortrait ? 120 : 72}`
+      const internalLabels = [storyboard.style?.name, storyboard.style?.id, payload.styleId].filter(Boolean);
+      const badge = escapeDrawtext(sanitizeViewerBadge(storyboard.brandName || payload.brandContext?.brandName, { internalLabels, max: 40 }));
+      // Index 5 stays reserved for the top kicker so later styling keeps its place.
+      filters.push(badge
+        ? `drawtext=fontfile=${fp}:expansion=none:text='${badge.replace(/\\%/g, '%')}':fontsize=${isPortrait ? 28 : 26}:fontcolor=${accentHex}:x=${padX}:y=${isPortrait ? 120 : 72}`
+        : 'drawbox=x=0:y=0:w=2:h=2:color=black@0:t=fill'
       );
       const step = dur / scenes.length;
       scenes.forEach((sc, idx) => {
         const sStart = Number.isFinite(Number(sc.startSec)) ? Number(sc.startSec) : idx * step;
         const sEnd = Number.isFinite(Number(sc.endSec)) ? Number(sc.endSec) : (idx + 1) * step;
         const en = `between(t\\,${sStart.toFixed(2)}\\,${sEnd.toFixed(2)})`;
-        const kicker = escapeDrawtext(String(sc.kicker || `0${idx + 1} · SCENE`).slice(0, 34));
+        const kicker = escapeDrawtext(sanitizeViewerBadge(sc.kicker, { internalLabels, max: 34, fallback: `0${idx + 1} · INSIGHT` }));
         filters.push(
           `drawtext=fontfile=${fp}:text='${kicker}':fontsize=${isPortrait ? 26 : 24}:fontcolor=${primaryHex}:x=${padX + 36}:y=${cardY + 46}:enable='${en}'`
         );
-        const headLines = wrapTextLines(String(sc.headline || sc.title || storyboard.title || `Scene ${idx + 1}`), isPortrait ? 24 : 36, 3);
+        const headLines = wrapTextLines(String(sc.headline || sc.title || storyboard.title || ''), isPortrait ? 24 : 36, 3);
         const headSize = latin ? Math.min(isPortrait ? 46 : 50, ...headLines.map((hl) => vOv.fit(hl, recipe.style.fonts.display, isPortrait ? 46 : 50, width - padX * 2 - 72))) : 0;
         headLines.forEach((hl, hi) => {
           filters.push(
             `drawtext=fontfile=${latin ? escapeFontPath(vEng.fontFile(recipe.style.fonts.display) || fontFile) : fp}:expansion=none:text='${escapeDrawtext(hl).replace(/\\%/g, '%')}':fontsize=${latin ? headSize : (isPortrait ? 46 : 50)}:fontcolor=white:x=${padX + 36}:y=${cardY + 102 + hi * 58}:enable='${en}'`
           );
         });
-        const callout = escapeDrawtext(String(sc.callout || '').slice(0, 40)).replace(/\\%/g, '%');
+        const callout = escapeDrawtext(sanitizeViewerBadge(sc.callout, { internalLabels, max: 40 })).replace(/\\%/g, '%');
         if (callout) {
           filters.push(
             `drawtext=fontfile=${fp}:expansion=none:text='${callout}':fontsize=${isPortrait ? 26 : 24}:fontcolor=${accentHex}:box=1:boxcolor=black@0.55:boxborderw=12:x=${padX + 36}:y=${cardY + cardH - 110}:enable='${en}'`

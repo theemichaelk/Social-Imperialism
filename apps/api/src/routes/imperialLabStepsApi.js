@@ -1284,29 +1284,28 @@ function buildStudioModeScript({ topic, brandName, durationSec = 85, genreId = '
 
 function buildAnimatedDocSlides({ topic, brandName, styleMode = 'stylized_3d', durationSec = 90 }) {
   const cleanTopic = String(topic || 'How Ancient Engineers Built Subterranean Aqueducts').trim();
-  const styleLabel = styleMode === 'painterly' ? 'Painterly Art-House 3D' : 'Stylized 3D Documentary';
-  const brand = String(brandName || 'Social Imperialism').trim();
+    const brand = String(brandName || 'Social Imperialism').trim();
   return [
     {
-      kicker: `${styleLabel} · Scene 1 / 4`,
+      kicker: 'Chapter 1',
       title: cleanTopic.slice(0, 56),
       line: `Beneath the surface of history lies a forgotten breakthrough: ${cleanTopic}.`,
       voiceId: 'v_imperial_pro',
     },
     {
-      kicker: `${styleLabel} · Scene 2 / 4`,
+      kicker: 'Chapter 2',
       title: 'The Impossible Challenge',
       line: `Every obstacle seemed insurmountable until early pioneers rethought the fundamentals from the ground up.`,
       voiceId: 'v_imperial_pro',
     },
     {
-      kicker: `${styleLabel} · Scene 3 / 4`,
+      kicker: 'Chapter 3',
       title: 'The Turning Point',
       line: `Precision engineering, bold design, and relentless craft turned an ambitious vision into a lasting triumph.`,
       voiceId: 'v_imperial_pro',
     },
     {
-      kicker: `${styleLabel} · Scene 4 / 4 · ${durationSec}s Cut`,
+      kicker: 'Finale',
       title: 'Why It Still Matters Today',
       line: `The lessons of ${cleanTopic} still shape modern innovation. Follow ${brand} for the next episode.`,
       voiceId: 'v_imperial_pro',

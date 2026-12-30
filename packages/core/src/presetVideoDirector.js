@@ -29,6 +29,7 @@ const {
 const { generateViralVideoManifest } = require('./autonomousMediaDirector');
 const { getGenreMasterPrompt } = require('./genrePromptLibrary');
 const relevance = require('./videoSafety/topicRelevance');
+const { sanitizeViewerBadge, viewerFormatBeat } = require('./videoPreRenderLinter');
 const { isRelevanceEnabled, withFaceSafePrompt } = require('./videoSafety/videoSafetyConfig');
 
 function anchoredVisualQuery(topic, scene, query, index) {
@@ -520,7 +521,7 @@ const FORMAT_LAYOUT_PRESETS = {
     hudKind: 'split',
     splitScreen: true,
     promptDirective: 'Fast visual-driven breakdown pairing rapid multi-shot visual comparisons with tight voiceover.',
-    defaultBadges: ['MULTI-VIEW · 01', 'MULTI-VIEW · 02', 'MULTI-VIEW · 03', 'FULL PICTURE'],
+    defaultBadges: ['A CLOSER LOOK', 'ANOTHER ANGLE', 'THE DETAIL', 'FULL PICTURE'],
     accentHex: '0x0284C7',
   },
   green_screen: {
@@ -547,7 +548,7 @@ const FORMAT_LAYOUT_PRESETS = {
     hudKind: 'callout',
     splitScreen: false,
     promptDirective: 'Agitate the pain in 3 seconds, show tangible proof immediately, and close with a single clear CTA.',
-    defaultBadges: ['THE PAIN POINT', '3-SEC PROOF', 'REAL RESULT', 'NEXT STEP'],
+    defaultBadges: ['THE PAIN POINT', 'SEE THE PROOF', 'REAL RESULT', 'NEXT STEP'],
     accentHex: '0xF5C04A',
   },
   educational: {
@@ -583,7 +584,7 @@ const FORMAT_LAYOUT_PRESETS = {
     hudKind: 'broll_grid',
     splitScreen: false,
     promptDirective: 'Write a punchy, high-retention script with an irresistible 0-3s hook, 3 sharp insights, and a seamless loop CTA.',
-    defaultBadges: ['HOOK · 0-3s', 'INSIGHT 01', 'INSIGHT 02', 'TAKEAWAY'],
+    defaultBadges: ['WATCH THIS', 'THE INSIGHT', 'GO DEEPER', 'TAKEAWAY'],
     accentHex: '0xF5C04A',
   },
 };
@@ -950,7 +951,7 @@ Return STRICT JSON ONLY:
   // Normalize beats cleanly
   beats = beats.slice(0, 6).map((b, i) => ({
     index: i + 1,
-    badge: String(b.badge || formatPreset.defaultBadges[i % formatPreset.defaultBadges.length]).toUpperCase().slice(0, 28),
+    badge: (sanitizeViewerBadge(b.badge, { internalLabels: [formatPreset.label, formatPreset.key, genrePreset?.label, genrePreset?.id], max: 28 }) || formatPreset.defaultBadges[i % formatPreset.defaultBadges.length]).toUpperCase().slice(0, 28),
     callout: String(b.callout || '').trim().slice(0, 46),
     spoken: String(b.spoken || b.line || '').replace(/\s+/g, ' ').trim(),
     visualQuery: anchoredVisualQuery(cleanTopic, b.spoken || b.line || '', String(b.visualQuery || `${cleanTopic} ${genrePreset.stockModifiers[i % genrePreset.stockModifiers.length]}`).trim(), i),
@@ -1075,28 +1076,28 @@ Return STRICT JSON ONLY:
     ? aiObj.scenes.slice(0, sceneCount)
     : [
         {
-          kicker: `${styleLabel} · Act I`,
+          kicker: 'Act I',
           title: cleanTopic.slice(0, 44),
           line: `Long before modern tools existed, the world witnessed something extraordinary: ${cleanTopic}. Every detail of its story still defies expectations.`,
           visualQuery: `${cleanTopic} cinematic establishing shot`,
           artPrompt: `${styleLabel} establishing shot of ${cleanTopic}, volumetric lighting`,
         },
         {
-          kicker: `${styleLabel} · Act II`,
+          kicker: 'Act II',
           title: 'Inside the Turning Point',
           line: `At the heart of ${cleanTopic} was a bold creative leap that forced everyone watching to rethink what was possible.`,
           visualQuery: `${cleanTopic} dramatic action close up`,
           artPrompt: `${styleLabel} dramatic close up scene of ${cleanTopic}`,
         },
         {
-          kicker: `${styleLabel} · Act III`,
+          kicker: 'Act III',
           title: 'Against Every Odd',
           line: `Pressure mounted frame by frame, turning raw ambition into an unforgettable clash of craft, grit, and timing.`,
           visualQuery: `${cleanTopic} moody dramatic shadows`,
           artPrompt: `${styleLabel} tense climax scene of ${cleanTopic}`,
         },
         {
-          kicker: `${styleLabel} · Finale`,
+          kicker: 'Finale',
           title: 'The Lasting Legacy',
           line: `Today the legacy of ${cleanTopic} still inspires creators worldwide. Follow ${brandName} for the next documentary episode.`,
           visualQuery: `${cleanTopic} sunrise golden horizon`,
@@ -1105,7 +1106,7 @@ Return STRICT JSON ONLY:
       ];
 
   const slides = rawScenes.map((sc, idx) => ({
-    kicker: String(sc.kicker || `${styleLabel} · Scene ${idx + 1}/${rawScenes.length}`).slice(0, 48),
+    kicker: sanitizeViewerBadge(String(sc.kicker || '').split(styleLabel).join('').replace(/^[\s·:-]+/, ''), { internalLabels: [genrePreset.label, genrePreset.id], max: 48, fallback: idx === rawScenes.length - 1 ? 'Finale' : `Chapter ${idx + 1}` }),
     title: String(sc.title || `${cleanTopic} (${idx + 1})`).slice(0, 52),
     line: String(sc.line || sc.narration || '').replace(/\s+/g, ' ').trim(),
     visualQuery: anchoredVisualQuery(cleanTopic, sc.line || sc.narration || '', String(sc.visualQuery || `${cleanTopic} scene ${idx + 1}`).trim(), idx),
@@ -1182,9 +1183,9 @@ Return STRICT JSON ONLY:
         model: ai.model || 'gemini-3.5-flash',
         title: String(parsed.title || cleanTopic).slice(0, 80),
         scenes: parsed.scenes.slice(0, 4).map((sc, i) => ({
-          kicker: String(sc.kicker || `0${i + 1} · INSIGHT`).toUpperCase().slice(0, 26),
+          kicker: sanitizeViewerBadge(sc.kicker, { internalLabels: [styleId], max: 26, fallback: `0${i + 1} · INSIGHT` }).toUpperCase(),
           headline: String(sc.headline || cleanTopic).replace(/\b(why|how|what)\s+\1\b/gi, '$1').trim().slice(0, 56),
-          callout: String(sc.callout || '').trim().slice(0, 38),
+          callout: sanitizeViewerBadge(sc.callout, { internalLabels: [styleId], max: 38 }),
           narration: String(sc.narration || '').replace(/\s+/g, ' ').trim(),
           visualQuery: anchoredVisualQuery(cleanTopic, sc.narration || '', String(sc.visualQuery || cleanTopic).trim(), i),
           startSec: Number((i * step).toFixed(2)),
@@ -1215,7 +1216,8 @@ function buildFormatOverlayFilters({
   const isWide = width > height;
   const list = Array.isArray(beats) && beats.length
     ? beats
-    : formatPreset.defaultBadges.map((badge, i) => ({ index: i + 1, badge, callout: '' }));
+    : (formatPreset.defaultBadges || []).map((badge, i) => ({ index: i + 1, badge, callout: '' }));
+  if (!list.length) return [];
   const segDur = Math.max(1.5, durationSec / list.length);
   const pillY = isWide ? 196 : (height <= 750 ? 228 : Math.max(350, Math.round(height * 0.285)));
   const pillX = isWide ? 56 : 44;
@@ -1273,13 +1275,15 @@ function buildFormatOverlayFilters({
     const t0 = (idx * segDur).toFixed(2);
     const t1 = Math.min(durationSec, (idx + 1) * segDur).toFixed(2);
     const en = `between(t\\,${t0}\\,${t1})`;
-    const badgeText = escapeDrawtext(String(b.badge || formatPreset.label).slice(0, 30)).replace(/\\%/g, '%');
-    const calloutText = escapeDrawtext(String(b.callout || '').slice(0, 44)).replace(/\\%/g, '%');
+    const shown = viewerFormatBeat(b, idx, formatPreset);
+    if (!shown.badge) return;
+    const badgeText = escapeDrawtext(shown.badge).replace(/\\%/g, '%');
+    const calloutText = escapeDrawtext(shown.callout).replace(/\\%/g, '%');
 
     // Dynamic color per beat for Tier List, Do/Don't, and Versus formats
     let beatColor = accent;
     if (kind === 'do_dont') {
-      beatColor = /DON/i.test(b.badge || '') ? '0xEF4444' : '0x10B981';
+      beatColor = /DON/i.test(shown.badge) ? '0xEF4444' : '0x10B981';
     } else if (kind === 'tier_list') {
       const tierColors = ['0xA855F7', '0x38BDF8', '0xF5C04A', '0xEF4444'];
       beatColor = tierColors[idx % tierColors.length];

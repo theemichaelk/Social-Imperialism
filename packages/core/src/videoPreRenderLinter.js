@@ -75,6 +75,152 @@ function sanitizeChapterHeadline(raw) {
 }
 
 /**
+ * On-screen badges and kickers only ever carry viewer-facing text.
+ * Preset names, ids, pass counts and production notes are dropped.
+ */
+const INTERNAL_BADGE_PATTERNS = [
+  /\b[ab][\s_-]?roll\b/i,
+  /\b(?:debug|placeholder|todo|tbd|lorem|undefined|null|n\/a)\b/i,
+  /\b(?:preset|template|hud|fallback|pipeline|render(?:er)?|ffmpeg|lufs|foley|code[\s-]?motion|auto[\s-]?detect|paid ai|safe zone|multi[\s-]?template)\b/i,
+  /\b(?:scene|shot|beat|clip|seg|segment|slide)\s*#?\d+\b/i,
+  /^\s*part\s*#?\d+\s*$/i,
+  /^\s*(?:\d+\s*[·.:|-]\s*)?(?:scene|beat|shot|clip|segment|slide|hook|motion|standard|default|auto|custom|test|draft)\s*$/i,
+  /\bhook\s*[·:-]?\s*\d+\s*[-–]\s*\d+\s*s\b/i,
+  /\b\d+\s*s\s+cut\b/i,
+  /\bshort\s*#\s*\d+\b/i,
+  /\b(?:campaign cut|campaign brief|campaign host|studio brief|studio edition|audio to video|video studio|motion explainer)\b/i,
+  /\b[a-z0-9]+_[a-z0-9_]+\b/i,
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i,
+  /\b[0-9a-f]{12,}\b/i,
+  /\{[a-z_]+\}|<=\s*\d+\s*chars/i,
+  /\b(?:9:16|16:9|1:1)\b/,
+  /\bmaster\s*9:16\s*reel\b|\bvisual payoff\b|\bthe complication\b/i,
+];
+
+const labelKey = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+function isInternalBadge(text, internalLabels = []) {
+  const t = String(text || '').trim();
+  if (!t) return true;
+  if (INTERNAL_BADGE_PATTERNS.some((re) => re.test(t))) return true;
+  // A bare count such as 7/7 is internal; "STEP 1 / 3" is viewer progress.
+  if (/\d+\s*\/\s*\d+/.test(t) && !/\b(?:step|pillar|round|part|day|tip|lesson|chapter|act|level|rule|reason|way|myth|fact|question|pick)\s*#?\d+\s*\/\s*\d+/i.test(t)) return true;
+  const key = labelKey(t);
+  return (internalLabels || []).some((l) => {
+    const k = labelKey(l);
+    return k.length >= 4 && (key === k || (key.length >= 12 && k.startsWith(key)));
+  });
+}
+
+/**
+ * Returns viewer-friendly badge text, or the fallback (default nothing).
+ */
+function sanitizeViewerBadge(raw, { internalLabels = [], fallback = '', max = 48 } = {}) {
+  let out = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+  if (!out) return fallback;
+  // Parenthetical production notes: "(7/7 ★ Standard)", "(0% Paid AI)", "(Step HUD)".
+  const hadNote = /\([^)]*(?:\d+\s*\/\s*\d+|standard|hud|paid ai|safe|default|preset|draft|test|debug|no music|s\d)[^)]*\)?/i.test(out);
+  if (hadNote) return fallback;
+  out = out.replace(/^\s*\[\s*(?:hook|b-?roll|a-?roll|vo|sfx|todo|placeholder)\s*\]\s*/i, '');
+  if (/^\s*(?:scene|shot|beat|clip|seg|segment|debug|test|draft)\s*#?\d+\s*[:\-–—·]/i.test(out)) {
+    out = sanitizeChapterHeadline(out).replace(/^[·\s]+/, '');
+  }
+  out = out.replace(/\s*[·|—–-]\s*part\s*\d+\s*$/i, '').trim();
+  if (isInternalBadge(out, internalLabels)) return fallback;
+  if (out.length > max) out = out.slice(0, max).trimEnd();
+  return out;
+}
+
+const GENRE_KICKERS = Object.freeze({
+  auto: '',
+  cgi_medical_3d: 'Inside the Body',
+  cgi_physics_3d: 'How It Works',
+  motion_director: 'The Story',
+  bible_story_3d: 'Bible Stories',
+  car_edit_director: 'Car Culture',
+  dossier_documentary: 'The Files',
+  dark_archival_dossier: 'The Files',
+  painterly_historical: 'History',
+  european_painterly_doc: 'History',
+  stylized_3d_doc: 'Documentary',
+  nature_biology_cartoon: 'Nature',
+  ocean_documentary: 'Deep Ocean',
+  cinematic_remix_v2v: 'Cinema',
+  stickman_documentary: 'Explained',
+  clay_sculpting_asmr: 'ASMR',
+  paper_cutout_fable: 'Fables',
+  vehicle_stunt_physics: 'Stunts',
+  felt_tales_plush: 'Story Time',
+  reviews: 'Review',
+  product_reviews: 'Review',
+  documentary: 'Documentary',
+  educational: 'Explained',
+  educational_explainer: 'Explained',
+  marketing: 'Spotlight',
+  marketing_branded: 'Spotlight',
+  affiliate: 'Top Pick',
+  affiliate_direct_response: 'Top Pick',
+  howto: 'How-To',
+  howto_tutorial: 'How-To',
+  news: 'Breaking News',
+  breaking_news: 'Breaking News',
+  cinema: 'Cinema',
+  cinema_narrative: 'Cinema',
+  vlog: 'Lifestyle',
+  vlog_lifestyle: 'Lifestyle',
+  advertising: 'Featured',
+  advertising_paid_social: 'Featured',
+});
+
+const GENRE_KICKER_HINTS = [
+  [/news/, 'Breaking News'], [/review/, 'Review'], [/how_?to|tutorial|guide/, 'How-To'],
+  [/doc/, 'Documentary'], [/educat|explain|learn/, 'Explained'], [/vlog|lifestyle/, 'Lifestyle'],
+  [/podcast|interview/, 'Podcast'], [/music|song/, 'Music'], [/motivat|inspir/, 'Motivation'],
+  [/comedy|humor|funny|meme/, 'Comedy'], [/histor/, 'History'], [/scien/, 'Science'],
+  [/financ|money|invest/, 'Money'], [/fitness|health|wellness/, 'Wellness'], [/food|cook|recipe/, 'Food'],
+  [/travel/, 'Travel'], [/sport/, 'Sports'], [/tech|saas|product/, 'Spotlight'],
+  [/ad(?:vert|s\b)|paid|promo|market|brand|affiliat/, 'Featured'], [/cinema|film|story|narrat/, 'The Story'],
+];
+
+/**
+ * Resolves one format beat into viewer-facing badge and callout text.
+ * The preset's own label is never drawn.
+ */
+function viewerFormatBeat(beat, index, format = {}) {
+  const b = beat || {};
+  const internalLabels = [format.label, format.key, format.kind, format.hudKind].filter(Boolean);
+  const kind = format.hudKind || format.kind || 'broll_grid';
+  let badge = sanitizeViewerBadge(b.badge, { internalLabels, max: 30 });
+  let callout = sanitizeViewerBadge(b.callout, { internalLabels, max: 44 });
+  if (/part\s*\d+\s*$/i.test(String(b.callout || ''))) callout = '';
+  if (!badge && kind !== 'broll_grid') {
+    const defaults = Array.isArray(format.defaultBadges) ? format.defaultBadges : [];
+    if (defaults.length) badge = sanitizeViewerBadge(defaults[index % defaults.length], { internalLabels, max: 30 });
+  }
+  if (!badge && callout) { badge = callout.slice(0, 30).trimEnd(); callout = ''; }
+  return { badge, callout };
+}
+
+/** A short series kicker a viewer would recognise, never the preset's internal name. */
+function viewerGenreKicker(genre) {
+  if (!genre) return '';
+  const g = typeof genre === 'string' ? { id: genre, label: genre } : genre;
+  if (g.kicker) {
+    const own = sanitizeViewerBadge(g.kicker, { max: 26 });
+    if (own) return own;
+  }
+  for (const id of [g.id, g.key, g.directorGenreId, g.presetId]) {
+    const key = normalizeGenre(id);
+    if (key && Object.prototype.hasOwnProperty.call(GENRE_KICKERS, key)) return GENRE_KICKERS[key];
+  }
+  const hay = normalizeGenre([g.id, g.key, g.label, g.name].filter(Boolean).join(' '));
+  for (const [re, kicker] of GENRE_KICKER_HINTS) if (re.test(hay)) return kicker;
+  const plain = String(g.label || g.name || '').replace(/\([^)]*\)?/g, '').split(/\s*[\/·|]\s*/)[0].trim();
+  if (!plain || plain.split(/\s+/).length > 3) return '';
+  return sanitizeViewerBadge(plain, { max: 26 });
+}
+
+/**
  * Lint an FFmpeg command line or filter_complex graph for known crash/hang bugs.
  */
 function lintFfmpegGraph(input) {
@@ -399,6 +545,10 @@ module.exports = {
   normalizeGenre,
   getPaidAiCapPct,
   sanitizeChapterHeadline,
+  sanitizeViewerBadge,
+  isInternalBadge,
+  viewerGenreKicker,
+  viewerFormatBeat,
   lintFfmpegGraph,
   lintVideoSpec,
   diagnoseRenderOrProviderError,
