@@ -147,11 +147,54 @@ function envWithStore(store, env = process.env) {
   return { ...env, ...probe };
 }
 
+function canonicalDataDir() {
+  const dir = path.join(__dirname, '../../../../data/video-projects/media');
+  try { fs.mkdirSync(dir, { recursive: true }); fs.accessSync(dir, fs.constants.W_OK); return dir; } catch { return path.join(os.tmpdir(), 'si-video-media'); }
+}
+
 function dataDir() {
   if (process.env.SI_VIDEO_MEDIA_DIR) return process.env.SI_VIDEO_MEDIA_DIR;
   if (process.env.NODE_TEST_CONTEXT) return path.join(os.tmpdir(), 'si-video-media-test-' + process.pid);
-  const dir = path.join(__dirname, '../../../../data/video-projects/media');
-  try { fs.mkdirSync(dir, { recursive: true }); fs.accessSync(dir, fs.constants.W_OK); return dir; } catch { return path.join(os.tmpdir(), 'si-video-media'); }
+  return canonicalDataDir();
+}
+
+/**
+ * Canonical monthly ledger directory. Every production/server process shares one ledger even
+ * when SI_VIDEO_MEDIA_DIR points at a separate cache folder, unless SI_VIDEO_LEDGER_DIR is set
+ * or a unit test explicitly isolates by dir.
+ */
+function ledgerDir({ dir, ledgerDir: explicit, isolated } = {}) {
+  if (explicit) return explicit;
+  if (process.env.SI_VIDEO_LEDGER_DIR) return process.env.SI_VIDEO_LEDGER_DIR;
+  if (dir && (isolated || process.env.NODE_TEST_CONTEXT)) return dir;
+  if (process.env.NODE_TEST_CONTEXT) return dataDir();
+  return canonicalDataDir();
+}
+
+function withFileLock(file, fn) {
+  const lockFile = file + '.lock';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const deadline = Date.now() + 5000;
+  let fd = null;
+  while (fd == null) {
+    try {
+      fd = fs.openSync(lockFile, 'wx');
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try {
+        const st = fs.statSync(lockFile);
+        if (Date.now() - st.mtimeMs > 5000) { fs.unlinkSync(lockFile); continue; }
+      } catch { continue; }
+      if (Date.now() >= deadline) break;
+      const waitUntil = Date.now() + 15;
+      while (Date.now() < waitUntil) { /* brief sync backoff */ }
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    if (fd != null) { try { fs.closeSync(fd); } catch { /* ignore */ } try { fs.unlinkSync(lockFile); } catch { /* ignore */ } }
+  }
 }
 
 function readJson(file, fallback) {
@@ -172,13 +215,27 @@ function num(v, fallback, min, max) {
 
 function settingsFile(dir = dataDir()) { return path.join(dir, 'settings.json'); }
 
+function hasVal(v) { return v != null && String(v).trim() !== ''; }
+
 function getSettings(overrides = {}, { env = process.env, dir = dataDir() } = {}) {
   const saved = readJson(settingsFile(dir), {});
-  const pick = (k, name) => overrides[k] ?? saved[k] ?? (env[name] || (env === process.env ? envFileValues()[name] : undefined));
+  const envVal = (name) => (hasVal(env[name]) ? env[name] : (env === process.env && hasVal(envFileValues()[name]) ? envFileValues()[name] : undefined));
+  const pick = (k, name) => (hasVal(overrides[k]) ? overrides[k] : hasVal(saved[k]) ? saved[k] : envVal(name));
+  // Safety caps in env act as a hard ceiling over saved settings.json so SI_VIDEO_MAX_GENERATED_CLIPS=0
+  // or SI_VIDEO_MONTHLY_BUDGET_USD=0 in any server process can never be bypassed by a stale settings file.
+  const pickCap = (k, name, def, min, max) => {
+    if (hasVal(overrides[k])) return num(overrides[k], def, min, max);
+    const ev = hasVal(env[name]) ? num(env[name], def, min, max) : null;
+    const sv = hasVal(saved[k]) ? num(saved[k], def, min, max) : null;
+    if (ev != null && sv != null) return Math.min(ev, sv);
+    if (ev != null) return ev;
+    if (sv != null) return sv;
+    return num(envVal(name), def, min, max);
+  };
   const res = String(pick('resolution', 'SI_VIDEO_GEN_RESOLUTION') || DEFAULTS.resolution);
   return {
-    maxClipsPerVideo: Math.floor(num(pick('maxClipsPerVideo', 'SI_VIDEO_MAX_GENERATED_CLIPS'), DEFAULTS.maxClipsPerVideo, 0, 30)),
-    monthlyBudgetUsd: num(pick('monthlyBudgetUsd', 'SI_VIDEO_MONTHLY_BUDGET_USD'), DEFAULTS.monthlyBudgetUsd, 0, 100000),
+    maxClipsPerVideo: Math.floor(pickCap('maxClipsPerVideo', 'SI_VIDEO_MAX_GENERATED_CLIPS', DEFAULTS.maxClipsPerVideo, 0, 30)),
+    monthlyBudgetUsd: pickCap('monthlyBudgetUsd', 'SI_VIDEO_MONTHLY_BUDGET_USD', DEFAULTS.monthlyBudgetUsd, 0, 100000),
     concurrency: Math.floor(num(pick('concurrency', 'SI_VIDEO_GEN_CONCURRENCY'), DEFAULTS.concurrency, 1, 8)),
     resolution: ['360p', '480p', '720p', '1080p'].includes(res) ? res : DEFAULTS.resolution,
     clipTimeoutMs: num(pick('clipTimeoutMs', 'SI_VIDEO_GEN_TIMEOUT_MS'), DEFAULTS.clipTimeoutMs, 1000, 600000),
@@ -199,30 +256,35 @@ function saveSettings(patch = {}, dir = dataDir()) {
 
 function monthKey(d = new Date()) { return d.toISOString().slice(0, 7); }
 
-/** Monthly spend ledger. Reservations are synchronous so parallel clips cannot overspend. */
-function createLedger({ dir = dataDir(), budgetUsd, now = () => new Date() } = {}) {
-  const file = path.join(dir, 'budget.json');
+/** Monthly spend ledger. Reservations are locked across processes so parallel clips cannot overspend or drop counts. */
+function createLedger({ dir, ledgerDir: explicitLedgerDir, isolated = false, budgetUsd, now = () => new Date() } = {}) {
+  const file = path.join(ledgerDir({ dir, ledgerDir: explicitLedgerDir, isolated }), 'budget.json');
   const load = () => {
     const m = monthKey(now());
     const s = readJson(file, {});
     return s.month === m ? s : { month: m, spentUsd: 0, clips: 0 };
   };
   return {
+    file,
     spent: () => load().spentUsd,
     remaining: () => Math.max(0, budgetUsd - load().spentUsd),
     reserve(usd) {
-      const s = load();
-      if (s.spentUsd + usd > budgetUsd + 1e-9) return false;
-      s.spentUsd = +(s.spentUsd + usd).toFixed(4);
-      s.clips += 1;
-      writeJson(file, s);
-      return true;
+      return withFileLock(file, () => {
+        const s = load();
+        if (budgetUsd <= 0 || s.spentUsd + usd > budgetUsd + 1e-9) return false;
+        s.spentUsd = +(s.spentUsd + usd).toFixed(4);
+        s.clips += 1;
+        writeJson(file, s);
+        return true;
+      });
     },
     refund(usd) {
-      const s = load();
-      s.spentUsd = Math.max(0, +(s.spentUsd - usd).toFixed(4));
-      s.clips = Math.max(0, s.clips - 1);
-      writeJson(file, s);
+      return withFileLock(file, () => {
+        const s = load();
+        s.spentUsd = Math.max(0, +(s.spentUsd - usd).toFixed(4));
+        s.clips = Math.max(0, s.clips - 1);
+        writeJson(file, s);
+      });
     },
     snapshot() { const s = load(); return { month: s.month, spentUsd: s.spentUsd, clips: s.clips, budgetUsd }; },
   };
@@ -266,5 +328,5 @@ function isEnabled(value, env = process.env) {
 
 module.exports = {
   PROVIDERS, DEFAULTS, isRealValue, readEnv, registry, providerSpec, providerKey, providerKeys, applyVaultKeys, envWithStore,
-  dataDir, pruneCache, readJson, writeJson, getSettings, saveSettings, createLedger, flag, isEnabled,
+  canonicalDataDir, dataDir, ledgerDir, pruneCache, readJson, writeJson, getSettings, saveSettings, createLedger, flag, isEnabled,
 };

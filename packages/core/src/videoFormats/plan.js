@@ -24,8 +24,8 @@ const SPECS = {
   },
   green_screen: {
     count: [3, 4],
-    brief: 'Explain how the topic works as a presenter walking through on-screen evidence, one step at a time.',
-    fields: '"item": "short step title, max 24 chars", "detail": "evidence line, max 44 chars", "visual": "stock video search for the evidence", "visual2": "stock video search for a person doing or using this topic"',
+    brief: 'Explain how the topic works as a presenter walking through on-screen evidence, one step at a time. Every visual must show the core subject clearly up close or at mid-range so it fills the frame — never a distant aerial view where the subject is tiny or barely visible.',
+    fields: '"item": "short step title, max 24 chars", "detail": "evidence line, max 44 chars", "visual": "stock video search clearly showing the evidence up close", "visual2": "stock video search for a person doing or using this topic"',
   },
   do_dont: {
     count: [3, 4],
@@ -39,8 +39,8 @@ const SPECS = {
   },
   three_column: {
     count: [3, 3],
-    brief: 'Break the topic into exactly three pillars, one pillar per beat. Each visual should be one clear, well-lit, recognizable scene of that pillar.',
-    fields: '"item": "pillar name, max 16 chars", "detail": "how to apply it, max 34 chars", "visual": "stock video search for this pillar"',
+    brief: 'Break the topic into exactly three pillars, one pillar per beat. Each visual must be a common, well-lit, unmistakable real-world stock scene of that pillar (never tiny gauges/thermometers, abstract window patterns, or pitch-black frames; for example, for sleep: a cozy dim bedroom with a bedside lamp, a bedroom fan or air conditioner, or a person reading a book in bed).',
+    fields: '"item": "pillar name, max 16 chars", "detail": "how to apply it, max 34 chars", "visual": "common concrete stock video search for this pillar"',
   },
   logo_list: {
     count: [4, 5],
@@ -49,13 +49,13 @@ const SPECS = {
   },
   this_or_that: {
     count: [3, 4],
-    brief: 'Run quick head-to-head rounds. Each round offers two specific choices within the topic and picks one with a reason. Judge each round on its own merits.',
-    fields: '"left": "choice A, max 18 chars", "right": "choice B, max 18 chars", "winner": "left|right", "detail": "why, max 40 chars", "visual": "stock video search for choice A", "visual2": "stock video search for choice B"',
+    brief: 'Run quick head-to-head rounds. Each round offers two specific choices within the topic and picks one with a reason. Judge each round on its own merits. Each visual must unambiguously depict its exact label and setting with zero overlap (for example, inland snowy mountain peaks with no ocean or coast, and sunbathing on a sandy beach towel rather than a boat or floating in water).',
+    fields: '"left": "choice A, max 18 chars", "right": "choice B, max 18 chars", "winner": "left|right", "detail": "why, max 40 chars", "visual": "exact literal stock video search for choice A", "visual2": "exact literal stock video search for choice B"',
   },
   pop_out_card: {
     count: [3, 4],
-    brief: 'Lead each beat with one striking, accurate fact or figure about the topic. Give every beat a visibly different scene, such as a person doing the activity that the fact is about.',
-    fields: '"stat": "figure or key word, max 10 chars", "item": "short headline, max 24 chars", "detail": "supporting line, max 44 chars", "visual": "stock video search for this fact"',
+    brief: 'Lead each beat with one accurate, well-established fact about the topic. Only put a number or percentage in "stat" when it is a widely accepted, verifiable baseline fact; never cite dubious, hyped, or unsupported stats (such as exaggerated metabolism or weight-loss percentages). When no well-known figure applies, use a crisp 1-2 word keyword in "stat" instead of a number. Give every beat a visibly different scene.',
+    fields: '"stat": "verified figure or 1-2 word keyword, max 10 chars", "item": "short headline, max 24 chars", "detail": "cautious accurate line, max 44 chars", "visual": "stock video search for this fact"',
   },
   split_screen: {
     count: [3, 4],
@@ -141,7 +141,7 @@ function buildPrompt({ key, topic, durationSec, source = '', tone = '' }) {
     'Format: ' + spec.brief,
     'Write exactly ' + n + ' beats. Each beat\'s "spoken" narration is about ' + words + ' words of natural, plain spoken English.',
     'Rules:',
-    '- Stay strictly on the topic. Use specific, accurate, well-established facts and do not exaggerate numbers. Do not reframe it as business advice unless the topic is about business.',
+    '- Stay strictly on the topic. Only state well-established, verifiable facts — never invent, exaggerate, or cite dubious percentages or unsupported health/science claims (such as claiming water boosts metabolism by 30%); use cautious wording or a short keyword instead of a questionable number. Do not reframe it as business advice unless the topic is about business.',
     '- No brand plugs, no calls to subscribe, no filler such as "In this video" or "Let\'s dive in".',
     '- Every beat\'s narration must name that beat\'s own item or choices. The first beat may open with a short hook, then names its item. The last beat closes the thought.',
     '- On-screen labels must be short, complete phrases that make sense on their own. Never exceed the stated max characters.',

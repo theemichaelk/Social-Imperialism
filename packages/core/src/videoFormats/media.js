@@ -218,7 +218,7 @@ async function judgeSome(list, { topic, want, scene, broad = false, ar, bin }) {
     + (broad
       ? 'For each numbered image, score 0 to 1 how well it works as real footage for this moment of the video. Score 0.7 or higher when the image clearly shows the main subject or activity and fits the topic, even if small details differ. '
       : 'For each numbered image, score 0 to 1 how well it shows the requested subject and fits the topic. If the request names a specific object or activity and the image shows something else, score below 0.4. ')
-    + 'Score below 0.4 for unrelated people or objects, a subject that is tiny or hard to see, an empty landscape or road when an action was requested, visible text or watermarks, blank or empty screens, green-screen backdrops, flat ungraded or black-and-white footage, cartoons or 3D renders, and suggestive or revealing clothing. '
+    + 'Score below 0.4 for unrelated people or objects, a subject that is tiny or barely visible in a distant aerial shot, abstract geometric or window-shadow patterns, nearly pitch-black frames, a setting or activity that contradicts the label (such as a boat or floating in water when sunbathing on a beach was requested, or an ocean coast when inland mountain peaks were requested), an empty landscape or road when an action was requested, visible text or watermarks, blank or empty screens, green-screen backdrops, flat ungraded or black-and-white footage, cartoons or 3D renders, and suggestive or revealing clothing. '
     + 'Return JSON {"scores":{"1":0.5,"2":0.2}} with one key for every image number.' }];
   const idx = [];
   imgs.forEach((b, i) => {
@@ -272,7 +272,7 @@ async function judgeFile(bin, file, { topic, want, scene, ar, loose = false }) {
     { text: 'Video topic: "' + topic + '". Requested shot: "' + want + '". Context: "' + String(scene || '').slice(0, 220) + '". '
       + 'First describe what is actually visible in under 15 words. Then decide whether '
       + (loose ? 'the clip clearly shows the same main subject or activity and fits the context, even if small details differ. ' : 'the requested subject is clearly visible and consistent with the context. ')
-      + (ar ? 'Reject it if the main subject is missing or cut out of frame, if it contradicts the context, if it shows children when the topic is not about children, or if large overlaid text or a watermark dominates the frame.' : 'Reject it if it contains readable or garbled text, labels or a diagram.')
+      + (ar ? 'Reject it if the main subject is missing, tiny in a distant aerial shot, cut out of frame, an abstract window/shadow pattern, nearly pitch-black, shows a different setting or activity than requested (e.g. a boat or water float instead of sunbathing on sand, or a coast/ocean instead of inland mountain peaks), contradicts the context, shows children when the topic is not about children, or has large overlaid text or a watermark.' : 'Reject it if it contains readable or garbled text, labels or a diagram.')
       + ' Return JSON {"seen": string, "ok": boolean, "score": number from 0 to 1}.' },
   ]);
   if (!out || typeof out !== 'object') return null;

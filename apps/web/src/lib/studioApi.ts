@@ -76,6 +76,11 @@ export async function studioFetch<T = any>(
       headers,
     });
   } catch {
+    const upper = (init.method || 'GET').toUpperCase();
+    if (attempt < 2 && (upper === 'GET' || upper === 'HEAD')) {
+      await sleep(500 * (attempt + 1));
+      return studioFetch<T>(path, init, { allowProjectRetry, attempt: attempt + 1 });
+    }
     throw new StudioApiError(
       'Cannot reach the Studio API. Check your connection and try again.',
       0,

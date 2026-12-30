@@ -53,7 +53,7 @@ function createSession(opts = {}) {
   const env = opts.env || process.env;
   const dir = opts.dir || cfg.dataDir();
   const settings = cfg.getSettings(opts.settings || {}, { env, dir });
-  const ledger = cfg.createLedger({ dir, budgetUsd: settings.monthlyBudgetUsd });
+  const ledger = cfg.createLedger({ dir: opts.dir, ledgerDir: opts.ledgerDir, budgetUsd: settings.monthlyBudgetUsd });
   const plan = opts.plan || planForGenre(opts.genrePreset || null, { env, tab: opts.tab, genre: opts.genre, topic: opts.topic });
   if (!opts.dir && Date.now() - prunedAt > 3600000) { prunedAt = Date.now(); cfg.pruneCache(dir); }
   const logger = opts.logger || createDecisionLog('media');
@@ -71,6 +71,8 @@ function createSession(opts = {}) {
 }
 
 async function tryGenerate(s, id, { prompt, aspectRatio, seconds, imagePath, outPath }) {
+  if (s.settings.maxClipsPerVideo <= 0) return { error: 'per-video cap of 0 generated clips reached', capped: true };
+  if (s.settings.monthlyBudgetUsd <= 0) return { error: 'monthly budget of $0 reached', budget: true };
   const g = gen.GENERATORS[id];
   const keys = (cfg.providerKeys ? cfg.providerKeys(id, s.env) : [cfg.providerKey(id, s.env)]).filter((k) => k && !(s.badKeys && s.badKeys.has(k)));
   if (!keys.length) {

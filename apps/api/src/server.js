@@ -615,8 +615,8 @@ const server = app.listen(PORT, () => {
   startScheduler();
   startJobRunner();
 });
-server.setTimeout(300000);
-server.requestTimeout = 300000;
+server.setTimeout(600000);
+server.requestTimeout = 600000;
 server.keepAliveTimeout = 120000;
 server.headersTimeout = 125000;
 
