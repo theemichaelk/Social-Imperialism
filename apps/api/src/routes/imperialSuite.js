@@ -8,6 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
 const { prisma } = require('@si/db');
+const postListQuery = require('../lib/postListQuery');
 const { resolveActiveProject } = require('../projectEnsure');
 const {
   NETWORK_SPECS,
@@ -502,15 +503,36 @@ router.get('/planner/posts', async (req, res) => {
     if (req.query.platform && req.query.platform !== 'all') where.platform = String(req.query.platform);
     if (req.query.threadType && req.query.threadType !== 'all') where.threadType = String(req.query.threadType);
     if (req.query.rating && Number(req.query.rating) >= 1 && Number(req.query.rating) <= 5) where.rating = Number(req.query.rating);
+    // Optional: from/to (visible calendar range), limit/offset/page and order=asc|desc.
+    // Without them the response is unchanged: the earliest 250 posts, ascending.
+    const lq = postListQuery.plannerQuery(req.query);
+    if (lq.range) where.scheduledFor = lq.range;
+    const campaignFilter = req.query.campaignId ? String(req.query.campaignId) : null;
 
-    const posts = await prisma.scheduledPost.findMany({
-      where,
-      orderBy: { scheduledFor: 'asc' },
-      take: 250,
-    });
+    let posts;
+    let total;
+    if (campaignFilter) {
+      // camp_* campaign ids live in metadata, so filter logically after loading the window.
+      const all = await prisma.scheduledPost.findMany({ where, orderBy: lq.orderBy, take: postListQuery.MAX_RANGE_ROWS });
+      const mine = all.filter((p) => postListQuery.logicalCampaignId(p) === campaignFilter);
+      total = mine.length;
+      posts = mine.slice(lq.skip, lq.skip + lq.take);
+    } else {
+      [posts, total] = await Promise.all([
+        prisma.scheduledPost.findMany({ where, orderBy: lq.orderBy, take: lq.take, skip: lq.skip }),
+        lq.mode === 'legacy' ? Promise.resolve(null) : prisma.scheduledPost.count({ where }),
+      ]);
+    }
     res.json({
       ok: true,
       posts: posts.map((p) => ({ ...p, meta: safeJsonParse(p.metadata, {}) })),
+      ...(lq.mode === 'legacy' ? {} : {
+        total,
+        limit: lq.take,
+        offset: lq.skip,
+        hasMore: lq.skip + posts.length < total,
+        mode: lq.mode,
+      }),
     });
   } catch (e) {
     res.status(500).json({ error: e.message });

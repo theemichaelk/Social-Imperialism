@@ -17,6 +17,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const { prisma } = require('@si/db');
+const postListQuery = require('../lib/postListQuery');
 const flow = require('./studioFlowApi');
 const ledger = require('@si/core/src/creditLedgerEngine');
 const analyticsEngine = require('@si/core/src/studioAnalyticsEngine');
@@ -1076,11 +1077,33 @@ postsBoardRouter.get('/posts-board', async (req, res) => {
     const where = { projectId: project.id };
     if (campaignId) where.campaignId = campaignId;
     if (req.query.platform && req.query.platform !== 'all') where.platform = String(req.query.platform);
+    const tab = ['draft', 'scheduled', 'published', 'trash', 'all'].includes(String(req.query.status)) ? String(req.query.status) : 'all';
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const bq = postListQuery.boardQuery(req.query);
+    if (bq) {
+      // Server-side tab filter, search, date range, campaign, sort and paging.
+      const rawCampaign = bq.campaign || campaignFrom(req);
+      const logical = rawCampaign && String(rawCampaign) !== 'all' ? String(rawCampaign) : null;
+      if (bq.range) where.scheduledFor = bq.range;
+      if (q) where.content = { contains: q, mode: 'insensitive' };
+      const base = await prisma.scheduledPost.findMany({ where, orderBy: postListQuery.boardOrderBy(bq.sort), take: 20000 });
+      const scoped = logical ? base.filter((p) => postListQuery.logicalCampaignId(p) === logical) : base;
+      const counts = { draft: 0, scheduled: 0, published: 0, trash: 0 };
+      for (const p of scoped) counts[boardStatus(p)] += 1;
+      let matching = scoped.filter((p) => (tab === 'all' ? !p.deletedAt : boardStatus(p) === tab));
+      if (bq.sort === 'relevant' && q) matching = postListQuery.rankRelevant(matching, q);
+      const total = matching.length;
+      const start = (bq.page - 1) * bq.pageSize;
+      const posts = matching.slice(start, start + bq.pageSize).map((p) => presentPost(p));
+      return res.json({
+        ok: true, counts, posts, trashRetentionDays: TRASH_RETENTION_DAYS,
+        page: bq.page, pageSize: bq.pageSize, total, totalPages: Math.max(1, Math.ceil(total / bq.pageSize)),
+        sort: bq.sort, campaignId: logical,
+      });
+    }
     const rows = await prisma.scheduledPost.findMany({ where, orderBy: { scheduledFor: 'asc' }, take: 1000 });
     const counts = { draft: 0, scheduled: 0, published: 0, trash: 0 };
     for (const p of rows) counts[boardStatus(p)] += 1;
-    const tab = ['draft', 'scheduled', 'published', 'trash', 'all'].includes(String(req.query.status)) ? String(req.query.status) : 'all';
-    const q = String(req.query.q || '').trim().toLowerCase();
     const posts = rows
       .filter((p) => tab === 'all' ? !p.deletedAt : boardStatus(p) === tab)
       .filter((p) => !q || String(p.content || '').toLowerCase().includes(q))

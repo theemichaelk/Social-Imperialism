@@ -94,7 +94,7 @@ export default function CalendarStudioFlowPanel() {
     setLoading(true);
     try {
       const [p, v] = await Promise.all([
-        suiteFetch<{ posts: PlannerPost[] }>('/planner/posts?status=all'),
+        suiteFetch<{ posts: PlannerPost[] }>('/planner/posts?status=all&order=desc&limit=500'),
         flowFetch<{ projects: VideoItem[] }>('/api/suite/planner/video-projects').catch(() => ({ projects: [] as VideoItem[] })),
       ]);
       setPosts(p.posts || []);
