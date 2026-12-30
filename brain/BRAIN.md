@@ -46,6 +46,7 @@ This folder is the **internal intelligence layer** for Social Imperialism deskto
 | `../API_REFERENCE.md` | Platform API integrations |
 | `../PRD.md` | Product blueprint — check before adding/removing features |
 | `../MEMORY.md` | Persistent agent memory |
+| [features/BRAND_CAMPAIGN_BUILDER.md](./features/BRAND_CAMPAIGN_BUILDER.md) | Feature index — Brand Campaign Builder |
 
 ## Operating rules
 

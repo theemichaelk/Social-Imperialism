@@ -286,3 +286,10 @@ grok-close-browser, grok-build-prompt-preview
 - Idempotent: posts match by id or by campaignId | platform | scheduleTime | mediaUrl; approved or published posts are never downgraded.
 - Production campaigns: camp_fb_puzzles_personal (35 Facebook drafts) and camp_reddit_tech_personal_daily (25 drafts across Facebook, Instagram, LinkedIn, Pinterest, X).
 - Skill: brain/skills/si-posting-campaign-import/SKILL.md. Doc: docs/POSTING_CAMPAIGN_IMPORT.md.
+
+## Brand Campaign Builder
+
+**Status:** Tooling (import script and data; no new UI)
+**Brain:** [features/BRAND_CAMPAIGN_BUILDER.md](./features/BRAND_CAMPAIGN_BUILDER.md) · **Skill:** [skills/si-brand-campaign-builder/SKILL.md](./skills/si-brand-campaign-builder/SKILL.md)
+
+Full per-brand campaign plans imported idempotently as paused campaigns with approval-gated drafts.
