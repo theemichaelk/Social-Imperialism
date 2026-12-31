@@ -63,3 +63,5 @@ External posting campaigns are registered inside Social Imperialism (see [../../
 ## Brand Campaign Builder
 
 Per-brand campaign plans (objective, KPIs, pillars, cadence, calendar) are stored in campaignPlan_<id> and imported through scripts/import-posting-campaigns.js (see [../../docs/BRAND_CAMPAIGN_BUILDER.md](../../docs/BRAND_CAMPAIGN_BUILDER.md)). This adds no public page and changes no blueprint counts.
+
+Campaign Manager (/campaign-manager) edits those same plans through the authenticated /api/suite/campaign-plans routes without scheduling or publishing. Calendar and the Content Hub Posts Board use date-range and paginated queries; Brand Brain drafts route to the campaign matching their brand profile; dashboard analytics and goals can be scoped to one campaign.

@@ -17,6 +17,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const { prisma } = require('@si/db');
+const postListQuery = require('../lib/postListQuery');
 const flow = require('./studioFlowApi');
 const ledger = require('@si/core/src/creditLedgerEngine');
 const analyticsEngine = require('@si/core/src/studioAnalyticsEngine');
@@ -126,7 +127,13 @@ function cleanId(v) {
 
 async function ownedCampaignId(projectId, raw) {
   const id = cleanId(raw);
-  if (!id || id.startsWith('camp_')) return null;
+  if (id && id.startsWith('camp_')) {
+    // Logical campaign from ProjectSetting 'campaigns' (brand campaigns). Only accept ids that exist there.
+    const row = await prisma.projectSetting.findUnique({ where: { projectId_key: { projectId, key: 'campaigns' } } }).catch(() => null);
+    const list = row ? safeJson(row.value, []) : [];
+    return Array.isArray(list) && list.some((c) => c && String(c.id) === id) ? id : null;
+  }
+  if (!id) return null;
   const c = await prisma.campaign.findFirst({ where: { id, projectId }, select: { id: true } }).catch(() => null);
   return c ? c.id : null;
 }
@@ -556,7 +563,7 @@ growthRouter.get('/analytics/goals', async (req, res) => {
       analyticsEngine.loadGoals(prisma, project.id, campaignId),
       analyticsEngine.buildStudioAnalyticsOverview({ organizationId: orgId, projectIds: [project.id], campaignId, range }),
     ]);
-    res.json({ ok: true, ...analyticsEngine.evaluateGoals(loaded.goals, overview), inherited: loaded.inherited, metrics: analyticsEngine.GOAL_METRICS, range: overview.range });
+    res.json({ ok: true, ...analyticsEngine.evaluateGoals(loaded.goals, overview), inherited: loaded.inherited, metrics: analyticsEngine.GOAL_METRICS, range: overview.range, scope: overview.scope, campaignId: overview.campaignId });
   } catch (e) { sendError(res, e); }
 });
 
@@ -576,10 +583,11 @@ async function loadHighlights(orgId, project, campaignId, range) {
   const overview = await analyticsEngine.buildStudioAnalyticsOverview({ organizationId: orgId, projectIds: [project.id], campaignId, range });
   const since = new Date(overview.since);
   const posts = await prisma.scheduledPost.findMany({
-    where: { projectId: project.id, status: 'published', deletedAt: null, scheduledFor: { gte: since }, ...(campaignId ? { campaignId } : {}) },
+    where: { projectId: project.id, status: 'published', deletedAt: null, scheduledFor: { gte: since }, ...(campaignId && !campaignId.startsWith('camp_') ? { campaignId } : {}) },
     take: 500,
   }).catch(() => []);
-  return { overview, highlights: analyticsEngine.buildHighlights(overview, posts) };
+  const scoped = campaignId && campaignId.startsWith('camp_') ? posts.filter((p) => postListQuery.logicalCampaignId(p) === campaignId) : posts;
+  return { overview, highlights: analyticsEngine.buildHighlights(overview, scoped) };
 }
 
 growthRouter.get('/analytics/highlights', async (req, res) => {
@@ -1076,11 +1084,33 @@ postsBoardRouter.get('/posts-board', async (req, res) => {
     const where = { projectId: project.id };
     if (campaignId) where.campaignId = campaignId;
     if (req.query.platform && req.query.platform !== 'all') where.platform = String(req.query.platform);
+    const tab = ['draft', 'scheduled', 'published', 'trash', 'all'].includes(String(req.query.status)) ? String(req.query.status) : 'all';
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const bq = postListQuery.boardQuery(req.query);
+    if (bq) {
+      // Server-side tab filter, search, date range, campaign, sort and paging.
+      const rawCampaign = bq.campaign || campaignFrom(req);
+      const logical = rawCampaign && String(rawCampaign) !== 'all' ? String(rawCampaign) : null;
+      if (bq.range) where.scheduledFor = bq.range;
+      if (q) where.content = { contains: q, mode: 'insensitive' };
+      const base = await prisma.scheduledPost.findMany({ where, orderBy: postListQuery.boardOrderBy(bq.sort), take: 20000 });
+      const scoped = logical ? base.filter((p) => postListQuery.logicalCampaignId(p) === logical) : base;
+      const counts = { draft: 0, scheduled: 0, published: 0, trash: 0 };
+      for (const p of scoped) counts[boardStatus(p)] += 1;
+      let matching = scoped.filter((p) => (tab === 'all' ? !p.deletedAt : boardStatus(p) === tab));
+      if (bq.sort === 'relevant' && q) matching = postListQuery.rankRelevant(matching, q);
+      const total = matching.length;
+      const start = (bq.page - 1) * bq.pageSize;
+      const posts = matching.slice(start, start + bq.pageSize).map((p) => presentPost(p));
+      return res.json({
+        ok: true, counts, posts, trashRetentionDays: TRASH_RETENTION_DAYS,
+        page: bq.page, pageSize: bq.pageSize, total, totalPages: Math.max(1, Math.ceil(total / bq.pageSize)),
+        sort: bq.sort, campaignId: logical,
+      });
+    }
     const rows = await prisma.scheduledPost.findMany({ where, orderBy: { scheduledFor: 'asc' }, take: 1000 });
     const counts = { draft: 0, scheduled: 0, published: 0, trash: 0 };
     for (const p of rows) counts[boardStatus(p)] += 1;
-    const tab = ['draft', 'scheduled', 'published', 'trash', 'all'].includes(String(req.query.status)) ? String(req.query.status) : 'all';
-    const q = String(req.query.q || '').trim().toLowerCase();
     const posts = rows
       .filter((p) => tab === 'all' ? !p.deletedAt : boardStatus(p) === tab)
       .filter((p) => !q || String(p.content || '').toLowerCase().includes(q))

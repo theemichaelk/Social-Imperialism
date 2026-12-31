@@ -25,7 +25,7 @@ interface BoardPost {
   share: { active: boolean; expiresAt?: string | null };
 }
 
-interface BoardResponse { counts: Record<BoardTab, number>; posts: BoardPost[]; trashRetentionDays: number }
+interface BoardResponse { counts: Record<BoardTab, number>; posts: BoardPost[]; trashRetentionDays: number; page?: number; pageSize?: number; total?: number; totalPages?: number; sort?: string }
 
 const ghost = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 border border-slate-700 text-slate-200 hover:border-sky-400';
 const TABS: Array<[BoardTab, string]> = [['draft', 'Draft'], ['scheduled', 'Scheduled'], ['published', 'Published'], ['trash', 'Trash']];
@@ -65,6 +65,9 @@ export default function ImperialPostsBoard({ refreshKey = 0 }: { refreshKey?: nu
   const [selected, setSelected] = useState<string[]>([]);
   const [allCampaigns, setAllCampaigns] = useState(false);
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<'newest' | 'oldest' | 'relevant'>('newest');
+  const PAGE_SIZE = 60;
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<BoardPost | null>(null);
   const [editContent, setEditContent] = useState('');
@@ -77,8 +80,24 @@ export default function ImperialPostsBoard({ refreshKey = 0 }: { refreshKey?: nu
     const camp = activeCampaign();
     const params = new URLSearchParams();
     params.set('status', view === 'calendar' ? 'all' : tab);
-    if (camp && !allCampaigns) params.set('campaignId', camp);
+    // The default campaign is the project itself; it means "all campaigns".
+    let projectId: string | null = null;
+    try { projectId = window.localStorage.getItem('si_project_id'); } catch { projectId = null; }
+    if (camp && !allCampaigns && camp !== projectId) params.set('campaign', camp);
     if (query.trim()) params.set('q', query.trim());
+    // Server-side paging, sorting and (calendar view) visible date range.
+    params.set('sort', query.trim() && sort === 'newest' ? 'relevant' : sort);
+    if (view === 'calendar') {
+      const start = new Date(); start.setHours(0, 0, 0, 0);
+      params.set('from', start.toISOString());
+      params.set('to', new Date(start.getTime() + 14 * 86400000 - 1).toISOString());
+      params.set('status', 'all');
+      params.set('pageSize', '200');
+      params.set('sort', 'oldest');
+    } else {
+      params.set('page', String(page));
+      params.set('pageSize', String(PAGE_SIZE));
+    }
     try {
       const res = await flowFetch<BoardResponse>('/api/suite/posts-board?' + params.toString());
       setData(res);
@@ -89,7 +108,7 @@ export default function ImperialPostsBoard({ refreshKey = 0 }: { refreshKey?: nu
     } finally {
       setLoading(false);
     }
-  }, [tab, view, allCampaigns, query]);
+  }, [tab, view, allCampaigns, query, page, sort]);
 
   useEffect(() => { void load(); }, [load, refreshKey]);
   useEffect(() => {
@@ -275,7 +294,7 @@ export default function ImperialPostsBoard({ refreshKey = 0 }: { refreshKey?: nu
       <div className="flex flex-wrap items-center gap-2">
         <div role="tablist" aria-label="Post status" className="flex flex-wrap gap-1.5">
           {TABS.map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id && view !== 'calendar'} onClick={() => { setTab(id); if (view === 'calendar') setView('grid'); setSelected([]); }} className={'btn btn-sm ' + (tab === id && view !== 'calendar' ? 'primary' : '')}>
+            <button key={id} type="button" role="tab" aria-selected={tab === id && view !== 'calendar'} onClick={() => { setTab(id); setPage(1); if (view === 'calendar') setView('grid'); setSelected([]); }} className={'btn btn-sm ' + (tab === id && view !== 'calendar' ? 'primary' : '')}>
               {label} <span className="ml-1 opacity-70">{data?.counts?.[id] ?? 0}</span>
             </button>
           ))}
@@ -288,7 +307,14 @@ export default function ImperialPostsBoard({ refreshKey = 0 }: { refreshKey?: nu
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search posts…" aria-label="Search posts" className="rounded-lg bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-white" />
+        <input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} placeholder="Search posts…" aria-label="Search posts" className="rounded-lg bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-white" />
+        {view !== 'calendar' && (
+          <select value={sort} onChange={(e) => { setSort(e.target.value as 'newest' | 'oldest' | 'relevant'); setPage(1); }} aria-label="Sort posts" className="rounded-lg bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-white">
+            <option value="newest">Newest first</option>
+            <option value="relevant">Most relevant first</option>
+            <option value="oldest">Oldest first</option>
+          </select>
+        )}
         <label className="flex items-center gap-1.5 text-[11px] text-slate-300"><input type="checkbox" checked={allCampaigns} onChange={(e) => setAllCampaigns(e.target.checked)} /> All campaigns</label>
         <button type="button" className={ghost} onClick={() => setSelected(selected.length === posts.length ? [] : posts.map((p) => p.id))}>{selected.length === posts.length && posts.length ? 'Clear selection' : 'Select all'}</button>
         {selected.length > 0 && (
@@ -347,6 +373,17 @@ export default function ImperialPostsBoard({ refreshKey = 0 }: { refreshKey?: nu
           })}
           <div className="col-span-2 md:col-span-7"><Link href="/calendar" className="text-xs text-sky-300">Open the full Calendar →</Link></div>
         </div>
+      )}
+
+      {view !== 'calendar' && data && (data.totalPages ?? 1) > 1 && (
+        <nav aria-label="Posts board pages" className="flex items-center justify-center gap-2 text-xs" data-testid="posts-board-pager">
+          <button type="button" className={ghost} disabled={page <= 1 || loading} onClick={() => setPage((n) => Math.max(1, n - 1))}>Previous</button>
+          <span className="text-slate-300">Page {data.page ?? page} of {data.totalPages} · {data.total} post(s) · {data.sort === 'relevant' ? 'most relevant first' : data.sort === 'oldest' ? 'oldest first' : 'newest first'}</span>
+          <button type="button" className={ghost} disabled={page >= (data.totalPages ?? 1) || loading} onClick={() => setPage((n) => n + 1)}>Next</button>
+        </nav>
+      )}
+      {view !== 'calendar' && data && (data.totalPages ?? 1) <= 1 && typeof data.total === 'number' && data.total > 0 && (
+        <div className="text-center text-[11px] text-slate-400">{data.total} post(s) · {data.sort === 'relevant' ? 'most relevant first' : data.sort === 'oldest' ? 'oldest first' : 'newest first'}</div>
       )}
 
       {editing && (

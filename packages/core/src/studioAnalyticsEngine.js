@@ -66,7 +66,9 @@ async function buildStudioAnalyticsOverview(input = {}, opts = {}) {
   const range = normalizeRange(input.range);
   const now = input.now instanceof Date ? input.now : new Date();
   const since = new Date(now.getTime() - RANGE_DAYS[range] * 86400000);
-  const campaignId = input.campaignId && !String(input.campaignId).startsWith('camp_') ? String(input.campaignId) : (input.campaignId || null);
+  // camp_* ids are logical campaigns stored in ProjectSetting 'campaigns'; their posts carry
+  // the id in ScheduledPost.metadata.campaignId (the FK column stays null).
+  const campaignId = input.campaignId ? String(input.campaignId) : null;
 
   let projectIds = Array.isArray(input.projectIds) ? input.projectIds : null;
   if (!projectIds) {
@@ -89,12 +91,23 @@ async function buildStudioAnalyticsOverview(input = {}, opts = {}) {
       safeQuery(() => prisma.organization.findUnique({ where: { id: organizationId }, select: { creditBalance: true, plan: true } }), null),
     ]);
 
-  // Campaign scoping: logical camp_* ids map to the active Project (x-project-id), so only filter real Campaign ids.
-  const filterCampaign = campaignId && !String(campaignId).startsWith('camp_') ? String(campaignId) : null;
+  const filterCampaign = campaignId ? String(campaignId) : null;
+  const logicalPostCampaign = (p) => {
+    if (p.campaignId) return String(p.campaignId);
+    const m = postMeta(p);
+    return m && m.campaignId ? String(m.campaignId) : null;
+  };
+  const postInCampaign = (p) => {
+    if (!filterCampaign) return true;
+    const c = logicalPostCampaign(p);
+    // Logical camp_* campaigns count only their own posts; real Campaign ids keep the legacy rule.
+    if (filterCampaign.startsWith('camp_')) return c === filterCampaign;
+    return !p.campaignId || p.campaignId === filterCampaign;
+  };
 
   const videoRows = videos
     .map((v) => ({ row: v, meta: videoMeta(v) }))
-    .filter(({ meta }) => !filterCampaign || !meta.campaignId || meta.campaignId === filterCampaign);
+    .filter(({ meta }) => !filterCampaign || (filterCampaign.startsWith('camp_') ? meta.campaignId === filterCampaign : (!meta.campaignId || meta.campaignId === filterCampaign)));
   const videosInRange = videoRows.filter(({ row }) => new Date(row.createdAt) >= since);
 
   const production = { editing: 0, ready: 0, scheduled: 0, published: 0, total: videoRows.length, createdInRange: videosInRange.length };
@@ -103,7 +116,7 @@ async function buildStudioAnalyticsOverview(input = {}, opts = {}) {
     production[status] = (production[status] || 0) + 1;
   }
 
-  const postRows = posts.filter((p) => !filterCampaign || !p.campaignId || p.campaignId === filterCampaign);
+  const postRows = posts.filter(postInCampaign);
   const publishing = { planned: 0, draft: 0, scheduled: 0, publishing: 0, published: 0, failed: 0, total: postRows.length };
   const byPlatform = {};
   for (const p of postRows) {
@@ -199,6 +212,7 @@ async function buildStudioAnalyticsOverview(input = {}, opts = {}) {
     since: since.toISOString(),
     until: now.toISOString(),
     campaignId: filterCampaign,
+    scope: filterCampaign ? 'campaign' : 'project',
     production,
     publishing,
     performance: {
@@ -245,7 +259,7 @@ const GOAL_METRICS = Object.freeze({
 });
 
 function goalsSettingKey(campaignId) {
-  const c = campaignId && !String(campaignId).startsWith('camp_') ? String(campaignId) : null;
+  const c = campaignId && /^[a-zA-Z0-9_-]{1,80}$/.test(String(campaignId)) ? String(campaignId) : null;
   return c ? 'studio.goals:' + c : 'studio.goals';
 }
 

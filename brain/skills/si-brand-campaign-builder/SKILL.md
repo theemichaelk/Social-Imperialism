@@ -24,6 +24,8 @@ description: "Use when one or more brands need a complete Social Imperialism cam
 6. **Import.** Dry-run, back up, then import with the API stopped so its in-memory store cannot overwrite the write.
 7. **Verify.** Check counts twice, three minutes apart, after the API restarts.
 
+8. **Manage.** Use /campaign-manager to edit the stored `campaignPlan_<id>`, /calendar and the Content Hub Posts Board to browse posts, and the dashboard analytics to view one campaign. Back up edited plans before reimporting. These actions must leave drafts behind approval.
+
 ## Rules
 - New campaigns are `Paused` with `autoPost: false`. Existing campaigns keep their id, name and status.
 - Posts are `draft` + `pending`. Unrendered posts stay in the plan until an image exists.

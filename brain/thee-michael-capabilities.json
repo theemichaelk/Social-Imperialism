@@ -7,7 +7,7 @@
     "cliCommands": 78,
     "ipcHandlers": 727,
     "apiMounts": 36,
-    "apiEndpoints": 485,
+    "apiEndpoints": 488,
     "commandoRestEndpoints": 187,
     "commandoIpcChannels": 157,
     "commandoCliCommands": 16,
@@ -1532,6 +1532,8 @@
         "GET /api/suite/accounts",
         "GET /api/suite/approvals",
         "GET /api/suite/bio",
+        "GET /api/suite/campaign-plans",
+        "GET /api/suite/campaign-plans/:campaignId",
         "GET /api/suite/categories",
         "GET /api/suite/competitors",
         "GET /api/suite/discovery/feeds",
@@ -1598,7 +1600,8 @@
         "POST /api/suite/storage/drive/test",
         "POST /api/suite/storage/oauth/start",
         "POST /api/suite/workspaces",
-        "POST /api/suite/workspaces/:id/activate"
+        "POST /api/suite/workspaces/:id/activate",
+        "PUT /api/suite/campaign-plans/:campaignId"
       ]
     },
     {

@@ -32,6 +32,11 @@ export default function ImperialPlannerSuite() {
   const [platformFilter, setPlatformFilter] = useState('all');
   const [dragPostId, setDragPostId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // Calendar shows 14 days starting at rangeStart; the API loads exactly that visible range.
+  const [rangeStart, setRangeStart] = useState<Date>(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; });
+  const [listPage, setListPage] = useState(1);
+  const [listTotal, setListTotal] = useState<number | null>(null);
+  const LIST_PAGE_SIZE = 50;
 
   // Category creation state
   const [catName, setCatName] = useState('');
@@ -42,31 +47,61 @@ export default function ImperialPlannerSuite() {
 
   const loadAll = useCallback(async () => {
     try {
+      const params = new URLSearchParams();
+      params.set('status', statusFilter);
+      params.set('platform', platformFilter);
+      if (view === 'calendar') {
+        const end = new Date(rangeStart.getTime() + 14 * 86400000 - 1);
+        params.set('from', rangeStart.toISOString());
+        params.set('to', end.toISOString());
+      } else if (view === 'list' || view === 'feed') {
+        // Newest first, paged on the server.
+        params.set('order', 'desc');
+        params.set('limit', String(LIST_PAGE_SIZE));
+        params.set('page', String(listPage));
+      } else {
+        params.set('order', 'desc');
+        params.set('limit', '9');
+      }
       const [pRes, cRes] = await Promise.all([
-        suiteFetch<{ posts: PlannerPost[] }>(
-          `/planner/posts?status=${encodeURIComponent(statusFilter)}&platform=${encodeURIComponent(platformFilter)}`
-        ),
+        suiteFetch<{ posts: PlannerPost[]; total?: number }>(`/planner/posts?${params.toString()}`),
         suiteFetch<{ categories: ContentCategory[] }>('/categories'),
       ]);
       setPosts(pRes.posts || []);
+      setListTotal(typeof pRes.total === 'number' ? pRes.total : null);
       setCategories(cRes.categories || []);
     } catch {
       /* handled softly */
     }
-  }, [statusFilter, platformFilter]);
+  }, [statusFilter, platformFilter, view, rangeStart, listPage]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
   const weekDays = useMemo(() => {
-    const start = new Date();
+    const start = new Date(rangeStart);
     start.setHours(0, 0, 0, 0);
     return Array.from({ length: 14 }, (_, i) => {
       const d = new Date(start.getTime() + i * 86400000);
-      return { key: d.toISOString().slice(0, 10), date: d };
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return { key, date: d };
     });
-  }, []);
+  }, [rangeStart]);
+
+  const localDayKey = (iso: string) => {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  const shiftRange = (days: number) => {
+    setRangeStart((prev) => {
+      const d = new Date(prev);
+      d.setDate(d.getDate() + days);
+      d.setHours(0, 0, 0, 0);
+      return d;
+    });
+  };
 
   const handleDropOnDay = async (dayKey: string) => {
     if (!dragPostId) return;
@@ -174,7 +209,7 @@ export default function ImperialPlannerSuite() {
               </option>
             ))}
           </select>
-          <span className="text-slate-400 ml-auto">{posts.length} post(s) in planner</span>
+          <span className="text-slate-400 ml-auto">{view === 'calendar' ? `${posts.length} post(s) in these 14 days` : `${listTotal ?? posts.length} post(s) in planner`}</span>
         </div>
       )}
 
@@ -182,9 +217,17 @@ export default function ImperialPlannerSuite() {
 
       {/* 14-day Drag-and-Drop Calendar */}
       {view === 'calendar' && (
+        <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="planner-range-nav">
+          <button type="button" onClick={() => shiftRange(-14)} className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200 hover:border-sky-400">Previous 14 days</button>
+          <button type="button" onClick={() => { const d = new Date(); d.setHours(0, 0, 0, 0); setRangeStart(d); }} className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200 hover:border-sky-400">Today</button>
+          <button type="button" onClick={() => shiftRange(14)} className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200 hover:border-sky-400">Next 14 days</button>
+          <span className="text-slate-300">{weekDays[0].date.toLocaleDateString()} – {weekDays[13].date.toLocaleDateString()}</span>
+        </div>
+      )}
+      {view === 'calendar' && (
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
           {weekDays.map(({ key, date }) => {
-            const dayPosts = posts.filter((p) => String(p.scheduledFor).slice(0, 10) === key);
+            const dayPosts = posts.filter((p) => localDayKey(p.scheduledFor) === key);
             return (
               <div
                 key={key}
@@ -351,6 +394,13 @@ export default function ImperialPlannerSuite() {
               </div>
             ))}
           </div>
+        </div>
+      )}
+      {(view === 'list' || view === 'feed') && listTotal !== null && listTotal > LIST_PAGE_SIZE && (
+        <div className="flex items-center justify-center gap-2 text-xs" data-testid="planner-pager">
+          <button type="button" disabled={listPage <= 1} onClick={() => setListPage((p) => Math.max(1, p - 1))} className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200 disabled:opacity-40">Previous</button>
+          <span className="text-slate-300">Page {listPage} of {Math.max(1, Math.ceil(listTotal / LIST_PAGE_SIZE))} · newest first</span>
+          <button type="button" disabled={listPage >= Math.ceil(listTotal / LIST_PAGE_SIZE)} onClick={() => setListPage((p) => p + 1)} className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-200 disabled:opacity-40">Next</button>
         </div>
       )}
     </section>
