@@ -36,3 +36,18 @@ The API keeps ProjectSetting values in an in-memory cache per project (handler c
 ## Dedup
 
 Posts match by `id` or by `campaignId | platform | scheduleTime | mediaUrl` (title if no media). Re-runs update in place. Duplicates already stored for the imported campaigns are collapsed, keeping an approved or published copy.
+
+## Viral mechanics
+
+- Run pre-import lint before writing any posts. Flag duplicated words, empty titles, link-only captions, a source brand that differs from the campaign brand, off-lane topics, engagement bait, unreadable first frames and overused layouts.
+- `scripts/import-posting-campaigns.js` holds back flagged posts and lists them under `postsRejectedByLint`. Fix those posts and import them again. Use `--strict-lint` to abort the whole import if any post is flagged.
+- Use `POST /api/suite/campaign-plans/:campaignId/content-review` with `operation: "lint"` to check posts through the API.
+- Reimporting a campaign plan saves the previous plan under `campaignPlanBackup_<id>`. Existing approval checks and the requirement to stop the API before a direct import still apply.
+- Accepted posts remain drafts pending approval.
+
+## Approval and footer rules
+
+- New content remains a draft pending approval. Keep the existing morning approval step; scoring, linting and review do not approve, schedule or publish anything.
+- Keep the personal-brand footer exactly as required: seven lines containing a single `.`, followed by `#fyp #reels #trendingpost #michaelk #tsbrenterprises`.
+- Footer changes are allowed only as an A/B test that Michael has explicitly approved, with an experiment id. The control keeps the footer and the test variant omits it. Change only the footer, and compare medians across at least 10 posts per variant. Every variant remains a draft for approval.
+- Keep the AI label enabled when uploading AI-made images to Facebook.

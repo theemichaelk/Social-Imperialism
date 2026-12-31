@@ -14,8 +14,8 @@
     "sidebarModules": 32,
     "sidebarCommandoEntries": 33,
     "expectedSidebarModules": 32,
-    "skills": 33,
-    "brainDocs": 69,
+    "skills": 37,
+    "brainDocs": 73,
     "viralTemplates": 30,
     "viralTemplateCategories": 14
   },
@@ -2345,9 +2345,11 @@
     ".agents/skills/si-ui-ux-pro-max",
     ".agents/skills/si-viral-video-engineering",
     ".agents/skills/social-imperialism-superpowers",
+    "brain/skills/drive-to-social-content-pipeline",
     "brain/skills/facebook-ai-label-at-upload",
     "brain/skills/felt-tales-7-gate",
     "brain/skills/full-platform-campaign-setup-audit",
+    "brain/skills/high-engagement-facebook-puzzle-format",
     "brain/skills/local-maps-intelligence",
     "brain/skills/oauth-first-browser-backup-posting",
     "brain/skills/reddit-to-personal-brand-viral-post-pipeline",
@@ -2355,7 +2357,9 @@
     "brain/skills/si-posting-campaign-import",
     "brain/skills/sovereign-imagine",
     "brain/skills/ui-ux-pro-max",
-    "brain/skills/video-studio"
+    "brain/skills/video-studio",
+    "brain/skills/viral-format-deconstructor-replicator",
+    "brain/skills/viral-mechanics"
   ],
   "brainDocs": [
     "brain/AGENTS.md",
@@ -2414,9 +2418,11 @@
     "brain/rules/LIVE_DATA_GATEWAY_COST_RULES.md",
     "brain/rules/MULTI_ACCOUNT_ISOLATION_AND_APPROVAL_RULES.md",
     "brain/rules/VIDEO_ORIGINALITY_AND_NLE_RULES.md",
+    "brain/skills/drive-to-social-content-pipeline/SKILL.md",
     "brain/skills/facebook-ai-label-at-upload/SKILL.md",
     "brain/skills/felt-tales-7-gate/SKILL.md",
     "brain/skills/full-platform-campaign-setup-audit/SKILL.md",
+    "brain/skills/high-engagement-facebook-puzzle-format/SKILL.md",
     "brain/skills/local-maps-intelligence/SKILL.md",
     "brain/skills/oauth-first-browser-backup-posting/SKILL.md",
     "brain/skills/reddit-to-personal-brand-viral-post-pipeline/SKILL.md",
@@ -2426,6 +2432,8 @@
     "brain/skills/ui-ux-pro-max/SKILL.md",
     "brain/skills/video-studio/INDEX.md",
     "brain/skills/video-studio/meta/video-reference-analyst.md",
+    "brain/skills/viral-format-deconstructor-replicator/SKILL.md",
+    "brain/skills/viral-mechanics/SKILL.md",
     "brain/sovereign.md"
   ],
   "viralTemplateLibrary": {

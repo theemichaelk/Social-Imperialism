@@ -39,3 +39,18 @@ Keywords are only written to paused, draft or pending-setup campaigns by default
 - The Calendar loads the visible date range (up to 5,000 rows per request). The Posts Board paginates, sorts and filters on the server (60 rows by default, 200 maximum), scanning up to 20,000 rows. Legacy API callers without the new parameters keep the earlier 250 and 1,000 row limits.
 - The publisher falls back to the first account on a platform when an id is unknown, so posts without a resolved linked account are not queued.
 - TSBR Network, TSB News and Michael's personal campaign copy only their planned accounts from the TSBR campaign.
+
+## Viral mechanics
+
+- Define one or two core topic lanes for each brand in `coreTopics`. Reject drafts outside those lanes.
+- Plan each week as one reference monograph, two or three debate stances, and one insider receipt.
+- Track saves, shares and replies per post alongside comments.
+- Use `planCampaign` in `packages/core/src/commando/viralMechanics.js`, or `POST /api/suite/campaign-plans/:campaignId/viral-plan`. Set `dryRun: true` to preview without saving.
+- Brand Brain cleans repeated words and redundant brand names from generated titles and copy. A mismatched source brand is routed to its own campaign or left unassigned for review. Existing production rows are not rewritten.
+
+## Approval and footer rules
+
+- New content remains a draft pending approval. Keep the existing morning approval step; scoring, linting and review do not approve, schedule or publish anything.
+- Keep the personal-brand footer exactly as required: seven lines containing a single `.`, followed by `#fyp #reels #trendingpost #michaelk #tsbrenterprises`.
+- Footer changes are allowed only as an A/B test that Michael has explicitly approved, with an experiment id. The control keeps the footer and the test variant omits it. Change only the footer, and compare medians across at least 10 posts per variant. Every variant remains a draft for approval.
+- Keep the AI label enabled when uploading AI-made images to Facebook.

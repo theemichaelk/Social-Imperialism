@@ -33,3 +33,27 @@ description: "Use when one or more brands need a complete Social Imperialism cam
 - New Brand Brain profiles get no feed sources, so no listener starts on its own.
 - AI images carry the AI label. Delivery is OAuth first with signed-in browser fallback.
 - No fake accounts or engagement automation.
+
+## Viral mechanics
+
+- Define one or two core topic lanes for each brand in `coreTopics`. Reject drafts outside those lanes.
+- Plan each week as one reference monograph, two or three debate stances, and one insider receipt.
+- Track saves, shares and replies per post alongside comments.
+- Use `planCampaign` in `packages/core/src/commando/viralMechanics.js`, or `POST /api/suite/campaign-plans/:campaignId/viral-plan`. Set `dryRun: true` to preview without saving.
+- Brand Brain cleans repeated words and redundant brand names from generated titles and copy. A mismatched source brand is routed to its own campaign or left unassigned for review. Existing production rows are not rewritten.
+
+## Shared editorial rules
+
+- The first frame must say what happened or state the tension and be readable at phone size. Do not print template names on images.
+- When a post has reference value, say specifically what to save it for, for example "Save this checklist for your next audit."
+- Reject engagement bait, insults, broken or duplicated copy, and topics outside the account's lane.
+- Personal brand covers tech, AI, platforms and security. TSBR Enterprises covers Texas B2B local SEO. Each other brand Page stays in its own niche.
+- Use a layout no more than twice in any rolling seven posts on the same account.
+- Before approval, ask: Is it clear in 2 seconds? Is it worth saving or quoting? Does it have zero cheap bait? Is it readable outside your bubble?
+
+## Approval and footer rules
+
+- New content remains a draft pending approval. Keep the existing morning approval step; scoring, linting and review do not approve, schedule or publish anything.
+- Keep the personal-brand footer exactly as required: seven lines containing a single `.`, followed by `#fyp #reels #trendingpost #michaelk #tsbrenterprises`.
+- Footer changes are allowed only as an A/B test that Michael has explicitly approved, with an experiment id. The control keeps the footer and the test variant omits it. Change only the footer, and compare medians across at least 10 posts per variant. Every variant remains a draft for approval.
+- Keep the AI label enabled when uploading AI-made images to Facebook.

@@ -113,3 +113,27 @@ Daily posting slots (America/Chicago): 8:00 AM, 12:00 PM, 4:00 PM, 8:30 PM, 11:0
 
 - On both routes (OAuth/Graph API and signed-in browser backup), Facebook posts keep the AI label ON by default. Images get the IPTC `trainedAlgorithmicMedia` marker before upload. Page posts published via the API get `is_ai_generated=true` right after publishing (Graph API v27.0 edit). In the browser composer, turn on "AI label off" then "Add AI label" before posting.
 - Per-post override: `aiLabel: false` for media that was not made with AI. Details: [facebook-ai-label-at-upload](../facebook-ai-label-at-upload/SKILL.md).
+
+## Viral mechanics
+
+- Study the full Reddit post, linked article and discussion first.
+- Make the first line state the news and the tension. Make the image headline say what happened.
+- Ask one specific two-sided question.
+- Prepare replies to early comments within the first hour after publishing; replies still require approval.
+- Use `buildPersonalBrandDraft` in `packages/core/src/commando/viralDeconstructor/redditPersonalBrandPipeline.js` with `news`, `tension` and `imageHeadline`, or the content-review API with `operation: "reddit"`.
+
+## Shared editorial rules
+
+- The first frame must say what happened or state the tension and be readable at phone size. Do not print template names on images.
+- When a post has reference value, say specifically what to save it for, for example "Save this checklist for your next audit."
+- Reject engagement bait, insults, broken or duplicated copy, and topics outside the account's lane.
+- Personal brand covers tech, AI, platforms and security. TSBR Enterprises covers Texas B2B local SEO. Each other brand Page stays in its own niche.
+- Use a layout no more than twice in any rolling seven posts on the same account.
+- Before approval, ask: Is it clear in 2 seconds? Is it worth saving or quoting? Does it have zero cheap bait? Is it readable outside your bubble?
+
+## Approval and footer rules
+
+- New content remains a draft pending approval. Keep the existing morning approval step; scoring, linting and review do not approve, schedule or publish anything.
+- Keep the personal-brand footer exactly as required: seven lines containing a single `.`, followed by `#fyp #reels #trendingpost #michaelk #tsbrenterprises`.
+- Footer changes are allowed only as an A/B test that Michael has explicitly approved, with an experiment id. The control keeps the footer and the test variant omits it. Change only the footer, and compare medians across at least 10 posts per variant. Every variant remains a draft for approval.
+- Keep the AI label enabled when uploading AI-made images to Facebook.

@@ -77,3 +77,8 @@ This is a universal standing rule for every multi-platform social posting and sc
 4. **Security Hygiene**: Never print raw OAuth tokens, client secrets, API keys, or passwords. Browser backup uses the owner's own signed-in browser session. Delivery stays approval-gated: nothing is published or scheduled without explicit approval.
 
 | [skills/si-posting-campaign-import/SKILL.md](./skills/si-posting-campaign-import/SKILL.md) | **Posting Campaign Import**: external posting campaigns (Facebook Puzzles, r/technology Personal Brand Daily) loaded into SI as approval-gated drafts via scripts/import-posting-campaigns.js. Doc: [../docs/POSTING_CAMPAIGN_IMPORT.md](../docs/POSTING_CAMPAIGN_IMPORT.md) |
+| [skills/viral-mechanics/SKILL.md](./skills/viral-mechanics/SKILL.md) | **Viral Mechanics**: brand lanes, weekly content mix, draft linting, format rotation, approval checks and distribution metrics |
+
+## Viral mechanics
+
+`packages/core/src/commando/viralMechanics.js` supplies brand lanes, weekly campaign mixes, draft linting, layout rotation and measurement to Brand Brain, campaign import, campaign plans, viral templates, Reddit drafts and RSS posts. Authenticated campaign-plan routes expose planning, content review and distribution metrics. See `brain/skills/viral-mechanics/SKILL.md` and `docs/VIRAL_MECHANICS.md`. Drafts remain pending the existing morning approval.

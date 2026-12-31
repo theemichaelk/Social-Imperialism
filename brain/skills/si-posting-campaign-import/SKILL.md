@@ -37,3 +37,27 @@ Loads a JSON payload of campaigns and posts into one SI project and writes every
 node scripts/import-posting-campaigns.js --file <payload.json> --project <projectId> --dry-run
 node scripts/import-posting-campaigns.js --file <payload.json> --project <projectId>
 ```
+
+## Viral mechanics
+
+- Run pre-import lint before writing any posts. Flag duplicated words, empty titles, link-only captions, a source brand that differs from the campaign brand, off-lane topics, engagement bait, unreadable first frames and overused layouts.
+- `scripts/import-posting-campaigns.js` holds back flagged posts and lists them under `postsRejectedByLint`. Fix those posts and import them again. Use `--strict-lint` to abort the whole import if any post is flagged.
+- Use `POST /api/suite/campaign-plans/:campaignId/content-review` with `operation: "lint"` to check posts through the API.
+- Reimporting a campaign plan saves the previous plan under `campaignPlanBackup_<id>`. Existing approval checks and the requirement to stop the API before a direct import still apply.
+- Accepted posts remain drafts pending approval.
+
+## Shared editorial rules
+
+- The first frame must say what happened or state the tension and be readable at phone size. Do not print template names on images.
+- When a post has reference value, say specifically what to save it for, for example "Save this checklist for your next audit."
+- Reject engagement bait, insults, broken or duplicated copy, and topics outside the account's lane.
+- Personal brand covers tech, AI, platforms and security. TSBR Enterprises covers Texas B2B local SEO. Each other brand Page stays in its own niche.
+- Use a layout no more than twice in any rolling seven posts on the same account.
+- Before approval, ask: Is it clear in 2 seconds? Is it worth saving or quoting? Does it have zero cheap bait? Is it readable outside your bubble?
+
+## Approval and footer rules
+
+- New content remains a draft pending approval. Keep the existing morning approval step; scoring, linting and review do not approve, schedule or publish anything.
+- Keep the personal-brand footer exactly as required: seven lines containing a single `.`, followed by `#fyp #reels #trendingpost #michaelk #tsbrenterprises`.
+- Footer changes are allowed only as an A/B test that Michael has explicitly approved, with an experiment id. The control keeps the footer and the test variant omits it. Change only the footer, and compare medians across at least 10 posts per variant. Every variant remains a draft for approval.
+- Keep the AI label enabled when uploading AI-made images to Facebook.
