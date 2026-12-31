@@ -123,10 +123,16 @@ async function publishPostViaApi(postData, keys, linkedAccounts, options = {}) {
   const accounts = Array.isArray(linkedAccounts) ? linkedAccounts.filter((a) => a && typeof a === 'object') : [];
   const humanLike = options.humanLike !== false && post.humanLike !== false;
   const normalizedTarget = post.platform ? normalizePlatform(post.platform) : '';
-  const account = findAccountById(accounts, post.accountId)
-    || accounts.find((a) => a.platform === post.platform)
-    || (post.platform ? accounts.find((a) => String(a.platform || '').trim().toLowerCase() === String(post.platform).trim().toLowerCase()) : null)
-    || (normalizedTarget ? accounts.find((a) => normalizePlatform(a.platform) === normalizedTarget) : null);
+  const strictAccountMatch = post.strictAccountMatch === true || post.source === 'qp_rss_autopost';
+  const account = strictAccountMatch
+    ? (post.accountId ? findAccountById(accounts, post.accountId) : null)
+    : (findAccountById(accounts, post.accountId)
+      || accounts.find((a) => a.platform === post.platform)
+      || (post.platform ? accounts.find((a) => String(a.platform || '').trim().toLowerCase() === String(post.platform).trim().toLowerCase()) : null)
+      || (normalizedTarget ? accounts.find((a) => normalizePlatform(a.platform) === normalizedTarget) : null));
+  if (strictAccountMatch && !account) {
+    return { success: false, error: `Exact account (${post.accountId || 'missing'}) not found for qp_rss_autopost — refusing platform fallback` };
+  }
   const tokens = account ? parseTokens(account) : null;
   const accessToken = tokens?.access_token || tokens?.accessToken || tokens?.oauth_token || account?.accessToken || null;
 
@@ -403,11 +409,14 @@ function resolvePublishContext(postData, linkedAccounts) {
   const post = postData || {};
   const accounts = Array.isArray(linkedAccounts) ? linkedAccounts.filter((a) => a && typeof a === 'object') : [];
   const normalizedTarget = post.platform ? normalizePlatform(post.platform) : '';
-  const account = findAccountById(accounts, post.accountId)
-    || accounts.find((a) => a.platform === post.platform)
-    || (post.platform ? accounts.find((a) => String(a.platform || '').trim().toLowerCase() === String(post.platform).trim().toLowerCase()) : null)
-    || (normalizedTarget ? accounts.find((a) => normalizePlatform(a.platform) === normalizedTarget) : null)
-    || null;
+  const strictAccountMatch = post.strictAccountMatch === true || post.source === 'qp_rss_autopost';
+  const account = strictAccountMatch
+    ? (post.accountId ? findAccountById(accounts, post.accountId) : null)
+    : (findAccountById(accounts, post.accountId)
+      || accounts.find((a) => a.platform === post.platform)
+      || (post.platform ? accounts.find((a) => String(a.platform || '').trim().toLowerCase() === String(post.platform).trim().toLowerCase()) : null)
+      || (normalizedTarget ? accounts.find((a) => normalizePlatform(a.platform) === normalizedTarget) : null)
+      || null);
   const rawPlatform = post.platform || account?.platform;
   const platform = rawPlatform ? String(rawPlatform).trim() : '';
   return { post, account, platform };
@@ -428,6 +437,9 @@ function resolvePublishContext(postData, linkedAccounts) {
 async function publishSinglePost(postData, keys, linkedAccounts, options = {}) {
   const opts = options || {};
   const { post, account, platform } = resolvePublishContext(postData, linkedAccounts);
+  if ((post.strictAccountMatch === true || post.source === 'qp_rss_autopost') && !account) {
+    return { success: false, error: `Exact account (${post.accountId || 'missing'}) not found for qp_rss_autopost — refusing platform fallback` };
+  }
   const apiAttempt = () => publishPostViaApi(postData, keys, linkedAccounts, opts);
   const personalProfile = browserFallback.isPersonalFacebookProfile(account, post, platform);
   const threadsChain = String(platform || account?.platform || '').toLowerCase().includes('threads') && hasThreadChain(post);

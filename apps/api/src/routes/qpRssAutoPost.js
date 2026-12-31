@@ -68,9 +68,26 @@ router.get('/cadence/status', wrap(async (req, res, store) => {
   res.json({ success: true, ...qpRssCadence.getCadenceStatus(store) });
 }));
 
-// Preview only: computes today's slots without writing anything.
+// Preview only: computes slots without writing anything.
 router.post('/cadence/dry-run', wrap(async (req, res, store) => {
-  const summary = await qpRssCadence.runCadenceTick(store, { dryRun: true, ignoreGlobalSwitch: true, projectId: store.projectId || null });
+  const body = req.body || {};
+  const now = body.now ? Date.parse(body.now) : Date.now();
+  const summary = await qpRssCadence.runCadenceTick(store, {
+    dryRun: true,
+    ignoreGlobalSwitch: true,
+    now: Number.isFinite(now) ? now : Date.now(),
+    config: body.startDate ? { startDate: body.startDate } : undefined,
+    projectId: store.projectId || null,
+    fetchFeed: body.skipFetch ? undefined : async (url) => {
+      const r = await service.safeFetchText(url, {}, { accept: 'application/rss+xml,application/atom+xml,application/xml,text/xml;q=0.9,*/*;q=0.8' });
+      if (!(r.status >= 200 && r.status < 300) || !r.data) return null;
+      return qpRssCadence.parseFeedXml(r.data, r.finalUrl || url);
+    },
+    fetchPageHtml: body.skipFetch ? undefined : async (url) => {
+      const r = await service.safeFetchText(url, {}, { accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' });
+      return (r.status >= 200 && r.status < 300 && r.data) ? r.data : null;
+    },
+  });
   res.json({ success: true, ...summary });
 }));
 

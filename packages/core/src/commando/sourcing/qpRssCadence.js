@@ -2,9 +2,11 @@
 /**
  * QP -> SI RSS daily cadence (Michael, Dec 30 2026).
  *
- * Built-in rule, per brand campaign, per America/Chicago day: exactly 2 posts.
- *   Slot 1 = a newer article.  Slot 2 = an older article.
- *   If no newer article is available, both slots use older articles.
+ * Built-in rule, per brand campaign, per America/Chicago day: exactly 2 posts
+ * (per brand campaign — NOT 2 total across all brands).
+ *   Slot 1 = a newer article (newest unposted newer article).
+ *   Slot 2 = an older article (most recent unposted older article).
+ *   If no newer article is available, both slots use older articles (most recent unposted first).
  *   Newer articles beyond one per day wait and become "older" on later days.
  *   An article is never posted twice. One article cross-posted to several
  *   platforms counts as one post.
@@ -13,11 +15,17 @@
  * (or, on a campaign's first cadence day, within the last 24h before that day's
  * first slot) AND never posted/scheduled by this cadence.
  *
- * Safeguards kept: GUID+URL dedupe, 2/day cap, no backfill flood (older items
- * only leave at the slot rate), render/caption failure -> needs_review,
- * unmatched / auto-created / excluded / paused campaigns never auto-post,
- * and targets are only the campaign's own connected accounts (never another
- * account on the same platform).
+ * Images:
+ *   1. Use feed item image if present.
+ *   2. Otherwise extract og:image / twitter:image from the article page via SSRF-safe fetch.
+ *   3. If still none, allow link posts on platforms that support link previews
+ *      (facebook, x, linkedin, tumblr) and skip image-required platforms (instagram, pinterest, threads).
+ *   4. Only mark needs_review if no eligible platform can accept the post, or title/caption fails.
+ *
+ * Safeguards kept: GUID+URL dedupe, 2/day/brand cap, undated non-article site pages skipped,
+ * unmatched / auto-created / excluded / paused / blocked campaigns never auto-post,
+ * and targets are ONLY the campaign's own connected accounts (never falling back to
+ * another account on the same platform).
  */
 const qp = require('./qpRssAutoPost');
 
@@ -30,6 +38,16 @@ const DEFAULTS = Object.freeze({
   minSpacingMinutes: 180,
 });
 const TEXT_IMAGE_PLATFORMS = new Set(['facebook', 'instagram', 'x', 'twitter', 'linkedin', 'tumblr', 'pinterest', 'threads']);
+const LINK_POST_PLATFORMS = new Set(['facebook', 'x', 'linkedin', 'tumblr']);
+const IMAGE_REQUIRED_PLATFORMS = new Set(['instagram', 'pinterest', 'threads']);
+
+const NON_ARTICLE_PATHS = new Set([
+  '/', '/home', '/index', '/index.html', '/about', '/about-us', '/contact', '/contact-us',
+  '/services', '/our-services', '/privacy', '/privacy-policy', '/terms', '/terms-of-service',
+  '/faq', '/faqs', '/pricing', '/team', '/portfolio', '/login', '/signup', '/register',
+  '/cart', '/checkout', '/shop', '/store', '/locations', '/sitemap', '/search',
+]);
+const ARTICLE_PATH_RE = /\/(blog|article|articles|news|post|posts|story|stories|guide|guides|case-study|case-studies|episode|episodes|p|20\d{2})\//i;
 
 // ---------------------------------------------------------------- time helpers
 function zonedParts(ms, timeZone) {
@@ -85,11 +103,15 @@ function writeJson(store, key, value) {
 function envConfig(env = process.env) {
   const posts = parseInt(env.QP_RSS_POSTS_PER_DAY || '', 10);
   const slots = String(env.QP_RSS_SLOT_TIMES || '').split(',').map((s) => s.trim()).filter((s) => /^\d{1,2}:\d{2}$/.test(s));
+  const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(env.QP_RSS_START_DATE || '').trim())
+    ? String(env.QP_RSS_START_DATE).trim()
+    : null;
   return {
     enabled: env.QP_RSS_AUTOPOST_ENABLED === '1',
     postsPerDay: Number.isFinite(posts) && posts > 0 ? Math.min(posts, 10) : DEFAULTS.postsPerDay,
     slotTimes: slots.length ? slots : [...DEFAULTS.slotTimes],
     timeZone: env.QP_RSS_TIMEZONE || DEFAULTS.timeZone,
+    startDate,
   };
 }
 
@@ -105,6 +127,7 @@ function getCadenceSettings(store, campaignId, base = envConfig()) {
     slotTimes: slotTimes.slice(0, postsPerDay),
     timeZone: c.timeZone || base.timeZone,
     enabled: typeof c.enabled === 'boolean' ? c.enabled : null,
+    startDate: c.startDate || base.startDate || null,
   };
 }
 
@@ -155,7 +178,7 @@ function resolveCampaignAccounts(store, campaign, projectId) {
   for (const t of targets) {
     if (!t || typeof t !== 'object') continue;
     const status = String(t.status || '').toLowerCase();
-    if (!/connected|linked/.test(status) || /not connected|not confirmed|to create|to confirm/.test(status)) {
+    if (!/connected|linked/.test(status) || /not connected|not confirmed|to create|to confirm|signed out|restriction/.test(status)) {
       unresolved.push({ platform: t.platform, account: t.account, reason: 'target_not_connected' });
       continue;
     }
@@ -196,10 +219,7 @@ function campaignEligibility(store, feed, campaign) {
   return { eligible: true, reason: null, rss };
 }
 
-// ---------------------------------------------------------------- item pool
-function itemKey(item) {
-  return String(item.guid || qp.canonicalItemUrl?.(item.url) || item.url || '').trim();
-}
+// ---------------------------------------------------------------- item pool & og:image
 function canonicalUrl(url) {
   const s = String(url || '').trim();
   if (!s) return '';
@@ -213,15 +233,138 @@ function canonicalUrl(url) {
   }
 }
 
+/**
+ * Skip undated non-article site pages (e.g. /, /about, /services, /contact)
+ * unless they have a real publication date or clearly live under an article/blog path.
+ */
+function isUndatedNonArticlePage(item) {
+  const pub = Date.parse(item.publishedAt || item.pubDate || item.date_published || item.published || '');
+  if (Number.isFinite(pub)) return false;
+  const rawUrl = String(item.url || item.link || '').trim();
+  if (!rawUrl) return true;
+  try {
+    const u = new URL(rawUrl);
+    const pathname = u.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+    if (NON_ARTICLE_PATHS.has(pathname)) return true;
+    if (ARTICLE_PATH_RE.test(pathname + '/')) return false;
+    // Undated single-segment path like /ministries or /pricing is usually a static site page, not an article.
+    const segs = pathname.split('/').filter(Boolean);
+    if (segs.length <= 1) return true;
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** Extract og:image or twitter:image from article HTML, resolving relative URLs. */
+function extractOgImage(html, baseUrl = '') {
+  const text = String(html || '');
+  if (!text) return null;
+  const metas = text.match(/<meta\b[^>]*>/gi) || [];
+  const getAttr = (tag, name) => {
+    const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
+    return m ? (m[1] || m[2] || m[3] || '').trim() : '';
+  };
+  let fallback = null;
+  for (const tag of metas) {
+    const prop = (getAttr(tag, 'property') || getAttr(tag, 'name')).toLowerCase();
+    const content = getAttr(tag, 'content');
+    if (!content) continue;
+    if (prop === 'og:image' || prop === 'og:image:secure_url') {
+      try { return baseUrl ? new URL(content, baseUrl).toString() : content; } catch { return content; }
+    }
+    if ((prop === 'twitter:image' || prop === 'twitter:image:src') && !fallback) {
+      try { fallback = baseUrl ? new URL(content, baseUrl).toString() : content; } catch { fallback = content; }
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Parse RSS 2.0 / Atom XML preserving exact pubDate/published/updated/dc:date
+ * (leaving publishedAt null when truly undated, instead of faking nowIso).
+ */
+function parseFeedXml(xmlText, baseUrl = '') {
+  const xml = String(xmlText || '').trim();
+  if (!xml) return [];
+  const decode = (s) => String(s || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const child = (block, names) => {
+    for (const n of names) {
+      const m = block.match(new RegExp(`<${n}\\b[^>]*>([\\s\\S]*?)<\/${n}>`, 'i'));
+      if (m) return decode(m[1]);
+    }
+    return '';
+  };
+  const attr = (tag, name) => {
+    const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i'));
+    return m ? (m[1] || m[2] || '').trim() : '';
+  };
+  const resolve = (u) => {
+    if (!u) return '';
+    try { return baseUrl ? new URL(u, baseUrl).toString() : u; } catch { return u; }
+  };
+  const isAtom = /<feed[\s>]/i.test(xml) && !/<rss[\s>]/i.test(xml);
+  const tag = isAtom ? 'entry' : 'item';
+  const re = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\/${tag}>`, 'gi');
+  const items = [];
+  let m;
+  while ((m = re.exec(xml)) !== null) {
+    const b = m[1];
+    let url = '';
+    let media = null;
+    if (isAtom) {
+      for (const lm of b.match(/<(?:[\w-]+:)?link\b[^>]*>/gi) || []) {
+        const rel = (attr(lm, 'rel') || 'alternate').toLowerCase();
+        const href = attr(lm, 'href');
+        if (href && (rel === 'alternate' || rel === '') && !url) url = resolve(href);
+        else if (href && rel === 'enclosure' && !media) media = resolve(href);
+      }
+    } else {
+      url = resolve(child(b, ['link']));
+      const enc = b.match(/<enclosure\b[^>]*>/i);
+      if (enc) {
+        const eu = attr(enc[0], 'url');
+        const et = attr(enc[0], 'type').toLowerCase();
+        if (eu && (!et || et.startsWith('image/'))) media = resolve(eu);
+      }
+    }
+    if (!media) {
+      const mm = b.match(/<(?:media:)?(?:content|thumbnail)\b[^>]*\burl\s*=\s*["']([^"']+)["']/i);
+      if (mm) media = resolve(mm[1]);
+    }
+    if (!url) continue;
+    const rawDate = child(b, isAtom ? ['published', 'updated'] : ['pubDate', 'dc:date', 'published', 'updated', 'date']);
+    const parsedDate = rawDate ? Date.parse(rawDate) : NaN;
+    const guid = child(b, ['guid', 'id']) || canonicalUrl(url);
+    items.push({
+      guid,
+      url,
+      title: child(b, ['title']),
+      excerpt: child(b, isAtom ? ['summary', 'content'] : ['description', 'content:encoded']).slice(0, 1000),
+      publishedAt: Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : null,
+      imageUrl: media,
+    });
+  }
+  return items;
+}
+
 function mergeFeedItems(bucket, items) {
   let added = 0;
+  let skippedNonArticle = 0;
   for (const raw of items || []) {
+    if (isUndatedNonArticlePage(raw)) { skippedNonArticle += 1; continue; }
     const url = String(raw.url || raw.link || '').trim();
     const guid = String(raw.guid || raw.id || canonicalUrl(url) || '').trim();
     if (!guid && !url) continue;
     const cu = canonicalUrl(url);
     const dup = bucket.items.find((i) => (guid && i.guid === guid) || (cu && i.canonicalUrl === cu));
-    if (dup) continue;
+    if (dup) {
+      if (!dup.imageUrl && (raw.imageUrl || raw.image || raw.media)) dup.imageUrl = raw.imageUrl || raw.image || raw.media;
+      continue;
+    }
     const published = Date.parse(raw.publishedAt || raw.pubDate || raw.date_published || raw.published || '');
     bucket.items.push({
       guid: guid || cu,
@@ -237,7 +380,7 @@ function mergeFeedItems(bucket, items) {
     });
     added += 1;
   }
-  return added;
+  return { added, skippedNonArticle };
 }
 
 function ledgerHas(ledger, campaignId, item, scheduled) {
@@ -255,12 +398,13 @@ function pubMs(item) {
 
 /**
  * Plan the two slots for one campaign day.
- * Returns [{ slot: 1, kind: 'newer'|'older', item|null }, ...]
+ * Slot 1 = newest unposted "newer" article (or most recent unposted older article if none).
+ * Slot 2 = most recent unposted "older" article.
  */
 function planDaySlots({ items, isPosted, newerSinceMs, postsPerDay = 2 }) {
   const avail = items.filter((i) => !isPosted(i));
   const newer = avail.filter((i) => pubMs(i) >= newerSinceMs).sort((a, b) => pubMs(b) - pubMs(a));
-  const older = avail.filter((i) => pubMs(i) < newerSinceMs).sort((a, b) => pubMs(a) - pubMs(b));
+  const older = avail.filter((i) => pubMs(i) < newerSinceMs).sort((a, b) => pubMs(b) - pubMs(a));
   const plan = [];
   const used = new Set();
   const takeOlder = () => { const it = older.find((i) => !used.has(i.guid)); if (it) used.add(it.guid); return it || null; };
@@ -292,7 +436,7 @@ function buildCaption(pkg, platform) {
 
 /**
  * Run the cadence for all registered feeds.
- * options: { now, fetchFeed(url) -> items[], projectId, renderImage(pkg) -> url|null, dryRun }
+ * options: { now, fetchFeed(url) -> items[], fetchPageHtml(url) -> html|null, projectId, renderImage(pkg) -> url|null, dryRun, config, ignoreGlobalSwitch }
  */
 async function runCadenceTick(store, options = {}) {
   const now = options.now == null ? Date.now() : options.now;
@@ -321,15 +465,20 @@ async function runCadenceTick(store, options = {}) {
     if (typeof options.fetchFeed === 'function' && feed.feedUrl) {
       try {
         const items = await options.fetchFeed(feed.feedUrl, feed);
-        if (Array.isArray(items)) { report.fetched = items.length; mergeFeedItems(bucket, items); bucket.lastFetchError = null; }
-        else bucket.lastFetchError = 'feed_unavailable';
+        if (Array.isArray(items)) {
+          const merged = mergeFeedItems(bucket, items);
+          report.fetched = items.length;
+          if (merged.skippedNonArticle) report.skippedNonArticle = merged.skippedNonArticle;
+          bucket.lastFetchError = null;
+        } else {
+          bucket.lastFetchError = 'feed_unavailable';
+        }
       } catch (e) {
         bucket.lastFetchError = e.message;
       }
       bucket.lastFetchAt = new Date(now).toISOString();
       if (bucket.lastFetchError) report.fetchError = bucket.lastFetchError;
     }
-    // Seed from the registration backfill queue if present (items QP sent at registration).
     const bf = readJson(store, qp.KEYS.BACKFILL, {});
     if (bf[campaignId] && Array.isArray(bf[campaignId].queue)) mergeFeedItems(bucket, bf[campaignId].queue);
 
@@ -338,12 +487,17 @@ async function runCadenceTick(store, options = {}) {
     if (!base.enabled && !options.ignoreGlobalSwitch) { report.reason = 'global_switch_off'; continue; }
 
     const accounts = resolveCampaignAccounts(store, campaign, projectId);
-    report.accounts = accounts.resolved.map((a) => `${a.platform}:${a.accountName}`);
+    report.accounts = accounts.resolved.map((a) => `${a.platform}:${a.accountName} (${a.accountId})`);
     report.unresolvedTargets = accounts.unresolved;
     if (!accounts.resolved.length) { report.reason = 'no_own_connected_accounts'; continue; }
 
     const tz = cfg.timeZone;
     const today = chicagoDateKey(now, tz);
+    if (cfg.startDate && today < cfg.startDate) {
+      report.reason = `waiting_for_start_date:${cfg.startDate}`;
+      continue;
+    }
+
     if (!bucket.firstDayKey) bucket.firstDayKey = today;
     const day = bucket.days[today] || (bucket.days[today] = { slots: [] });
     const prevKey = addDaysKey(today, -1);
@@ -352,12 +506,12 @@ async function runCadenceTick(store, options = {}) {
       : zonedTimeToUtc(prevKey, cfg.slotTimes[0], tz);
 
     const isPosted = (item) => ledgerHas(ledger, campaignId, item, scheduled)
-      || Object.values(bucket.days).some((d) => (d.slots || []).some((s) => s.guid && s.guid === item.guid && s.status !== 'needs_review'));
+      || Object.values(bucket.days).some((d) => (d.planned || []).some((s) => s.guid && s.guid === item.guid && s.status === 'scheduled'));
 
     if (!day.planned) {
       const plan = planDaySlots({ items: bucket.items, isPosted, newerSinceMs, postsPerDay: cfg.postsPerDay });
       day.planned = plan.map((p) => ({ slot: p.slot, kind: p.kind, guid: p.item ? p.item.guid : null, status: p.item ? 'planned' : 'empty' }));
-      const missing = day.planned.filter((p) => !p.item).length;
+      const missing = day.planned.filter((p) => !p.guid).length;
       if (missing) {
         day.sustainWarning = `Feed cannot sustain ${cfg.postsPerDay}/day: ${missing} slot(s) have no unposted article`;
       }
@@ -379,15 +533,45 @@ async function runCadenceTick(store, options = {}) {
         pkg = null;
         view.error = 'caption_failed: ' + e.message;
       }
-      let mediaUrl = item.imageUrl || null;
-      if (pkg && !mediaUrl && typeof options.renderImage === 'function') {
-        try { mediaUrl = await options.renderImage(pkg, item, campaign); } catch (e) { view.error = 'render_failed: ' + e.message; }
+
+      // Image resolution: 1) feed image, 2) article og:image/twitter:image, 3) renderImage hook, 4) link-post fallback.
+      let mediaUrl = item.imageUrl || item.ogImageUrl || null;
+      let imageSource = item.imageUrl ? 'feed' : (item.ogImageUrl ? 'og_image' : null);
+      if (!mediaUrl && item.url && !item.ogImageChecked && typeof options.fetchPageHtml === 'function') {
+        try {
+          const html = await options.fetchPageHtml(item.url);
+          const og = extractOgImage(html, item.url);
+          item.ogImageChecked = true;
+          if (og) { item.ogImageUrl = og; mediaUrl = og; imageSource = 'og_image'; }
+        } catch {
+          item.ogImageChecked = true;
+        }
       }
-      const captionOk = pkg && accounts.resolved.every((a) => String(buildCaption(pkg, a.platform) || '').trim().length > 0);
-      if (!pkg || !captionOk || !mediaUrl || !String(item.title || '').trim()) {
+      if (pkg && !mediaUrl && typeof options.renderImage === 'function') {
+        try {
+          const rendered = await options.renderImage(pkg, item, campaign);
+          if (rendered) { mediaUrl = rendered; imageSource = 'rendered'; }
+        } catch (e) { view.error = 'render_failed: ' + e.message; }
+      }
+
+      // Without an image, allow link posts on link-preview platforms and skip image-required ones.
+      let targetAccounts = accounts.resolved;
+      const skippedImageRequired = [];
+      if (!mediaUrl) {
+        targetAccounts = accounts.resolved.filter((a) => {
+          if (LINK_POST_PLATFORMS.has(a.platform)) return true;
+          skippedImageRequired.push(a.platform);
+          return false;
+        });
+      }
+
+      const captionOk = pkg && targetAccounts.length > 0 && targetAccounts.every((a) => String(buildCaption(pkg, a.platform) || '').trim().length > 0);
+      if (!pkg || !captionOk || !String(item.title || '').trim() || !targetAccounts.length) {
         ps.status = 'needs_review';
         view.status = 'needs_review';
-        bucket.needsReview.push({ guid: item.guid, url: item.url, title: item.title, reason: view.error || (!mediaUrl ? 'no_image_rendered' : (!captionOk ? 'caption_missing' : 'title_missing')), at: new Date(now).toISOString(), day: today, slot: ps.slot });
+        const reason = view.error || (!targetAccounts.length ? 'no_image_for_image_required_platforms' : (!captionOk ? 'caption_missing' : 'title_missing'));
+        bucket.needsReview.push({ guid: item.guid, url: item.url, title: item.title, reason, at: new Date(now).toISOString(), day: today, slot: ps.slot });
+        view.reason = reason;
         summary.needsReview += 1;
         continue;
       }
@@ -398,15 +582,17 @@ async function runCadenceTick(store, options = {}) {
       if (prevSlot && prevSlot.scheduledAt) when = Math.max(when, Date.parse(prevSlot.scheduledAt) + DEFAULTS.minSpacingMinutes * 60000);
       const iso = new Date(when).toISOString();
       const groupId = `qprss_${campaignId}_${today}_s${ps.slot}`;
-      const rows = accounts.resolved.map((a, i) => ({
+      const rows = targetAccounts.map((a, i) => ({
         id: `${groupId}_${i}`,
         campaignId,
         platform: ({ facebook: 'Facebook', instagram: 'Instagram', x: 'X', linkedin: 'LinkedIn', tumblr: 'Tumblr', pinterest: 'Pinterest', threads: 'Threads' })[a.platform] || a.platform,
         accountId: a.accountId,
+        strictAccountMatch: true,
         title: String(item.title).slice(0, 160),
         content: buildCaption(pkg, a.platform),
-        mediaUrl,
+        mediaUrl: mediaUrl || null,
         hasMedia: Boolean(mediaUrl),
+        postMode: mediaUrl ? 'image' : 'link_preview',
         timestamp: iso,
         scheduleTime: iso,
         status: 'scheduled',
@@ -425,8 +611,14 @@ async function runCadenceTick(store, options = {}) {
       ps.scheduledAt = iso;
       ps.postIds = rows.map((r) => r.id);
       view.status = 'scheduled';
+      view.title = item.title;
+      view.url = item.url;
+      view.postMode = mediaUrl ? 'image' : 'link_preview';
+      view.imageSource = imageSource;
+      view.mediaUrl = mediaUrl;
       view.scheduledAt = iso;
-      view.platforms = rows.map((r) => r.platform);
+      view.targets = rows.map((r) => ({ platform: r.platform, accountId: r.accountId }));
+      if (skippedImageRequired.length) view.skippedImageRequired = skippedImageRequired;
       const l = ledger[campaignId] || (ledger[campaignId] = { guids: [], urls: [] });
       if (!l.guids.includes(item.guid)) l.guids.push(item.guid);
       const cu = item.canonicalUrl || canonicalUrl(item.url);
@@ -434,7 +626,6 @@ async function runCadenceTick(store, options = {}) {
       summary.scheduledPosts += 1;
     }
 
-    // Sustainability outlook: unposted older/newer stock vs 2/day.
     const remaining = bucket.items.filter((i) => !isPosted(i)).length;
     report.unpostedRemaining = remaining;
     report.daysOfStock = Math.floor(remaining / cfg.postsPerDay);
@@ -456,6 +647,8 @@ module.exports = {
   CADENCE_KEY,
   LEDGER_KEY,
   DEFAULTS,
+  LINK_POST_PLATFORMS,
+  IMAGE_REQUIRED_PLATFORMS,
   chicagoDateKey,
   zonedTimeToUtc,
   addDaysKey,
@@ -463,6 +656,9 @@ module.exports = {
   getCadenceSettings,
   resolveCampaignAccounts,
   campaignEligibility,
+  isUndatedNonArticlePage,
+  extractOgImage,
+  parseFeedXml,
   planDaySlots,
   mergeFeedItems,
   runCadenceTick,

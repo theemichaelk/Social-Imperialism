@@ -331,10 +331,11 @@ async function tickQpRssCadence() {
         fetchFeed: async (url) => {
           const res = await bba.safeFetchText(url, {}, { accept: 'application/rss+xml,application/atom+xml,application/xml,text/xml;q=0.9,*/*;q=0.8' });
           if (!(res.status >= 200 && res.status < 300) || !res.data) return null;
-          return bba.parseRssOrAtom(res.data, { site_id: '', brand_group: '', base_url: res.finalUrl || url }).map((i) => ({
-            guid: i.guid || i.id || i.url, url: i.url, title: i.title, excerpt: i.summary || i.excerpt || '',
-            publishedAt: i.published_at || i.publishedAt || i.pubDate || null, imageUrl: i.media_url || i.image || i.mediaUrl || null,
-          }));
+          return cadence.parseFeedXml(res.data, res.finalUrl || url);
+        },
+        fetchPageHtml: async (url) => {
+          const res = await bba.safeFetchText(url, {}, { accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' });
+          return (res.status >= 200 && res.status < 300 && res.data) ? res.data : null;
         },
       });
       if (typeof store.flush === 'function') await store.flush();

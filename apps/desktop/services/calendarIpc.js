@@ -165,7 +165,26 @@ function registerCalendarHandlers({
       return { success: false, error: 'Scheduled post has no content or media', platform: postData?.platform };
     }
 
-    if (postData?.accountId) {
+    const strictExactAccount = postData?.strictAccountMatch === true || postData?.source === 'qp_rss_autopost';
+    if (strictExactAccount) {
+      if (!postData?.accountId) {
+        return { success: false, error: 'Exact accountId required for qp_rss_autopost — refusing platform fallback', platform: postData?.platform };
+      }
+      const targetId = String(postData.accountId);
+      let exact = linkedAccounts.find((a) => a && String(a.id) === targetId);
+      if (!exact && postData.campaignId && postData.campaignId !== activeCampaignId) {
+        const campLinks = JSON.parse(store.getItem(`linkedAccounts_${postData.campaignId}`) || '[]');
+        if (Array.isArray(campLinks)) exact = campLinks.find((a) => a && String(a.id) === targetId);
+      }
+      if (!exact && store.projectId && store.projectId !== activeCampaignId) {
+        const projLinks = JSON.parse(store.getItem(`linkedAccounts_${store.projectId}`) || '[]');
+        if (Array.isArray(projLinks)) exact = projLinks.find((a) => a && String(a.id) === targetId);
+      }
+      if (!exact) {
+        return { success: false, error: `Exact linked account (${targetId}) not found for qp_rss_autopost — refusing platform fallback`, platform: postData.platform };
+      }
+      linkedAccounts = [exact];
+    } else if (postData?.accountId) {
       const account = linkedAccounts.find((a) => a.id === postData.accountId || String(a.id) === String(postData.accountId));
       if (!account && linkedAccounts.length) {
         // Fall through — publisher may match by platform; warn in result if publish fails
@@ -314,6 +333,9 @@ function registerCalendarHandlers({
       try {
         const result = await executePublishPost({
           accountId: sched.accountId,
+          campaignId: sched.campaignId || undefined,
+          source: sched.source || undefined,
+          strictAccountMatch: sched.strictAccountMatch === true || sched.source === 'qp_rss_autopost' ? true : undefined,
           platform: sched.platform,
           content: sched.content,
           hasMedia: !!(sched.mediaUrl || sched.hasMedia),
