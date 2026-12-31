@@ -12,6 +12,7 @@
  * Draft/review first: this module only builds and validates caption text; it never posts or schedules.
  */
 
+const viral = require('../viralMechanics');
 const SKILL_ID = 'reddit-to-personal-brand-viral-post-pipeline';
 const SKILL_DOC = 'brain/skills/reddit-to-personal-brand-viral-post-pipeline/SKILL.md';
 const SPACER_LINES = 7;
@@ -48,7 +49,7 @@ const STANDING_RULES = Object.freeze({
   }),
 });
 
-const CAPTION_PROMPT = 'Study the selected Reddit post\'s full body, its linked external article/URL, and its top comments before designing the visual or writing the caption. Write a substantive, engaging, informative multi-paragraph caption: a scroll-stopping opening hook, then 2–3 informative body paragraphs unpacking real facts and context from the studied link/article, then a sharp personal-brand takeaway and a debate-worthy closing question. End the caption with the exact 7-dot vertical spacer (seven lines containing a single dot) followed by #fyp #reels #trendingpost #michaelk #tsbrenterprises. Never write a caption from a headline alone, and never use a short 2–3 line caption.';
+const CAPTION_PROMPT = 'Study the selected Reddit post\'s full body, its linked external article/URL, and its top comments before designing the visual or writing the caption. Write a substantive, engaging, informative multi-paragraph caption: a scroll-stopping opening hook, then 2–3 informative body paragraphs unpacking real facts and context from the studied link/article, then a sharp personal-brand takeaway and a debate-worthy closing question. Write the first line as the specific news and the tension it creates. Make the image headline say what happened. Ask exactly one specific two-sided question. Save or share CTAs must name a concrete reason. End the caption with the exact 7-dot vertical spacer (seven lines containing a single dot) followed by #fyp #reels #trendingpost #michaelk #tsbrenterprises. Never write a caption from a headline alone, and never use a short 2–3 line caption.';
 
 function clean(s) {
   return String(s == null ? '' : s).replace(/\r\n/g, '\n').trim();
@@ -91,7 +92,11 @@ function buildRedditPersonalBrandCaption(input) {
     err.code = 'SOURCE_STUDY_INCOMPLETE';
     throw err;
   }
-  const hook = clean(i.hook);
+  const news = clean(i.news);
+  const tension = clean(i.tension);
+  const hook = news && tension
+    ? news.replace(/[.!?]+$/, '') + ', but ' + tension.replace(/^(?:but|however)[, ]+/i, '').replace(/[.!?]*$/, '') + '.'
+    : clean(i.hook);
   const body = paragraphsOf(i.bodyParagraphs);
   const takeaway = clean(i.takeaway);
   const question = clean(i.question);
@@ -105,6 +110,14 @@ function buildRedditPersonalBrandCaption(input) {
     const err = new Error('Standing Rule 5: ' + problems.join('; '));
     err.code = 'CAPTION_STRUCTURE_INVALID';
     throw err;
+  }
+  if (i.enforceDistribution === true) {
+    const review = viral.reviewReddit({ caption: [hook, ...body, takeaway, question].join('\n\n'), imageHeadline: i.imageHeadline });
+    if (!review.valid) {
+      const err = new Error('Distribution review: ' + review.issues.join('; '));
+      err.code = 'DISTRIBUTION_REVIEW_FAILED';
+      throw err;
+    }
   }
   const parts = [hook, ...body, takeaway, question];
   return parts.join('\n\n') + '\n\n' + CAPTION_FOOTER;
@@ -275,10 +288,34 @@ function validatePlatformCaption(platform, adapted) {
 }
 
 /** Build draft adaptations for all 5 channels from one validated caption. */
+function buildPersonalBrandDraft(input = {}) {
+  const caption = buildRedditPersonalBrandCaption({ ...input, enforceDistribution: true });
+  const history = input.history || [];
+  const layout = viral.chooseLayout(input.layouts || viral.PUZZLE_LAYOUTS, history, { account: input.account || 'Tsbrenterprise' });
+  const imageHeadline = viral.shorten(clean(input.imageHeadline), 88);
+  const review = viral.reviewReddit({ caption, imageHeadline });
+  return {
+    skillId: SKILL_ID, caption, account: input.account || 'Tsbrenterprise', layout,
+    firstFrame: { headline: imageHeadline, width: 1080, height: 1350, headlineFontPx: 64 },
+    replyPlan: review.replyPlan, review,
+    approvalChecklist: viral.approvalChecklist({ content: caption, imageHeadline }),
+    crossPosts: buildCrossPostPack(caption, { ...input, pinTitle: input.pinTitle || imageHeadline }),
+    status: 'draft', approvalStatus: 'pending', requiresApproval: true, canPublish: false,
+  };
+}
+
+function redditFooterExperiment(caption, postId, experiment = null) {
+  const base = validateRedditPersonalBrandCaption(caption);
+  if (!base.valid) throw new Error('Source caption fails the pipeline rules: ' + base.issues.join('; '));
+  return viral.footerExperiment(caption, postId, experiment);
+}
+
 function buildCrossPostPack(caption, opts = {}) {
   return {
     skillId: SKILL_ID,
     draftFirst: true,
+    requiresApproval: true,
+    distributionReview: viral.reviewReddit({ caption, imageHeadline: opts.imageHeadline || opts.pinTitle || '' }),
     schedule: DAILY_SCHEDULE,
     channels: CROSS_POST_CHANNELS.map((c) => adaptCaptionForPlatform(c.id, caption, opts)),
   };
@@ -389,6 +426,8 @@ function describePipeline() {
 }
 
 module.exports = {
+  buildPersonalBrandDraft,
+  redditFooterExperiment,
   SKILL_ID,
   SKILL_DOC,
   SPACER_LINES,

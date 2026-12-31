@@ -84,6 +84,10 @@ async function startJob(scope, input = {}, runtime = {}) {
   const study = await studyFormat({ caption, image: result.image, meta: result.meta, niches: input.niches }, runtime);
   mark('studied');
   job.study = study;
+  job.distributionMechanic = require('../viralMechanics').winningMechanic({
+    caption, winningMechanic: input.winningMechanic,
+    metrics: result.metrics || input.metrics || (result.meta && result.meta.metrics) || {}
+  });
   const decomposition = layers.decomposeLayers({ study, caption, image: result.image, meta: result.meta });
   mark('deconstructed');
   job.decomposition = decomposition;
@@ -207,6 +211,11 @@ function handoff(scope, kitId, body = {}, runtime = {}) {
         file: kit.batchFolderName + '/' + v.file,
         caption: v.caption,
         altText: v.altText,
+        layout: v.layout || null,
+        distributionMechanic: kit.distributionMechanic || null,
+        approvalStatus: 'pending',
+        requiresApproval: true,
+        approvalChecklist: v.approvalChecklist || require('../viralMechanics').approvalChecklist({ content: v.caption }),
         pinnedFirstComment: v.pinnedFirstComment,
         status: 'draft',
         scheduled: false,

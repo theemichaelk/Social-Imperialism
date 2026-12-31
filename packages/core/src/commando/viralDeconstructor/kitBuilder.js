@@ -140,6 +140,10 @@ function buildKit(scope, job, opts = {}) {
     batchFolderName: batchName,
     status: 'kit_built',
     study,
+    distributionMechanic: job.distributionMechanic || require('../viralMechanics').winningMechanic({
+      caption: (job.source && job.source.caption) || (job.study && job.study.hook && job.study.hook.text) || ''
+    }),
+    templateReuseLog: [],
     decomposition: job.decomposition,
     captionBlueprint: job.captionBlueprint,
     source: job.source,
@@ -190,6 +194,8 @@ function manifestOf(kit) {
     rootFolderName: kit.rootFolderName,
     folders: { background: BACKGROUND_DIR, character: CHARACTER_DIR, words: WORDS_DIR, source: SOURCE_DIR, batch: kit.batchFolderName },
     status: kit.status,
+    distributionMechanic: kit.distributionMechanic || null,
+    templateReuseLog: kit.templateReuseLog || [],
     variations: (kit.variations || []).map((v) => ({ id: v.id, file: v.file, day: v.day, slot: v.slot, status: v.status })),
     drive: kit.drive || null,
     scope: kit.scope,

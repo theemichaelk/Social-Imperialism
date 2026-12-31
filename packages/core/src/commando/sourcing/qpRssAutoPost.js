@@ -556,7 +556,7 @@ body{width:1080px;height:1350px;background:${p.background};color:${p.backgroundI
 .footer{display:flex;justify-content:space-between;align-items:center;border-top:2px solid ${p.primary}44;padding-top:24px;font-size:24px;font-weight:700}
 </style></head><body data-layout="${escapeHtml(spec.layoutKind)}" data-template="${escapeHtml(spec.templateId)}">
 <div><span class="kicker">${escapeHtml(spec.kicker)}</span><h1 class="headline">${escapeHtml(spec.headline)}</h1>${priceTag}</div>
-<div class="footer"><span>${escapeHtml(brandName)}</span><span>${escapeHtml(spec.templateId)}</span></div>
+<div class="footer"><span>${escapeHtml(brandName)}</span></div>
 </body></html>`;
 }
 
@@ -626,15 +626,27 @@ function buildViralPostPackage(store, campaign, item, options = {}) {
     ? ['#michaelk', '#tsbrenterprises', ...settings.brandHashtags]
     : [brandSlugTag, ...(campaign.niche ? ['#' + compactNorm(campaign.niche)] : []), ...settings.brandHashtags];
 
+  const viral = require('../viralMechanics');
+  const stripHtml = (value) => String(value || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const sourceBody = viral.dedupeText(stripHtml(item.excerpt || item.body || item.serviceSummary || ''));
+  const cleanItemTitle = viral.dedupeText(stripHtml(item.title || ''));
+  const factSource = stripHtml(item.surprisingFact || item.keyFact || item.content || item.fullContent || sourceBody);
+  let lead = viral.leadingFact(factSource, cleanItemTitle);
+  if (!lead || /^(?:new (?:from|on)|explore|read more)\b/i.test(lead)) lead = cleanItemTitle;
+  if (!lead) lead = 'Here are the details behind this update.';
+  const remainder = sourceBody.replace(lead, '').replace(/\s+/g, ' ').trim();
+  const debate = String(item.debateQuestion || viral.debateQuestion(factSource) || '').trim();
   const paragraphs = [
-    item.title ? `${item.title} — here is what matters right now for ${campaign.brandName || campaign.name}.` : `New update from ${campaign.brandName || campaign.name}.`,
-    item.excerpt || item.body || item.serviceSummary || `Explore the full details directly on ${campaign.domain || 'our site'}.`,
-    item.itemType === 'product' && item.price
-      ? `Available now at ${item.price}${item.sku ? ` (${item.sku})` : ''}. Read the full breakdown and specs at ${item.url}.`
-      : item.itemType === 'service'
-        ? `Designed to deliver measurable results. See how our team handles this end-to-end at ${item.url}.`
-        : `Read the full breakdown at ${item.url} and tell us your take in the comments.`,
-  ];
+    lead,
+    cleanItemTitle && cleanItemTitle !== lead ? cleanItemTitle : '',
+    remainder,
+    debate,
+    'Save these details for your next decision, or read the full breakdown here:',
+    String(item.url || ''),
+  ].filter(Boolean);
+  if (item.itemType === 'product' && item.price) {
+    paragraphs.splice(1, 0, 'Available now at ' + item.price + (item.sku ? ' (' + item.sku + ').' : '.'));
+  }
 
   const deliveryPlan = buildDeliveryPlan(store, campaign.id, options.platforms);
   const captionsByPlatform = {};
@@ -655,6 +667,13 @@ function buildViralPostPackage(store, campaign, item, options = {}) {
     keyArtHtml,
     captionsByPlatform,
     deliveryPlan,
+    approvalChecklist: viral.approvalChecklist({ content: paragraphs.join('\n\n'), imageHeadline: keyArt.headline }),
+    contentLint: viral.lintPost({
+      title: cleanItemTitle,
+      content: paragraphs.join('\n\n'),
+      sourceBrand: item.brandName || item.brand_name || undefined,
+      sourceUrl: item.url || undefined,
+    }, { campaign }),
     mode: settings.autoPost ? 'auto_schedule' : 'approval_queue',
     createdAt: new Date().toISOString(),
   };

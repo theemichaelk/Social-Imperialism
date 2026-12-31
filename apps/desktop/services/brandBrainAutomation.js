@@ -18,6 +18,7 @@ const dns = require('dns');
 const net = require('net');
 const { validateSafeHttpUrl, safeHttpGet } = require('./sheetLinkAutomation');
 const SEED = require('./brandBrainSeed');
+const viral = require('../../../packages/core/src/commando/viralMechanics');
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -1392,6 +1393,16 @@ function primaryCta(brain) {
   return (brain.default_ctas || [])[0] || ('Learn more at ' + brain.brand_name + '.');
 }
 
+function brandedAnnouncement(brain, title, prefix) {
+  const brand = String(brain.brand_name || '').trim();
+  const clean = String(title || '').trim();
+  if (!brand) return clean;
+  const bare = clean.replace(/^(?:Still helpful:|Worth revisiting:|In case you missed it:|From the archives:)\s*/i, '');
+  if (bare.toLowerCase().includes(brand.toLowerCase())) return clean;
+  // Lead with the actual news when the title already states a specific fact.
+  return prefix.trimEnd() + ' ' + clean;
+}
+
 function takeaways(item, brain) {
   let pts = (item.key_points || []).map((p) => String(p).trim()).filter(Boolean);
   if (!pts.length && item.summary) pts = [item.summary];
@@ -1426,7 +1437,40 @@ function utmFor(item, brain, platform, contentSuffix = '') {
   return buildUtmUrl(item.url || brain.url, platform, brain.brand_group, postId);
 }
 
+function normalizedBrandContent(item, brain) {
+  const original = item || {};
+  const brand = viral.dedupeText(cleanText(brain && brain.brand_name, 160));
+  let title = viral.cleanTitle(original.title, { brandName: brand, url: original.url, summary: original.summary });
+  const summary = viral.dedupeText(String(original.summary || ''));
+  const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  // A homepage or catalog card often repeats only the brand. Use the source's own
+  // descriptive copy instead of announcing the same brand twice.
+  if (brand && norm(title) === norm(brand) && summary && !viral.isLinkOnly(summary)) {
+    const candidate = viral.cleanTitle(viral.shorten(summary.split(/(?<=[.!?])\s+/)[0], 120), { brandName: brand });
+    if (candidate && norm(candidate) !== norm(brand) && !/^(?:Published page on|Featured item on)\b/i.test(candidate)) title = candidate;
+  }
+  return {
+    item: {
+      ...original,
+      title,
+      summary,
+      body_excerpt: viral.dedupeText(String(original.body_excerpt || '')),
+      key_points: (original.key_points || []).map((p) => viral.dedupeText(String(p || '').replace(/[\s↗→➜➔▸►▶»›❯➝⇨]+$/gu, ''))),
+    },
+    brain: {
+      ...brain,
+      brand_name: brand,
+      default_ctas: (brain.default_ctas || []).map((c) => viral.dedupeText(String(c || '')).replace(/[\s↗→➜➔▸►▶»›❯➝⇨]+$/gu, '')),
+    },
+  };
+}
+
 function buildVariant(platform, item, brain, opts = {}) {
+  const normalized = normalizedBrandContent(item, brain);
+  return buildNormalizedVariant(platform, normalized.item, normalized.brain, opts);
+}
+
+function buildNormalizedVariant(platform, item, brain, opts = {}) {
   const suffix = opts.utmContentSuffix || '';
   const hookPrefix = opts.hookPrefix || '';
   const utm = utmFor(item, brain, platform, suffix);
@@ -1469,7 +1513,7 @@ function buildVariant(platform, item, brain, opts = {}) {
   if (platform === 'facebook') {
     const tags = cleanHashtags(brain, item, 4);
     const text = [
-      'New from ' + brain.brand_name + ': ' + title, '', item.summary || item.title, '',
+      brandedAnnouncement(brain, title, 'New from ' + brain.brand_name + ': '), '', item.summary || item.title, '',
       'Key highlights:', ...pts.map((p) => '- ' + p), '', cta, utm, '', tags.join(' '),
     ].join('\n').trim();
     return { platform, text, utm_url: utm, media_url_or_path: media, allow_browser_fallback: true, metadata: { site_id: brain.site_id, brand_name: brain.brand_name, voice_style: brain.voice_and_tone?.style || '', hashtags: tags } };
@@ -1495,7 +1539,7 @@ function buildVariant(platform, item, brain, opts = {}) {
   }
   if (platform === 'threads') {
     const tags = cleanHashtags(brain, item, 2).join(' ');
-    const post1 = truncate(brain.brand_name + ' just published: ' + title + '\n\nHere is the quick breakdown (thread):', 500);
+    const post1 = truncate(brandedAnnouncement(brain, title, brain.brand_name + ' just published: ') + '\n\nHere is the quick breakdown (thread):', 500);
     let middle = pts.slice(0, 2).map((pt, idx) => truncate((idx + 1) + '/ ' + pt, 500));
     if (!middle.length) middle = [truncate(item.summary || item.title, 500)];
     const finalPost = truncate((cta + '\n' + utm + '\n' + tags).trim(), 500);
@@ -1513,7 +1557,9 @@ function buildVariant(platform, item, brain, opts = {}) {
   }
   if (platform === 'x') {
     const tags = cleanHashtags(brain, item, 2);
-    const text = fitXPost(item.title, (hookPrefix ? hookPrefix + ' ' : '') + 'New on ' + brain.brand_name + ':', utm, tags, 280);
+    const announcedTitle = brandedAnnouncement(brain, item.title, 'New on ' + brain.brand_name + ':');
+    const sameBrandOpening = announcedTitle === item.title;
+    const text = fitXPost(item.title, sameBrandOpening ? (hookPrefix || '') : (hookPrefix ? hookPrefix + ' ' : '') + 'New on ' + brain.brand_name + ':', utm, tags, 280);
     return { platform, text, utm_url: utm, media_url_or_path: media, allow_browser_fallback: true, metadata: { site_id: brain.site_id, brand_name: brain.brand_name, char_count: text.length } };
   }
   if (platform === 'short_video') {
@@ -1521,7 +1567,7 @@ function buildVariant(platform, item, brain, opts = {}) {
     const video_script = {
       format: 'vertical_short_30_60s',
       duration_seconds: 45,
-      title: truncate(item.title + ' | ' + brain.brand_name, 95),
+      title: truncate(item.title.toLowerCase().includes(String(brain.brand_name || '').toLowerCase()) ? item.title : item.title + ' | ' + brain.brand_name, 95),
       hook: truncate((hookPrefix ? hookPrefix + ' ' : 'Stop scrolling:') + ' ' + item.title + ' — here is what you need to know from ' + brain.brand_name + '.', 160),
       body_beats: pts.map((pt, idx) => ({ beat: idx + 1, seconds: (5 + idx * 10) + '-' + (15 + idx * 10) + 's', narration: pt })),
       cta: cta + ' Link in bio/description: ' + utm,
@@ -1532,7 +1578,7 @@ function buildVariant(platform, item, brain, opts = {}) {
   }
   if (platform === 'pinterest') {
     const tags = cleanHashtags(brain, item, 4);
-    const pin_title = truncate(title + ' - ' + brain.brand_name, 100);
+    const pin_title = truncate(title.toLowerCase().includes(String(brain.brand_name || '').toLowerCase()) ? title : title + ' - ' + brain.brand_name, 100);
     const pin_description = truncate(((item.summary || item.title) + ' ' + cta + ' ' + tags.join(' ') + ' ' + utm).trim(), 500);
     return { platform, pin_title, pin_description, text: pin_title + '\n' + pin_description, utm_url: utm, media_url_or_path: media, allow_browser_fallback: true, metadata: { site_id: brain.site_id, brand_name: brain.brand_name, pin_title, pin_description } };
   }
@@ -1613,7 +1659,18 @@ async function generateVariant(platform, item, brain, deps = {}, opts = {}) {
       variant.enhancer_error = 'AI enhancement unavailable; used Brand Brain template';
     }
   }
-  return applyGuardrails(p, variant, item, opts.piiPayload);
+  const cleaned = normalizedBrandContent(item, brain).item;
+  const fixText = (value) => {
+    const split = viral.splitFooter(value);
+    return viral.dedupeText(split.body) + split.footer;
+  };
+  if (variant.enhanced) {
+    variant.text = fixText(variant.text);
+    if (Array.isArray(variant.threadPosts)) variant.threadPosts = variant.threadPosts.map(fixText);
+  }
+  const guarded = applyGuardrails(p, variant, cleaned, opts.piiPayload);
+  guarded.metadata = { ...guarded.metadata, title: cleaned.title };
+  return guarded;
 }
 
 async function generateAllVariants(item, brain, deps = {}, opts = {}) {
@@ -1901,11 +1958,31 @@ function buildScheduledRecord(store, job, target, variantPlatform, extra = {}) {
   const now = new Date();
   const slotIso = extra.scheduleTime || now.toISOString();
   const media = job.media_url_or_path || null;
-  const routing = resolveCampaignForBrain(store, {
+  let routing = resolveCampaignForBrain(store, {
     siteId: extra.siteId || meta.site_id || null,
     brandGroup: job.brand_group,
     explicitCampaignId: meta.campaign_id || meta.campaignId || null,
   });
+  const campaigns = loadJson(store, 'campaigns', []);
+  const campaignList = Array.isArray(campaigns) ? campaigns : [];
+  const sourceBrain = (extra.siteId || meta.site_id) ? getBrandBrain(store, extra.siteId || meta.site_id) : null;
+  const sourceName = meta.brand_name || (sourceBrain && sourceBrain.brand_name) || '';
+  let campaign = campaignList.find((c) => c && routing.campaignId && String(c.id) === String(routing.campaignId)) || null;
+  let routingIssue = null;
+  if (campaign && sourceName && (campaign.brandName || campaign.domain)) {
+    const ownDomain = normalizeDomain((sourceBrain && sourceBrain.domain) || '');
+    const targetDomain = normalizeDomain(campaign.domain || '');
+    const different = (campaign.brandName && !viral.brandsMatch(sourceName, campaign.brandName))
+      || (!campaign.brandName && ownDomain && targetDomain && ownDomain !== targetDomain);
+    if (different) {
+      const own = campaignList.find((c) => c && String(c.id) !== String(campaign.id)
+        && ((ownDomain && normalizeDomain(c.domain) === ownDomain) || (c.brandName && viral.brandsMatch(sourceName, c.brandName))));
+      routingIssue = { code: 'brand_mismatch', message: 'Source brand differs from the requested campaign', previousCampaignId: String(campaign.id) };
+      routing = own ? { campaignId: String(own.id), matchedBy: 'source_brand' } : { campaignId: null, matchedBy: null };
+      campaign = own || null;
+    }
+  }
+  const draftTitle = viral.dedupeText(cleanText(meta.title || meta.pin_title || String(job.text).split('\n')[0], 160));
   const rec = {
     id: randomId('sched_brain'),
     // The campaign tied to this draft's Brand Brain profile, or null when none matches.
@@ -1915,7 +1992,7 @@ function buildScheduledRecord(store, job, target, variantPlatform, extra = {}) {
     platform,
     accountId: resolveLinkedAccountId(store, target, routing.campaignId),
     bridgeAccountId: target.account_id ?? null,
-    title: cleanText(meta.title || meta.pin_title || String(job.text).split('\n')[0], 160),
+    title: draftTitle,
     content: job.text,
     mediaUrl: media,
     hasMedia: Boolean(media),
@@ -1935,6 +2012,22 @@ function buildScheduledRecord(store, job, target, variantPlatform, extra = {}) {
     requestedMode: job.mode,
     createdAt: now.toISOString(),
   };
+  let plan = {};
+  if (routing.campaignId) plan = loadJson(store, 'campaignPlan_' + routing.campaignId, {}) || {};
+  const lintCampaign = campaign || {};
+  rec.contentLint = viral.lintPost({
+    ...rec,
+    sourceBrand: sourceName || undefined,
+    sourceUrl: meta.content_url || job.utm_url || undefined,
+  }, { campaign: lintCampaign, plan: { ...plan, ...(plan.coreTopics ? {} : {}) } });
+  if (routingIssue) {
+    rec.contentLint.routingIssue = routingIssue;
+    if (!routing.campaignId) {
+      rec.contentLint.ok = false;
+      if (!rec.contentLint.issues.some((x) => x.code === 'brand_mismatch')) rec.contentLint.issues.push(routingIssue);
+    }
+  }
+  rec.approvalChecklist = viral.approvalChecklist(rec);
   const lp = String(target.platform || '').toLowerCase();
   if (lp === 'threads' && Array.isArray(meta.threadPosts)) rec.threadPosts = meta.threadPosts;
   if (lp === 'instagram' && meta.creative_brief) rec.creativeBrief = meta.creative_brief;
@@ -2043,6 +2136,12 @@ async function queuePublishJob(store, jobInput, deps = {}, options = {}) {
     if (options.recipeKey) rec.recipeKey = options.recipeKey;
     if (options.siteId) rec.siteId = options.siteId;
     records.push(rec);
+  }
+  const flagged = records.some((rec) => rec.contentLint && rec.contentLint.issues.some((i) =>
+    ['brand_mismatch', 'off_lane', 'engagement_bait', 'insult', 'unreadable_first_frame'].includes(i.code)));
+  if (flagged && job.mode === 'publish') {
+    job.mode = 'draft';
+    for (const rec of records) rec.heldForReview = 'content_quality';
   }
   const publishResults = [];
   if (job.mode === 'publish') {
@@ -2230,8 +2329,9 @@ async function queueVariantsForItem(store, item, brain, deps, { recipe, platform
       content_item_id: item.item_id,
       content_url: item.url,
       platform_variant: platform,
-      title: item.title,
+      title: viral.cleanTitle(item.title, { brandName: brain.brand_name, url: item.url, summary: item.summary }),
     };
+    if (variant.metadata && variant.metadata.title) metadata.title = variant.metadata.title;
     if (variant.threadPosts) metadata.threadPosts = variant.threadPosts;
     const job = {
       event_id: crypto.randomUUID(),
@@ -2799,6 +2899,7 @@ module.exports = {
   // helpers
   normalizeDomain,
   resolveCampaignForBrain,
+  normalizedBrandContent,
   canonicalizeUrl,
   extractSiteMetadata,
   buildUtmUrl,

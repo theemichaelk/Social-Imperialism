@@ -3924,6 +3924,7 @@ function upsertTemplate(template, opts = {}) {
       goldExample: null,
       builtIn: false,
       source: input.source === 'deconstructor' ? 'deconstructor' : 'tenant',
+      ...(input.distributionMechanic ? { distributionMechanic: input.distributionMechanic } : {}),
       kitId: input.kitId ? validateSafeId(String(input.kitId), 'kitId') : null,
       examples: [],
     });
@@ -4138,6 +4139,7 @@ function registerKitFromDeconstruction(scope, kit, opts = {}) {
       },
       captionBlueprint: { formulas: (kit.captionBlueprint && kit.captionBlueprint.structure) || [] },
       source: 'deconstructor',
+      distributionMechanic: kit.distributionMechanic || null,
       kitId: kit.kitId,
     }, { scope: valid, store: opts.store });
     return { templateId: id, created: res.created };

@@ -14,6 +14,30 @@ const ledger = require('../dedupLedger');
 const store = require('./deconstructorStore');
 const kitBuilder = require('./kitBuilder');
 const L = require('./layerDecomposer');
+const viral = require('../viralMechanics');
+
+// Permute complete horizontal sections without mirroring or cutting their content.
+const LAYOUTS = Object.freeze({
+  'headline-top': [0, 1, 2],
+  'headline-middle': [1, 0, 2],
+  'character-first': [2, 0, 1],
+  'question-last': [0, 2, 1],
+  'character-middle': [1, 2, 0],
+  'headline-bottom': [2, 1, 0],
+});
+function applyLayout(cv, layout) {
+  const order = LAYOUTS[layout] || LAYOUTS['headline-top'];
+  const sections = [[0, 320], [320, 790], [790, 1190]];
+  const out = L.createCanvas(cv.width, cv.height, '#ffffff');
+  let dest = 0;
+  for (const i of order) {
+    const [start, end] = sections[i];
+    cv.data.copy(out.data, dest * cv.width * 3, start * cv.width * 3, end * cv.width * 3);
+    dest += end - start;
+  }
+  cv.data.copy(out.data, 1190 * cv.width * 3, 1190 * cv.width * 3, cv.height * cv.width * 3);
+  return out;
+}
 
 const DAYS = Object.freeze(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
 const DAY_LABELS = Object.freeze({ mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' });
@@ -193,6 +217,18 @@ function generateVariations(scope, kitId, opts = {}) {
   const canvases = [];
   let prev = null;
   let prevHook = null;
+  const account = String(opts.accountId || opts.account || valid.campaignId || 'default');
+  const reuseHistory = [];
+  for (const other of store.listKits(valid)) {
+    for (const entry of other.templateReuseLog || []) {
+      if (String(entry.account) === account) reuseHistory.push(entry);
+    }
+  }
+  reuseHistory.sort((a, b) => String(a.usedAt).localeCompare(String(b.usedAt)));
+  const mechanic = kit.distributionMechanic || viral.winningMechanic({ caption: sourceText });
+  kit.distributionMechanic = mechanic;
+  const reuseLog = [];
+  const sharedDays = new Set();
   let rejections = 0;
   const captionBp = kit.captionBlueprint || {};
   const tags = captionBp.hashtags && captionBp.hashtags.length ? captionBp.hashtags : ['#' + kit.formatSlug.replace(/-/g, ''), '#dailychallenge'];
@@ -243,10 +279,36 @@ function generateVariations(scope, kitId, opts = {}) {
       chosen = { cand, parts, cv, hash: L.averageHash(cv), file, simSource: 0, simSibling: 0 };
       status = 'needs_review';
     }
+    const layout = viral.chooseLayout(Object.keys(LAYOUTS), reuseHistory, { account });
+    if (layout !== 'headline-top') {
+      chosen.cv = applyLayout(chosen.cv, layout);
+      chosen.hash = L.averageHash(chosen.cv);
+    }
+    const recentHooks = reuseHistory.slice(-6).map((h) => h.challengePill);
+    let displayHook = chosen.cand.hook;
+    if (recentHooks.includes(displayHook)) {
+      displayHook = HOOK_BANK.find((h) => !recentHooks.includes(h) && h !== displayHook) || displayHook;
+      // Redraw the affected headline by keeping the original readable content in place:
+      // repaint only the original hook panel, then apply the same layout below.
+    }
+    if (displayHook !== chosen.cand.hook) {
+      const redraw = renderVariation(kit, { ...chosen.cand, hook: displayHook },
+        { ...chosen.parts, signature: i * 3 + chosen.parts.words }, p.day + ' ' + p.slot);
+      chosen.cv = applyLayout(redraw, layout);
+      chosen.hash = L.averageHash(chosen.cv);
+    }
     const qa = qaCheck(chosen.cv, chosen.cand, family);
     if (!qa.passed && status === 'ready') status = 'needs_review';
     fs.writeFileSync(path.join(batchDir, chosen.file), L.encodePngRgb(WIDTH, HEIGHT, chosen.cv.data));
-    const opener = chosen.cand.hook + ' — ' + chosen.cand.prompt.toLowerCase() + ' at the ' + chosen.cand.subject + '? Drop your answer below.';
+    let opener = displayHook + ' — ' + chosen.cand.prompt.toLowerCase() + ' at the ' + chosen.cand.subject + '?'
+      + ' If you had to explain your first step at the ' + chosen.cand.subject + ', where would you start?';
+    const dailyKey = p.day + ':' + Math.floor(i / Math.max(1, (opts.slots && opts.slots.length) || DEFAULT_SLOTS.length));
+    let saveOrShareReason = null;
+    if (!sharedDays.has(dailyKey)) {
+      sharedDays.add(dailyKey);
+      saveOrShareReason = 'Save this one for a quiet break, or send it to a friend who enjoys figuring out details at a ' + chosen.cand.subject + '.';
+      opener += '\n\n' + saveOrShareReason;
+    }
     const rec = cs.redactCommando({
       id: 'var_' + String(i + 1).padStart(2, '0'),
       file: chosen.file,
@@ -256,9 +318,16 @@ function generateVariations(scope, kitId, opts = {}) {
       niche,
       hook: chosen.cand.hook,
       text: chosen.cand.text,
+      layout,
+      challengePill: displayHook,
+      saveOrShareReason,
+      distributionMechanic: mechanic.mechanic,
+      replication: { preserveStructure: family, changedSurface: ['words', 'background', 'character'] },
+      requiresApproval: true,
+      approvalStatus: 'pending',
       parts: { words: 'formula_' + (chosen.parts.words + 1), background: chosen.parts.bg.id, character: chosen.parts.ch.id },
       caption: require('./captionBlueprint').renderCaption(opener, tags),
-      altText: 'Illustrated ' + kit.formatName + ' card: ' + chosen.cand.prompt.toLowerCase() + ' at the ' + chosen.cand.subject + '.',
+      altText: 'Illustrated puzzle card: ' + chosen.cand.prompt.toLowerCase() + ' at the ' + chosen.cand.subject + '.',
       pinnedFirstComment: 'Clue: read the ' + chosen.cand.subject + ' detail again before you answer.',
       trap: 'The obvious first guess',
       answer: 'Revealed in the pinned comment next morning',
@@ -268,7 +337,12 @@ function generateVariations(scope, kitId, opts = {}) {
       status,
       draft: true,
     });
+    rec.approvalChecklist = viral.approvalChecklist({ content: rec.caption, imageHeadline: rec.hook });
     variations.push(rec);
+    const usage = { account, kitId: kit.kitId, templateId: 'kit-' + kit.kitId, variationId: rec.id,
+      layout, challengePill: displayHook, day: p.day, slot: p.slot, usedAt: cs.nowIso() };
+    reuseLog.push(usage);
+    reuseHistory.push(usage);
     canvases.push({ ...p, file: chosen.file, canvas: chosen.cv });
     acceptedTexts.push(chosen.cand.text);
     acceptedHashes.push(chosen.hash);
@@ -289,6 +363,8 @@ function generateVariations(scope, kitId, opts = {}) {
     sheets.push(kit.batchFolderName + '/' + name);
   }
 
+  // Keep earlier generations for weekly reuse checks without growing indefinitely.
+  kit.templateReuseLog = [...(kit.templateReuseLog || []), ...reuseLog].slice(-700);
   kit.variations = variations;
   kit.contactSheets = sheets;
   kit.variationStats = { count: variations.length, needsReview: variations.filter((v) => v.status === 'needs_review').length, uniquenessRejections: rejections };
@@ -299,4 +375,4 @@ function generateVariations(scope, kitId, opts = {}) {
   return { kit: saved, variations, contactSheets: sheets, stats: kit.variationStats };
 }
 
-module.exports = { DAYS, DEFAULT_SLOTS, SIMILARITY_LIMIT, generateVariations, slotPlan, weekPlanMd, captionsMd };
+module.exports = { LAYOUTS, applyLayout, DAYS, DEFAULT_SLOTS, SIMILARITY_LIMIT, generateVariations, slotPlan, weekPlanMd, captionsMd };

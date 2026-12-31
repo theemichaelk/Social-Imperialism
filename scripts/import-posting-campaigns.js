@@ -36,6 +36,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const viral = require('../packages/core/src/commando/viralMechanics');
 
 function arg(name, fallback = null) {
   const i = process.argv.indexOf(name);
@@ -337,7 +338,21 @@ async function importFullCampaigns(prisma, projectId, payload, opts = {}) {
     const id = merged.idMap[p.campaignId];
     if (!id) continue;
     const c = merged.campaigns.find((x) => x.id === id);
-    await writeSetting(prisma, projectId, 'campaignPlan_' + id, JSON.stringify({ campaignId: id, ...p.plan }));
+    const previousPlan = parseJson(await readSetting(prisma, projectId, 'campaignPlan_' + id), null);
+    const nextPlan = { campaignId: id, ...p.plan };
+    if (nextPlan.coreTopics !== undefined) nextPlan.coreTopics = viral.defineLanes(nextPlan.coreTopics);
+    else if (previousPlan && previousPlan.coreTopics) nextPlan.coreTopics = previousPlan.coreTopics;
+    if (!previousPlan && (nextPlan.coreTopics || opts.defaultViralPlan)) {
+      const defaults = viral.resolveCampaignLanes(c || {}, nextPlan);
+      if (defaults.length) nextPlan.coreTopics = defaults;
+      if (!nextPlan.weeklyMix) nextPlan.weeklyMix = viral.weeklyMix();
+      nextPlan.kpis = viral.withEngagementKpis(nextPlan.kpis || []);
+    }
+    if (previousPlan && JSON.stringify(previousPlan) !== JSON.stringify(nextPlan)) {
+      await writeSetting(prisma, projectId, 'campaignPlanBackup_' + id, JSON.stringify({ savedAt: now, plan: previousPlan }));
+      summary.planBackups = (summary.planBackups || 0) + 1;
+    }
+    await writeSetting(prisma, projectId, 'campaignPlan_' + id, JSON.stringify(nextPlan));
     summary.plansWritten += 1;
     const prevG = parseJson(await readSetting(prisma, projectId, 'brandGuidelines_' + id), {});
     await writeSetting(prisma, projectId, 'brandGuidelines_' + id, JSON.stringify(guidelinesFor(c, prevG, now)));
@@ -387,6 +402,41 @@ async function importFullCampaigns(prisma, projectId, payload, opts = {}) {
   return { summary, queue, campaigns: merged.campaigns.filter((c) => Object.values(merged.idMap).includes(c.id)) };
 }
 
+/** Lint an import before writing anything. Existing rows are never rewritten here. */
+async function preflightImport(prisma, projectId, payload) {
+  const stored = parseJson(await readSetting(prisma, projectId, 'campaigns'), []);
+  const campaigns = (Array.isArray(stored) ? stored : []).map((c) => ({ ...c }));
+  for (const c of payload.campaigns || []) {
+    if (!c) continue;
+    // Keep the incoming id as the lookup key even when the stored campaign uses another id.
+    let existing = campaigns.find((x) => x && String(x.id) === String(c.id));
+    const matched = existing || campaigns.find((x) => x && c.brandName && String(x.brandName || '').toLowerCase() === String(c.brandName).toLowerCase());
+    if (existing) Object.assign(existing, c, { brandName: c.brandName || existing.brandName });
+    else if (matched) {
+      // An incoming campaign will be merged elsewhere; lint against the stored identity.
+      campaigns.push({ ...matched, ...c, brandName: matched.brandName || c.brandName,
+        domain: matched.domain || c.domain, _storedId: matched.id });
+    } else campaigns.push({ ...c });
+  }
+  const plans = {};
+  const ids = new Set((payload.posts || []).map((p) => String(p.campaignId || '')));
+  for (const id of ids) {
+    if (!id) continue;
+    const c = campaigns.find((x) => String(x.id) === id);
+    const storedId = c && c._storedId ? c._storedId : id;
+    plans[id] = parseJson(await readSetting(prisma, projectId, 'campaignPlan_' + storedId), {}) || {};
+  }
+  for (const p of payload.campaignPlans || []) {
+    if (p && p.plan) plans[p.campaignId] = { ...(plans[p.campaignId] || {}), ...p.plan };
+  }
+  const incoming = payload.posts || [];
+  for (const p of incoming) assertHeld(p);
+  const storedPosts = parseJson(await readSetting(prisma, projectId, 'scheduled_posts'), []);
+  const idsIncoming = new Set(incoming.map((p) => p.id));
+  const history = (Array.isArray(storedPosts) ? storedPosts : []).filter((p) => p && p.layout && !idsIncoming.has(p.id));
+  return viral.lintImport(incoming, { campaigns, plans, history });
+}
+
 async function main() {
   const file = arg('--file');
   if (!file) throw new Error('--file <payload.json> is required');
@@ -400,6 +450,11 @@ async function main() {
     projectId = active[0].id;
   }
 
+  const lint = await preflightImport(prisma, projectId, payload);
+  if (lint.rejected.length && process.argv.includes('--strict-lint')) {
+    throw new Error('Import refused by pre-import lint: ' + JSON.stringify(lint.rejected));
+  }
+  payload = { ...payload, posts: lint.accepted };
   if (Array.isArray(payload.campaignPlans)) {
     const full = await importFullCampaigns(prisma, projectId, payload, {
       includeHeld: process.argv.includes('--include-held'),
@@ -407,7 +462,9 @@ async function main() {
       allowUnrendered: process.argv.includes('--allow-unrendered'),
       overwrite: process.argv.includes('--overwrite'),
       includeLiveKeywords: process.argv.includes('--include-live-keywords'),
+      defaultViralPlan: true,
     });
+    full.summary.postsRejectedByLint = lint.rejected;
     console.log(JSON.stringify(full.summary, null, 2));
     if (!full.queue.length) { await prisma.$disconnect(); return; }
     payload = { campaigns: full.campaigns.map((c) => ({ id: c.id, brandName: c.brandName })), posts: full.queue };
@@ -415,6 +472,7 @@ async function main() {
 
   const summary = { projectId, dryRun: DRY, campaignsAdded: [], campaignsUpdated: [], postsAdded: 0, postsUpdated: 0, postsSkippedLocked: 0, duplicatesRemoved: 0, outboxAdded: 0, tableRows: 0, tableDuplicatesRemoved: 0 };
 
+  summary.postsRejectedByLint = lint.rejected;
   // 1. campaigns (match by id first, then by brand name)
   const campaigns = parseJson(await readSetting(prisma, projectId, 'campaigns'), []);
   for (const c of payload.campaigns || []) {
@@ -529,7 +587,7 @@ async function main() {
   await prisma.$disconnect();
 }
 
-module.exports = { naturalKey, mergeScheduledPosts, isLocked, mergeCampaigns, mergeKeywords, mergeBrandBrain, guidelinesFor, resolveAccountId, importFullCampaigns };
+module.exports = { naturalKey, mergeScheduledPosts, isLocked, mergeCampaigns, mergeKeywords, mergeBrandBrain, guidelinesFor, resolveAccountId, importFullCampaigns, preflightImport };
 
 if (require.main === module) {
   main().catch((e) => { console.error(e.message || e); process.exit(1); });
