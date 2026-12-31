@@ -304,3 +304,8 @@ grok-close-browser, grok-build-prompt-preview
 **Brain:** [features/BRAND_CAMPAIGN_BUILDER.md](./features/BRAND_CAMPAIGN_BUILDER.md) · **Skill:** [skills/si-brand-campaign-builder/SKILL.md](./skills/si-brand-campaign-builder/SKILL.md)
 
 Full per-brand campaign plans imported idempotently as paused campaigns with approval-gated drafts. Campaign Manager edits plans in `campaignPlan_<id>`, analytics and goals can be viewed per campaign, and Calendar and Posts Board load by date range or page.
+
+## RSS Video Draft Route (December 2026)
+
+- POST /api/rss-video/drafts creates approval-gated video drafts per campaign + normalized article URL + optional variant + target. Variants such as short-9x16 and long-16x9 keep separate drafts; requests without a variant use the original default draft.
+- Off unless SI_RSS_VIDEO_ENABLED=1. Code: apps/api/src/routes/rssVideo.js, packages/core/src/commando/sourcing/rssVideoDrafts.js. Tests: tests/rss-video-draft-route.test.js. Doc: docs/RSS_VIDEO_DRAFT_ROUTE.md.

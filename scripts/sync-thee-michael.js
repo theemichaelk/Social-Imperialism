@@ -215,12 +215,15 @@ function scanIpc() {
   return result;
 }
 
+// Route modules that enforce their own auth (token or session) inside the router.
+const SELF_AUTH_ROUTES = new Set(['rssVideo']);
+
 function scanApiRoutes() {
   const server = readSrc('apps/api/src/server.js') || '';
   const mounts = [];
   for (const m of matchAll(server, /app\.use\(\s*'(\/api[^']*)'\s*,([^\n]*)\)/g)) {
     const req = /require\('\.\/routes\/([A-Za-z0-9_\-]+)'\)/.exec(m[2]);
-    mounts.push({ mount: m[1], file: req ? 'apps/api/src/routes/' + req[1] + '.js' : null, auth: /requireAuth/.test(m[2]) });
+    mounts.push({ mount: m[1], file: req ? 'apps/api/src/routes/' + req[1] + '.js' : null, auth: /requireAuth/.test(m[2]) || SELF_AUTH_ROUTES.has(req ? req[1] : '') });
   }
   const out = [];
   for (const mt of mounts) {

@@ -6,8 +6,8 @@
     "platforms": 23,
     "cliCommands": 78,
     "ipcHandlers": 732,
-    "apiMounts": 36,
-    "apiEndpoints": 488,
+    "apiMounts": 37,
+    "apiEndpoints": 491,
     "commandoRestEndpoints": 187,
     "commandoIpcChannels": 157,
     "commandoCliCommands": 16,
@@ -1407,6 +1407,15 @@
       ]
     },
     {
+      "mount": "/api/rss-video",
+      "auth": true,
+      "endpoints": [
+        "GET /api/rss-video/state",
+        "POST /api/rss-video/drafts",
+        "POST /api/rss-video/media"
+      ]
+    },
+    {
       "mount": "/api/self-heal",
       "auth": true,
       "endpoints": [
@@ -1835,6 +1844,7 @@
       "sourcing/profileAnalyzer.js",
       "sourcing/qpRssAutoPost.js",
       "sourcing/rssPipeline.js",
+      "sourcing/rssVideoDrafts.js",
       "sourcing/ruleEngine.js",
       "sourcing/safeFetch.js",
       "sourcing/sourcingStore.js",
@@ -2921,6 +2931,7 @@
       "sourcing/profileAnalyzer.js",
       "sourcing/qpRssAutoPost.js",
       "sourcing/rssPipeline.js",
+      "sourcing/rssVideoDrafts.js",
       "sourcing/ruleEngine.js",
       "sourcing/safeFetch.js",
       "sourcing/sourcingStore.js"
