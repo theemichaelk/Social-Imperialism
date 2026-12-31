@@ -619,27 +619,32 @@ async function saveCredentialLinkedAccount({
     },
   };
 
-  const { getLinkedAccounts, saveLinkedAccounts } = require('./accountAutomation');
+  const { getLinkedAccounts, saveLinkedAccounts, findCredentialAccountIndex } = require('./accountAutomation');
   let accounts = getLinkedAccounts(store);
-  // Upsert by platform + loginEmail/handle
-  const existingIdx = accounts.findIndex((a) => (
-    a.platform === platform
-    && !a.parentAccountId
-    && (
-      (loginEmail && a.loginEmail === loginEmail)
-      || (a.handle && a.handle === entry.handle)
-    )
-  ));
+  // Upsert by normalized platform + login/handle, including rows whose parent is a connection id.
+  const existingIdx = findCredentialAccountIndex(accounts, entry);
   if (existingIdx >= 0) {
-    accounts[existingIdx] = {
-      ...accounts[existingIdx],
+    const existing = accounts[existingIdx];
+    const keepOAuth = !entry.encryptedTokens && require('./accountIdentity').hasUserToken(existing);
+    const updated = {
+      ...existing,
       ...entry,
-      id: accounts[existingIdx].id,
-      encryptedTokens: entry.encryptedTokens || accounts[existingIdx].encryptedTokens,
-      encryptedPassword: entry.encryptedPassword || accounts[existingIdx].encryptedPassword,
-      groups: accounts[existingIdx].groups || [],
+      id: existing.id,
+      parentAccountId: existing.parentAccountId || null,
+      connectionId: existing.connectionId || entry.connectionId,
+      linkedAt: existing.linkedAt || entry.linkedAt,
+      type: existing.type || entry.type,
+      encryptedTokens: entry.encryptedTokens || existing.encryptedTokens,
+      encryptedPassword: entry.encryptedPassword || existing.encryptedPassword,
+      groups: existing.groups || [],
+      settings: existing.settings ? { ...entry.settings, ...existing.settings } : entry.settings,
+      authMethod: keepOAuth ? (existing.authMethod || entry.authMethod) : entry.authMethod,
     };
-    entry.id = accounts[existingIdx].id;
+    if (!existing.parentAccountId && existing.parentAccountId === undefined) delete updated.parentAccountId;
+    accounts[existingIdx] = updated;
+    entry.id = existing.id;
+    // Return and run discovery against the same record that was saved.
+    Object.assign(entry, updated);
   } else {
     accounts.push(entry);
   }
@@ -677,7 +682,7 @@ async function saveCredentialLinkedAccount({
 /**
  * After browser OAuth completes — link every discovered account and enrich profiles.
  */
-async function finishBrowserPlatformConnect({
+async function finishBrowserPlatformConnectOnce({
   state,
   platform: platformHint,
   email,
@@ -795,6 +800,7 @@ async function finishBrowserPlatformConnect({
         },
       });
       refreshed = linkRes.linked || [];
+      if (typeof store.flush === 'function') await store.flush();
       const collapsed = relinkScope.collapseMetaDuplicates(getLinkedAccounts(store, targetCampaignId));
       if (collapsed.removed > 0) saveLinkedAccounts(store, targetCampaignId, collapsed.accounts);
     }
@@ -860,6 +866,7 @@ async function finishBrowserPlatformConnect({
       },
     });
 
+    if (typeof store.flush === 'function') await store.flush();
     const linked = linkRes.linked || withProxy;
     // Pull full intelligence profile for each linked account
     const enriched = [];
@@ -891,6 +898,7 @@ async function finishBrowserPlatformConnect({
       campaignId: targetCampaignId,
       message: `Linked ${enriched.length} ${platform} account(s) and pulled profile details for automations.`,
     };
+    if (typeof store.flush === 'function') await store.flush();
     await oauthFlowStore.updateFlow(state, {
       status: 'linked',
       tokens: null,
@@ -901,6 +909,23 @@ async function finishBrowserPlatformConnect({
 
   await oauthFlowStore.removeFlow(state).catch(() => {});
   return { success: true, accounts: withProxy, needsSelection: true, platform, campaignId: targetCampaignId };
+}
+
+// Polling and the callback page can finish the same flow together. Serialize finishes
+// per project so each one reads the accounts saved by the previous one.
+const finishQueues = new Map();
+function finishBrowserPlatformConnect(options = {}) {
+  const opts = options || {};
+  const store = opts.store;
+  const key = store && store.projectId != null ? 'project:' + String(store.projectId) : 'default';
+  const previous = finishQueues.get(key) || Promise.resolve();
+  const run = previous.then(() => finishBrowserPlatformConnectOnce(opts));
+  const tail = run.then(() => undefined, () => undefined);
+  finishQueues.set(key, tail);
+  tail.then(() => {
+    if (finishQueues.get(key) === tail) finishQueues.delete(key);
+  });
+  return run;
 }
 
 module.exports = {

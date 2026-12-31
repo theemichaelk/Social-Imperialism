@@ -103,7 +103,7 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
 
       for (const acc of newOnes) {
         const newId = acc.id ? String(acc.id) : `acc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        if (accounts.some((a) => a.id === newId || (a.platform === acc.platform && a.handle === acc.handle))) continue;
+        if (accounts.some((a) => a && (String(a.id) === String(newId) || require('./accountIdentity').sameAccountHandle(a, acc)))) continue;
 
         const generatedProfile = await integrations.buildIntelligenceProfile(acc, keys);
         accounts.push({
@@ -586,9 +586,20 @@ function registerAccountHandlers({ ipcMain, store, resolveKeys, integrations, op
   });
 
   ipcMain.handle('dedupe-linked-accounts', (event, payload = {}) => {
+    payload = payload && typeof payload === 'object' ? payload : {};
     const cid = payload.campaignId || store.getItem('activeCampaignId') || 'default';
     const raw = getLinkedAccounts(store, cid);
     const { accounts, removed } = dedupeLinkedAccounts(raw);
+    if (payload.dryRun === true || payload.apply === false) {
+      const summary = (a) => ({ id: a.id, platform: a.platform, handle: a.handle || null });
+      const keptIds = new Set(accounts.map((a) => String(a.id)));
+      const kept = new Set(accounts);
+      return {
+        success: true, dryRun: true, campaignId: cid, removed, count: accounts.length,
+        wouldRemove: raw.filter((a) => a && !kept.has(a) && !keptIds.has(String(a.id))).map(summary),
+        accounts: accounts.map(summary),
+      };
+    }
     if (removed > 0) saveLinkedAccounts(store, cid, accounts);
     return { success: true, removed, count: accounts.length, accounts };
   });

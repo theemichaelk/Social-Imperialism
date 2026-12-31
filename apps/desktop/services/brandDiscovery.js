@@ -521,7 +521,17 @@ function upsertDiscoveredAccounts(store, campaignId, discoveredAccounts = [], co
   for (const raw of (Array.isArray(discoveredAccounts) ? discoveredAccounts : [])) {
     const norm = normalizeDiscoveredAccount(raw, context);
     if (!norm) continue;
-    const dKey = accountDedupKey(norm);
+    let dKey = accountDedupKey(norm);
+    if (!byKey.has(dKey)) {
+      const identity = require('./accountIdentity');
+      const p = identity.identityPlatform(norm.platform);
+      if (['reddit', 'twitter', 'instagram', 'tiktok', 'threads', 'bluesky', 'pinterest', 'snapchat', 'medium', 'tumblr', 'telegram', 'twitch', 'flickr'].includes(p)
+        && !identity.isPlaceholderHandle(norm.handle, p)) {
+        const idx = merged.findIndex((a) => a && (identity.isPersonalProfile(a) || (p === 'tumblr' && a.type === 'Blog'))
+          && identity.sameAccountHandle(a, norm));
+        if (idx >= 0) byKey.set(dKey, idx);
+      }
+    }
     if (byKey.has(dKey)) {
       const idx = byKey.get(dKey);
       const prev = merged[idx];

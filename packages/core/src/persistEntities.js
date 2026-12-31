@@ -121,6 +121,9 @@ async function persistScheduledPosts(store, projectId) {
         title: post.title,
         hashtags: post.hashtags,
         postType: post.postType,
+        ...(post.campaignId ? { campaignId: post.campaignId } : {}),
+        ...(post.source ? { source: post.source } : {}),
+        ...(post.strictAccountMatch === true || post.source === 'qp_rss_autopost' ? { strictAccountMatch: true } : {}),
       }),
     };
 

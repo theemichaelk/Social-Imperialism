@@ -121,6 +121,23 @@ function getDueAtMs(sched) {
   return new Date(iso).getTime();
 }
 
+/** Preserve the account-targeting context of a scheduled post. Callers may tighten, never drop, strict matching. */
+function scheduledPublishContext(sched = {}, overrides = {}) {
+  const s = sched || {};
+  const o = overrides && typeof overrides === 'object' && !Array.isArray(overrides) ? overrides : {};
+  const present = (v) => v !== undefined && v !== null && v !== '';
+  const campaignId = present(o.campaignId) ? o.campaignId : (present(s.campaignId) ? s.campaignId : undefined);
+  const source = s.source === 'qp_rss_autopost'
+    ? s.source
+    : (present(o.source) ? o.source : (present(s.source) ? s.source : undefined));
+  const strict = s.strictAccountMatch === true || o.strictAccountMatch === true
+    || s.source === 'qp_rss_autopost' || o.source === 'qp_rss_autopost';
+  const strictAccountMatch = strict
+    ? true
+    : ((s.strictAccountMatch === false || o.strictAccountMatch === false) ? false : undefined);
+  return { campaignId, source, strictAccountMatch };
+}
+
 function registerCalendarHandlers({
   ipcMain,
   store,
@@ -166,50 +183,91 @@ function registerCalendarHandlers({
     }
 
     const strictExactAccount = postData?.strictAccountMatch === true || postData?.source === 'qp_rss_autopost';
+    let accountCampaignId = activeCampaignId;
+    const sameCampaign = (a, b) => a != null && b != null && String(a) === String(b);
+    const readCampaignAccounts = (campaignId) => {
+      try {
+        const parsed = JSON.parse(store.getItem('linkedAccounts_' + campaignId) || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) { return []; }
+    };
+    const matchId = (list, id) => (Array.isArray(list) && id != null && id !== ''
+      ? list.find((a) => a && a.id != null && String(a.id) === String(id))
+      : undefined);
+    const candidates = [];
+    for (const c of [postData?.campaignId, activeCampaignId, store.projectId]) {
+      if (c != null && c !== '' && !candidates.some((x) => sameCampaign(x, c))) candidates.push(c);
+    }
+    const locateAccount = (id) => {
+      for (const c of candidates) {
+        const list = sameCampaign(c, activeCampaignId) ? linkedAccounts : readCampaignAccounts(c);
+        const found = matchId(list, id);
+        if (found) return { list, found, campaignId: c };
+      }
+      return null;
+    };
+
     if (strictExactAccount) {
       if (!postData?.accountId) {
         return { success: false, error: 'Exact accountId required for qp_rss_autopost — refusing platform fallback', platform: postData?.platform };
       }
       const targetId = String(postData.accountId);
-      let exact = linkedAccounts.find((a) => a && String(a.id) === targetId);
-      if (!exact && postData.campaignId && postData.campaignId !== activeCampaignId) {
-        const campLinks = JSON.parse(store.getItem(`linkedAccounts_${postData.campaignId}`) || '[]');
-        if (Array.isArray(campLinks)) exact = campLinks.find((a) => a && String(a.id) === targetId);
+      const hit = locateAccount(targetId);
+      if (!hit) {
+        return { success: false, error: 'Exact linked account (' + targetId + ') not found for qp_rss_autopost — refusing platform fallback', platform: postData.platform };
       }
-      if (!exact && store.projectId && store.projectId !== activeCampaignId) {
-        const projLinks = JSON.parse(store.getItem(`linkedAccounts_${store.projectId}`) || '[]');
-        if (Array.isArray(projLinks)) exact = projLinks.find((a) => a && String(a.id) === targetId);
-      }
-      if (!exact) {
-        return { success: false, error: `Exact linked account (${targetId}) not found for qp_rss_autopost — refusing platform fallback`, platform: postData.platform };
-      }
-      linkedAccounts = [exact];
+      accountCampaignId = hit.campaignId;
+      linkedAccounts = [hit.found];
     } else if (postData?.accountId) {
-      const account = linkedAccounts.find((a) => a.id === postData.accountId || String(a.id) === String(postData.accountId));
+      const hit = locateAccount(postData.accountId);
+      if (hit) {
+        linkedAccounts = hit.list;
+        accountCampaignId = hit.campaignId;
+      }
+      const account = hit ? hit.found : null;
       if (!account && linkedAccounts.length) {
         // Fall through — publisher may match by platform; warn in result if publish fails
       } else if (!account && !linkedAccounts.length) {
         return { success: false, error: 'No linked accounts for this campaign — reconnect in Account Hub', platform: postData.platform };
       }
+    } else if (postData?.campaignId && !sameCampaign(postData.campaignId, activeCampaignId)) {
+      const campLinks = readCampaignAccounts(postData.campaignId);
+      if (campLinks.length) {
+        linkedAccounts = campLinks;
+        accountCampaignId = postData.campaignId;
+      }
     }
 
     // Auto-renew expiring Tumblr tokens (refresh_token grant) before publishing.
-    if (linkedAccounts.some((a) => a && a.platform === 'Tumblr' && (!postData?.accountId || String(a.id) === String(postData.accountId) || String(postData.platform || '').toLowerCase() === 'tumblr'))) {
+    const isTumblr = (a) => a && String(a.platform || '').trim().toLowerCase() === 'tumblr';
+    if (linkedAccounts.some((a) => isTumblr(a) && (!postData?.accountId || String(a.id) === String(postData.accountId) || String(postData.platform || '').toLowerCase() === 'tumblr'))) {
       try {
         const tumblrSvc = require('./platforms/tumblr');
-        for (const acc of linkedAccounts.filter((a) => a && a.platform === 'Tumblr')) {
-          await tumblrSvc.refreshLinkedTumblrAccount(store, acc, globalKeys, activeCampaignId);
+        const refreshKeys = sameCampaign(accountCampaignId, activeCampaignId)
+          ? globalKeys
+          : resolveKeysFromStore(store, undefined, accountCampaignId);
+        for (const acc of linkedAccounts.filter(isTumblr)) {
+          await tumblrSvc.refreshLinkedTumblrAccount(store, acc, refreshKeys, accountCampaignId);
         }
-        linkedAccounts = JSON.parse(store.getItem(`linkedAccounts_${activeCampaignId}`) || '[]');
       } catch (e) {
         console.warn('Tumblr token refresh skipped:', e.message);
+      }
+      // Reload the campaign the account came from, including tokens saved before a partial failure.
+      const reloaded = readCampaignAccounts(accountCampaignId);
+      if (strictExactAccount) {
+        linkedAccounts = [matchId(reloaded, linkedAccounts[0].id) || linkedAccounts[0]];
+      } else if (reloaded.length || !linkedAccounts.length) {
+        linkedAccounts = reloaded;
       }
     }
 
     const humanLike = process.env.SI_TEST_QUICK === '1' ? false : postData.humanLike !== false;
     const publishFn = options?.publishPost || integrations?.publishPost;
     try {
-      const publishResult = await publishFn(postData, globalKeys, linkedAccounts, { humanLike });
+      const publishKeys = sameCampaign(accountCampaignId, activeCampaignId)
+        ? globalKeys
+        : resolveKeysFromStore(store, undefined, accountCampaignId);
+      const publishResult = await publishFn(postData, publishKeys, linkedAccounts, { humanLike });
       if (publishResult && publishResult.success === false) {
         return { success: false, error: publishResult.error || 'Platform publish failed', platform: postData.platform };
       }
@@ -414,6 +472,8 @@ function registerCalendarHandlers({
     const newPost = {
       id: 'sched_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
       campaignId: postData.campaignId || activeCampaignId,
+      ...(postData.source ? { source: postData.source } : {}),
+      ...(postData.strictAccountMatch === true || postData.source === 'qp_rss_autopost' ? { strictAccountMatch: true } : {}),
       platform: postData.platform,
       accountId: postData.accountId,
       content: postData.content,
@@ -550,13 +610,18 @@ function registerCalendarHandlers({
     return { success: true, post: posts[idx] };
   });
 
-  ipcMain.handle('publish-scheduled-post-now', async (event, id) => {
+  // Accepts the legacy post id, (id, options), or ({ id, campaignId, source, strictAccountMatch }).
+  ipcMain.handle('publish-scheduled-post-now', async (event, input, extraOptions) => {
+    const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+    const id = isObj(input) ? (input.id ?? input.postId ?? input.scheduledPostId) : input;
+    const overrides = { ...(isObj(input) ? input : {}), ...(isObj(extraOptions) ? extraOptions : {}) };
     const posts = getScheduledPostsStore();
-    const sched = posts.find((p) => p.id === id);
+    const sched = posts.find((p) => p && (p.id === id || (id != null && p.id != null && String(p.id) === String(id))));
     if (!sched) return { success: false, error: 'Scheduled post not found' };
     try {
       const result = await executePublishPost({
         accountId: sched.accountId,
+        ...scheduledPublishContext(sched, overrides),
         platform: sched.platform,
         content: sched.content,
         hasMedia: !!(sched.mediaUrl || sched.videoPath || sched.hasMedia),
@@ -650,4 +715,4 @@ function registerCalendarHandlers({
   return { executePublishPost, processDueScheduledPosts, normalizeScheduleIso, getDueAtMs };
 }
 
-module.exports = { registerCalendarHandlers, normalizeScheduleIso, getDueAtMs, normalizePublishMedia, isDraftPost };
+module.exports = { registerCalendarHandlers, normalizeScheduleIso, getDueAtMs, normalizePublishMedia, isDraftPost, scheduledPublishContext };
