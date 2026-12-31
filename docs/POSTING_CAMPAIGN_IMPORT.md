@@ -36,3 +36,8 @@ The API keeps ProjectSetting values in an in-memory cache per project (handler c
 ## Dedup
 
 Posts match by `id` or by `campaignId | platform | scheduleTime | mediaUrl` (title if no media). Re-runs update in place. Duplicates already stored for the imported campaigns are collapsed, keeping an approved or published copy.
+
+<!-- BOT_SKILL_SYNC_2026_12_31 -->
+## December 2026 viral mechanics and editorial update
+
+See [the updated skill](../brain/skills/si-posting-campaign-import/SKILL.md) for viral mechanics, shared editorial rules, approval and footer rules, and measurement. New content remains a draft pending approval.

@@ -309,3 +309,15 @@ Full per-brand campaign plans imported idempotently as paused campaigns with app
 
 - POST /api/rss-video/drafts creates approval-gated video drafts per campaign + normalized article URL + optional variant + target. Variants such as short-9x16 and long-16x9 keep separate drafts; requests without a variant use the original default draft.
 - Off unless SI_RSS_VIDEO_ENABLED=1. Code: apps/api/src/routes/rssVideo.js, packages/core/src/commando/sourcing/rssVideoDrafts.js. Tests: tests/rss-video-draft-route.test.js. Doc: docs/RSS_VIDEO_DRAFT_ROUTE.md.
+
+<!-- BOT_SKILL_SYNC_2026_12_31 -->
+## Bot skill playbooks synced 2026-12-31
+
+These are documented operator playbooks. New content remains a draft pending approval. This documentation update adds no public page and changes no website counts.
+
+- [`jogg-article-to-video`](skills/jogg-article-to-video/SKILL.md) — Added playbook. Use when turning a blog or RSS article into Jogg.ai videos (9:16 short + 16:9 long) with a custom avatar/voice, chosen template, relevant images, and music, before drafting them for scheduling.
+- [`distribution-physics-agent`](skills/distribution-physics-agent/SKILL.md) — Added playbook. Use when reviewing a social post before approval or comparing a published post with its predicted performance, scoring ten distribution mechanics and suggesting a stronger hook, image and discussion.
+- [`brand-campaign-builder`](skills/si-brand-campaign-builder/SKILL.md) — Updated playbook. Use when one or more brands need a complete campaign plan, including research, goals, a two-week calendar, viral-mechanics checks, and import as paused campaigns with approval-gated drafts.
+- [`posting-campaign-import`](skills/si-posting-campaign-import/SKILL.md) — Updated playbook. Use when posts produced outside the campaign app must be imported as a campaign, remain drafts pending approval, pass viral-mechanics linting, publish from the app, and show in its stats.
+- [`quantavuis-news-to-omnichannel-pipeline`](skills/quantavuis-news-to-omnichannel-pipeline/SKILL.md) — Updated playbook. Use when architecting or running the automated daily social-media trending news (Quora, X, Reddit, Facebook, Instagram, LinkedIn, YouTube, TikTok, Threads, Pinterest, Hacker News, Substack, Bluesky, Google Trends, and more) to Excel/Google Sheets to Quantum Pages AI to Social Imperialism omnichannel & podcast pipeline.
+- [`viral-format-deconstructor-replicator`](features/VIRAL_FORMAT_DECONSTRUCTOR.md) — Updated playbook. Use when the user uploads a viral image or shares a viral post URL and wants it studied, broken into words/backgrounds/characters, caption-analyzed, saved as a Google Drive kit in the same format as the puzzle folder, and replicated as unique viral posts for social media.

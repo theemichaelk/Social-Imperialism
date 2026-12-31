@@ -65,3 +65,15 @@ External posting campaigns are registered inside Social Imperialism (see [../../
 Per-brand campaign plans (objective, KPIs, pillars, cadence, calendar) are stored in campaignPlan_<id> and imported through scripts/import-posting-campaigns.js (see [../../docs/BRAND_CAMPAIGN_BUILDER.md](../../docs/BRAND_CAMPAIGN_BUILDER.md)). This adds no public page and changes no blueprint counts.
 
 Campaign Manager (/campaign-manager) edits those same plans through the authenticated /api/suite/campaign-plans routes without scheduling or publishing. Calendar and the Content Hub Posts Board use date-range and paginated queries; Brand Brain drafts route to the campaign matching their brand profile; dashboard analytics and goals can be scoped to one campaign.
+
+<!-- BOT_SKILL_SYNC_2026_12_31 -->
+## Bot skill playbooks synced 2026-12-31
+
+These are documented operator playbooks. New content remains a draft pending approval. This documentation update adds no public page and changes no website counts.
+
+- [`jogg-article-to-video`](../skills/jogg-article-to-video/SKILL.md) — Added playbook. Use when turning a blog or RSS article into Jogg.ai videos (9:16 short + 16:9 long) with a custom avatar/voice, chosen template, relevant images, and music, before drafting them for scheduling.
+- [`distribution-physics-agent`](../skills/distribution-physics-agent/SKILL.md) — Added playbook. Use when reviewing a social post before approval or comparing a published post with its predicted performance, scoring ten distribution mechanics and suggesting a stronger hook, image and discussion.
+- [`brand-campaign-builder`](../skills/si-brand-campaign-builder/SKILL.md) — Updated playbook. Use when one or more brands need a complete campaign plan, including research, goals, a two-week calendar, viral-mechanics checks, and import as paused campaigns with approval-gated drafts.
+- [`posting-campaign-import`](../skills/si-posting-campaign-import/SKILL.md) — Updated playbook. Use when posts produced outside the campaign app must be imported as a campaign, remain drafts pending approval, pass viral-mechanics linting, publish from the app, and show in its stats.
+- [`quantavuis-news-to-omnichannel-pipeline`](../skills/quantavuis-news-to-omnichannel-pipeline/SKILL.md) — Updated playbook. Use when architecting or running the automated daily social-media trending news (Quora, X, Reddit, Facebook, Instagram, LinkedIn, YouTube, TikTok, Threads, Pinterest, Hacker News, Substack, Bluesky, Google Trends, and more) to Excel/Google Sheets to Quantum Pages AI to Social Imperialism omnichannel & podcast pipeline.
+- [`viral-format-deconstructor-replicator`](VIRAL_FORMAT_DECONSTRUCTOR.md) — Updated playbook. Use when the user uploads a viral image or shares a viral post URL and wants it studied, broken into words/backgrounds/characters, caption-analyzed, saved as a Google Drive kit in the same format as the puzzle folder, and replicated as unique viral posts for social media.

@@ -77,3 +77,20 @@ This is a universal standing rule for every multi-platform social posting and sc
 4. **Security Hygiene**: Never print raw OAuth tokens, client secrets, API keys, or passwords. Browser backup uses the owner's own signed-in browser session. Delivery stays approval-gated: nothing is published or scheduled without explicit approval.
 
 | [skills/si-posting-campaign-import/SKILL.md](./skills/si-posting-campaign-import/SKILL.md) | **Posting Campaign Import**: external posting campaigns (Facebook Puzzles, r/technology Personal Brand Daily) loaded into SI as approval-gated drafts via scripts/import-posting-campaigns.js. Doc: [../docs/POSTING_CAMPAIGN_IMPORT.md](../docs/POSTING_CAMPAIGN_IMPORT.md) |
+
+<!-- BOT_SKILL_PARITY_2026_12_29 -->
+## Bot Skill Parity
+
+Reusable bot skills are registered under `brain/skills/` and mapped in `docs/BOT_SKILL_PARITY.md`. Includes `facebook-page-group-growth-engine` (AI label at upload, Reach Guard) and `qp-to-si-rss-auto-posting`.
+
+<!-- BOT_SKILL_SYNC_2026_12_31 -->
+## Bot skill playbooks synced 2026-12-31
+
+These are documented operator playbooks. New content remains a draft pending approval. This documentation update adds no public page and changes no website counts.
+
+- [`jogg-article-to-video`](skills/jogg-article-to-video/SKILL.md) — Added playbook. Use when turning a blog or RSS article into Jogg.ai videos (9:16 short + 16:9 long) with a custom avatar/voice, chosen template, relevant images, and music, before drafting them for scheduling.
+- [`distribution-physics-agent`](skills/distribution-physics-agent/SKILL.md) — Added playbook. Use when reviewing a social post before approval or comparing a published post with its predicted performance, scoring ten distribution mechanics and suggesting a stronger hook, image and discussion.
+- [`brand-campaign-builder`](skills/si-brand-campaign-builder/SKILL.md) — Updated playbook. Use when one or more brands need a complete campaign plan, including research, goals, a two-week calendar, viral-mechanics checks, and import as paused campaigns with approval-gated drafts.
+- [`posting-campaign-import`](skills/si-posting-campaign-import/SKILL.md) — Updated playbook. Use when posts produced outside the campaign app must be imported as a campaign, remain drafts pending approval, pass viral-mechanics linting, publish from the app, and show in its stats.
+- [`quantavuis-news-to-omnichannel-pipeline`](skills/quantavuis-news-to-omnichannel-pipeline/SKILL.md) — Updated playbook. Use when architecting or running the automated daily social-media trending news (Quora, X, Reddit, Facebook, Instagram, LinkedIn, YouTube, TikTok, Threads, Pinterest, Hacker News, Substack, Bluesky, Google Trends, and more) to Excel/Google Sheets to Quantum Pages AI to Social Imperialism omnichannel & podcast pipeline.
+- [`viral-format-deconstructor-replicator`](features/VIRAL_FORMAT_DECONSTRUCTOR.md) — Updated playbook. Use when the user uploads a viral image or shares a viral post URL and wants it studied, broken into words/backgrounds/characters, caption-analyzed, saved as a Google Drive kit in the same format as the puzzle folder, and replicated as unique viral posts for social media.

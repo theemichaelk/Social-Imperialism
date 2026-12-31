@@ -39,3 +39,8 @@ Keywords are only written to paused, draft or pending-setup campaigns by default
 - The Calendar loads the visible date range (up to 5,000 rows per request). The Posts Board paginates, sorts and filters on the server (60 rows by default, 200 maximum), scanning up to 20,000 rows. Legacy API callers without the new parameters keep the earlier 250 and 1,000 row limits.
 - The publisher falls back to the first account on a platform when an id is unknown, so posts without a resolved linked account are not queued.
 - TSBR Network, TSB News and Michael's personal campaign copy only their planned accounts from the TSBR campaign.
+
+<!-- BOT_SKILL_SYNC_2026_12_31 -->
+## December 2026 viral mechanics and editorial update
+
+See [the updated skill](../brain/skills/si-brand-campaign-builder/SKILL.md) for viral mechanics, shared editorial rules, approval and footer rules, and measurement. New content remains a draft pending approval.

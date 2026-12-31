@@ -41,3 +41,14 @@ Ensure multi-platform social posting, scheduling, and publishing never stall whe
 
 - On both routes (OAuth/Graph API and signed-in browser backup), Facebook posts keep the AI label ON by default. Images get the IPTC `trainedAlgorithmicMedia` marker before upload. Page posts published via the API get `is_ai_generated=true` right after publishing (Graph API v27.0 edit). In the browser composer, turn on "AI label off" then "Add AI label" before posting.
 - Per-post override: `aiLabel: false` for media that was not made with AI. Details: [facebook-ai-label-at-upload](../facebook-ai-label-at-upload/SKILL.md).
+
+## Full Facebook AI label procedure for both delivery modes
+
+Use this when an image made or edited with AI is going to Facebook, on a personal profile or a Page.
+1. After the final render, embed the IPTC XMP marker Iptc4xmpExt:DigitalSourceType = trainedAlgorithmicMedia. For a real photo that was edited or composited with AI, use compositeWithTrainedAlgorithmicMedia. Do not re-encode pixels. PNG, JPEG and WebP can carry the marker. If a local tagger is available, tag and then read the marker back. Tag only the final file, because re-rendering, re-saving, or some downloads can strip metadata. Verify again after a download.
+2. Browser composer, for a personal profile or a Page posted through a signed-in browser: attach the tagged image, then turn on Add AI label before Post or Schedule. Record whether the control was turned on. If it is missing, note that and continue; the embedded marker still applies.
+3. Graph API Page posts: upload the tagged bytes, then right after publishing set is_ai_generated=true on the Page post with Graph API v27.0. This is best-effort and must not fail or duplicate the publish.
+4. When the publishing app already applies the label by default, leave it on. Turn it off for a post only when the image was not made or edited with AI.
+5. Do not label images that were not made or edited with AI.
+
+Apply this on both delivery modes: OAuth/API Page posts get the tagged file plus the Graph disclosure, and browser-backup posts get the tagged file plus the Add AI label switch.
