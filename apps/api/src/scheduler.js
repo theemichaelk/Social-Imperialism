@@ -307,6 +307,49 @@ async function tickChiefOfStaffRoutines() {
   return { checkedProjects: projects.length, results };
 }
 
+let qpRssTickRunning = false;
+
+/**
+ * QP -> SI RSS cadence: 2 posts per brand campaign per Chicago day (slot 1 newer, slot 2 older).
+ * Off unless QP_RSS_AUTOPOST_ENABLED=1. Never touches existing drafts.
+ */
+async function tickQpRssCadence() {
+  if (process.env.QP_RSS_AUTOPOST_ENABLED !== '1') return { skipped: true, reason: 'disabled' };
+  if (qpRssTickRunning) return { skipped: true, reason: 'previous_tick_running' };
+  qpRssTickRunning = true;
+  try {
+    const { prisma } = require('@si/db');
+    const { createPrismaStore } = require('@si/core');
+    const cadence = require('../../../packages/core/src/commando/sourcing/qpRssCadence');
+    const bba = require('../../desktop/services/brandBrainAutomation');
+    const projects = await prisma.project.findMany({ where: { isActive: true }, select: { id: true, organizationId: true }, take: 50 });
+    const out = [];
+    for (const p of projects) {
+      const store = await createPrismaStore({ projectId: p.id, organizationId: p.organizationId });
+      const summary = await cadence.runCadenceTick(store, {
+        projectId: p.id,
+        fetchFeed: async (url) => {
+          const res = await bba.safeFetchText(url, {}, { accept: 'application/rss+xml,application/atom+xml,application/xml,text/xml;q=0.9,*/*;q=0.8' });
+          if (!(res.status >= 200 && res.status < 300) || !res.data) return null;
+          return bba.parseRssOrAtom(res.data, { site_id: '', brand_group: '', base_url: res.finalUrl || url }).map((i) => ({
+            guid: i.guid || i.id || i.url, url: i.url, title: i.title, excerpt: i.summary || i.excerpt || '',
+            publishedAt: i.published_at || i.publishedAt || i.pubDate || null, imageUrl: i.media_url || i.image || i.mediaUrl || null,
+          }));
+        },
+      });
+      if (typeof store.flush === 'function') await store.flush();
+      if (summary.scheduledPosts || summary.needsReview) console.log(`[scheduler] qp rss cadence: scheduled=${summary.scheduledPosts} needsReview=${summary.needsReview}`);
+      out.push({ projectId: p.id, scheduledPosts: summary.scheduledPosts });
+    }
+    return { skipped: false, out };
+  } catch (e) {
+    console.warn('[scheduler] qp rss cadence:', e.message);
+    return { skipped: false, error: e.message };
+  } finally {
+    qpRssTickRunning = false;
+  }
+}
+
 function startScheduler() {
   if (process.env.DISABLE_SCHEDULER === '1') return;
   timers.forEach(clearInterval);
@@ -339,6 +382,11 @@ function startScheduler() {
   if (process.env.DISABLE_BRAND_BRAIN_POLLING !== '1') {
     timers.push(setInterval(() => tickBrandBrainAutomations().catch(console.error), brandBrainInterval));
   }
+  const qpRssInterval = Math.max(60000, parseInt(process.env.SCHEDULER_QP_RSS_MS || '900000', 10));
+  if (process.env.QP_RSS_AUTOPOST_ENABLED === '1') {
+    timers.push(setInterval(() => tickQpRssCadence().catch(console.error), qpRssInterval));
+    setTimeout(() => tickQpRssCadence().catch(console.error), 60000);
+  }
   tickOnboardingEmails().catch(console.error);
   // Kick due posts shortly after boot so weekly backlog clears without waiting full interval
   setTimeout(() => tickDuePosts().catch(console.error), 15000);
@@ -355,4 +403,4 @@ function stopScheduler() {
   timers = [];
 }
 
-module.exports = { startScheduler, stopScheduler, tickWorkerAndSearch, tickDuePosts, tickAutoContent, parseFreq, tickBrandBrainAutomations, tickSheetAndPodcastAutomations, tickTrendingSheetFeeds, tickChiefOfStaffRoutines };
+module.exports = { tickQpRssCadence, startScheduler, stopScheduler, tickWorkerAndSearch, tickDuePosts, tickAutoContent, parseFreq, tickBrandBrainAutomations, tickSheetAndPodcastAutomations, tickTrendingSheetFeeds, tickChiefOfStaffRoutines };

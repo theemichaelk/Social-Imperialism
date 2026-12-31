@@ -3,6 +3,7 @@ const express = require('express');
 const path = require('path');
 const { defaultProjectStore } = require('./brandBrainAutomation');
 const service = require(path.join(__dirname, '../../../desktop/services/brandBrainAutomation'));
+const qpRssCadence = require(path.join(__dirname, '../../../../packages/core/src/commando/sourcing/qpRssCadence'));
 const qpRssAutoPost = require(path.join(__dirname, '../../../../packages/core/src/commando/sourcing/qpRssAutoPost'));
 
 const router = express.Router();
@@ -61,6 +62,16 @@ router.patch('/campaigns/:campaignId/settings', wrap(async (req, res, store) => 
   const settings = qpRssAutoPost.updateCampaignRssSettings(store, req.params.campaignId, req.body || {});
   await flushStore(store);
   res.json({ success: true, settings });
+}));
+
+router.get('/cadence/status', wrap(async (req, res, store) => {
+  res.json({ success: true, ...qpRssCadence.getCadenceStatus(store) });
+}));
+
+// Preview only: computes today's slots without writing anything.
+router.post('/cadence/dry-run', wrap(async (req, res, store) => {
+  const summary = await qpRssCadence.runCadenceTick(store, { dryRun: true, ignoreGlobalSwitch: true, projectId: store.projectId || null });
+  res.json({ success: true, ...summary });
 }));
 
 module.exports = router;
