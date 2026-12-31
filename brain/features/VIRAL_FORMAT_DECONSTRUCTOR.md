@@ -68,3 +68,14 @@ Native skill `reddit-to-personal-brand-viral-post-pipeline` (`brain/skills/reddi
 - **Standing Rule 6 — OAuth-First with Automatic Signed-In Browser Backup Fallback:** Always attempt official OAuth / connector posting first on every channel (X uses the connected X OAuth connector). Whenever a channel's OAuth token is missing, expired (401 EXPIRED_ACCESS_TOKEN), lacks a user/Page consent token, or is pending platform app approval (e.g., Facebook personal profile, Instagram @Tsbrenterprises, LinkedIn linkedin.com/in/tsbrenterprises, Pinterest pinterest.com/thestonebuilderejected), automatically activate and fall back to the signed-in browser backup method so publishing/scheduling never stalls. Zero cross-channel blocking: complete every ready channel, report exact per-channel delivery mode (OAuth vs. Browser Backup), and flag only channels that hit a real sign-in/2FA wall.
 - **Unique-scene rule:** a different outfit, location and background 100% relevant to the topic each time, using approved Character Vault photos only as likeness references.
 - Consumers: Imperialism Brain (Chief of Staff orchestrator), Live Support, THEE_MICHAEL, Categorized Viral Template Library.
+
+## Facebook AI label at upload
+
+Use this when an image made or edited with AI is going to Facebook, on a personal profile or a Page.
+1. After the final render, embed the IPTC XMP marker Iptc4xmpExt:DigitalSourceType = trainedAlgorithmicMedia. For a real photo that was edited or composited with AI, use compositeWithTrainedAlgorithmicMedia. Do not re-encode pixels. PNG, JPEG and WebP can carry the marker. If a local tagger is available, tag and then read the marker back. Tag only the final file, because re-rendering, re-saving, or some downloads can strip metadata. Verify again after a download.
+2. Browser composer, for a personal profile or a Page posted through a signed-in browser: attach the tagged image, then turn on Add AI label before Post or Schedule. Record whether the control was turned on. If it is missing, note that and continue; the embedded marker still applies.
+3. Graph API Page posts: upload the tagged bytes, then right after publishing set is_ai_generated=true on the Page post with Graph API v27.0. This is best-effort and must not fail or duplicate the publish.
+4. When the publishing app already applies the label by default, leave it on. Turn it off for a post only when the image was not made or edited with AI.
+5. Do not label images that were not made or edited with AI.
+
+Apply this when kit variations are handed to publishing and posted to Facebook. Tag the final rendered variations, not the source reference images.

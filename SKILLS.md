@@ -46,3 +46,32 @@ Before shipping any UI change in `apps/web`:
 - `si video pacing|genres|platforms|components|shot-sheet|triage|pass-everywhere`, `si knowledge list|show|diff|import`, `si campaign matrix`.
 - THEE_MICHAEL draft-first intents: `video.plan_pacing`, `video.score_originality`, `video.build_cue_sheet`, `video.triage_retention`, `video.pass_everywhere_check`, `knowledge.import_pack`, `campaign.brief_to_matrix`.
 - Drift checks: `node scripts/sync-knowledge-docs.js --check` and `node scripts/sync-thee-michael.js --check`.
+
+<!-- BOT_SKILL_PARITY_2026_12_29 -->
+## Bot Skill Parity
+
+Full mapping: [docs/BOT_SKILL_PARITY.md](docs/BOT_SKILL_PARITY.md).
+
+- `brain/skills/deep-account-discovery-brand-group-matching/SKILL.md` - **Deep Account Discovery & Brand Group Matching**: On social account connect, discover all accessible sub-accounts, match brands across platforms and organize them into Brand Groups.
+- `brain/skills/facebook-page-group-growth-engine/SKILL.md` - **Facebook Page Group Growth Engine**: Grow Facebook Pages through relevant groups and peer Pages with paced joins, topic-matched sharing, genuine engagement and health safeguards.
+- `brain/skills/ga4-gsc-aeo-analytics-site-studio-setup/SKILL.md` - **GA4 GSC AEO Analytics & Site Studio Setup**: Audit, standardize and deploy GA4, Google Search Console and AEO/llms.txt telemetry, then onboard sites into Site Studio.
+- `brain/skills/groupy-facebook-reddit-community-distributor/SKILL.md` - **Groupy Facebook & Reddit Community Distributor**: Catalog and join keyword-matched Facebook Groups and subreddits, then share uniquely rewritten, rule-compliant Page posts.
+- `brain/skills/hermes-computer-operator/SKILL.md` - **Hermes Computer Operator**: Operate registered user computers and desktops end-to-end with verified, risk-tiered actions.
+- `brain/skills/influencersoft-brand-content-automation/SKILL.md` - **InfluencerSoft & Brand Content Automation**: Automate InfluencerSoft, profile websites into Brand Brains, listen for new site content and repurpose it into social drafts.
+- `brain/skills/lindo-ai-auto-site-builder/SKILL.md` - **Lindo AI Auto-Site Builder**: Inspect and auto-build Lindo AI websites, configure branding and SEO, and wire sitemaps into social automation.
+- `brain/skills/opencart-emoney-auto-store-builder/SKILL.md` - **OpenCart & eMoney Auto-Store Builder**: Upgrade OpenCart stores with the eMoney Product Picker, curating niche products and polishing catalog SEO.
+- `brain/skills/quantavuis-news-to-omnichannel-pipeline/SKILL.md` - **Quantavuis News-to-Omnichannel Pipeline**: Turn daily trending news from social and web sources into reviewed content for omnichannel and podcast publishing.
+- `brain/skills/quantum-pages-template-site-builder-deploy/SKILL.md` - **Quantum Pages Template Site Builder & Deploy**: Build multi-page niche sites from Quantum Pages AI Ready-to-Go templates, polish the export and deploy it live.
+- `brain/skills/the-accountant-compliant-brand-personal-profile/SKILL.md` - **The Accountant Compliant Brand & Personal Profile Builder**: Design launch-ready Brand or Personal/Creator social profiles for real identities using official onboarding.
+- `brain/skills/url-niche-auto-site-builder/SKILL.md` - **URL & Niche Auto-Site Builder**: Automatically build a conversion-focused, SEO-ready website from an existing URL or a niche.
+- `brain/skills/high-engagement-facebook-puzzle-format/SKILL.md` - **High-Engagement Facebook Puzzle Format**: Produce attention-grabbing Facebook puzzle and riddle posts that invite genuine comments.
+- `brain/skills/drive-to-social-content-pipeline/SKILL.md` - **Drive-to-Social Content Pipeline**: Turn content stored in Google Drive folders into scheduled social posts using a manifest.
+- `brain/skills/bot-skill-to-saas-auto-sync/SKILL.md` - **Bot Skill to SaaS Auto-Sync**: Keep reusable bot skills in parity with this SaaS repo's skill registry, THEE_MICHAEL manifest and docs.
+- `brain/skills/qp-to-si-rss-auto-posting/SKILL.md` - **QP-to-SI RSS Auto-Posting**: Send Quantum Pages AI per-site feeds of articles, e-commerce products and service pages into brand-matched Social Imperialism campaigns.
+
+Existing native equivalents:
+- `reddit-to-personal-brand-viral-post-pipeline` -> `brain/skills/reddit-to-personal-brand-viral-post-pipeline/SKILL.md`
+- `oauth-first-with-automatic-signed-in-browser-backup` -> `brain/skills/oauth-first-browser-backup-posting/SKILL.md`
+- `commando-multi-platform-engagement` -> `brain/features/COMMANDO_ENGAGEMENT_ENGINE.md`
+- `viral-format-deconstructor-replicator` -> `brain/features/VIRAL_FORMAT_DECONSTRUCTOR.md`
+- `brain/skills/facebook-ai-label-at-upload/SKILL.md` - **Facebook AI Label at Upload**: Apply the AI label when an AI-made image is uploaded to Facebook.
