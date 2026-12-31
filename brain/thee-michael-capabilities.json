@@ -7,7 +7,7 @@
     "cliCommands": 78,
     "ipcHandlers": 732,
     "apiMounts": 37,
-    "apiEndpoints": 491,
+    "apiEndpoints": 493,
     "commandoRestEndpoints": 187,
     "commandoIpcChannels": 157,
     "commandoCliCommands": 16,
@@ -1398,10 +1398,12 @@
       "mount": "/api/qp-rss",
       "auth": true,
       "endpoints": [
+        "GET /api/qp-rss/cadence/status",
         "GET /api/qp-rss/exclusions",
         "GET /api/qp-rss/status",
         "PATCH /api/qp-rss/campaigns/:campaignId/settings",
         "POST /api/qp-rss/backfill/tick",
+        "POST /api/qp-rss/cadence/dry-run",
         "POST /api/qp-rss/register",
         "PUT /api/qp-rss/exclusions"
       ]
@@ -1843,6 +1845,7 @@
       "sourcing/index.js",
       "sourcing/profileAnalyzer.js",
       "sourcing/qpRssAutoPost.js",
+      "sourcing/qpRssCadence.js",
       "sourcing/rssPipeline.js",
       "sourcing/rssVideoDrafts.js",
       "sourcing/ruleEngine.js",
@@ -2963,6 +2966,7 @@
       "sourcing/index.js",
       "sourcing/profileAnalyzer.js",
       "sourcing/qpRssAutoPost.js",
+      "sourcing/qpRssCadence.js",
       "sourcing/rssPipeline.js",
       "sourcing/rssVideoDrafts.js",
       "sourcing/ruleEngine.js",
