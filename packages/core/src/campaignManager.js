@@ -32,7 +32,7 @@ function getCampaignStats(store, campaignId) {
   let keywords = 0;
   try {
     const accData = store.getItem(`linkedAccounts_${campaignId}`);
-    if (accData) linkedAccounts = JSON.parse(accData).length;
+    linkedAccounts = require('../../../apps/desktop/services/accountCampaignAssign').countCampaignAccounts(store, campaignId).count;
   } catch { /* ignore */ }
   try {
     const kwData = store.getItem('keywords');
@@ -67,7 +67,7 @@ function getCampaignDetails(store, campaignId) {
   const upcomingPosts = scheduledPosts.filter((p) => new Date(p.timestamp || p.scheduleTime).getTime() > now).length;
 
   const keywords = parseJson(store.getItem('keywords'), []).filter((k) => k.campaignId === campaign.id);
-  const linkedAccounts = parseJson(store.getItem(`linkedAccounts_${campaign.id}`), []);
+  const linkedAccounts = require('../../../apps/desktop/services/accountCampaignAssign').listCampaignAccounts(store, campaign.id);
   const brandGuidelines = parseJson(store.getItem(`brandGuidelines_${campaign.id}`), null);
 
   let aiReplies = 0;

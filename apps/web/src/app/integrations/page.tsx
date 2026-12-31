@@ -133,12 +133,12 @@ function IntegrationsContent() {
       invoke<EventLog[]>('get-integration-events-log').catch(() => []),
       invoke<{ campaigns?: Array<{ enabled?: boolean }> }>('get-email-campaigns').catch(() => ({ campaigns: [] })),
     ]);
-    setKeys(k || {});
+    setKeys(k && typeof k === "object" && !Array.isArray(k) ? k : {});
     setKeySources(ks || {});
     setApiStatus(a || {});
-    setPartner(p || {});
-    setEventLog(log || []);
-    const camps = email.campaigns || [];
+    setPartner(p && typeof p === "object" && !Array.isArray(p) ? p : {});
+    setEventLog(Array.isArray(log) ? log : []);
+    const camps = Array.isArray(email?.campaigns) ? email.campaigns : [];
     setEmailCampaignCount(camps.length);
     setEmailCampaignsActive(camps.filter((c) => c.enabled).length);
   }, []);
@@ -162,7 +162,7 @@ function IntegrationsContent() {
           res = await invoke<AuditRes>('test-all-connections');
         }
         if (cancelled) return;
-        if (res.probes?.length) {
+        if (res && Array.isArray(res.probes) && res.probes.length) {
           setResults(probesFromAudit(res));
           if (res.apiMetrics) setApiStatus(res.apiMetrics);
           const s = res.summary;
@@ -196,9 +196,9 @@ function IntegrationsContent() {
     setEmailCampaignCount(total);
   }, []);
 
-  const connected = Object.values(apiStatus).filter((v) => v === 'Connected').length;
-  const total = Object.keys(apiStatus).length || 1;
-  const keysSet = INTEGRATION_GROUPS.flatMap((g) => g.fields).filter((f) => keys[f.key]?.trim()).length;
+  const connected = Object.values(apiStatus && typeof apiStatus === "object" ? apiStatus : {}).filter((v) => v === "Connected").length;
+  const total = Object.keys(apiStatus && typeof apiStatus === "object" ? apiStatus : {}).length || 1;
+  const keysSet = INTEGRATION_GROUPS.flatMap((g) => g.fields).filter((f) => String(keys[f.key] ?? "").trim()).length;
   const keysTotal = INTEGRATION_GROUPS.flatMap((g) => g.fields).length;
   const passCount = results.filter((r) => r.status === 'pass').length;
   const warnCount = results.filter((r) => r.status === 'warn').length;
@@ -285,7 +285,7 @@ function IntegrationsContent() {
 
   async function addOutboundWebhook() {
     if (!webhookUrl.trim()) return;
-    const hooks = [...(partner.outboundWebhooks || []), {
+    const hooks = [...(Array.isArray(partner.outboundWebhooks) ? partner.outboundWebhooks : []), {
       id: `hook_${Date.now()}`, url: webhookUrl.trim(), enabled: true,
       events: partner.subscribedEvents || ['integration.test'],
     }];
@@ -298,7 +298,7 @@ function IntegrationsContent() {
   useEffect(() => {
     let alive = true;
     flowFetch<{ providers: Array<{ id: string; label: string; category: string; configured: boolean; status: string; role: string }>; summary: { ready: number; total: number }; runtime?: Array<{ id: string; label: string; category: string; configured: boolean; status: string; role: string; version?: string }>; runtimeSummary?: { ready: number; total: number; coreReady: boolean } }>('/api/studio/providers/health')
-      .then((res) => { if (alive && res && Array.isArray(res.providers)) setProviderHealth(res); })
+      .then((res) => { if (alive && res && Array.isArray(res.providers)) setProviderHealth({ ...res, summary: res.summary && typeof res.summary.ready === "number" ? res.summary : { ready: res.providers.filter((p) => p && p.configured).length, total: res.providers.length } }); })
       .catch(() => {});
     return () => { alive = false; };
   }, []);
@@ -325,7 +325,7 @@ function IntegrationsContent() {
       />
 
       {providerHealth && (
-        <DataPanel title={'Engine & Provider Health (' + providerHealth.summary.ready + '/' + providerHealth.summary.total + ' ready)'} live>
+        <DataPanel title={'Engine & Provider Health (' + providerHealth.summary?.ready + '/' + providerHealth.summary?.total + ' ready)'} live>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
             {providerHealth.providers.map((p) => (
               <div key={p.id} className="post-card" style={{ fontSize: '0.82rem' }}>
@@ -431,7 +431,7 @@ function IntegrationsContent() {
               <button type="button" className="integration-group-toggle" onClick={() => setExpandedGroups((p) => ({ ...p, [group.id]: !p[group.id] }))}>
                 <span>{group.icon} {group.title}</span>
                 <span className="integration-group-count">
-                  {group.fields.filter((f) => keys[f.key]?.trim()).length}/{group.fields.length}
+                  {group.fields.filter((f) => String(keys[f.key] ?? "").trim()).length}/{group.fields.length}
                 </span>
                 <span>{expandedGroups[group.id] ? '▾' : '▸'}</span>
               </button>
@@ -566,7 +566,7 @@ function IntegrationsContent() {
           </DataPanel>
           <DataPanel title="Whitelisted Channels" live>
             <div className="partner-channels-list">
-              {(partner as { partnerChannels?: string[] }).partnerChannels?.map((ch) => (
+              {(Array.isArray((partner as { partnerChannels?: unknown }).partnerChannels) ? (partner as { partnerChannels: string[] }).partnerChannels : undefined)?.map((ch) => (
                 <span key={ch} className="api-pill ok">{ch}</span>
               )) || ['check-api-status', 'get-live-news', 'serp-search', 'research-keyword'].map((ch) => (
                 <span key={ch} className="api-pill ok">{ch}</span>
@@ -591,7 +591,7 @@ function IntegrationsContent() {
             <code className="partner-key-display">{partner.inboundWebhookUrl || 'Generate inbound URL first'}</code>
             {partner.inboundWebhookSecret && (
               <p style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: 8 }}>
-                Secret header: <code>X-SI-Webhook-Secret</code> = {partner.inboundWebhookSecret.slice(0, 8)}…
+                Secret header: <code>X-SI-Webhook-Secret</code> = {String(partner.inboundWebhookSecret).slice(0, 8)}…
               </p>
             )}
             <button className="btn primary" style={{ marginTop: 12 }} onClick={genInboundWebhook}>Generate Inbound URL</button>
@@ -607,7 +607,7 @@ function IntegrationsContent() {
               }}>Test Outbound</button>
             </div>
             <input className="input" style={{ marginTop: 8 }} placeholder="URL to test" value={testHookUrl} onChange={(e) => setTestHookUrl(e.target.value)} />
-            {(partner.outboundWebhooks || []).map((h) => (
+            {(Array.isArray(partner.outboundWebhooks) ? partner.outboundWebhooks : []).map((h) => (
               <div key={h.id} className="post-card" style={{ marginTop: 8, fontSize: '0.82rem' }}>
                 <code>{h.url}</code>
               </div>

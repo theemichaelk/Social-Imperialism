@@ -27,7 +27,7 @@ function registerIndexHandlers(deps) {
     let keywords = 0;
     try {
       const accData = store.getItem(`linkedAccounts_${campaignId}`);
-      if (accData) linkedAccounts = JSON.parse(accData).length;
+      linkedAccounts = require('../../../apps/desktop/services/accountCampaignAssign').countCampaignAccounts(store, campaignId).count;
     } catch (e) {}
     try {
       const kwData = store.getItem('keywords');

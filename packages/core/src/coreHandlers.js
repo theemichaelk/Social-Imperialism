@@ -1189,6 +1189,29 @@ Return JSON array: [{ "platform": "...", "headline": "...", "audience": "...", "
 
   // Account hub
   ipcMain.handle('get-account-hub-status', () => integrations.getAccountHubStatus(store));
+  // Account setup: assign existing linked accounts to campaigns without re-auth
+  ipcMain.handle('get-account-campaign-assignments', (event, payload) => {
+    const svc = require(path.join(desktopServicesPath, 'accountCampaignAssign'));
+    return svc.getAccountCampaignAssignments(store, payload || {});
+  });
+  ipcMain.handle('set-account-campaigns', (event, payload) => {
+    const svc = require(path.join(desktopServicesPath, 'accountCampaignAssign'));
+    return svc.setAccountCampaigns(store, payload || {});
+  });
+  ipcMain.handle('import-account-campaign-mapping', (event, payload) => {
+    const svc = require(path.join(desktopServicesPath, 'accountCampaignAssign'));
+    const p = payload && typeof payload === 'object' ? payload : { csv: String(payload || '') };
+    return svc.importAccountCampaignMapping(store, p, { apply: p.apply === true });
+  });
+  ipcMain.handle('get-account-hub-health', (event, campaignId) => {
+    const svc = require(path.join(desktopServicesPath, 'accountCampaignAssign'));
+    return svc.computeAccountHubHealth(store, typeof campaignId === 'string' ? campaignId : (campaignId && campaignId.campaignId) || null);
+  });
+  ipcMain.handle('sync-linked-accounts-to-matrix', (event, payload) => {
+    const svc = require(path.join(desktopServicesPath, 'accountCampaignAssign'));
+    const p = payload && typeof payload === 'object' ? payload : {};
+    return svc.syncLinkedAccountsToMatrix(store, { apply: p.apply === true, campaignIds: p.campaignIds });
+  });
   ipcMain.handle('unlink-account', (event, payload) => {
     const { disconnectAccount } = require(path.join(desktopServicesPath, 'accountDisconnect'));
     return disconnectAccount(store, payload);

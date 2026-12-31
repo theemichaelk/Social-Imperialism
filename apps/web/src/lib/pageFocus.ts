@@ -291,7 +291,7 @@ export const PAGE_FOCUS: Record<string, PageFocusConfig> = {
   '/account-hub': {
     id: 'account-hub',
     title: 'Accounts',
-    outcome: 'Every platform connected, healthy, and ready to publish.',
+    outcome: 'Connect, assign, and check the health of every linked account.',
     subtitle: 'OAuth status, proxies, groups, and automation targets.',
     flow: ['Connect', 'Verify', 'Group', 'Automate'],
     actions: [

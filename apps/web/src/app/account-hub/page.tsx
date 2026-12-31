@@ -144,7 +144,28 @@ type AutomationTarget = {
   linked?: boolean;
 };
 
+type MappingResult = {
+  success?: boolean;
+  error?: string;
+  dryRun?: boolean;
+  rows?: number;
+  toAssign?: number;
+  assigned?: number;
+  alreadyAssigned?: number;
+  unknownAccounts?: Array<{ line: number; account: string; platform: string; campaign: string }>;
+  unknownCampaigns?: Array<{ line: number; account: string; campaign: string; reason?: string }>;
+};
+
+type HubHealth = {
+  level: 'empty' | 'attention' | 'partial' | 'healthy';
+  headline: string;
+  detail?: string;
+  needsRelink?: Array<{ accountId: string; platform: string; account: string; reason?: string | null }>;
+  missingCredentials?: Array<{ accountId: string; platform: string; account: string; reason?: string | null }>;
+};
+
 type HubStatus = {
+  health?: HubHealth | null;
   platformKeys?: Record<string, boolean>;
   /** Client ID + Secret ready for OAuth popup (not token-only) */
   oauthReady?: Record<string, boolean>;
@@ -161,6 +182,14 @@ export default function AccountHubPage() {
   const [selected, setSelected] = useState<Account | null>(null);
   const [disconnectTarget, setDisconnectTarget] = useState<Account | null>(null);
   const [disconnectScope, setDisconnectScope] = useState<'campaign' | 'all'>('campaign');
+  const [assignTarget, setAssignTarget] = useState<Account | null>(null);
+  const [assignCampaigns, setAssignCampaigns] = useState<Array<{ id: string; name: string; assigned: boolean; active?: boolean }>>([]);
+  const [assignChecked, setAssignChecked] = useState<Record<string, boolean>>({});
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importCsv, setImportCsv] = useState('');
+  const [importPreview, setImportPreview] = useState<MappingResult | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
   const [hubStatus, setHubStatus] = useState<HubStatus>({});
   const [targets, setTargets] = useState<AutomationTarget[]>([]);
   const [connectPlatform, setConnectPlatform] = useState('LinkedIn');
@@ -737,18 +766,141 @@ export default function AccountHubPage() {
     }
   }
 
+  async function openAssign(a: Account) {
+    setAssignTarget(a);
+    setAssignCampaigns([]);
+    try {
+      const res = await invoke<{ success?: boolean; campaigns?: Array<{ id: string; name: string; assigned: boolean; active?: boolean }>; error?: string }>('get-account-campaign-assignments', { accountId: a.id });
+      const list = res?.campaigns || [];
+      setAssignCampaigns(list);
+      setAssignChecked(Object.fromEntries(list.map((c) => [c.id, c.assigned])));
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  }
+
+  async function saveAssign() {
+    if (!assignTarget) return;
+    const campaignIds = assignCampaigns.filter((c) => assignChecked[c.id]).map((c) => c.id);
+    let confirmRemoveAll = false;
+    if (!campaignIds.length) {
+      confirmRemoveAll = window.confirm('No campaign is selected. Remove this account from every campaign?');
+      if (!confirmRemoveAll) return;
+    }
+    setAssignBusy(true);
+    try {
+      const res = await invoke<{ success?: boolean; error?: string; added?: string[]; removed?: string[] }>('set-account-campaigns', { accountId: assignTarget.id, campaignIds, confirmRemoveAll });
+      if (res?.success) {
+        setMsg('Campaign assignments saved: ' + (res.added?.length || 0) + ' added, ' + (res.removed?.length || 0) + ' removed. No re-link needed.');
+        setAssignTarget(null);
+        await refresh();
+      } else {
+        setMsg(res?.error || 'Could not save campaign assignments');
+      }
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setAssignBusy(false);
+    }
+  }
+
+  async function runMappingImport(apply: boolean) {
+    if (!importCsv.trim()) { setMsg('Choose a CSV file or paste CSV rows first.'); return; }
+    setImportBusy(true);
+    try {
+      const res = await invoke<MappingResult>('import-account-campaign-mapping', { csv: importCsv, apply });
+      setImportPreview(res || null);
+      if (apply && res?.success) {
+        setMsg('Mapping applied: ' + (res.assigned || 0) + ' assignment(s) added.');
+        await refresh();
+      }
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setImportBusy(false);
+    }
+  }
+
+  function startHubRelink(x: { accountId: string; platform: string; account: string }) {
+    const hit = accounts.find((a) => String(a.id) === String(x.accountId));
+    if (hit) setSelected(hit);
+    const raw = String(x.platform || '');
+    const lower = raw.toLowerCase();
+    let target = PLATFORMS.find((p) => String(p).toLowerCase() === lower) as string | undefined;
+    if (!target && lower.includes('facebook')) target = lower.includes('business') ? 'Facebook Business Page' : lower.includes('page') ? 'Facebook Pages' : 'Facebook';
+    if (!target && (lower.includes('twitter') || lower === 'x')) target = 'Twitter';
+    if (!target && lower.includes('youtube')) target = 'YouTube Channel';
+    if (!target && lower.includes('linkedin')) target = 'LinkedIn';
+    if (!target && lower.includes('google')) target = 'Google Business';
+    if (target) setConnectPlatform(target);
+    setMsg('Re-link ' + raw + ' · ' + x.account + ' — use OAuth Connect or paste a fresh access token.');
+    document.getElementById('ah-connect-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  const hubHealth = hubStatus.health || null;
+  const healthColor = hubHealth?.level === 'healthy' ? '#22c55e' : hubHealth?.level === 'empty' ? '#38bdf8' : '#f59e0b';
+
   return (
     <div>
       <PageShell title="Accounts" />
+
+      {hubHealth && (
+        <div className="card" id="ah-health-banner" role="status" style={{ borderLeft: '4px solid ' + healthColor, marginBottom: '1rem' }}>
+          <strong>{hubHealth.headline}</strong>
+          {hubHealth.detail && <p style={{ color: '#94a3b8', margin: '4px 0 0', fontSize: '0.85rem' }}>{hubHealth.detail}</p>}
+          {(hubHealth.needsRelink?.length || hubHealth.missingCredentials?.length) ? (
+            <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: '0.85rem' }}>
+              {(hubHealth.needsRelink || []).map((x) => (
+                <li key={'r-' + x.accountId}>
+                  {x.platform} · {x.account}: {x.reason || 'token expired or invalid'}{' '}
+                  <button type="button" className="btn" style={{ padding: '2px 8px', fontSize: '0.75rem' }} onClick={() => startHubRelink(x)}>Re-link</button>
+                </li>
+              ))}
+              {(hubHealth.missingCredentials || []).map((x) => (
+                <li key={'m-' + x.accountId}>{x.platform} · {x.account}: {x.reason || 'no token or saved login'}{' '}<button type="button" className="btn" style={{ padding: '2px 8px', fontSize: '0.75rem' }} onClick={() => startHubRelink(x)}>Re-link</button></li>
+              ))}
+            </ul>
+          ) : null}
+          {hubHealth.level === 'empty' && (
+            <button type="button" className="btn primary" style={{ marginTop: 8 }} onClick={() => document.getElementById('ah-connect-panel')?.scrollIntoView({ behavior: 'smooth' })}>Connect a platform</button>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-2">
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
             <h3 style={{ margin: 0 }}>Linked Accounts ({accounts.length})</h3>
-            {accounts.length > 1 && (
-              <button type="button" className="btn" onClick={removeDuplicateAccounts}>Remove duplicates</button>
-            )}
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" className="btn" onClick={() => { setImportOpen((v) => !v); setImportPreview(null); }}>Import mapping CSV</button>
+              {accounts.length > 1 && (
+                <button type="button" className="btn" onClick={removeDuplicateAccounts}>Remove duplicates</button>
+              )}
+            </div>
           </div>
+          {importOpen && (
+            <div className="card" style={{ marginBottom: 10, border: '1px solid #334155' }}>
+              <h4 style={{ marginTop: 0 }}>Bulk mapping import (account to campaign)</h4>
+              <p style={{ color: '#94a3b8', fontSize: '0.8rem' }}>CSV columns: name, handle, platform, group (group is the target campaign). Preview runs first; nothing changes until you apply. Existing tokens are reused.</p>
+              <input type="file" accept=".csv,text/csv" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; const reader = new FileReader(); reader.onload = () => { setImportCsv(String(reader.result || '')); setImportPreview(null); }; reader.readAsText(f); }} />
+              <textarea className="input" rows={4} style={{ width: '100%', marginTop: 6 }} placeholder="name,handle,platform,group,market,language,dailyCap" value={importCsv} onChange={(e) => { setImportCsv(e.target.value); setImportPreview(null); }} />
+              <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                <button type="button" className="btn" disabled={importBusy} onClick={() => runMappingImport(false)}>Preview (dry-run)</button>
+                <button type="button" className="btn primary" disabled={importBusy || !importPreview || importPreview.dryRun !== true || !importPreview.toAssign} onClick={() => runMappingImport(true)}>Apply previewed mapping</button>
+              </div>
+              {importPreview && (
+                <div style={{ marginTop: 8, fontSize: '0.82rem' }}>
+                  {importPreview.success === false ? <p style={{ color: '#f87171' }}>{importPreview.error}</p> : (
+                    <>
+                      <p>{importPreview.dryRun ? 'Dry-run preview' : 'Applied'}: {importPreview.rows} row(s) · {importPreview.dryRun ? (importPreview.toAssign + ' to assign') : (importPreview.assigned + ' assigned')} · {importPreview.alreadyAssigned} already assigned · {importPreview.unknownAccounts?.length || 0} unknown account(s) · {importPreview.unknownCampaigns?.length || 0} unknown campaign(s)</p>
+                      {(importPreview.unknownAccounts || []).slice(0, 20).map((u) => <div key={'ua' + u.line} style={{ color: '#fbbf24' }}>Line {u.line}: unknown account {u.account} ({u.platform})</div>)}
+                      {(importPreview.unknownCampaigns || []).slice(0, 20).map((u) => <div key={'uc' + u.line} style={{ color: '#fbbf24' }}>Line {u.line}: unknown campaign {u.campaign}</div>)}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {accounts.map((a) => (
             <div
               key={a.id}
@@ -784,7 +936,10 @@ export default function AccountHubPage() {
                   {a.linkedAt && <span>linked {new Date(a.linkedAt).toLocaleDateString()}</span>}
                 </div>
               </div>
-              <button type="button" className="btn" onClick={(e) => { e.stopPropagation(); setDisconnectScope('campaign'); setDisconnectTarget(a); }}>Disconnect</button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="btn" onClick={(e) => { e.stopPropagation(); void openAssign(a); }}>Assign to campaigns</button>
+                <button type="button" className="btn" onClick={(e) => { e.stopPropagation(); setDisconnectScope('campaign'); setDisconnectTarget(a); }}>Disconnect</button>
+              </div>
             </div>
           ))}
           {!accounts.length && <p style={{ color: '#94a3b8' }}>No accounts linked. Connect a platform below.</p>}
@@ -1061,6 +1216,24 @@ export default function AccountHubPage() {
                 <button type="button" className="btn primary" onClick={saveTargets}>Save Automation Targets</button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {assignTarget && (
+        <div role="dialog" aria-modal="true" aria-labelledby="assign-title" className="card" style={{ position: 'fixed', inset: 0, margin: 'auto', maxWidth: 480, height: 'fit-content', maxHeight: '80vh', overflow: 'auto', zIndex: 50, border: '1px solid #3b82f6', background: '#0f172a', padding: '1rem' }}>
+          <h3 id="assign-title">Assign {assignTarget.displayName || assignTarget.handle || 'this account'} to campaigns</h3>
+          <p style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Checked campaigns use this existing account and its stored token. No re-link is needed. Unchecking a campaign removes the account from that campaign only.</p>
+          {!assignCampaigns.length && <p style={{ color: '#94a3b8' }}>Loading campaigns…</p>}
+          {assignCampaigns.map((c) => (
+            <label key={c.id} style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
+              <input type="checkbox" checked={!!assignChecked[c.id]} onChange={(e) => setAssignChecked((prev) => ({ ...prev, [c.id]: e.target.checked }))} />
+              <span>{c.name || c.id}{c.active ? ' (current)' : ''}</span>
+            </label>
+          ))}
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            <button className="btn" type="button" onClick={() => setAssignTarget(null)}>Cancel</button>
+            <button className="btn primary" type="button" disabled={assignBusy || !assignCampaigns.length} onClick={() => void saveAssign()}>Save assignments</button>
           </div>
         </div>
       )}

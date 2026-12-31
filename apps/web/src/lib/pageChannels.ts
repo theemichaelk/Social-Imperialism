@@ -115,7 +115,7 @@ export const PAGE_CHANNELS = {
     'connect-with-credentials', 'save-platform-login',
     'begin-platform-oauth', 'begin-browser-platform-connect', 'poll-platform-oauth',
     'finish-platform-oauth-connect', 'finish-browser-platform-connect',
-    'use-selected-accounts', 'unlink-account',
+    'use-selected-accounts', 'unlink-account', 'get-account-campaign-assignments', 'set-account-campaigns', 'import-account-campaign-mapping', 'get-account-hub-health', 'sync-linked-accounts-to-matrix',
     'get-account-automation-targets', 'save-automation-target-selection', 'set-account-proxy',
     'get-proxy-pool', 'dedupe-linked-accounts', 'get-section-live',
   ],
