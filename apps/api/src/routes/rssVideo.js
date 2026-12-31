@@ -18,6 +18,11 @@ const path = require('path');
 const svc = require('../../../../packages/core/src/commando/sourcing/rssVideoDrafts');
 
 const MEDIA_DIR = path.join(__dirname, '../../tmp/studio-renders');
+// Prod has ~913 MB RAM. Org storage copies read the whole file into memory, so keep uploads small.
+const MAX_UPLOAD_BYTES = Math.max(1, parseInt(process.env.SI_RSS_VIDEO_MAX_UPLOAD_MB || '80', 10) || 80) * 1024 * 1024;
+// Store keys this route reads and writes. They are re-read from the database before each write so a
+// stale in-memory cache can never write back an old scheduled_posts / outbox list over newer rows.
+const REFRESH_KEYS = ['scheduled_posts', 'brandBrainAutomation_si_outbox', 'rssVideo_videoLedger', 'campaigns'];
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.webm', '.m4v']);
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
@@ -44,6 +49,34 @@ function tokenMatches(req, env = process.env) {
   const got = presentedToken(req);
   if (!expected || !got) return false;
   return safeEqual(got, expected);
+}
+
+/**
+ * Flush pending writes, then reload REFRESH_KEYS from ProjectSetting into a Prisma-backed store cache.
+ * Memory stores (tests) have no _cache and are left alone. Keys with unflushed writes are kept.
+ */
+async function refreshStoreFromDb(store, projectId) {
+  if (!store || !(store._cache instanceof Map) || !projectId) return false;
+  if (typeof store.flush === 'function') await store.flush();
+  const { prisma } = require('@si/db');
+  const rows = await prisma.projectSetting.findMany({ where: { projectId, key: { in: REFRESH_KEYS } }, select: { key: true, value: true } });
+  const byKey = new Map(rows.map((r) => [r.key, r.value]));
+  for (const key of REFRESH_KEYS) {
+    if (store._pending && store._pending.has(key)) continue;
+    if (byKey.has(key)) store._cache.set(key, byKey.get(key));
+    else store._cache.delete(key);
+  }
+  return true;
+}
+
+function ownedByRoute(row) {
+  if (!row || !String(row.id || '').startsWith('rssvid_')) return false;
+  try {
+    const meta = typeof row.metadata === 'string' ? JSON.parse(row.metadata || '{}') : (row.metadata || {});
+    return !meta.source || meta.source === svc.SOURCE;
+  } catch {
+    return false;
+  }
 }
 
 function projectLocks() {
@@ -100,7 +133,9 @@ function defaultTable() {
       return prisma.scheduledPost.findMany({ where: { id: { in: ids } }, select: { id: true, status: true } });
     },
     async upsertDraft(row) {
-      const existing = await prisma.scheduledPost.findUnique({ where: { id: row.id }, select: { id: true, status: true } });
+      const existing = await prisma.scheduledPost.findUnique({ where: { id: row.id }, select: { id: true, status: true, metadata: true } });
+      // Only ever touch this route's own rows, and only while they are still drafts.
+      if (existing && !ownedByRoute(existing)) return { skipped: true, reason: 'not_rss_video_row' };
       if (existing && String(existing.status || '').toLowerCase() !== 'draft') return { skipped: true };
       const data = {
         platform: row.platform,
@@ -117,8 +152,12 @@ function defaultTable() {
       return { skipped: false };
     },
     async deleteDrafts(ids) {
-      if (!ids.length) return 0;
-      const r = await prisma.scheduledPost.deleteMany({ where: { id: { in: ids }, status: 'draft' } });
+      const own = (ids || []).filter((id) => String(id || '').startsWith('rssvid_'));
+      if (!own.length) return 0;
+      const rows = await prisma.scheduledPost.findMany({ where: { id: { in: own }, status: 'draft' }, select: { id: true, metadata: true } });
+      const deletable = rows.filter(ownedByRoute).map((r) => r.id);
+      if (!deletable.length) return 0;
+      const r = await prisma.scheduledPost.deleteMany({ where: { id: { in: deletable }, status: 'draft' } });
       return r.count;
     },
   };
@@ -168,14 +207,15 @@ function createRssVideoRouter(options = {}) {
           cb(null, 'rssvid_' + base + '_' + Date.now() + '_' + crypto.randomBytes(2).toString('hex') + ext);
         },
       }),
-      limits: { fileSize: 500 * 1024 * 1024 },
+      limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
     }).single('file');
   } catch {
     upload = null;
   }
 
   router.use((req, res, next) => {
-    if (!enabled()) return res.status(503).json({ success: false, error: 'RSS video draft route is disabled', code: 'rss_video_disabled' });
+    // Hidden while off: 404, same as an unknown path.
+    if (!enabled()) return res.status(404).json({ success: false, error: 'Not found', code: 'rss_video_disabled' });
     next();
   });
 
@@ -203,11 +243,20 @@ function createRssVideoRouter(options = {}) {
   };
 
   router.get('/state', handle(async (req, res, ctx) => {
+    await refreshStoreFromDb(ctx.store, ctx.projectId);
     res.json({ success: true, enabled: true, auth: req.rssVideoAuth, ...svc.getState(ctx.store, ctx.projectId) });
   }));
 
   const maybeUpload = (req, res, next) => {
-    if (upload && /^multipart\/form-data/i.test(String(req.headers['content-type'] || ''))) return upload(req, res, next);
+    if (upload && /^multipart\/form-data/i.test(String(req.headers['content-type'] || ''))) {
+      return upload(req, res, (err) => {
+        if (err) {
+          const tooBig = err.code === 'LIMIT_FILE_SIZE';
+          return res.status(tooBig ? 413 : 400).json({ success: false, error: tooBig ? 'File exceeds ' + Math.round(MAX_UPLOAD_BYTES / 1048576) + ' MB' : err.message, code: tooBig ? 'file_too_large' : 'upload_failed' });
+        }
+        next();
+      });
+    }
     next();
   };
 
@@ -228,6 +277,7 @@ function createRssVideoRouter(options = {}) {
       filename = String(body.filename || 'upload.bin');
       contentType = parsed.contentType;
       buffer = parsed.buffer;
+      if (buffer && buffer.length > MAX_UPLOAD_BYTES) return res.status(413).json({ success: false, error: 'File exceeds ' + Math.round(MAX_UPLOAD_BYTES / 1048576) + ' MB', code: 'file_too_large' });
     }
     const ext = path.extname(filename || '').toLowerCase();
     const kind = String((req.body && req.body.kind) || '').toLowerCase() || (VIDEO_EXT.has(ext) ? 'video' : 'cover');
@@ -239,16 +289,22 @@ function createRssVideoRouter(options = {}) {
       return res.status(415).json({ success: false, error: 'Unsupported media type for kind ' + kind, code: 'unsupported_media' });
     }
     const saved = await saveMedia({ ctx, localPath, filename, contentType, buffer, kind });
-    await withLock(ctx.projectId, () => svc.recordUpload(ctx.store, { kind, url: saved.url, filename }));
+    await withLock(ctx.projectId, async () => {
+      await refreshStoreFromDb(ctx.store, ctx.projectId);
+      return svc.recordUpload(ctx.store, { kind, url: saved.url, filename });
+    });
     res.json({ success: true, kind, url: saved.url, ref: saved.ref || null, filename, contentType });
   }));
 
   router.post('/drafts', handle(async (req, res, ctx) => {
-    const result = await withLock(ctx.projectId, () => svc.createVideoDraft(ctx.store, req.body || {}, { projectId: ctx.projectId, table: getTable() }));
+    const result = await withLock(ctx.projectId, async () => {
+      await refreshStoreFromDb(ctx.store, ctx.projectId);
+      return svc.createVideoDraft(ctx.store, req.body || {}, { projectId: ctx.projectId, table: getTable() });
+    });
     res.status(result.created ? 201 : 200).json({ success: true, ...result });
   }));
 
   return router;
 }
 
-module.exports = { createRssVideoRouter, enabled, tokenMatches };
+module.exports = { createRssVideoRouter, enabled, tokenMatches, refreshStoreFromDb, ownedByRoute, MAX_UPLOAD_BYTES };

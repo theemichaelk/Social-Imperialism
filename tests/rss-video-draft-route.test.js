@@ -127,10 +127,10 @@ describe('RSS video draft route: gating and auth', () => {
   it('returns disabled when SI_RSS_VIDEO_ENABLED is not 1', async () => {
     delete process.env.SI_RSS_VIDEO_ENABLED;
     const r = await call('GET', '/api/rss-video/state', { token: TOKEN });
-    assert.equal(r.status, 503);
+    assert.equal(r.status, 404);
     assert.equal(r.json.code, 'rss_video_disabled');
     const d = await call('POST', '/api/rss-video/drafts', { token: TOKEN, body: draftBody() });
-    assert.equal(d.status, 503);
+    assert.equal(d.status, 404);
     assert.deepEqual(JSON.parse(store.getItem('scheduled_posts')), []);
   });
 
@@ -319,5 +319,79 @@ describe('RSS video draft route: media', () => {
 describe('RSS video helpers', () => {
   it('normalizes article URLs like the RSS ledger', () => {
     assert.equal(svc.canonicalArticleUrl('https://WWW.Example.com/a/b/#frag'), 'https://example.com/a/b');
+  });
+});
+
+describe('RSS video draft route: existing rows are never pruned', () => {
+  const imported = Array.from({ length: 60 }, (_, i) => ({
+    id: 'sched_import_' + i,
+    campaignId: i % 2 ? 'camp_fb_puzzles_personal' : 'camp_reddit_tech_personal_daily',
+    platform: 'Facebook',
+    content: 'Imported draft ' + i,
+    scheduleTime: '2027-01-0' + ((i % 5) + 1) + 'T15:00:00.000Z',
+    status: 'draft',
+    approvalStatus: 'pending',
+    source: 'import-posting-campaigns',
+  }));
+  const importedOutbox = Array.from({ length: 2100 }, (_, i) => ({ id: 'imp_ob_' + i, idempotency_key: 'imp_ob_' + i, status: 'draft', post_ids: ['sched_import_' + (i % 60)] }));
+
+  it('keeps all 60 imported camp_* drafts and every outbox row when creating and updating video drafts', async () => {
+    store.setItem('scheduled_posts', JSON.stringify(imported));
+    store.setItem('brandBrainAutomation_si_outbox', JSON.stringify(importedOutbox));
+    for (const p of imported) table.rows.set(p.id, { ...p });
+    const before = JSON.stringify(imported);
+
+    const a = await call('POST', '/api/rss-video/drafts', { token: TOKEN, body: draftBody() });
+    assert.equal(a.status, 201);
+    const b = await call('POST', '/api/rss-video/drafts', { token: TOKEN, body: draftBody({ videoUrl: '/api/studio-media/rssvid_coffee_v2.mp4' }) });
+    assert.equal(b.status, 200);
+    // Drop a target so the route removes one of its own drafts.
+    const c = await call('POST', '/api/rss-video/drafts', { token: TOKEN, body: draftBody({ targets: [{ platform: 'facebook', accountId: 'fb_arl', caption: 'Only Facebook now.' }] }) });
+    assert.equal(c.status, 200);
+    assert.equal(c.json.removedPostIds.length, 1);
+    assert.ok(c.json.removedPostIds.every((id) => id.startsWith('rssvid_')));
+
+    const posts = JSON.parse(store.getItem('scheduled_posts'));
+    const kept = posts.filter((p) => p.source === 'import-posting-campaigns');
+    assert.equal(kept.length, 60);
+    assert.equal(JSON.stringify(kept), before);
+    for (const p of imported) assert.equal(table.rows.get(p.id).status, 'draft');
+    assert.equal([...table.rows.keys()].filter((id) => id.startsWith('sched_import_')).length, 60);
+
+    const outbox = JSON.parse(store.getItem('brandBrainAutomation_si_outbox'));
+    for (const row of importedOutbox) assert.ok(outbox.some((r) => r.id === row.id), 'outbox row kept ' + row.id);
+    assert.ok(outbox.length >= 2100);
+  });
+
+  it('re-reads scheduled_posts and the outbox from the database before writing, so a stale cache cannot drop newer rows', async () => {
+    const { refreshStoreFromDb } = require('../apps/api/src/routes/rssVideo');
+    const db = new Map([['scheduled_posts', JSON.stringify(imported)]]);
+    const fake = {
+      _cache: new Map([['scheduled_posts', '[]'], ['brandBrainAutomation_si_outbox', '[]']]),
+      flushed: false,
+      async flush() { this.flushed = true; },
+    };
+    // Memory stores are left alone.
+    assert.equal(await refreshStoreFromDb(makeMemStore({}), 'p'), false);
+    // Prisma path: stub the db module lookup by injecting rows through a fake prisma is not possible here,
+    // so verify the cache contract directly with a minimal stand-in of projectSetting.
+    const dbModule = require.resolve('@si/db');
+    const prev = require.cache[dbModule];
+    require.cache[dbModule] = { id: dbModule, filename: dbModule, loaded: true, exports: { prisma: { projectSetting: { findMany: async ({ where }) => where.key.in.filter((k) => db.has(k)).map((k) => ({ key: k, value: db.get(k) })) } } } };
+    try {
+      assert.equal(await refreshStoreFromDb(fake, 'proj1'), true);
+    } finally {
+      if (prev) require.cache[dbModule] = prev; else delete require.cache[dbModule];
+    }
+    assert.equal(fake.flushed, true);
+    assert.equal(JSON.parse(fake._cache.get('scheduled_posts')).length, 60);
+    assert.equal(fake._cache.has('brandBrainAutomation_si_outbox'), false);
+  });
+
+  it('table writes only touch rows this route owns', () => {
+    const { ownedByRoute } = require('../apps/api/src/routes/rssVideo');
+    assert.equal(ownedByRoute({ id: 'rssvid_abc_facebook_1234', metadata: JSON.stringify({ source: 'rss_video_draft' }) }), true);
+    assert.equal(ownedByRoute({ id: 'sched_import_1', metadata: JSON.stringify({ source: 'rss_video_draft' }) }), false);
+    assert.equal(ownedByRoute({ id: 'rssvid_abc', metadata: JSON.stringify({ source: 'import-posting-campaigns' }) }), false);
   });
 });

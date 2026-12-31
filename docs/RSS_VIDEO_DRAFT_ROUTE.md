@@ -8,7 +8,7 @@ Code: `apps/api/src/routes/rssVideo.js`, `packages/core/src/commando/sourcing/rs
 
 | Setting | Meaning |
 |---|---|
-| `SI_RSS_VIDEO_ENABLED=1` | Turns the route on. Any other value (default) returns `503 rss_video_disabled`. |
+| `SI_RSS_VIDEO_ENABLED=1` | Turns the route on. Any other value (default) returns `404 rss_video_disabled`, so the route is hidden while off. |
 | `SI_RSS_VIDEO_TOKEN` | Narrow automation token. Send as `X-SI-RSS-Video-Token: <token>` or `Authorization: Bearer <token>`. Compared in constant time. If unset, token auth is refused. |
 | `SI_RSS_VIDEO_PROJECT_ID` | Project for token calls. Falls back to `SOCIAL_IMPERIALISM_BRIDGE_PROJECT_ID`, then to the single active project. `X-Project-Id` overrides. |
 
@@ -54,7 +54,7 @@ Writes go through the running API's cached handler store (the same store invoke 
 
 | Code | HTTP | When |
 |---|---|---|
-| `rss_video_disabled` | 503 | Flag off |
+| `rss_video_disabled` | 404 | Flag off |
 | `invalid_token` / Unauthorized | 401 | Bad token or no session |
 | `pending_drafts_only` | 422 | Request asks for a status other than draft or approval other than pending |
 | `brand_excluded` | 409 | Chrystal Beauty, Chrystal Beauty Lazer, Chrystal Learning Center, CellStop HEB, Travelers Blog Site, or any brand in live `qpRssAutoPost_exclusions` |
@@ -66,3 +66,12 @@ If an existing video post for the article is approved, scheduled, or published, 
 ## Notes
 - Account ids: campaign `targets` often have no `accountId`. The route then uses the campaign's `linkedAccounts_<campaignId>` entry with the same platform and name. `GET /state` lists the usable account ids.
 - The Dec 29 campaign snapshot marks every brand campaign Paused. Paused campaigns are rejected until unpaused in SI.
+
+## Review fixes (Dec 30 2026)
+
+- Disabled route returns 404 instead of 503.
+- Before every read or write, the route flushes and re-reads `scheduled_posts`, `brandBrainAutomation_si_outbox`, `rssVideo_videoLedger` and `campaigns` from the database, so a stale handler-cache copy cannot overwrite newer rows (including the imported `camp_*` drafts).
+- The outbox is no longer truncated to 2000 rows.
+- `ScheduledPost` table updates and deletes only touch rows whose id starts with `rssvid_` and whose metadata source is `rss_video_draft` (or unset). The route never calls `persistScheduledPosts`.
+- Uploads are capped at 80 MB (`SI_RSS_VIDEO_MAX_UPLOAD_MB`), and `targets` at 10 entries. Prod has about 913 MB RAM and org storage copies read the whole file into memory.
+- The capability manifest marks `/api/rss-video` as authenticated, because the router checks the token or session itself.

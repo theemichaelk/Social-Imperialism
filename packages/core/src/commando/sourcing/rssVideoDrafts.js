@@ -285,6 +285,7 @@ function validateDraftRequest(body) {
   if (!b.scheduleTime || Number.isNaN(when.getTime())) throw new RssVideoError(400, 'schedule_time_invalid', 'scheduleTime must be a valid date/time.');
   const targets = Array.isArray(b.targets) ? b.targets : [];
   if (!targets.length) throw new RssVideoError(400, 'targets_required', 'targets must list at least one platform and exact accountId.');
+  if (targets.length > 10) throw new RssVideoError(400, 'too_many_targets', 'targets can list at most 10 platform/account pairs.');
   const captions = b.captions && typeof b.captions === 'object' ? b.captions : {};
   const normTargets = targets.map((t) => {
     const platform = normPlatform(t && t.platform);
@@ -505,7 +506,8 @@ async function createVideoDraft(store, body, deps = {}) {
   };
 
   store.setItem(KEYS.SCHEDULED, JSON.stringify(nextScheduled));
-  store.setItem(KEYS.OUTBOX, JSON.stringify(outbox.slice(0, 2000)));
+  // Never truncate: older rows can belong to other campaigns (imported camp_* drafts).
+  store.setItem(KEYS.OUTBOX, JSON.stringify(outbox));
   store.setItem(KEYS.VIDEO_LEDGER, JSON.stringify(ledger));
   if (typeof store.flush === 'function') await store.flush();
 

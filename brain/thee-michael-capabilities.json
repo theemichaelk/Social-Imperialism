@@ -1403,7 +1403,7 @@
     },
     {
       "mount": "/api/rss-video",
-      "auth": false,
+      "auth": true,
       "endpoints": [
         "GET /api/rss-video/state",
         "POST /api/rss-video/drafts",
