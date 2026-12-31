@@ -80,7 +80,10 @@ export default function ImperialPostsBoard({ refreshKey = 0 }: { refreshKey?: nu
     const camp = activeCampaign();
     const params = new URLSearchParams();
     params.set('status', view === 'calendar' ? 'all' : tab);
-    if (camp && !allCampaigns) params.set('campaignId', camp);
+    // The default campaign is the project itself; it means "all campaigns".
+    let projectId: string | null = null;
+    try { projectId = window.localStorage.getItem('si_project_id'); } catch { projectId = null; }
+    if (camp && !allCampaigns && camp !== projectId) params.set('campaign', camp);
     if (query.trim()) params.set('q', query.trim());
     // Server-side paging, sorting and (calendar view) visible date range.
     params.set('sort', query.trim() && sort === 'newest' ? 'relevant' : sort);

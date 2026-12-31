@@ -11,6 +11,8 @@ type Range = '7d' | '30d' | '90d';
 
 interface Overview {
   range: Range;
+  scope?: 'campaign' | 'project';
+  campaignId?: string | null;
   production: { editing: number; ready: number; scheduled: number; published: number; total: number; createdInRange: number };
   publishing: { draft: number; scheduled: number; published: number; failed: number; total: number; planned: number };
   performance: {
@@ -45,11 +47,17 @@ export default function StudioAnalyticsBand() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // 'campaign' scopes to the active campaign; 'project' keeps the project-wide view.
+  const [scopeChoice, setScopeChoice] = useState<'campaign' | 'project'>('campaign');
 
   const load = useCallback(async (r: Range) => {
     setLoading(true);
     try {
-      const res = await flowFetch<Overview>('/api/studio/analytics/overview?range=' + r);
+      let camp: string | null = null;
+      let projectId: string | null = null;
+      try { camp = window.localStorage.getItem('siActiveCampaignId'); projectId = window.localStorage.getItem('si_project_id'); } catch { camp = null; }
+      const scoped = scopeChoice === 'campaign' && camp && camp !== projectId;
+      const res = await flowFetch<Overview>('/api/studio/analytics/overview?range=' + r + (scoped ? '&campaignId=' + encodeURIComponent(camp as string) : ''));
       setData(res);
       setError(null);
     } catch (e: any) {
@@ -57,7 +65,7 @@ export default function StudioAnalyticsBand() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [scopeChoice]);
 
   useEffect(() => { void load(range); }, [load, range]);
 
@@ -87,6 +95,11 @@ export default function StudioAnalyticsBand() {
         <div>
           <span className="text-[11px] uppercase tracking-widest text-amber-400 font-semibold">Studio &amp; Production Analytics</span>
           <h2 className="text-lg font-bold text-white">From Discovery to Published Performance</h2>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs" data-testid="analytics-scope">
+            <span className="text-slate-300">{data?.scope === 'campaign' ? 'Showing this campaign only' : 'Showing the whole project'}</span>
+            <button type="button" className={btnGhost + (scopeChoice === 'campaign' ? ' border-sky-400 text-sky-200' : '')} onClick={() => setScopeChoice('campaign')}>Active campaign</button>
+            <button type="button" className={btnGhost + (scopeChoice === 'project' ? ' border-sky-400 text-sky-200' : '')} onClick={() => setScopeChoice('project')}>Whole project</button>
+          </div>
         </div>
         <div className="flex gap-1">
           {(['7d', '30d', '90d'] as const).map((r) => (

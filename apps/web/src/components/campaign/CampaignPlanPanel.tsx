@@ -30,7 +30,10 @@ export default function CampaignPlanPanel() {
       try {
         const res = await flowFetch<{ campaigns: CampaignOption[] }>('/api/suite/campaign-plans');
         setCampaigns(res.campaigns || []);
-        const active = storedCampaign();
+        let projectId: string | null = null;
+        try { projectId = window.localStorage.getItem('si_project_id'); } catch { projectId = null; }
+        const stored = storedCampaign();
+        const active = stored && stored !== projectId ? stored : null;
         const pick = (res.campaigns || []).find((c) => c.id === active) || (res.campaigns || []).find((c) => c.hasPlan) || (res.campaigns || [])[0];
         if (pick) setSelected(pick.id);
         else setLoading(false);
