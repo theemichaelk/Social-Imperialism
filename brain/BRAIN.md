@@ -77,3 +77,8 @@ This is a universal standing rule for every multi-platform social posting and sc
 4. **Security Hygiene**: Never print raw OAuth tokens, client secrets, API keys, or passwords. Browser backup uses the owner's own signed-in browser session. Delivery stays approval-gated: nothing is published or scheduled without explicit approval.
 
 | [skills/si-posting-campaign-import/SKILL.md](./skills/si-posting-campaign-import/SKILL.md) | **Posting Campaign Import**: external posting campaigns (Facebook Puzzles, r/technology Personal Brand Daily) loaded into SI as approval-gated drafts via scripts/import-posting-campaigns.js. Doc: [../docs/POSTING_CAMPAIGN_IMPORT.md](../docs/POSTING_CAMPAIGN_IMPORT.md) |
+
+<!-- BOT_SKILL_PARITY_2026_12_29 -->
+## Bot Skill Parity
+
+Reusable bot skills are registered under `brain/skills/` and mapped in `docs/BOT_SKILL_PARITY.md`. Includes `facebook-page-group-growth-engine` (AI label at upload, Reach Guard) and `qp-to-si-rss-auto-posting`.
