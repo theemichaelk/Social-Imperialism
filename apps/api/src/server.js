@@ -433,6 +433,8 @@ app.use('/api/chief-of-staff', requireAuth, require('./routes/chiefOfStaff'));
 app.use('/api/knowledge', requireAuth, require('./routes/knowledgeApi'));
 app.use('/api/campaign-setup', requireAuth, require('./routes/campaignSetup'));
 app.use('/api/qp-rss', requireAuth, require('./routes/qpRssAutoPost'));
+// RSS -> Jogg video drafts (off unless SI_RSS_VIDEO_ENABLED=1; token or session auth inside the router)
+app.use('/api/rss-video', require('./routes/rssVideo').createRssVideoRouter());
 // Engagement Commando (23-platform first-comment radar, QuantumBus hooks, onboarding pipeline)
 app.use('/api/commando/sourcing/extension', require('./routes/commandoExtensionCapture'));
 app.use('/api/commando', requireAuth, require('./routes/commando'));

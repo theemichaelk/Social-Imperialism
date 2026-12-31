@@ -1,0 +1,68 @@
+# RSS Video Draft Route (`/api/rss-video`)
+
+Approval-gated video drafts for the RSS -> Jogg.ai pipeline. The pipeline renders a short video for a new brand article, uploads it here, and creates a **pending draft** in the brand campaign. Nothing is approved, scheduled live, or published by this route. A person approves drafts in Brand Brain > Bridge & Outbox, as with imported campaigns.
+
+Code: `apps/api/src/routes/rssVideo.js`, `packages/core/src/commando/sourcing/rssVideoDrafts.js`. Tests: `tests/rss-video-draft-route.test.js`.
+
+## Enable
+
+| Setting | Meaning |
+|---|---|
+| `SI_RSS_VIDEO_ENABLED=1` | Turns the route on. Any other value (default) returns `503 rss_video_disabled`. |
+| `SI_RSS_VIDEO_TOKEN` | Narrow automation token. Send as `X-SI-RSS-Video-Token: <token>` or `Authorization: Bearer <token>`. Compared in constant time. If unset, token auth is refused. |
+| `SI_RSS_VIDEO_PROJECT_ID` | Project for token calls. Falls back to `SOCIAL_IMPERIALISM_BRIDGE_PROJECT_ID`, then to the single active project. `X-Project-Id` overrides. |
+
+A normal signed-in user session (`Authorization: Bearer <JWT>`) also works.
+
+## Endpoints
+
+### `GET /api/rss-video/state` (read-only)
+Returns registered QP feeds (`qpRssAutoPost_feeds`), live exclusions, the RSS posted ledger (`qpRssAutoPost_postedLedger`), the separate video ledger (`rssVideo_videoLedger`), and each campaign with its video eligibility and own accounts.
+
+### `POST /api/rss-video/media`
+Upload a video or cover. Multipart field `file`, or JSON `{ "filename": "clip.mp4", "dataUrl": "data:video/mp4;base64,...", "kind": "video" }`. `kind` is `video` or `cover`. Returns the stored `url`.
+
+### `POST /api/rss-video/drafts`
+Creates the pending draft for one brand + article. Idempotent on `campaignId` + normalized article URL (same normalization as the RSS ledger: lowercase host, no `www.`, no fragment, no trailing slash).
+
+```json
+{
+  "campaignId": "camp_1798246660356",
+  "articleUrl": "https://arlingtontexaslocalguide.com/blog/example/",
+  "rssGuid": "optional-guid",
+  "title": "Example article",
+  "scheduleTime": "2027-01-05T18:00:00.000Z",
+  "videoUrl": "/api/studio-media/rssvid_example.mp4",
+  "coverUrl": "/api/studio-media/rssvid_example.jpg",
+  "firstComment": "Full article: https://arlingtontexaslocalguide.com/blog/example/",
+  "targets": [
+    { "platform": "facebook", "accountId": "<exact account id>", "caption": "Facebook caption" },
+    { "platform": "youtube", "accountId": "<exact account id>", "caption": "YouTube caption" }
+  ]
+}
+```
+
+Each draft post stores `campaignId`, `accountId`, `strictAccountMatch: true`, `scheduleTime`, the platform caption, `firstComment`, `coverUrl`, `aiLabel`, `facebookAiLabel`, `isAiGenerated`, `isAiVideo`, `aiDisclosureConfirmed`, `status: "draft"`, `approvalStatus: "pending"`.
+
+Writes go through the running API's cached handler store (the same store invoke handlers use), so later handler saves keep the drafts:
+- `scheduled_posts` (due-post scheduler skips `draft`)
+- `brandBrainAutomation_si_outbox` (one approval row per campaign per Chicago day, `rss_video_<campaignId>_<yyyymmdd>`)
+- `ScheduledPost` table (Posts Board, calendar planner, reports), with the logical campaign id in `metadata`
+- `rssVideo_videoLedger` (video ledger). `qpRssAutoPost_postedLedger` is never written.
+
+## Refusals
+
+| Code | HTTP | When |
+|---|---|---|
+| `rss_video_disabled` | 503 | Flag off |
+| `invalid_token` / Unauthorized | 401 | Bad token or no session |
+| `pending_drafts_only` | 422 | Request asks for a status other than draft or approval other than pending |
+| `brand_excluded` | 409 | Chrystal Beauty, Chrystal Beauty Lazer, Chrystal Learning Center, CellStop HEB, Travelers Blog Site, or any brand in live `qpRssAutoPost_exclusions` |
+| `campaign_paused`, `campaign_pending_setup`, `campaign_blocked`, `campaign_opted_out` | 409 | Campaign not open |
+| `target_account_rejected` | 422 | Target account id is missing, not one of the campaign's own accounts, or not connected |
+
+If an existing video post for the article is approved, scheduled, or published, the route changes nothing and returns `locked: true`.
+
+## Notes
+- Account ids: campaign `targets` often have no `accountId`. The route then uses the campaign's `linkedAccounts_<campaignId>` entry with the same platform and name. `GET /state` lists the usable account ids.
+- The Dec 29 campaign snapshot marks every brand campaign Paused. Paused campaigns are rejected until unpaused in SI.
