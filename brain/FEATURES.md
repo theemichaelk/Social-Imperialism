@@ -303,4 +303,4 @@ grok-close-browser, grok-build-prompt-preview
 **Status:** Tooling (import script and data; no new UI)
 **Brain:** [features/BRAND_CAMPAIGN_BUILDER.md](./features/BRAND_CAMPAIGN_BUILDER.md) · **Skill:** [skills/si-brand-campaign-builder/SKILL.md](./skills/si-brand-campaign-builder/SKILL.md)
 
-Full per-brand campaign plans imported idempotently as paused campaigns with approval-gated drafts.
+Full per-brand campaign plans imported idempotently as paused campaigns with approval-gated drafts. Campaign Manager edits plans in `campaignPlan_<id>`, analytics and goals can be viewed per campaign, and Calendar and Posts Board load by date range or page.
