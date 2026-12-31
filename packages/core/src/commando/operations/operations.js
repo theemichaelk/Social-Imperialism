@@ -233,7 +233,14 @@ function applyStatus(acc, requested, isNew) {
   return acc;
 }
 
+function syncLinkedAccountsQuietly(scope, runtime) {
+  // Feed Account Hub linked accounts into the matrix so Brand Groups can pick members.
+  if (!runtime || !runtime.store || typeof runtime.store.getItem !== 'function') return;
+  try { require('../../../../../apps/desktop/services/accountCampaignAssign').syncLinkedAccountsToMatrix(runtime.store, { apply: true, campaignIds: [scope.campaignId || 'default'], scope }); } catch (e) { /* matrix still lists manual rows */ }
+}
+
 function listAccounts(scope, query = {}, runtime = {}) {
+  syncLinkedAccountsQuietly(scope, runtime);
   const state = loadState(scope);
   let list = state.accounts;
   const q = query || {};
@@ -361,7 +368,8 @@ function exportAccounts(scope, input = {}) {
 }
 
 // ---------------------------------------------------------------- brand groups
-function listGroups(scope) {
+function listGroups(scope, runtime = {}) {
+  syncLinkedAccountsQuietly(scope, runtime);
   const state = loadState(scope);
   return { ok: true, groups: state.groups.map((g) => ({ ...cs.clone(g), accountCount: (g.accountIds || []).length, readyCount: (g.accountIds || []).filter((id) => (state.accounts.find((a) => a.id === id) || {}).status === 'ready').length })) };
 }

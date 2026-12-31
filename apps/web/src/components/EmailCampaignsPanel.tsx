@@ -36,8 +36,10 @@ export function EmailCampaignsPanel({ onCampaignsChange }: Props) {
   const [saving, setSaving] = useState(false);
 
   const refresh = useCallback(async () => {
-    const data = await invoke<EmailState>('get-email-campaigns');
-    setState(data || {});
+    const raw = await invoke<EmailState>('get-email-campaigns');
+    // Guard: a malformed response (campaigns not a list) must not crash /integrations.
+    const data: EmailState = raw && typeof raw === 'object' ? { ...raw, campaigns: Array.isArray(raw.campaigns) ? raw.campaigns : [] } : { campaigns: [] };
+    setState(data);
     setAlertEmail(data?.settings?.alertEmail || '');
     if (!testCampaignId && data?.campaigns?.[0]?.id) setTestCampaignId(data.campaigns[0].id);
     const camps = data?.campaigns || [];

@@ -56,6 +56,8 @@ function getLinkedAccounts(store, campaignId) {
 function saveLinkedAccounts(store, campaignId, accounts) {
   const targetId = campaignId || store.getItem('activeCampaignId') || 'default';
   store.setItem(`linkedAccounts_${targetId}`, JSON.stringify(accounts));
+  // Keep the Account Matrix in step with Account Hub (best effort, never blocks linking).
+  try { require('./accountCampaignAssign').syncLinkedAccountsToMatrix(store, { apply: true, campaignIds: [targetId] }); } catch (e) { /* optional */ }
 }
 
 function findAccountById(accounts, accountId) {

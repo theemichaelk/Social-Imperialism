@@ -767,7 +767,7 @@ function getCampaignStats(campaignId) {
   let keywords = 0;
   try {
     const accData = store.getItem('linkedAccounts_' + campaignId);
-    if (accData) linkedAccounts = JSON.parse(accData).length;
+    linkedAccounts = require('./services/accountCampaignAssign').countCampaignAccounts(store, campaignId).count;
   } catch (e) {}
   try {
     const kwData = store.getItem('keywords');
@@ -1485,6 +1485,29 @@ ipcMain.handle('link-account', async (event, payload) => {
   return integrations.discoverAccounts(credentials, keys, (url) => openOAuthUrl(url));
 });
 
+// Account setup: assign existing linked accounts to campaigns without re-auth
+ipcMain.handle('get-account-campaign-assignments', (event, payload) => {
+  const svc = require('./services/accountCampaignAssign');
+  return svc.getAccountCampaignAssignments(store, payload || {});
+});
+ipcMain.handle('set-account-campaigns', (event, payload) => {
+  const svc = require('./services/accountCampaignAssign');
+  return svc.setAccountCampaigns(store, payload || {});
+});
+ipcMain.handle('import-account-campaign-mapping', (event, payload) => {
+  const svc = require('./services/accountCampaignAssign');
+  const p = payload && typeof payload === 'object' ? payload : { csv: String(payload || '') };
+  return svc.importAccountCampaignMapping(store, p, { apply: p.apply === true });
+});
+ipcMain.handle('get-account-hub-health', (event, campaignId) => {
+  const svc = require('./services/accountCampaignAssign');
+  return svc.computeAccountHubHealth(store, typeof campaignId === 'string' ? campaignId : (campaignId && campaignId.campaignId) || null);
+});
+ipcMain.handle('sync-linked-accounts-to-matrix', (event, payload) => {
+  const svc = require('./services/accountCampaignAssign');
+  const p = payload && typeof payload === 'object' ? payload : {};
+  return svc.syncLinkedAccountsToMatrix(store, { apply: p.apply === true, campaignIds: p.campaignIds });
+});
 ipcMain.handle('unlink-account', (event, payload) => {
   const { disconnectAccount } = require('./services/accountDisconnect');
   return disconnectAccount(store, payload);

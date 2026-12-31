@@ -24,7 +24,7 @@ const OPS_ROUTES = [
   { method: 'patch', path: '/accounts/:accountId', channel: 'commando-ops-account-update', write: true, fn: (s, a, rt) => base.updateAccount(s, a.params.accountId || a.body.accountId || a.body.id, a.body, rt) },
   { method: 'delete', path: '/accounts/:accountId', channel: 'commando-ops-account-delete', write: true, fn: (s, a, rt) => base.deleteAccount(s, a.params.accountId || a.body.accountId || a.body.id, { ...a.query, ...a.body }, rt) },
   // brand groups
-  { method: 'get', path: '/groups', channel: 'commando-ops-groups-list', write: false, fn: (s) => base.listGroups(s) },
+  { method: 'get', path: '/groups', channel: 'commando-ops-groups-list', write: false, fn: (s, _a, rt) => base.listGroups(s, rt) },
   { method: 'post', path: '/groups', channel: 'commando-ops-group-create', write: true, status: 201, fn: (s, a, rt) => base.saveGroup(s, a.body, rt, null) },
   { method: 'patch', path: '/groups/:groupId', channel: 'commando-ops-group-update', write: true, fn: (s, a, rt) => base.saveGroup(s, a.body, rt, a.params.groupId || a.body.groupId || a.body.id) },
   { method: 'delete', path: '/groups/:groupId', channel: 'commando-ops-group-delete', write: true, fn: (s, a, rt) => base.deleteGroup(s, a.params.groupId || a.body.groupId || a.body.id, { ...a.query, ...a.body }, rt) },

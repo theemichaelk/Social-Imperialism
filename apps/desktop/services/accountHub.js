@@ -90,6 +90,8 @@ function getAccountHubStatus(store) {
     accounts = JSON.parse(store.getItem(`linkedAccounts_${activeCampaignId}`) || '[]');
   } catch (e) {}
 
+  let health = null;
+  try { health = require('./accountCampaignAssign').computeAccountHubHealth(store, activeCampaignId); } catch (e) { health = null; }
   const platformKeys = platformKeyStatus(keys);
   const oauthReady = platformOAuthReady(keys);
   const configured = Object.values(platformKeys).filter(Boolean).length;
@@ -97,6 +99,7 @@ function getAccountHubStatus(store) {
   const oauthConfigured = Object.values(oauthReady).filter(Boolean).length;
   return {
     accountCount: accounts.length,
+    health,
     linkedPlatforms,
     configured,
     oauthConfigured,
