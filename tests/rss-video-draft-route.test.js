@@ -395,3 +395,182 @@ describe('RSS video draft route: existing rows are never pruned', () => {
     assert.equal(ownedByRoute({ id: 'rssvid_abc', metadata: JSON.stringify({ source: 'import-posting-campaigns' }) }), false);
   });
 });
+
+describe('RSS video draft route: variants', () => {
+  const crypto = require('crypto');
+  const h = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 16);
+  const fb = (caption = 'Three Arlington coffee shops worth the drive.') => [{ platform: 'facebook', accountId: 'fb_arl', caption }];
+  const post = (over = {}) => call('POST', '/api/rss-video/drafts', { token: TOKEN, body: draftBody({ targets: fb(), ...over }) });
+  const read = (k) => JSON.parse(store.getItem(k));
+
+  it('keeps 9:16 and 16:9 cuts for the same article and platform as separate drafts', async () => {
+    const short = await post({ variant: 'short-9x16', aspectRatio: '9:16', videoUrl: '/api/studio-media/rssvid_short.mp4' });
+    const long = await post({ variant: 'long-16x9', aspectRatio: '16:9', videoUrl: '/api/studio-media/rssvid_long.mp4' });
+    assert.equal(short.status, 201);
+    assert.equal(long.status, 201);
+    assert.equal(short.json.variant, 'short-9x16');
+    assert.equal(long.json.variant, 'long-16x9');
+    assert.notEqual(short.json.dedupeKey, long.json.dedupeKey);
+    assert.notEqual(short.json.groupId, long.json.groupId);
+    assert.deepEqual(long.json.removedPostIds, []);
+
+    const url = short.json.canonicalUrl;
+    for (const [r, v] of [[short, 'short-9x16'], [long, 'long-16x9']]) {
+      assert.equal(r.json.dedupeKey, 'camp_arl|' + url + '|variant:' + v);
+      assert.equal(r.json.postIds.length, 1);
+      const id = r.json.postIds[0];
+      assert.ok(id.startsWith('rssvid_') && id.includes('_' + v + '_facebook_'), id);
+      assert.equal(r.json.posts[0].variant, v);
+      assert.equal(table.rows.get(id).metadata.variant, v);
+    }
+
+    const posts = read('scheduled_posts');
+    assert.equal(posts.length, 2);
+    assert.deepEqual(posts.map((p) => [p.variant, p.mediaUrl, p.status, p.approvalStatus]), [
+      ['short-9x16', '/api/studio-media/rssvid_short.mp4', 'draft', 'pending'],
+      ['long-16x9', '/api/studio-media/rssvid_long.mp4', 'draft', 'pending'],
+    ]);
+    assert.equal(table.rows.size, 2);
+
+    const ledger = read('rssVideo_videoLedger').camp_arl;
+    assert.deepEqual(ledger.urls, [url]);
+    assert.equal(ledger.items[url], undefined);
+    for (const [r, v] of [[short, 'short-9x16'], [long, 'long-16x9']]) {
+      assert.equal(ledger.variants[v][url].variant, v);
+      assert.equal(ledger.variants[v][url].dedupeKey, r.json.dedupeKey);
+      assert.deepEqual(ledger.variants[v][url].postIds, r.json.postIds);
+    }
+    assert.deepEqual(read('brandBrainAutomation_si_outbox')[0].post_ids, [...short.json.postIds, ...long.json.postIds]);
+
+    const state = await call('GET', '/api/rss-video/state', { token: TOKEN });
+    assert.deepEqual(Object.keys(state.json.videoLedger.camp_arl.variants).sort(), ['long-16x9', 'short-9x16']);
+  });
+
+  it('rerunning the same variant updates that variant in place only', async () => {
+    const short = await post({ variant: 'short-9x16', videoUrl: '/api/studio-media/rssvid_short.mp4' });
+    const long = await post({ variant: 'long-16x9', videoUrl: '/api/studio-media/rssvid_long.mp4' });
+    const longBefore = JSON.stringify(read('scheduled_posts').find((p) => p.variant === 'long-16x9'));
+    const longRow = JSON.stringify(table.rows.get(long.json.postIds[0]));
+
+    const again = await post({
+      variant: ' Short-9x16 ',
+      articleUrl: 'https://arlingtontexaslocalguide.com/blog/best-coffee/?utm_source=x',
+      videoUrl: '/api/studio-media/rssvid_short_v2.mp4',
+      targets: fb('Updated short caption.'),
+    });
+    assert.equal(again.status, 200);
+    assert.equal(again.json.created, false);
+    assert.equal(again.json.duplicate, true);
+    assert.deepEqual(again.json.postIds, short.json.postIds);
+    assert.deepEqual(again.json.removedPostIds, []);
+
+    const posts = read('scheduled_posts');
+    assert.equal(posts.length, 2);
+    const updated = posts.find((p) => p.variant === 'short-9x16');
+    assert.equal(updated.mediaUrl, '/api/studio-media/rssvid_short_v2.mp4');
+    assert.equal(updated.content, 'Updated short caption.');
+    assert.equal(table.rows.get(short.json.postIds[0]).mediaUrl, '/api/studio-media/rssvid_short_v2.mp4');
+    assert.equal(table.rows.size, 2);
+    assert.equal(JSON.stringify(posts.find((p) => p.variant === 'long-16x9')), longBefore);
+    assert.equal(JSON.stringify(table.rows.get(long.json.postIds[0])), longRow);
+    assert.equal(read('rssVideo_videoLedger').camp_arl.variants['short-9x16'][short.json.canonicalUrl].videoUrl, '/api/studio-media/rssvid_short_v2.mp4');
+  });
+
+  it('removing a target removes only that variant target', async () => {
+    const short = await post({ variant: 'short-9x16', targets: draftBody().targets });
+    const long = await post({ variant: 'long-16x9', targets: draftBody().targets });
+    assert.equal(short.status, 201);
+    assert.equal(long.status, 201);
+
+    const cut = await post({ variant: 'short-9x16', targets: fb() });
+    assert.equal(cut.status, 200);
+    assert.equal(cut.json.removedPostIds.length, 1);
+    assert.ok(cut.json.removedPostIds[0].includes('_short-9x16_youtube_'));
+    assert.equal(table.rows.has(cut.json.removedPostIds[0]), false);
+
+    const ids = read('scheduled_posts').map((p) => p.id).sort();
+    assert.deepEqual(ids, [cut.json.postIds[0], ...long.json.postIds].sort());
+    for (const id of long.json.postIds) assert.ok(table.rows.has(id));
+    assert.deepEqual(read('brandBrainAutomation_si_outbox')[0].post_ids.slice().sort(), ids);
+  });
+
+  it('requests without a variant keep the original ids and do not touch named variants', async () => {
+    const short = await post({ variant: 'short-9x16' });
+    const legacy = await post();
+    assert.equal(legacy.status, 201);
+    assert.equal(legacy.json.variant, 'default');
+    const url = legacy.json.canonicalUrl;
+    const legacyId = 'rssvid_' + h('camp_arl|' + url) + '_facebook_' + h('fb_arl').slice(0, 8);
+    assert.deepEqual(legacy.json.postIds, [legacyId]);
+    assert.equal(legacy.json.dedupeKey, 'camp_arl|' + url);
+    assert.equal(read('rssVideo_videoLedger').camp_arl.items[url].variant, 'default');
+
+    for (const variant of [undefined, null, 'default']) {
+      const r = await post({ variant });
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.json.postIds, [legacyId]);
+      assert.deepEqual(r.json.removedPostIds, []);
+    }
+    const named = read('scheduled_posts').find((p) => p.id === short.json.postIds[0]);
+    assert.equal(named.variant, 'short-9x16');
+
+    // Switching the default draft to YouTube removes only the default Facebook draft.
+    const moved = await post({ targets: [{ platform: 'youtube', accountId: 'yt_arl', caption: 'YouTube caption' }] });
+    assert.deepEqual(moved.json.removedPostIds, [legacyId]);
+    assert.ok(table.rows.has(short.json.postIds[0]));
+  });
+
+  it('an approved variant stays locked without blocking or changing other variants', async () => {
+    const short = await post({ variant: 'short-9x16' });
+    const long = await post({ variant: 'long-16x9' });
+    const posts = read('scheduled_posts');
+    const s = posts.find((p) => p.id === short.json.postIds[0]);
+    s.status = 'approved';
+    s.approvalStatus = 'approved';
+    store.setItem('scheduled_posts', JSON.stringify(posts));
+
+    const locked = await post({ variant: 'short-9x16', videoUrl: '/api/studio-media/rssvid_other.mp4' });
+    assert.equal(locked.status, 200);
+    assert.equal(locked.json.locked, true);
+    assert.equal(locked.json.variant, 'short-9x16');
+    assert.deepEqual(locked.json.postIds, short.json.postIds);
+
+    const update = await post({ variant: 'long-16x9', videoUrl: '/api/studio-media/rssvid_long_v2.mp4' });
+    assert.equal(update.status, 200);
+    assert.equal(update.json.locked, false);
+    assert.deepEqual(update.json.postIds, long.json.postIds);
+    assert.equal(read('scheduled_posts').find((p) => p.id === s.id).status, 'approved');
+  });
+
+  it('puts each named variant in a pending approval row after the day row was approved', async () => {
+    await post();
+    const outbox = read('brandBrainAutomation_si_outbox');
+    outbox[0].status = 'approved';
+    store.setItem('brandBrainAutomation_si_outbox', JSON.stringify(outbox));
+
+    const short = await post({ variant: 'short-9x16' });
+    const long = await post({ variant: 'long-16x9' });
+    assert.notEqual(short.json.outboxId, long.json.outboxId);
+    const grown = await post({ variant: 'short-9x16', targets: draftBody().targets });
+    const rows = read('brandBrainAutomation_si_outbox');
+    for (const r of [grown, long]) {
+      const row = rows.find((x) => x.id === r.json.outboxId);
+      assert.equal(row.status, 'draft');
+      assert.deepEqual(row.post_ids.slice().sort(), r.json.postIds.slice().sort());
+    }
+    assert.equal(rows.find((x) => x.id === outbox[0].id).status, 'approved');
+  });
+
+  it('rejects invalid variants without writing anything', async () => {
+    await post();
+    const before = JSON.stringify(store.dump());
+    const tableBefore = JSON.stringify([...table.rows]);
+    for (const variant of ['', '  ', 9, true, {}, [], '../x', 'a_b', '-start', 'x'.repeat(33), '__proto__']) {
+      const r = await post({ variant });
+      assert.equal(r.status, 400, JSON.stringify(variant));
+      assert.equal(r.json.code, 'variant_invalid');
+    }
+    assert.equal(JSON.stringify(store.dump()), before);
+    assert.equal(JSON.stringify([...table.rows]), tableBefore);
+  });
+});

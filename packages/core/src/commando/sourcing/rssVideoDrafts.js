@@ -35,6 +35,8 @@ const HARD_EXCLUDED_BRANDS = Object.freeze([
 ]);
 
 const SOURCE = 'rss_video_draft';
+const DEFAULT_VARIANT = 'default';
+const VARIANT_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const NOT_CONNECTED_RE = /not connected|disconnected|revoked|expired|pending|not confirmed|signed out|restriction|to create/i;
 const CONNECTED_RE = /connected|linked/i;
 
@@ -274,6 +276,16 @@ function validateDraftRequest(body) {
   if (b.approvalStatus != null && String(b.approvalStatus).toLowerCase() !== 'pending') {
     throw new RssVideoError(422, 'pending_drafts_only', 'This route only creates drafts. approvalStatus must be "pending".');
   }
+  // Omitted or null variant keeps the original single draft per campaign + article.
+  // "default" is the same legacy variant. Named variants (short-9x16, long-16x9, ...) are separate drafts.
+  let variant = DEFAULT_VARIANT;
+  if (b.variant != null) {
+    if (typeof b.variant !== 'string') throw new RssVideoError(400, 'variant_invalid', 'variant must be a string such as "short-9x16" or "long-16x9".');
+    variant = b.variant.trim().toLowerCase();
+    if (!VARIANT_RE.test(variant) || variant === '__proto__' || variant === 'constructor' || variant === 'prototype') {
+      throw new RssVideoError(400, 'variant_invalid', 'variant must be 1-32 characters: lowercase letters, digits and hyphens, starting with a letter or digit.');
+    }
+  }
   const campaignId = String(b.campaignId || '').trim();
   if (!campaignId) throw new RssVideoError(400, 'campaign_id_required', 'campaignId is required.');
   const articleUrl = String(b.articleUrl || '').trim();
@@ -303,6 +315,7 @@ function validateDraftRequest(body) {
     campaignId,
     articleUrl,
     canonicalUrl,
+    variant,
     rssGuid: b.rssGuid ? String(b.rssGuid) : null,
     title: String(b.title || '').trim().slice(0, 160),
     videoUrl,
@@ -316,12 +329,27 @@ function validateDraftRequest(body) {
 }
 
 // ------------------------------------------------------------------ draft creation
-function findExistingPosts(scheduled, campaignId, canonicalUrl) {
-  return scheduled.filter((p) => p && p.campaignId === campaignId && p.rssUrl && canonicalArticleUrl(p.rssUrl) === canonicalUrl);
+function postVariant(p) {
+  return p && p.variant ? String(p.variant) : DEFAULT_VARIANT;
+}
+
+function matchesVariant(p, campaignId, canonicalUrl, variant) {
+  return !!(p && p.campaignId === campaignId && p.rssUrl && canonicalArticleUrl(p.rssUrl) === canonicalUrl && postVariant(p) === variant);
+}
+
+function findExistingPosts(scheduled, campaignId, canonicalUrl, variant = DEFAULT_VARIANT) {
+  return scheduled.filter((p) => matchesVariant(p, campaignId, canonicalUrl, variant));
+}
+
+function ledgerEntry(bucket, canonicalUrl, variant) {
+  const items = variant === DEFAULT_VARIANT
+    ? bucket.items
+    : (bucket.variants && bucket.variants[variant]);
+  return (items && Object.prototype.hasOwnProperty.call(items, canonicalUrl) && items[canonicalUrl]) || null;
 }
 
 /**
- * Create (or return) the pending video draft for one brand + article.
+ * Create (or return) the pending video draft for one brand + article + variant.
  * deps.table: { findByIds(ids), upsertDraft(row), deleteDrafts(ids) } or null.
  */
 async function createVideoDraft(store, body, deps = {}) {
@@ -347,9 +375,11 @@ async function createVideoDraft(store, body, deps = {}) {
   if (!Array.isArray(scheduled)) scheduled = [];
   const ledger = readJson(store, KEYS.VIDEO_LEDGER, {});
   const bucket = ledger[req.campaignId] || { urls: [], items: {} };
-  const entry = bucket.items[req.canonicalUrl] || null;
+  const entry = ledgerEntry(bucket, req.canonicalUrl, req.variant);
+  const named = req.variant !== DEFAULT_VARIANT;
+  const dedupeKey = req.campaignId + '|' + req.canonicalUrl + (named ? '|variant:' + req.variant : '');
 
-  const existing = findExistingPosts(scheduled, req.campaignId, req.canonicalUrl).filter((p) => p.source === SOURCE);
+  const existing = findExistingPosts(scheduled, req.campaignId, req.canonicalUrl, req.variant).filter((p) => p.source === SOURCE);
   const entryIds = entry && Array.isArray(entry.postIds) ? entry.postIds : [];
   const tableRows = deps.table && entryIds.length ? await deps.table.findByIds(entryIds) : [];
   const lockedTable = tableRows.filter((r) => String(r.status || '').toLowerCase() !== 'draft');
@@ -363,12 +393,15 @@ async function createVideoDraft(store, body, deps = {}) {
       reason: 'existing_post_not_draft',
       campaignId: req.campaignId,
       canonicalUrl: req.canonicalUrl,
+      variant: req.variant,
+      dedupeKey,
       postIds: [...new Set([...existing.map((p) => p.id), ...entryIds])],
     };
   }
 
   const now = new Date(deps.now == null ? Date.now() : deps.now).toISOString();
-  const groupId = 'rssvid_' + shortHash(req.campaignId + '|' + req.canonicalUrl);
+  // Default variant keeps the original ids so existing drafts are updated, not duplicated.
+  const groupId = 'rssvid_' + shortHash(dedupeKey) + (named ? '_' + req.variant : '');
   const wanted = resolved.map((t) => ({ ...t, id: groupId + '_' + t.platform + '_' + shortHash(t.accountId).slice(0, 8) }));
 
   const buildRecord = (t, prev) => ({
@@ -403,6 +436,7 @@ async function createVideoDraft(store, body, deps = {}) {
     rssCanonicalUrl: req.canonicalUrl,
     rssGuid: req.rssGuid,
     rssVideoGroupId: groupId,
+    ...(named ? { variant: req.variant } : {}),
     aspectRatio: req.aspectRatio,
     joggVideoId: req.joggVideoId,
     createdAt: prev && prev.createdAt ? prev.createdAt : now,
@@ -414,7 +448,7 @@ async function createVideoDraft(store, body, deps = {}) {
   const nextScheduled = [];
   const removedIds = [];
   for (const p of scheduled) {
-    const mine = p && p.source === SOURCE && p.campaignId === req.campaignId && p.rssUrl && canonicalArticleUrl(p.rssUrl) === req.canonicalUrl;
+    const mine = p && p.source === SOURCE && matchesVariant(p, req.campaignId, req.canonicalUrl, req.variant);
     if (mine && !wantedIds.has(p.id)) {
       if (isLocked(p)) { nextScheduled.push(p); continue; }
       removedIds.push(p.id);
@@ -469,7 +503,7 @@ async function createVideoDraft(store, body, deps = {}) {
     row.updated_at = now;
   } else {
     // The day's row was already approved/rejected: add a separate draft row for this article.
-    const altKey = outboxKey + '_' + shortHash(req.canonicalUrl).slice(0, 8);
+    const altKey = outboxKey + '_' + shortHash(named ? req.canonicalUrl + '|variant:' + req.variant : req.canonicalUrl).slice(0, 8);
     row = outbox.find((r) => r && r.idempotency_key === altKey) || null;
     if (!row) {
       row = {
@@ -481,6 +515,12 @@ async function createVideoDraft(store, body, deps = {}) {
       outbox.unshift(row);
     } else if (String(row.status || 'draft') !== 'draft') {
       outboxNote = 'outbox_row_not_draft';
+    } else if (named) {
+      const ids = new Set(Array.isArray(row.post_ids) ? row.post_ids : []);
+      for (const id of removedIds) ids.delete(id);
+      for (const id of postIds) ids.add(id);
+      row.post_ids = [...ids];
+      row.updated_at = now;
     }
   }
 
@@ -490,8 +530,16 @@ async function createVideoDraft(store, body, deps = {}) {
   if (!Array.isArray(lb.urls)) lb.urls = [];
   if (!lb.items || typeof lb.items !== 'object') lb.items = {};
   if (!lb.urls.includes(req.canonicalUrl)) lb.urls.push(req.canonicalUrl);
-  lb.items[req.canonicalUrl] = {
+  let ledgerItems = lb.items;
+  if (named) {
+    if (!lb.variants || typeof lb.variants !== 'object' || Array.isArray(lb.variants)) lb.variants = {};
+    if (!lb.variants[req.variant] || typeof lb.variants[req.variant] !== 'object') lb.variants[req.variant] = {};
+    ledgerItems = lb.variants[req.variant];
+  }
+  ledgerItems[req.canonicalUrl] = {
     canonicalUrl: req.canonicalUrl,
+    variant: req.variant,
+    dedupeKey,
     articleUrl: req.articleUrl,
     rssGuid: req.rssGuid,
     title: req.title,
@@ -539,6 +587,7 @@ async function createVideoDraft(store, body, deps = {}) {
           firstComment: rec.firstComment,
           rssUrl: rec.rssUrl,
           rssCanonicalUrl: rec.rssCanonicalUrl,
+          ...(named ? { variant: req.variant } : {}),
           aiLabel: true,
           facebookAiLabel: true,
           isAiGenerated: true,
@@ -557,11 +606,13 @@ async function createVideoDraft(store, body, deps = {}) {
     locked: false,
     campaignId: req.campaignId,
     canonicalUrl: req.canonicalUrl,
+    variant: req.variant,
+    dedupeKey,
     groupId,
     outboxId: row.id,
     outboxNote,
     postIds,
-    posts: records.map((r) => ({ id: r.id, platform: r.platform, accountId: r.accountId, status: r.status, approvalStatus: r.approvalStatus, scheduleTime: r.scheduleTime })),
+    posts: records.map((r) => ({ id: r.id, variant: req.variant, platform: r.platform, accountId: r.accountId, status: r.status, approvalStatus: r.approvalStatus, scheduleTime: r.scheduleTime })),
     removedPostIds: removedIds,
     table,
   };
@@ -579,6 +630,7 @@ async function recordUpload(store, info) {
 
 module.exports = {
   KEYS,
+  DEFAULT_VARIANT,
   SOURCE,
   HARD_EXCLUDED_BRANDS,
   RssVideoError,

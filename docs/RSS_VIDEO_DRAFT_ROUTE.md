@@ -23,7 +23,7 @@ Returns registered QP feeds (`qpRssAutoPost_feeds`), live exclusions, the RSS po
 Upload a video or cover. Multipart field `file`, or JSON `{ "filename": "clip.mp4", "dataUrl": "data:video/mp4;base64,...", "kind": "video" }`. `kind` is `video` or `cover`. Returns the stored `url`.
 
 ### `POST /api/rss-video/drafts`
-Creates the pending draft for one brand + article. Idempotent on `campaignId` + normalized article URL (same normalization as the RSS ledger: lowercase host, no `www.`, no fragment, no trailing slash).
+Creates the pending draft for one brand + article + optional variant. Idempotent on `campaignId` + normalized article URL + `variant`, plus each target platform and account (same normalization as the RSS ledger: lowercase host, no `www.`, no fragment, no trailing slash).
 
 ```json
 {
@@ -33,6 +33,7 @@ Creates the pending draft for one brand + article. Idempotent on `campaignId` + 
   "title": "Example article",
   "scheduleTime": "2027-01-05T18:00:00.000Z",
   "videoUrl": "/api/studio-media/rssvid_example.mp4",
+  "variant": "short-9x16",
   "coverUrl": "/api/studio-media/rssvid_example.jpg",
   "firstComment": "Full article: https://arlingtontexaslocalguide.com/blog/example/",
   "targets": [
@@ -41,6 +42,19 @@ Creates the pending draft for one brand + article. Idempotent on `campaignId` + 
   ]
 }
 ```
+
+### Variants
+
+`variant` is optional. Omitting it (or sending `null` or `"default"`) keeps the original behavior and the original `rssvid_` ids, so existing drafts are still updated in place.
+
+Send a different variant for each cut that goes to the same platform, for example `"short-9x16"` and `"long-16x9"`. Any variant is accepted if it is 1-32 characters of letters, digits and hyphens, starting with a letter or digit (it is lowercased); anything else returns `400 variant_invalid`.
+
+- Dedupe key: `<campaignId>|<normalized article URL>` for the default variant, and `<campaignId>|<normalized article URL>|variant:<variant>` for a named variant. Responses return it as `dedupeKey`.
+- Ids: default `rssvid_<hash>_<platform>_<account hash>`; named `rssvid_<hash>_<variant>_<platform>_<account hash>`.
+- Ledger: default drafts stay in `rssVideo_videoLedger[campaignId].items[normalized article URL]`. Named variants are in `rssVideo_videoLedger[campaignId].variants[variant][normalized article URL]`. Each entry stores `variant` and `dedupeKey`.
+- The response and each returned post include `variant`. Named variants are also stored on the `scheduled_posts` record and in the `ScheduledPost` metadata.
+- Creating, updating or removing targets for one variant never changes another variant. An approved or published variant does not lock a different variant.
+- A default draft and a named variant are separate. Switching an existing default draft to `short-9x16` creates a new draft and leaves the default one as it is.
 
 Each draft post stores `campaignId`, `accountId`, `strictAccountMatch: true`, `scheduleTime`, the platform caption, `firstComment`, `coverUrl`, `aiLabel`, `facebookAiLabel`, `isAiGenerated`, `isAiVideo`, `aiDisclosureConfirmed`, `status: "draft"`, `approvalStatus: "pending"`.
 
@@ -56,12 +70,13 @@ Writes go through the running API's cached handler store (the same store invoke 
 |---|---|---|
 | `rss_video_disabled` | 404 | Flag off |
 | `invalid_token` / Unauthorized | 401 | Bad token or no session |
+| `variant_invalid` | 400 | `variant` is not a valid variant name |
 | `pending_drafts_only` | 422 | Request asks for a status other than draft or approval other than pending |
 | `brand_excluded` | 409 | Chrystal Beauty, Chrystal Beauty Lazer, Chrystal Learning Center, CellStop HEB, Travelers Blog Site, or any brand in live `qpRssAutoPost_exclusions` |
 | `campaign_paused`, `campaign_pending_setup`, `campaign_blocked`, `campaign_opted_out` | 409 | Campaign not open |
 | `target_account_rejected` | 422 | Target account id is missing, not one of the campaign's own accounts, or not connected |
 
-If an existing video post for the article is approved, scheduled, or published, the route changes nothing and returns `locked: true`.
+If an existing video post for the article and the same variant is approved, scheduled, or published, the route changes nothing and returns `locked: true`.
 
 ## Notes
 - Account ids: campaign `targets` often have no `accountId`. The route then uses the campaign's `linkedAccounts_<campaignId>` entry with the same platform and name. `GET /state` lists the usable account ids.

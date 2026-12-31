@@ -8,7 +8,7 @@
  *
  *   GET  /api/rss-video/state    feeds, exclusions, RSS posted ledger, video ledger, campaigns (read-only)
  *   POST /api/rss-video/media    upload a video or cover (multipart "file", or JSON dataUrl)
- *   POST /api/rss-video/drafts   create/update the pending draft for brand + normalized article URL
+ *   POST /api/rss-video/drafts   create/update the pending draft for brand + normalized article URL (+ optional variant)
  */
 
 const express = require('express');
