@@ -453,7 +453,7 @@ test('Tumblr linked account stores accessToken and public responses strip token 
 
 test('Tumblr tokens auto-renew before publishing and during session repair', () => {
   const cal = read('apps/desktop/services/calendarIpc.js');
-  assert.match(cal, /refreshLinkedTumblrAccount\(store, acc, globalKeys, activeCampaignId\)/);
+  assert.match(cal, /refreshLinkedTumblrAccount\(store, acc, refreshKeys, accountCampaignId\)/);
   assert.ok(cal.indexOf('refreshLinkedTumblrAccount') < cal.indexOf('publishFn(postData'), 'refresh happens before publish');
   assert.match(read('apps/desktop/services/verifiedNodeEngine/autoRepairHandler.js'), /tumblrSvc\.refreshLinkedTumblrAccount/);
 });

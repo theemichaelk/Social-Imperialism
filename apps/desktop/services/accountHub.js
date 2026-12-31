@@ -156,8 +156,9 @@ function syncAccountHandleFromProfile(account, profile) {
 async function refreshAccountProfile(store, accountId, keys) {
   const activeCampaignId = store.getItem('activeCampaignId') || 'default';
   let accounts = JSON.parse(store.getItem(`linkedAccounts_${activeCampaignId}`) || '[]');
-  const idx = accounts.findIndex((a) => a.id === accountId);
+  const idx = accounts.findIndex((a) => a && a.id != null && accountId != null && String(a.id) === String(accountId));
   if (idx < 0) return { success: false, error: 'Account not found' };
+  const before = new Map(accounts.filter(Boolean).map((a) => [a, JSON.parse(JSON.stringify(a))]));
 
   const account = accounts[idx];
   const profile = await buildIntelligenceProfile(account, keys);
@@ -188,11 +189,35 @@ async function refreshAccountProfile(store, accountId, keys) {
     console.warn(`Discovery during profile refresh failed for ${accountId}:`, e.message);
   }
 
-  store.setItem(`linkedAccounts_${activeCampaignId}`, JSON.stringify(accounts));
+  // Merge only refreshed fields into the latest list: another connection may have
+  // added, reconnected or removed accounts while profile discovery was running.
+  const storageKey = 'linkedAccounts_' + activeCampaignId;
+  const latest = JSON.parse(store.getItem(storageKey) || '[]');
+  const merged = Array.isArray(latest) ? latest : [];
+  let refreshedIndex = -1;
+  for (let i = 0; i < accounts.length; i += 1) {
+    const updated = accounts[i];
+    const original = before.get(updated);
+    if (!original) continue;
+    const target = merged.findIndex((a) => a && String(a.id) === String(original.id));
+    if (target < 0) continue;
+    const fields = Object.keys(updated).filter((f) => (
+      JSON.stringify(updated[f]) !== JSON.stringify(original[f])
+      && JSON.stringify(merged[target][f]) === JSON.stringify(original[f])
+    ));
+    if (fields.length) {
+      const next = { ...merged[target] };
+      for (const f of fields) next[f] = updated[f];
+      merged[target] = next;
+    }
+    if (i === idx) refreshedIndex = target;
+  }
+  store.setItem(storageKey, JSON.stringify(merged));
+  if (refreshedIndex < 0) return { success: false, error: 'Account not found' };
   const { enrichLinkedAccount } = require('./accountDisplay');
   return {
     success: !discoveryError,
-    account: enrichLinkedAccount(accounts[idx], accounts),
+    account: enrichLinkedAccount(merged[refreshedIndex], merged),
     profile,
     groups,
     newAccounts,

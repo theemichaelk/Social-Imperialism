@@ -167,6 +167,7 @@ async function discoverAccounts(keys, username, accessToken) {
     return [{
       platform: 'Twitter / X',
       handle: screenName ? '@' + screenName : fallback,
+      ...(profile.raw?.name ? { displayName: String(profile.raw.name) } : {}),
       type: 'Profile',
       id: String(profile.raw?.id_str || profile.raw?.id || ('tw_' + Date.now())),
     }];

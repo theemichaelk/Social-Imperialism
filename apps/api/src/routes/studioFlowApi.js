@@ -502,13 +502,34 @@ suiteRouter.post('/planner/posts/:id/produce-video', async (req, res) => {
 });
 
 async function defaultPublisher(project, post) {
-  const { invoke } = require('@si/core');
+  const core = require('@si/core');
+  const { invoke } = core;
+  const meta = safeJson(post.metadata, {}) || {};
+  let stored = {};
+  // The project store retains fields for posts mirrored into the relational planner.
+  if (typeof core.getHandlersForProject === 'function') {
+    try {
+      const entry = await core.getHandlersForProject({ projectId: project.id, organizationId: project.organizationId });
+      const list = entry && entry.store ? safeJson(entry.store.getItem('scheduled_posts'), []) : [];
+      if (Array.isArray(list)) stored = list.find((p) => p && String(p.id) === String(post.id)) || {};
+    } catch (e) {
+      console.warn('Planner publish context lookup skipped:', e.message);
+    }
+  }
+  const source = [stored.source, meta.source, post.source].find((v) => v === 'qp_rss_autopost')
+    || post.source || stored.source || meta.source || undefined;
+  const strict = post.strictAccountMatch === true || stored.strictAccountMatch === true
+    || meta.strictAccountMatch === true || source === 'qp_rss_autopost';
+  const campaignId = post.campaignId || stored.campaignId || meta.campaignId || undefined;
   const result = await invoke({
     projectId: project.id,
     organizationId: project.organizationId,
     channel: 'publish-post',
     args: [{
       accountId: post.accountId || undefined,
+      ...(campaignId ? { campaignId } : {}),
+      ...(source ? { source } : {}),
+      ...(strict ? { strictAccountMatch: true } : {}),
       platform: post.platform || undefined,
       content: post.content,
       mediaUrl: post.mediaUrl || undefined,

@@ -66,6 +66,10 @@ assertKeyConfigured();
 
 const s3 = require('./s3');
 
+const requestErrors = require('./lib/requestErrors');
+requestErrors.installApiProcessErrorHandlers();
+requestErrors.patchExpressAsyncErrors();
+
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
@@ -256,7 +260,7 @@ h1{font-size:1.25rem;margin:0 0 .5rem}p{color:#9aa0b8;margin:.5rem 0}a.btn{displ
 </body></html>`;
 }
 
-app.get('/oauth/callback', (req, res) => {
+app.get('/oauth/callback', requestErrors.safeOAuthRoute('OAuth callback page', (req, res) => {
   try {
     const oauth = require(path.join(__dirname, '../../desktop/services/oauth'));
     const qIndex = req.originalUrl.indexOf('?');
@@ -271,9 +275,10 @@ app.get('/oauth/callback', (req, res) => {
     return res.redirect(302, `/api/oauth/callback${qs ? `?${qs}` : ''}`);
   } catch (e) {
     console.error('OAuth callback page:', e.message);
+    if (res.headersSent) return;
     return res.status(500).type('text/plain').send('OAuth callback failed');
   }
-});
+}));
 
 function resolveAllowedWebOrigin(req, fallbackBase) {
   const candidates = [req.get('origin')];
@@ -301,7 +306,7 @@ function resolveAllowedWebOrigin(req, fallbackBase) {
   return fallbackBase;
 }
 
-app.get('/api/oauth/callback', async (req, res) => {
+app.get('/api/oauth/callback', requestErrors.safeOAuthRoute('OAuth callback', async (req, res) => {
   try {
     const oauth = require(path.join(__dirname, '../../desktop/services/oauth'));
     const oauthFlowStore = require(path.join(__dirname, '../../desktop/services/oauthFlowStore'));
@@ -342,6 +347,7 @@ app.get('/api/oauth/callback', async (req, res) => {
         try { flow = await oauthFlowStore.getFlow(state); } catch (e) { flow = null; }
         await oauthFlowStore.markError(state, safeError).catch(() => {});
       }
+      if (res.headersSent) return res;
       if (flow && flow.browserLoginOnly) return null;
       const base = ((flow && flow.returnOrigin) || webBase).replace(/\/$/, '');
       const q = new URLSearchParams({ oauth: 'error', error: safeError });
@@ -390,10 +396,17 @@ app.get('/api/oauth/callback', async (req, res) => {
               // Reuse the exact redirect_uri sent in the authorize request (stored on the flow).
               flow.redirectUri || oauth.getRedirectUri(flow.platform),
             );
-            await oauthFlowStore.markComplete(result.state, tokens);
+            if (callbackFlow && ['Twitter', 'X', 'Twitter / X'].includes(String(callbackFlow.platform))
+              && (!tokens || !tokens.access_token)) {
+              throw new Error('X did not return an access token. Start Connect again.');
+            }
+            const completed = await oauthFlowStore.markComplete(result.state, tokens);
+            if (!completed) throw new Error('OAuth session expired before the authorization could be saved. Start Connect again.');
+            if (typeof store.flush === 'function') await store.flush();
           }
         } catch (e) {
           console.error('OAuth token exchange:', oauth.sanitizeOAuthErrorMessage(e));
+          if (res.headersSent) return;
           const redirected = await oauthErrorRedirect(result.state, e);
           if (redirected) return redirected;
           return res.status(400).type('html').send(oauth.oauthErrorHtml(oauth.sanitizeOAuthErrorMessage(e)));
@@ -404,12 +417,14 @@ app.get('/api/oauth/callback', async (req, res) => {
     const redirectBase = (callbackFlow?.returnOrigin || webBase).replace(/\/$/, '');
     const stateQs = result?.state ? `&state=${encodeURIComponent(result.state)}` : '';
     const campaignQs = callbackFlow?.campaignId ? `&campaignId=${encodeURIComponent(callbackFlow.campaignId)}` : '';
+    if (res.headersSent) return;
     return res.redirect(302, `${redirectBase}/account-hub?oauth=success${stateQs}${campaignQs}`);
   } catch (e) {
     console.error('OAuth callback:', e.message);
-    res.status(500).type('text/plain').send('OAuth callback failed');
+    if (res.headersSent) return;
+    return res.status(500).type('text/plain').send('OAuth callback failed');
   }
-});
+}));
 
 const leadsRoutes = require('./routes/leads');
 app.use('/api/leads', leadsRoutes);
@@ -480,7 +495,22 @@ app.get('/api/channels', requireAuth, requireActiveSubscription, async (req, res
 app.post('/api/invoke/:channel', requireAuth, requireActiveSubscriptionForInvoke, sovereignThreatShield, async (req, res) => {
   try {
     const project = await getActiveProject(req.user.orgId, req.body?.projectId || req.headers['x-project-id']);
-    const args = Array.isArray(req.body?.args) ? req.body.args : (req.body?.arg != null ? [req.body.arg] : []);
+    let args = Array.isArray(req.body?.args) ? req.body.args : (req.body?.arg != null ? [req.body.arg] : []);
+    // Accept targeting fields at the top level of a scheduled publish-now request as well.
+    if (req.params.channel === 'publish-scheduled-post-now') {
+      const top = {};
+      for (const k of ['campaignId', 'source', 'strictAccountMatch']) {
+        if (req.body && req.body[k] !== undefined) top[k] = req.body[k];
+      }
+      if (Object.keys(top).length && args.length) {
+        const first = args[0];
+        const second = args[1];
+        const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+        if (isObj(first)) args = [{ ...top, ...first }, ...args.slice(1)];
+        else if (args.length > 1) args = [first, { ...top, ...(isObj(second) ? second : {}) }, ...args.slice(2)];
+        else args = [first, top];
+      }
+    }
     const result = await invoke({
       projectId: project.id,
       organizationId: req.user.orgId,
@@ -500,8 +530,13 @@ app.post('/api/invoke/:channel', requireAuth, requireActiveSubscriptionForInvoke
       const { pendingOAuthUrl: _po, ...rest } = data;
       data = rest;
     }
-    res.json({ success: true, data: data ?? null, pendingOAuthUrl });
+    if (res.headersSent) return;
+    return res.json({ success: true, data: data ?? null, pendingOAuthUrl });
   } catch (e) {
+    if (res.headersSent) {
+      console.error('invoke/' + req.params.channel + ' after response was sent:', requestErrors.describeError(e));
+      return;
+    }
     if (e.code === 'UNKNOWN_CHANNEL') return res.status(404).json({ error: e.message, code: e.code });
     if (e.code === 'INVALID_PROJECT') return res.status(403).json({ error: e.message, code: e.code });
     if (e.code === 'STORAGE_UNAVAILABLE') return res.status(409).json({ error: e.message, code: e.code });
@@ -611,6 +646,8 @@ app.post('/api/upload', requireAuth, createUploadHandler());
 async function getActiveProject(orgId, projectId) {
   return resolveActiveProject(orgId, projectId);
 }
+
+app.use(requestErrors.apiErrorHandler);
 
 const { startScheduler } = require('./scheduler');
 const { startJobRunner } = require('@si/core/src/jobRunner');
