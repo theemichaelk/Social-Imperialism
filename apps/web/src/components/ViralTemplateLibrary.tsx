@@ -149,8 +149,8 @@ export function ViralTemplateLibrary({ surface, defaultCategory }: { surface?: s
         ))}
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-        <input aria-label="Search templates" placeholder="Search templates" value={search} onChange={(e) => setSearch(e.target.value)} style={{ flex: '1 1 200px' }} />
-        <input aria-label="Topic for recommendations" placeholder="Topic, e.g. SEO keywords for dentists" value={topic} onChange={(e) => setTopic(e.target.value)} style={{ flex: '1 1 240px' }} />
+        <input className="input" aria-label="Search templates" placeholder="Search templates" value={search} onChange={(e) => setSearch(e.target.value)} style={{ flex: '1 1 200px' }} />
+        <input className="input" aria-label="Topic for recommendations" placeholder="Topic, e.g. SEO keywords for dentists" value={topic} onChange={(e) => setTopic(e.target.value)} style={{ flex: '1 1 240px' }} />
       </div>
       {msg && <p role="status" style={{ fontSize: 13 }}>{msg}</p>}
       {loading && <p style={{ fontSize: 12, opacity: 0.7 }}>Loading templates…</p>}
@@ -166,12 +166,39 @@ export function ViralTemplateLibrary({ surface, defaultCategory }: { surface?: s
         {templates.map((t) => {
           const open = openId === t.templateId;
           return (
-            <article key={t.templateId} data-testid="viral-template-card" style={{ padding: 10, borderRadius: 10, border: '1px solid rgba(148,163,184,0.25)' }}>
+            <article key={t.templateId} data-testid="viral-template-card" style={{ padding: 10, borderRadius: 10, border: '1px solid rgba(148,163,184,0.25)', overflow: 'hidden', minWidth: 0 }}>
               <div style={{ display: 'flex', gap: 6, overflowX: 'auto', marginBottom: 6 }}>
                 {t.examples.slice(0, 3).map((ex) => (
                   ex.previewDataUrl
-                    ? <img key={ex.exampleId} src={ex.previewDataUrl} alt={(ex.gold ? 'Gold example: ' : 'Example: ') + ex.fileName} style={{ width: 72, height: 90, objectFit: 'cover', borderRadius: 6, border: ex.gold ? '2px solid #f0b83a' : '1px solid rgba(148,163,184,0.3)' }} />
-                    : <div key={ex.exampleId} style={{ width: 72, height: 90, borderRadius: 6, background: 'rgba(148,163,184,0.15)', fontSize: 10, padding: 4 }}>{ex.fileName}</div>
+                    ? <img key={ex.exampleId} src={ex.previewDataUrl} alt={(ex.gold ? 'Gold example: ' : 'Example: ') + ex.fileName} style={{ width: 72, height: 90, flexShrink: 0, objectFit: 'cover', borderRadius: 6, border: ex.gold ? '2px solid #f0b83a' : '1px solid rgba(148,163,184,0.3)' }} />
+                    : (
+                      <div
+                        key={ex.exampleId}
+                        title={ex.fileName}
+                        style={{
+                          width: 72,
+                          height: 90,
+                          flexShrink: 0,
+                          overflow: 'hidden',
+                          borderRadius: 6,
+                          background: 'rgba(148,163,184,0.12)',
+                          border: '1px solid rgba(148,163,184,0.25)',
+                          fontSize: 9,
+                          lineHeight: 1.25,
+                          padding: 6,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          textAlign: 'center',
+                          wordBreak: 'break-word',
+                          color: '#cbd5e1',
+                        }}
+                      >
+                        <span style={{ display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                          {ex.fileName}
+                        </span>
+                      </div>
+                    )
                 ))}
                 {t.examples.length === 0 && <div style={{ fontSize: 12, opacity: 0.7 }}>No example images yet</div>}
               </div>
@@ -205,11 +232,11 @@ export function ViralTemplateLibrary({ surface, defaultCategory }: { surface?: s
                   </label>
                   <label style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
                     Example categories (comma-separated){' '}
-                    <input aria-label="Example categories" value={uploadCats} onChange={(e) => setUploadCats(e.target.value)} placeholder="seo, ai" />
+                    <input className="input" aria-label="Example categories" value={uploadCats} onChange={(e) => setUploadCats(e.target.value)} placeholder="seo, ai" style={{ marginTop: 4 }} />
                   </label>
                   <label style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
                     Template categories (comma-separated){' '}
-                    <input aria-label="Template categories" value={editCats} onChange={(e) => setEditCats(e.target.value)} />
+                    <input className="input" aria-label="Template categories" value={editCats} onChange={(e) => setEditCats(e.target.value)} style={{ marginTop: 4 }} />
                   </label>
                   <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
                     <button type="button" className="btn primary" disabled={busy} onClick={() => submitExample(t.templateId)}>Save example</button>

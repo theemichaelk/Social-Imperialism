@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { confirmAction } from '@/components/ConfirmDialog';
 import { PageShell } from '@/components/PageShell';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
 import { HISTORY_LEGACY_TAB_MAP, HISTORY_VIEW_TABS, resolveLegacyTab } from '@/lib/smartTabs';
@@ -142,7 +143,7 @@ export default function HistoryPage() {
   }
 
   async function remove(id: string) {
-    if (!window.confirm('Delete this reply draft?')) return;
+    if (!await confirmAction({ title: 'Delete reply draft?', message: 'Delete this reply draft?', confirmLabel: 'Delete', tone: 'danger' })) return;
     setBusyId(id);
     setMsg('');
     try {
@@ -199,16 +200,24 @@ export default function HistoryPage() {
 
   async function exportAll() {
     const history = await invoke<Reply[]>('get-all-replies-history');
-    if (!history?.length) return alert('No data to export');
+    if (!history?.length) {
+      setMsg('No reply data available to export yet.');
+      return;
+    }
     downloadCsv(buildCsvExport(history), 'ai_replies_export.csv');
+    setMsg(`Exported ${history.length} replies to CSV.`);
   }
 
   async function exportAgency() {
     const replies = hub.replies || [];
-    if (!replies.length) return alert('No replies for current filters');
+    if (!replies.length) {
+      setMsg('No replies match the current filters to export.');
+      return;
+    }
     const campaign = await invoke<{ brandName?: string }>('get-active-campaign').catch(() => ({ brandName: 'client' }));
     const brand = (campaign?.brandName || 'client').replace(/[^a-z0-9]/gi, '_');
     downloadCsv(buildCsvExport(replies), `agency_report_${brand}_${new Date().toISOString().slice(0, 10)}.csv`);
+    setMsg(`Exported ${replies.length} filtered replies for ${campaign?.brandName || 'client'}.`);
   }
 
   const replies = Array.isArray(hub?.replies) ? hub.replies : [];

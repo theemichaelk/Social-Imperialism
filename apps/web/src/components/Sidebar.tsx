@@ -622,25 +622,6 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
               {planBadge.status}
             </span>
           </Link>
-          {isAdmin && (
-            <Link
-              href="/dashboard/admin"
-              onClick={() => onMobileClose?.()}
-              title="Manage client subscriptions"
-              style={{
-                padding: '6px 8px',
-                borderRadius: 8,
-                background: 'rgba(168, 85, 247, 0.14)',
-                border: '1px solid rgba(168, 85, 247, 0.35)',
-                color: '#d8b4fe',
-                fontSize: '0.72rem',
-                fontWeight: 600,
-                textDecoration: 'none',
-              }}
-            >
-              Admin
-            </Link>
-          )}
         </div>
       )}
 

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { confirmAction } from '@/components/ConfirmDialog';
 import { PageShell } from '@/components/PageShell';
 import { RichTextEditor } from '@/components/RichTextEditor';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
@@ -245,7 +246,7 @@ export default function QuoraTrafficPage() {
 
   async function clearDrafts() {
     if (!drafts.length) return;
-    if (!window.confirm(`Delete all ${drafts.length} Quora drafts? Published log is kept.`)) return;
+    if (!await confirmAction({ title: 'Delete all Quora drafts?', message: `Delete all ${drafts.length} Quora drafts? Published log is kept.`, confirmLabel: 'Delete drafts', tone: 'danger' })) return;
     setLoading(true);
     try {
       const res = await invoke<{ success?: boolean; removed?: number; error?: string }>('clear-quora-traffic-drafts');

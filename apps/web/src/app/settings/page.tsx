@@ -1,5 +1,6 @@
 'use client';
 import { StudioGovernancePanel } from '@/components/settings/StudioGovernancePanel';
+import { confirmAction } from '@/components/ConfirmDialog';
 import { ResearchScoringSettings } from '@/components/settings/ResearchScoringSettings';
 import { MultiAccountOperationsPanel } from '@/components/MultiAccountOperationsPanel';
 
@@ -141,9 +142,12 @@ function SettingsContent() {
   const [isAdmin, setIsAdmin] = useState(false);
 
   async function deleteAccount() {
-    const confirmed = window.confirm(
-      'Delete your account permanently? This cannot be undone. Your login, sessions, campaigns, and stored workspace data will be removed. Limited billing records required by law may be kept.',
-    );
+    const confirmed = await confirmAction({
+      title: 'Delete account permanently?',
+      message: 'This cannot be undone. Your login, sessions, campaigns, and stored workspace data will be removed. Limited billing records required by law may be kept.',
+      confirmLabel: 'Delete account',
+      tone: 'danger',
+    });
     if (!confirmed) return;
     setLoading(true);
     setMsg('Deleting account…');

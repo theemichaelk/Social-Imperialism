@@ -265,7 +265,28 @@ a:hover { text-decoration: underline; }
   text-shadow: 0 0 12px rgba(0, 212, 255, 0.35);
 }
 
-.main { flex: 1; padding: 1.5rem 2rem; overflow-x: hidden; position: relative; z-index: 1; }
+.main { flex: 1; padding: 1.5rem 2rem 5rem; overflow-x: hidden; position: relative; z-index: 1; }
+.app-shell input,
+.app-shell select,
+.app-shell textarea { color-scheme: dark; }
+.app-shell input[type="file"] {
+  color: #cbd5e1;
+  font-size: 0.8rem;
+}
+.app-shell input[type="file"]::file-selector-button {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+  border-radius: 8px;
+  padding: 6px 12px;
+  margin-right: 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.app-shell input[type="file"]::file-selector-button:hover {
+  background: rgba(56, 189, 248, 0.24);
+}
 .page-title {
   font-family: var(--font-display); font-size: 1.45rem; margin: 0 0 0.2rem;
   font-weight: 700; letter-spacing: 0.02em;
@@ -3279,8 +3300,8 @@ textarea.input { min-height: 100px; resize: vertical; }
 }
 /* Imperialism Brain — Live Support */
 .live-support-fab {
-  position: fixed; bottom: 1.25rem; right: 1.25rem; z-index: 120;
-  width: 3.25rem; height: 3.25rem; border-radius: 50%;
+  position: fixed; bottom: 1.75rem; right: 1rem; z-index: 120;
+  width: 2.85rem; height: 2.85rem; border-radius: 50%;
   border: 2px solid rgba(168, 85, 247, 0.5); background: rgba(10, 18, 35, 0.95);
   color: var(--text); cursor: pointer; box-shadow: var(--neon-cyan), var(--neon-purple);
   display: flex; align-items: center; justify-content: center;
@@ -4752,6 +4773,10 @@ code, pre, .url-token, .pfr-compact-outcome {
 .app-shell .app-footer-credit { display: none !important; }
 .app-shell .sidebar {
   width: 232px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  align-self: flex-start;
   background: #0e1117;
   border-right: 1px solid rgba(255, 255, 255, 0.06);
   box-shadow: none;

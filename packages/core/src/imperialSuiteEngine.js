@@ -642,9 +642,12 @@ async function buildWhiteLabelReport(prisma, project, brandOverrides = {}) {
     const meta = safeJsonParse(p.metadata, {});
     const plats = Array.isArray(meta.platforms) && meta.platforms.length ? meta.platforms : [p.platform || 'x'];
     for (const pl of plats) byPlatform[pl] = (byPlatform[pl] || 0) + 1;
-    const d = new Date(p.scheduledFor);
-    if (!Number.isNaN(d.getTime())) {
-      heatmap[d.getDay()][Math.floor(d.getHours() / 4)] += 1;
+    const rawDate = p.scheduledFor || p.publishedAt || p.createdAt;
+    if (rawDate) {
+      const d = new Date(rawDate);
+      if (!Number.isNaN(d.getTime()) && d.getUTCFullYear() >= 2020) {
+        heatmap[d.getUTCDay()][Math.floor(d.getUTCHours() / 4)] += 1;
+      }
     }
   }
 

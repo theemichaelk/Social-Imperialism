@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { invoke } from '@/lib/api';
+import { confirmAction } from '@/components/ConfirmDialog';
 import { openBrowserTab, pollOAuthUntilComplete, startBrowserConnect } from '@/lib/oauthConnect';
 import { dispatchCampaignChanged, setStoredActiveCampaignId, SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 import { PageShell } from '@/components/PageShell';
@@ -755,7 +756,7 @@ export default function AccountHubPage() {
   const dynamicHint = hubStatus.connectHints?.[connectPlatform] || connectHintFor(connectPlatform);
 
   async function removeDuplicateAccounts() {
-    if (!window.confirm('Remove duplicate linked accounts (same platform + OAuth connection)?')) return;
+    if (!await confirmAction({ title: 'Remove duplicate accounts?', message: 'Remove duplicate linked accounts (same platform + OAuth connection)?', confirmLabel: 'Remove duplicates', tone: 'danger' })) return;
     try {
       const res = await invoke<{ success?: boolean; removed?: number; error?: string }>('dedupe-linked-accounts');
       if (!res.success) throw new Error(res.error || 'Cleanup failed');
@@ -784,7 +785,7 @@ export default function AccountHubPage() {
     const campaignIds = assignCampaigns.filter((c) => assignChecked[c.id]).map((c) => c.id);
     let confirmRemoveAll = false;
     if (!campaignIds.length) {
-      confirmRemoveAll = window.confirm('No campaign is selected. Remove this account from every campaign?');
+      confirmRemoveAll = await confirmAction({ title: 'Remove from all campaigns?', message: 'No campaign is selected. Remove this account from every campaign?', confirmLabel: 'Remove everywhere', tone: 'danger' });
       if (!confirmRemoveAll) return;
     }
     setAssignBusy(true);

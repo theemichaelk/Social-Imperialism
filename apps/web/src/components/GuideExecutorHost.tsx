@@ -4,14 +4,16 @@ import { useEffect, useRef } from 'react';
 import { executeGuideActions, pollRemoteGuideActions } from '@/lib/guide_executor';
 import { dispatchBrainToast } from '@/lib/liveSupportActions';
 
-const POLL_MS = 4000;
+const POLL_MS = 25000;
 
 export function GuideExecutorHost() {
   const busyRef = useRef(false);
 
   useEffect(() => {
+    let active = true;
     const tick = async () => {
-      if (busyRef.current) return;
+      if (!active || busyRef.current) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       busyRef.current = true;
       try {
         const { pending, actions, reply } = await pollRemoteGuideActions();
@@ -28,7 +30,10 @@ export function GuideExecutorHost() {
 
     tick();
     const id = setInterval(tick, POLL_MS);
-    return () => clearInterval(id);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
   }, []);
 
   return null;

@@ -103,28 +103,28 @@ export function WebDavSyncPanel() {
         Sync isolated multi-account profiles, proxy nodes, and standing approval rules to your own Nextcloud, ownCloud, Synology NAS, or Hetzner Storage Box using end-to-end <strong>AES-256-GCM</strong> encryption (<code>PBKDF2-SHA256</code>).
       </p>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
+      <form onSubmit={(e) => { e.preventDefault(); void runAction('save'); }} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
         <label style={{ fontSize: 11.5, color: '#cbd5e1' }}>
           WebDAV Server URL
           <input type="url" className="input" style={{ marginTop: 4 }} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://cloud.yourdomain.com/remote.php/dav/files/user" />
         </label>
         <label style={{ fontSize: 11.5, color: '#cbd5e1' }}>
           Username
-          <input type="text" className="input" style={{ marginTop: 4 }} value={username} onChange={(e) => setUsername(e.target.value)} placeholder="webdav-user" />
+          <input type="text" className="input" style={{ marginTop: 4 }} value={username} onChange={(e) => setUsername(e.target.value)} placeholder="webdav-user" autoComplete="username" />
         </label>
         <label style={{ fontSize: 11.5, color: '#cbd5e1' }}>
           WebDAV Password {st.hasPassword ? '(saved)' : ''}
-          <input type="password" className="input" style={{ marginTop: 4 }} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave blank to keep saved" />
+          <input type="password" className="input" style={{ marginTop: 4 }} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave blank to keep saved" autoComplete="current-password" />
         </label>
         <label style={{ fontSize: 11.5, color: '#cbd5e1' }}>
           AES-256 Encryption Passphrase {st.hasPassphrase ? '(saved)' : ''}
-          <input type="password" className="input" style={{ marginTop: 4 }} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} placeholder="8+ character vault passphrase" />
+          <input type="password" className="input" style={{ marginTop: 4 }} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} placeholder="8+ character vault passphrase" autoComplete="new-password" />
         </label>
         <label style={{ fontSize: 11.5, color: '#cbd5e1' }}>
           Remote Vault Filename
           <input type="text" className="input" style={{ marginTop: 4 }} value={remoteFile} onChange={(e) => setRemoteFile(e.target.value)} />
         </label>
-      </div>
+      </form>
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#cbd5e1' }}>

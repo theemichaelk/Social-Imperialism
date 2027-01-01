@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { confirmAction } from '@/components/ConfirmDialog';
 import { PageShell } from '@/components/PageShell';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { SocialEvidencePanel } from '@/components/SocialEvidencePanel';
@@ -224,7 +225,7 @@ export default function RedditAiPage() {
   }
 
   async function clearPendingQueue() {
-    if (!window.confirm(`Clear all ${queue.length} pending actions for ${mod.name}?`)) return;
+    if (!await confirmAction({ title: 'Clear pending queue?', message: `Clear all ${queue.length} pending actions for ${mod.name}?`, confirmLabel: 'Clear queue', tone: 'danger' })) return;
     setLoading(true);
     setMsg('Clearing queue…');
     try {

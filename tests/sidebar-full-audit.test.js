@@ -119,6 +119,149 @@ test('Sidebar full audit: desktop sidebar-nav.js suppresses redundant Dashboard 
   assert.ok(deskSrc.includes('aria-keyshortcuts="Control+K /"'));
   const deskCss = read('apps/desktop/sidebar-nav.css');
   assert.ok(deskCss.includes('.nav-link.is-kbd-selected'), 'sidebar-nav.css missing .nav-link.is-kbd-selected');
+  assert.ok(deskSrc.includes('siDeskPinnedNavIds'), 'desktop sidebar missing Pinned Favorites');
+  assert.ok(deskSrc.includes('siDeskRecentNavIds'), 'desktop sidebar missing Recent Pages');
+  assert.ok(deskCss.includes('.nav-pin-btn'), 'sidebar-nav.css missing .nav-pin-btn style');
+});
+
+test('Sidebar full audit: desktop HTML pages have unique IDs, lang="en", viewport meta, and history avoids alert()', () => {
+  const deskDir = path.join(ROOT, 'apps/desktop');
+  for (const name of fs.readdirSync(deskDir).filter((f) => f.endsWith('.html'))) {
+    const html = read(`apps/desktop/${name}`);
+    assert.ok(/<html[^>]+lang=/i.test(html), `${name} missing <html lang="...">`);
+    assert.ok(/name=["']viewport["']/i.test(html), `${name} missing viewport meta tag`);
+    const counts = {};
+    for (const m of html.matchAll(/\bid=["']([a-zA-Z][a-zA-Z0-9_-]*)["']/g)) {
+      counts[m[1]] = (counts[m[1]] || 0) + 1;
+    }
+    const dups = Object.entries(counts).filter(([, c]) => c > 1).map(([id]) => id);
+    assert.deepEqual(dups, [], `${name} has duplicate HTML id(s): ${dups.join(', ')}`);
+  }
+
+  const historyPage = read('apps/web/src/app/history/page.tsx');
+  assert.ok(!/\balert\(/.test(historyPage), 'history/page.tsx still calls blocking alert()');
+});
+
+test('Sidebar full audit: ConfirmDialog replaces native window.alert/window.confirm across web app pages', () => {
+  const dlg = read('apps/web/src/components/ConfirmDialog.tsx');
+  assert.ok(dlg.includes('export function confirmAction'));
+  assert.ok(dlg.includes('export function ConfirmDialogHost'));
+  assert.ok(dlg.includes('role="alertdialog"'));
+  assert.ok(dlg.includes("e.key === 'Escape'"));
+
+  const appShell = read('apps/web/src/components/AppShell.tsx');
+  assert.ok(appShell.includes('<ConfirmDialogHost />'), 'AppShell must mount <ConfirmDialogHost />');
+
+  const appDir = path.join(ROOT, 'apps/web/src/app');
+  const walkTsx = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((ent) => {
+    const full = path.join(d, ent.name);
+    if (ent.isDirectory()) return walkTsx(full);
+    return ent.name.endsWith('.tsx') ? [full] : [];
+  });
+  const offenders = [];
+  for (const full of walkTsx(appDir)) {
+    const s = fs.readFileSync(full, 'utf8');
+    if (/\b(?:window\.)?(?:alert|confirm|prompt)\s*\((?!s\))/.test(s)) {
+      offenders.push(path.relative(ROOT, full).replace(/\\/g, '/'));
+    }
+  }
+  assert.deepEqual(offenders, [], `Found native browser dialogs in: ${offenders.join(', ')}`);
+});
+
+test('Sidebar full audit: /dashboard scopes overview cards properly, fixes Leads JSON, fake chart values, and Compose Answer jump', () => {
+  const dash = read('apps/web/src/app/dashboard/page.tsx');
+  assert.ok(dash.includes('isActionError'), '/dashboard missing semantic isActionError banner tone check');
+  assert.ok(dash.includes('aria-label="Dismiss message"'), '/dashboard missing dismiss button on actionMsg banner');
+  assert.ok(!dash.includes('JSON.stringify(l, null, 2)'), '/dashboard Leads card still dumps raw JSON');
+  assert.ok(!dash.includes('leads.length || 1'), '/dashboard growth chart still uses fake || 1 fallback');
+  assert.ok(!dash.includes('curatedPosts.length || 1'), '/dashboard growth chart still uses fake || 1 fallback');
+  assert.ok(!dash.includes('stats.activeKeywords ?? 1'), '/dashboard growth chart still uses fake ?? 1 fallback');
+  assert.ok(dash.includes('Answer composed and loaded in your draft editor.'), '/dashboard Compose Answer should switch to feed tab');
+  assert.ok(dash.indexOf('<ManageableTabNav') < dash.indexOf('<StudioHomeSection'), '/dashboard ManageableTabNav must appear above Overview-only StudioHomeSection');
+});
+
+test('Live prod audit fixes: brandGroups 500, knowledgeApi 404, deep-link resolveActive, distinct icons, double numbering, and video preload', () => {
+  const brandGroups = read('apps/api/src/routes/brandGroups.js');
+  assert.ok(brandGroups.includes('resolveActiveProject'), 'brandGroups.js must use resolveActiveProject');
+  assert.ok(!brandGroups.includes('getActiveProject'), 'brandGroups.js must not import non-existent getActiveProject');
+
+  const knowledgeApi = read('apps/api/src/routes/knowledgeApi.js');
+  assert.ok(knowledgeApi.includes('req.params.name'), 'knowledgeApi.js /packs/:name must read req.params.name');
+
+  const manageableHook = read('apps/web/src/hooks/useManageableTabs.ts');
+  assert.ok(manageableHook.includes('const builtIn = catalog.find'), 'useManageableTabs must auto-reveal valid deep-linked built-in tabs');
+
+  const icons = read('apps/web/src/components/ModuleVectorIcon.tsx');
+  for (const id of ['sheet-automation', 'podcast-studio', 'brand-brain']) {
+    assert.ok(icons.includes(`case '${id}':`), `ModuleVectorIcon missing distinct icon for ${id}`);
+  }
+
+  const support = read('apps/web/src/components/LiveSupportPanel.tsx');
+  assert.ok(support.includes("listStyle: 'none'"), 'LiveSupportPanel <ol> must suppress browser numbers to avoid 1. 1. doubling');
+
+  const studioHome = read('apps/web/src/components/dashboard/StudioHomeSection.tsx');
+  assert.ok(studioHome.includes('preload="none"'), 'StudioHomeSection Recent Videos should use preload="none" on /dashboard');
+});
+
+test('Live prod audit wave 2 fixes: polling throttle, campaign scoping, prompt-vault default, dark file inputs, sticky sidebar, heatmap epoch guard, and UI polish', () => {
+  const guideHost = read('apps/web/src/components/GuideExecutorHost.tsx');
+  assert.ok(guideHost.includes('POLL_MS = 25000'), 'GuideExecutorHost should throttle polling to 25s');
+  assert.ok(guideHost.includes('document.hidden'), 'GuideExecutorHost should pause polling when tab is hidden');
+
+  const draftTools = read('apps/web/src/components/suite/PostDraftTools.tsx');
+  assert.ok(draftTools.includes('campaignId='), 'PostDraftTools must scope /planner/posts to active campaign');
+
+  const pvPage = read('apps/web/src/app/prompt-vault/page.tsx');
+  assert.ok(pvPage.includes('defaultFeature="all"'), '/prompt-vault must default to showing all prompts');
+
+  const analyticsBand = read('apps/web/src/components/dashboard/StudioAnalyticsBand.tsx');
+  assert.ok(analyticsBand.includes('shrink-0 uppercase'), 'StudioAnalyticsBand activity badge must not collide with title');
+
+  const css = read('apps/web/src/app/globals.css');
+  assert.ok(css.includes('position: sticky;'), 'Sidebar must stay sticky during scroll');
+  assert.ok(css.includes('::file-selector-button'), 'globals.css must theme file input buttons for dark mode');
+
+  const suiteEngine = read('packages/core/src/imperialSuiteEngine.js');
+  assert.ok(suiteEngine.includes('getUTCFullYear() >= 2020'), 'buildWhiteLabelReport heatmap must reject epoch-0/null dates');
+
+  const calGrid = read('apps/web/src/components/CalendarGrid.tsx');
+  assert.ok(calGrid.includes('Jump to '), 'CalendarGrid must offer jump button when visible month is empty');
+
+  const supportPanel = read('apps/web/src/components/LiveSupportPanel.tsx');
+  assert.ok(!supportPanel.includes('THEE_MICHAEL · Guide'), 'LiveSupportPanel must not expose internal handle');
+
+  const sidebar = read('apps/web/src/components/Sidebar.tsx');
+  assert.ok(!sidebar.includes('title="Manage client subscriptions"'), 'Sidebar footer must not duplicate Admin link');
+
+  const nextCfg = read('apps/web/next.config.js');
+  assert.ok(nextCfg.includes('resolveBuildSha'), 'next.config.js must populate NEXT_PUBLIC_BUILD_SHA from git HEAD');
+
+  const vtl = read('apps/web/src/components/ViralTemplateLibrary.tsx');
+  assert.ok(vtl.includes('WebkitLineClamp: 4'), 'ViralTemplateLibrary fallback tiles must clip long filenames');
+  assert.ok(vtl.includes('className="input" aria-label="Search templates"'), 'ViralTemplateLibrary inputs must use dark theme className="input"');
+
+  const planner = read('apps/web/src/lib/omniBrainPlanner.ts');
+  assert.ok(!planner.includes("I can\\'t find Campaign Command in the sidebar"), 'omniBrainPlanner placeholder must be helpful');
+
+  const webdav = read('apps/web/src/components/WebDavSyncPanel.tsx');
+  assert.ok(webdav.includes('<form onSubmit='), 'WebDavSyncPanel password inputs must live inside a <form>');
+});
+
+test('StudioHomeSection: all 14 Start-from-a-format cards and 3 Plan cards render real local images that exist on disk', () => {
+  const src = read('apps/web/src/components/dashboard/StudioHomeSection.tsx');
+  const formatImgs = [...src.matchAll(/previewImage:\s*'(\/[^']+)'/g)].map((m) => m[1]);
+  assert.equal(formatImgs.length, 14, `Expected 14 format previewImage entries, got ${formatImgs.length}`);
+  const planImgs = [...src.matchAll(/src="(\/videos\/posters\/[^"]+)"/g)].map((m) => m[1]);
+  assert.equal(planImgs.length, 3, `Expected 3 Plan card poster images, got ${planImgs.length}`);
+
+  for (const rel of [...formatImgs, ...planImgs]) {
+    const abs = path.join(ROOT, 'apps/web/public', rel.replace(/^\//, ''));
+    assert.ok(fs.existsSync(abs), `Missing public image asset referenced by StudioHomeSection: ${rel}`);
+  }
+  assert.ok(src.includes('className="si-sh-format-img"'), 'StudioHomeSection must render format preview <img>');
+  const css = read('apps/web/src/components/dashboard/studio-home.css');
+  assert.ok(css.includes('.si-sh-format-img'), 'studio-home.css missing .si-sh-format-img');
+  assert.ok(css.includes('.si-sh-plan-thumb'), 'studio-home.css missing .si-sh-plan-thumb');
 });
 
 test('Sidebar full audit: smartTabs.ts maps legacy Content Hub tabs and nav.ts highlights nested sub-routes cleanly', () => {

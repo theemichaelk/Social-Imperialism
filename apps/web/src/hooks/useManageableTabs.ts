@@ -154,13 +154,27 @@ export function useManageableTabs(
 
   const resolveActive = useCallback((active: string, setActive: (id: string) => void) => {
     const ids = visibleTabs.map((t) => t.id);
-    if (!ids.includes(active) && ids.length) {
+    if (ids.includes(active)) return active;
+    const builtIn = catalog.find((t) => t.id === active);
+    if (builtIn) {
+      // Honor valid deep-linked tabs (?tab=analytics, ?tab=live-probes, etc.) instead of bouncing back to overview
+      persist((prev) => ({
+        ...prev,
+        hidden: prev.hidden.filter((x) => x !== active),
+        order: prev.order.includes(active) ? prev.order : [...prev.order, active],
+        collapsedGroups: builtIn.group
+          ? prev.collapsedGroups.filter((g) => g !== builtIn.group)
+          : prev.collapsedGroups,
+      }));
+      return active;
+    }
+    if (ids.length) {
       const fallback = ids[0];
       setActive(fallback);
       return fallback;
     }
     return active;
-  }, [visibleTabs]);
+  }, [catalog, persist, visibleTabs]);
 
   const handleTabSelect = useCallback((
     tab: { id: string; custom?: boolean; targetTabId?: string; href?: string },

@@ -161,8 +161,8 @@ export default function StudioAnalyticsBand() {
               <h3 className="text-xs font-bold text-white">Recent Studio Activity</h3>
               {data.recentActivity.length === 0 && <p className="text-[11px] text-slate-500">No video projects yet.</p>}
               {data.recentActivity.map((a) => (
-                <Link key={a.id} href={buildVideoStudioHref({ tab: 'videos', projectId: a.id })} className="flex justify-between text-[11px] text-slate-300 hover:text-sky-200 border-b border-slate-800/60 pb-1">
-                  <span className="truncate">{a.title}</span><span className="uppercase text-[10px] text-slate-500">{a.pipelineStatus}</span>
+                <Link key={a.id} href={buildVideoStudioHref({ tab: 'videos', projectId: a.id })} className="flex items-center justify-between gap-2 text-[11px] text-slate-300 hover:text-sky-200 border-b border-slate-800/60 pb-1">
+                  <span className="min-w-0 truncate">{a.title}</span><span className="shrink-0 uppercase text-[10px] text-slate-400">{a.pipelineStatus}</span>
                 </Link>
               ))}
             </div>

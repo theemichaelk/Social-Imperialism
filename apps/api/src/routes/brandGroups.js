@@ -8,7 +8,7 @@ const express = require('express');
 const path = require('path');
 const { prisma } = require('@si/db');
 const { createPrismaStore, syncProjectToStore } = require('@si/core');
-const { getActiveProject } = require('../projectEnsure');
+const { resolveActiveProject } = require('../projectEnsure');
 const {
   buildBrandGroups,
   mergeBrandGroups,
@@ -28,7 +28,7 @@ const router = express.Router();
 
 async function loadProjectContext(req) {
   const projectId = req.query?.projectId || req.body?.projectId || req.headers['x-project-id'];
-  const project = await getActiveProject(req.user.orgId, projectId);
+  const project = await resolveActiveProject(req.user.orgId, projectId);
   const store = await createPrismaStore({ projectId: project.id, organizationId: req.user.orgId });
   await syncProjectToStore(store, project.id);
   const campaignId = req.query?.campaignId || req.body?.campaignId || store.getItem('activeCampaignId') || project.id;

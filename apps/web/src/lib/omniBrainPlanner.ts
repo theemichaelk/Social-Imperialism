@@ -351,5 +351,5 @@ export const OMNI_PLACEHOLDERS = [
   'Open billing in Settings…',
   'Create a LinkedIn post about AI automation…',
   'Find people talking about social media growth…',
-  'I can\'t find Campaign Command in the sidebar…',
+  'Plan a 7-day Reels campaign for my brand…',
 ];

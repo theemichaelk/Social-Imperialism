@@ -196,6 +196,28 @@ export function CalendarGrid({ posts, onRefresh, onApplyTime }: Props) {
           </span>
           <button type="button" className="month-btn" onClick={navNext} disabled={viewMode === 'list'} aria-label="Next period" title="Next period">→</button>
           <button type="button" className="month-btn" onClick={() => setCursor(startOfMonth(new Date()))} aria-label="Jump to today" title="Today">●</button>
+          {posts.length > 0 && (() => {
+            const monthHasPosts = filtered.some((p) => {
+              const d = new Date(p.timestamp);
+              return d.getFullYear() === cursor.getFullYear() && d.getMonth() === cursor.getMonth();
+            });
+            if (monthHasPosts) return null;
+            const nearest = filtered
+              .map((p) => new Date(p.timestamp))
+              .filter((d) => !Number.isNaN(d.getTime()))
+              .sort((a, b) => Math.abs(a.getTime() - Date.now()) - Math.abs(b.getTime() - Date.now()))[0];
+            if (!nearest) return null;
+            return (
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: '4px 10px', fontSize: '0.72rem', marginLeft: 6 }}
+                onClick={() => setCursor(startOfMonth(nearest))}
+              >
+                Jump to {nearest.toLocaleDateString([], { month: 'short', year: 'numeric' })} →
+              </button>
+            );
+          })()}
         </div>
         <div className="calendar-view-toggle">
           {(['month', 'week', 'list'] as ViewMode[]).map((m) => (
@@ -204,7 +226,7 @@ export function CalendarGrid({ posts, onRefresh, onApplyTime }: Props) {
             </button>
           ))}
         </div>
-        <select className="input" value={platformFilter} onChange={(e) => setPlatformFilter(e.target.value)} style={{ maxWidth: 140, margin: 0 }}>
+        <select className="input" aria-label="Filter calendar by platform" value={platformFilter} onChange={(e) => setPlatformFilter(e.target.value)} style={{ maxWidth: 140, margin: 0 }}>
           <option value="all">All Platforms</option>
           {[...new Set(posts.map((p) => p.platform))].map((p) => (
             <option key={p} value={p}>{p}</option>

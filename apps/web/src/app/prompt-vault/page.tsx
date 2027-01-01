@@ -10,7 +10,7 @@ export default function PromptVaultPage() {
     <div>
       <PageShell title="Prompt Vault" />
       <SectionLivePanel section="prompt-vault" showAccounts={false} />
-      <PromptVaultPanel />
+      <PromptVaultPanel defaultFeature="all" />
       <ResearchLibraryPanel surface="prompt-vault" />
     </div>
   );

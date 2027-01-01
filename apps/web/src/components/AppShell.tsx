@@ -58,6 +58,11 @@ const LeadCaptureModal = dynamic(
   { ssr: false },
 );
 
+const ConfirmDialogHost = dynamic(
+  () => import('./ConfirmDialog').then((m) => m.ConfirmDialogHost),
+  { ssr: false },
+);
+
 const BUILD_STAMP = process.env.NEXT_PUBLIC_BUILD_SHA || 'dev';
 const WARM_ROUTES = ['/dashboard', '/content-hub', '/video-studio', '/settings'];
 
@@ -193,6 +198,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <OverlordProtocolHost />
         <GuideExecutorHost />
         <ChiefOfStaffCommandModal />
+        <ConfirmDialogHost />
         <div className="build-stamp" title={`Deployed build ${BUILD_STAMP}`}>v{BUILD_STAMP.slice(0, 7)}</div>
       </main>
     </div>

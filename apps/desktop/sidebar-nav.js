@@ -91,6 +91,41 @@ const NAV_SEARCH_ALIASES = {
 
 const COLLAPSE_KEY = 'siNavCollapsedSections';
 const SIDEBAR_COLLAPSED_KEY = 'siSidebarCollapsed';
+const PINNED_NAV_KEY = 'siDeskPinnedNavIds';
+const RECENT_NAV_KEY = 'siDeskRecentNavIds';
+
+function readIdList(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveIdList(key, list) {
+  try {
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch (e) { /* ignore */ }
+}
+
+function recordRecentPage(pageId) {
+  if (!pageId || pageId === 'dashboard' || !NAV_BY_ID[pageId]) return;
+  const prev = readIdList(RECENT_NAV_KEY);
+  if (prev[0] === pageId) return;
+  const next = [pageId, ...prev.filter((id) => id !== pageId)].slice(0, 6);
+  saveIdList(RECENT_NAV_KEY, next);
+}
+
+function togglePinnedPage(pageId) {
+  if (!pageId || !NAV_BY_ID[pageId]) return;
+  const prev = readIdList(PINNED_NAV_KEY);
+  const next = prev.includes(pageId)
+    ? prev.filter((id) => id !== pageId)
+    : [...prev, pageId].slice(-8);
+  saveIdList(PINNED_NAV_KEY, next);
+}
 
 let _hashListenerBound = false;
 
@@ -135,22 +170,48 @@ function sectionForPageId(pageId) {
   return sec?.id || null;
 }
 
+function buildNavLinkRowHtml(item, active, isPinned, keyPrefix = '') {
+  const isActive = item.id === active;
+  const cls = isActive ? 'nav-link active' : 'nav-link';
+  const currentAttr = isActive ? ' aria-current="page"' : '';
+  const saasAttr = item.saasPath ? ` data-saas-path="${item.saasPath}"` : '';
+  const pinLabel = isPinned ? `Unpin ${item.label}` : `Pin ${item.label}`;
+  const pinCls = isPinned ? 'nav-pin-btn is-pinned' : 'nav-pin-btn';
+  const dataNavId = keyPrefix ? `${keyPrefix}-${item.id}` : item.id;
+  return `<div class="nav-link-row">
+    <a href="${item.href}" class="${cls}"${currentAttr} title="${item.label}" data-nav-id="${dataNavId}" data-item-id="${item.id}" data-nav-label="${item.label.toLowerCase()}"${saasAttr}><i class="fas ${item.icon}" aria-hidden="true"></i><span>${item.label}</span></a>
+    <button type="button" class="${pinCls}" data-pin-id="${item.id}" aria-label="${pinLabel}" title="${pinLabel}">${isPinned ? '★' : '☆'}</button>
+  </div>`;
+}
+
 function buildNavHtml(activeId) {
   const active = activeId || detectActivePageId();
+  recordRecentPage(active);
   const collapsed = getCollapsedSections();
   const activeSection = sectionForPageId(active);
+  const pinnedIds = readIdList(PINNED_NAV_KEY).filter((id) => !!NAV_BY_ID[id]);
+  const pinnedSet = new Set(pinnedIds);
+  const recentIds = readIdList(RECENT_NAV_KEY).filter((id) => !!NAV_BY_ID[id] && !pinnedSet.has(id)).slice(0, 4);
 
-  return NAV_SECTIONS.map((section) => {
+  const pinnedHtml = pinnedIds.length
+    ? `<div class="nav-section nav-section-quick" data-section-id="pinned">
+        <div class="nav-section-label nav-section-label-static">Pinned</div>
+        <div class="nav-section-items">${pinnedIds.map((id) => buildNavLinkRowHtml(NAV_BY_ID[id], active, true, 'pin')).join('')}</div>
+      </div>`
+    : '';
+
+  const recentHtml = recentIds.length
+    ? `<div class="nav-section nav-section-quick" data-section-id="recent">
+        <div class="nav-section-label nav-section-label-static">Recent</div>
+        <div class="nav-section-items">${recentIds.map((id) => buildNavLinkRowHtml(NAV_BY_ID[id], active, false, 'recent')).join('')}</div>
+      </div>`
+    : '';
+
+  const sectionsHtml = NAV_SECTIONS.map((section) => {
     const links = section.ids
       .map((id) => NAV_BY_ID[id])
       .filter(Boolean)
-      .map((item) => {
-        const isActive = item.id === active;
-        const cls = isActive ? 'nav-link active' : 'nav-link';
-        const currentAttr = isActive ? ' aria-current="page"' : '';
-        const saasAttr = item.saasPath ? ` data-saas-path="${item.saasPath}"` : '';
-        return `<a href="${item.href}" class="${cls}"${currentAttr} title="${item.label}" data-nav-id="${item.id}" data-nav-label="${item.label.toLowerCase()}"${saasAttr}><i class="fas ${item.icon}" aria-hidden="true"></i><span>${item.label}</span></a>`;
-      })
+      .map((item) => buildNavLinkRowHtml(item, active, pinnedSet.has(item.id)))
       .join('');
     if (!links) return '';
 
@@ -171,6 +232,8 @@ function buildNavHtml(activeId) {
       <div id="${itemsId}" class="nav-section-items">${links}</div>
     </div>`;
   }).join('');
+
+  return `${pinnedHtml}${recentHtml}${sectionsHtml}`;
 }
 
 function updateSidebarActiveState(activeId) {
@@ -251,7 +314,7 @@ function bindNavSearch() {
   let selectedIdx = 0;
 
   const getVisibleLinks = () =>
-    [...document.querySelectorAll('.sidebar-nav-links .nav-link:not(.nav-hidden)')];
+    [...document.querySelectorAll('.sidebar-nav-links .nav-section:not(.nav-section-quick) .nav-link:not(.nav-hidden)')];
 
   const syncKbdHighlight = (hasQuery) => {
     const visibleLinks = getVisibleLinks();
@@ -272,8 +335,11 @@ function bindNavSearch() {
   const runFilter = () => {
     const q = input.value.trim().toLowerCase();
     let visible = 0;
-    document.querySelectorAll('.sidebar-nav-links .nav-link').forEach((link) => {
-      const id = (link.dataset.navId || '').toLowerCase();
+    document.querySelectorAll('.sidebar-nav-links .nav-section-quick').forEach((sec) => {
+      sec.style.display = q ? 'none' : '';
+    });
+    document.querySelectorAll('.sidebar-nav-links .nav-section:not(.nav-section-quick) .nav-link').forEach((link) => {
+      const id = (link.dataset.itemId || link.dataset.navId || '').toLowerCase();
       const label = link.dataset.navLabel || link.textContent.toLowerCase();
       const aliases = NAV_SEARCH_ALIASES[id] || [];
       const show = !q
@@ -281,10 +347,12 @@ function bindNavSearch() {
         || id.includes(q)
         || aliases.some((a) => a.includes(q) || (a.length >= 3 && q.includes(a)));
       link.classList.toggle('nav-hidden', !show);
+      const row = link.closest('.nav-link-row');
+      if (row) row.classList.toggle('nav-hidden', !show);
       if (show) visible += 1;
     });
 
-    document.querySelectorAll('.nav-section').forEach((sec) => {
+    document.querySelectorAll('.nav-section:not(.nav-section-quick)').forEach((sec) => {
       const anyVisible = !!sec.querySelector('.nav-link:not(.nav-hidden)');
       sec.style.display = anyVisible ? '' : 'none';
       if (q && anyVisible) {
@@ -393,6 +461,17 @@ function bindSidebarNavLinks() {
   if (!nav || nav.dataset.bound === '1') return;
 
   nav.addEventListener('click', (e) => {
+    const pinBtn = e.target.closest('button.nav-pin-btn');
+    if (pinBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const pinId = pinBtn.dataset.pinId;
+      if (pinId) {
+        togglePinnedPage(pinId);
+        renderAppSidebar(detectActivePageId());
+      }
+      return;
+    }
     const link = e.target.closest('a.nav-link');
     if (!link) return;
     const saasPath = link.dataset.saasPath;

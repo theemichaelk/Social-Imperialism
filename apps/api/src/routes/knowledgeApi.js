@@ -88,8 +88,8 @@ function bool(v) {
 // ---- read-only ----
 router.get('/summary', handler(async () => knowledge.knowledgeSummary()));
 router.get('/packs', handler(async () => ({ packs: knowledge.listPacks() })));
-router.get('/packs/:name', handler(async (scope) => {
-  const pack = knowledge.getPack(scope.query.name || '');
+router.get('/packs/:name', handler(async (scope, req) => {
+  const pack = knowledge.getPack(req.params.name || scope.query.name || '');
   if (!pack) throw createHttpError(404, 'PACK_NOT_FOUND', 'Unknown knowledge pack');
   return { pack };
 }));

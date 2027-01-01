@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { confirmAction } from '@/components/ConfirmDialog';
 import { FacebookPublishOptions, FacebookPlacement, FacebookTarget } from '@/components/FacebookPublishOptions';
 
 export type TrendingLinkedAccount = { id: string; platform: string; name?: string; username?: string };
@@ -443,7 +444,7 @@ export default function TrendingFeedPanel({
   }
 
   async function handleDelete(feed: TrendingFeed) {
-    if (typeof window !== 'undefined' && !window.confirm('Delete "' + feed.name + '"? Its managed Excel/CSV copy will be removed.')) return;
+    if (!await confirmAction({ title: 'Delete trending feed?', message: `Delete "${feed.name}"? Its managed Excel/CSV copy will be removed.`, confirmLabel: 'Delete feed', tone: 'danger' })) return;
     await invoke('trending-feed-delete', { id: feed.id });
     onStatus('Trending feed deleted.');
     if (editingId === feed.id) resetForm();

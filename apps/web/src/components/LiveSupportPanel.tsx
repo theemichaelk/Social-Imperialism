@@ -180,7 +180,7 @@ export function LiveSupportPanel({
     const tab = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null;
     if (tab !== 'guardian-api') return;
     for (const ticket of getPendingApprovals()) {
-      resolveApprovalTicket(ticket.id, 'routed', 'Opened THEE_MICHAEL Security Control for review');
+      resolveApprovalTicket(ticket.id, 'routed', 'Opened Security Control for review');
     }
     setPendingCount(0);
   }, [pathname]);
@@ -790,7 +790,7 @@ export function LiveSupportPanel({
           </div>
           <div>
             <p className="live-support-eyebrow">
-              {initContext === '404' ? 'THEE_MICHAEL · Guide' : 'Live Support'}
+              {initContext === '404' ? 'Imperialism Brain · Guide' : 'Live Support'}
             </p>
             <h3 className="live-support-title">Imperialism Brain</h3>
             <p className="live-support-sub">
@@ -836,7 +836,7 @@ export function LiveSupportPanel({
               ×
             </button>
           </div>
-          <ol className="live-support-daily-recs-list">
+          <ol className="live-support-daily-recs-list" style={{ listStyle: 'none', paddingLeft: 0 }}>
             {dailyRecs.items.map((r, i) => (
               <li key={`${r.category}-${r.title}`}>
                 <button

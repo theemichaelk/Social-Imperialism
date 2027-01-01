@@ -32,6 +32,7 @@ type FormatTemplate = {
   tag: string;
   desc: string;
   gradient: string;
+  previewImage: string;
   templateId: string;
 };
 
@@ -52,6 +53,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Ranking',
     desc: 'Ranks what you talk about into S to D tiers, or your own verdicts, as you speak.',
     gradient: 'linear-gradient(135deg, #7c3aed, #4f46e5)',
+    previewImage: '/formats/educational-carousel.jpg',
     templateId: 'viral_hooks__paper_tear_reveal',
   },
   {
@@ -59,6 +61,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Visual',
     desc: 'Layers multi-shot visual grids and sharp cutouts dynamically behind your talking head.',
     gradient: 'linear-gradient(135deg, #0284c7, #2563eb)',
+    previewImage: '/formats/photo-highlight.jpg',
     templateId: 'glitch_distortion_fx__cyberpunk_glitch_grid',
   },
   {
@@ -66,6 +69,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Popular',
     desc: 'High-retention talking-head layout with topic-exact B-roll, stat pills, and kinetic captions.',
     gradient: 'linear-gradient(135deg, #d97706, #ea580c)',
+    previewImage: '/formats/promotional-video.jpg',
     templateId: '3d_videos__3d_animated_explainer',
   },
   {
@@ -73,6 +77,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Explainer',
     desc: 'Places your presenter cleanly in PiP over full-screen articles, charts, and web visuals.',
     gradient: 'linear-gradient(135deg, #059669, #0d9488)',
+    previewImage: '/formats/edu-carousel.jpg',
     templateId: '3d_videos__3d_animated_explainer',
   },
   {
@@ -80,6 +85,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Hook',
     desc: 'Contrasts common mistakes vs. winning tactics with bold side-by-side visual callouts.',
     gradient: 'linear-gradient(135deg, #e11d48, #db2777)',
+    previewImage: '/formats/promo-bold.jpg',
     templateId: 'viral_hooks__paper_tear_reveal',
   },
   {
@@ -87,6 +93,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Compare',
     desc: 'Compares two options, tools, or strategies head-to-head with clear visual scorecards.',
     gradient: 'linear-gradient(135deg, #4f46e5, #7e22ce)',
+    previewImage: '/formats/testimonial.jpg',
     templateId: '3d_videos__3d_product_showcase',
   },
   {
@@ -94,6 +101,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Breakdown',
     desc: 'Breaks complex ideas into 3 structured visual pillars as you speak.',
     gradient: 'linear-gradient(135deg, #0891b2, #2563eb)',
+    previewImage: '/formats/educational-design.jpg',
     templateId: '3d_videos__3d_animated_explainer',
   },
   {
@@ -101,6 +109,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Tools',
     desc: 'Showcases top tools, apps, or brands with clean animated callout cards.',
     gradient: 'linear-gradient(135deg, #334155, #0f172a)',
+    previewImage: '/formats/custom-format.jpg',
     templateId: 'logo_reveal__magnet_pull_logo_formation',
   },
   {
@@ -108,6 +117,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Debate',
     desc: 'Fast-paced binary debate format engineered for high comments and rewatches.',
     gradient: 'linear-gradient(135deg, #c026d3, #7e22ce)',
+    previewImage: '/formats/thought-leadership.jpg',
     templateId: 'funny_clips__gravity_error',
   },
   {
@@ -115,6 +125,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Callout',
     desc: 'Highlights key stats, proof points, and quotes with animated pop-out cards.',
     gradient: 'linear-gradient(135deg, #ea580c, #dc2626)',
+    previewImage: '/formats/promotional-ai-image.jpg',
     templateId: '3d_videos__3d_product_showcase',
   },
   {
@@ -122,6 +133,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Reaction',
     desc: '50/50 vertical split with moving topic footage on top and your face-centered presenter below.',
     gradient: 'linear-gradient(135deg, #0d9488, #059669)',
+    previewImage: '/formats/national-day-carousel.jpg',
     templateId: 'cinematic_videos__character_portrait_shot',
   },
   {
@@ -129,6 +141,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Listicle',
     desc: 'Rapid numbered listicle format with persistent step momentum and visual interrupts.',
     gradient: 'linear-gradient(135deg, #2563eb, #4338ca)',
+    previewImage: '/formats/thread.jpg',
     templateId: 'text_quote_animations__bold_kinetic_typography',
   },
   {
@@ -136,6 +149,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: '3D Doc',
     desc: 'Stylized 3D animated historical documentary with character sheets, 6-shot/30s storyboards & narrator.',
     gradient: 'linear-gradient(135deg, #b45309, #292524)',
+    previewImage: '/videos/posters/last-monkey-king.jpg',
     templateId: 'documentary_studio__dossier_archival_desk_documentary',
   },
   {
@@ -143,6 +157,7 @@ const FORMAT_TEMPLATES: FormatTemplate[] = [
     tag: 'Art-House',
     desc: 'European painterly art-house 3D animation with character look cards, 12-shot variety & full video SEO.',
     gradient: 'linear-gradient(135deg, #c2410c, #0f172a)',
+    previewImage: '/formats/quote-card.jpg',
     templateId: '3d_videos__3d_animated_explainer',
   },
 ];
@@ -1544,6 +1559,18 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
               title={fmt.desc}
             >
               <div className="si-sh-format-tile" style={{ background: fmt.gradient }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={fmt.previewImage}
+                  alt={`${fmt.name} video format preview`}
+                  className="si-sh-format-img"
+                  loading="lazy"
+                  decoding="async"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                />
+                <span className="si-sh-format-scrim" aria-hidden="true" />
                 <span className="si-sh-format-tag">{fmt.tag}</span>
                 <div className="si-sh-format-lines">
                   <div className="si-sh-format-bar-sm" />
@@ -1566,6 +1593,10 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
         </div>
         <div className="si-sh-plan-grid">
           <Link href="/calendar" className="si-sh-plan-card">
+            <div className="si-sh-plan-thumb">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/videos/posters/operator-workflow.jpg" alt="Visual Planner preview" loading="lazy" decoding="async" />
+            </div>
             <span className="si-sh-plan-kicker">Visual Planner</span>
             <span className="si-sh-plan-title">Schedule &amp; Approve Calendar</span>
             <span className="si-sh-plan-desc">
@@ -1573,6 +1604,10 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
             </span>
           </Link>
           <Link href="/browse-posts" className="si-sh-plan-card">
+            <div className="si-sh-plan-thumb">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/videos/posters/network-intelligence.jpg" alt="Viral Discovery preview" loading="lazy" decoding="async" />
+            </div>
             <span className="si-sh-plan-kicker">Viral Discovery</span>
             <span className="si-sh-plan-title">Browse Trending Posts</span>
             <span className="si-sh-plan-desc">
@@ -1580,6 +1615,10 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
             </span>
           </Link>
           <Link href="/content-hub" className="si-sh-plan-card">
+            <div className="si-sh-plan-thumb">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/videos/posters/global-publishing.jpg" alt="Imperial AI Post Composer preview" loading="lazy" decoding="async" />
+            </div>
             <span className="si-sh-plan-kicker">Create &amp; Publish</span>
             <span className="si-sh-plan-title">Imperial AI Post Composer</span>
             <span className="si-sh-plan-desc">
@@ -1618,7 +1657,7 @@ export function StudioHomeSection({ campaignName }: { campaignName?: string }) {
                         src={resolveStudioMediaUrl(v.outputUrl)}
                         muted
                         playsInline
-                        preload="metadata"
+                        preload="none"
                         style={{
                           position: 'absolute',
                           inset: 0,

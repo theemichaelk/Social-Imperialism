@@ -98,8 +98,10 @@ export default function LoginPage() {
         </div>
         <form onSubmit={submit}>
           <div className="form-group">
-            <label>Email</label>
+            <label htmlFor="login-email">Email</label>
             <input
+              id="login-email"
+              name="email"
               className="input"
               type="email"
               required
@@ -110,8 +112,10 @@ export default function LoginPage() {
             />
           </div>
           <div className="form-group">
-            <label>Password</label>
+            <label htmlFor="login-password">Password</label>
             <input
+              id="login-password"
+              name="password"
               className="input"
               type="password"
               required
@@ -136,19 +140,24 @@ export default function LoginPage() {
               {sessionNotice}
             </div>
           )}
-          {error && <div className="error">{error}</div>}
-          <button className="btn primary" type="submit" style={{ width: '100%', marginTop: '0.5rem' }} disabled={loading}>
+          {error && <div role="alert" className="error">{error}</div>}
+          <button
+            className="btn primary"
+            type="submit"
+            style={{ width: '100%', marginTop: '0.5rem', justifyContent: 'center', textAlign: 'center' }}
+            disabled={loading}
+          >
             {loading ? 'Please wait…' : 'Sign In'}
           </button>
         </form>
-        <p style={{ textAlign: 'center', marginTop: '1.25rem', fontSize: '0.9rem', color: '#94a3b8' }}>
+        <p style={{ textAlign: 'center', marginTop: '1.25rem', fontSize: '0.9rem', color: '#cbd5e1' }}>
           No account yet?{' '}
           <NavAnchor href="/subscribe" style={{ color: '#38bdf8' }}>Subscribe to get access →</NavAnchor>
         </p>
-        <p style={{ textAlign: 'center', marginTop: '0.5rem', fontSize: '0.85rem' }}>
-          <NavAnchor href="/setup-account" style={{ color: '#a855f7' }}>Set up password after checkout</NavAnchor>
+        <p style={{ textAlign: 'center', marginTop: '0.5rem', fontSize: '0.85rem', color: '#94a3b8' }}>
+          <NavAnchor href="/setup-account" style={{ color: '#c4b5fd' }}>Set up password after checkout</NavAnchor>
           {' · '}
-          <NavAnchor href="/forgot-password" style={{ color: '#94a3b8' }}>Forgot password?</NavAnchor>
+          <NavAnchor href="/forgot-password" style={{ color: '#38bdf8' }}>Forgot password?</NavAnchor>
         </p>
         <FooterCredit className="login-footer-credit" />
       </div>
