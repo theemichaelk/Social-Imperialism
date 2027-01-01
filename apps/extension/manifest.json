@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Social Imperialism Companion",
+  "short_name": "SI Companion",
+  "version": "1.1.0",
+  "description": "Capture a social profile's style and top viral posts, clip a single viral post into your Categorized Viral Template Library, or save the open post to your Research Library for outlier scoring.",
+  "minimum_chrome_version": "102",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Social Imperialism Companion",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "activeTab",
+    "storage",
+    "scripting"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+  }
+}

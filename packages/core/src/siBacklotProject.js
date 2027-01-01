@@ -1,15 +1,12 @@
 /**
- * Write SI pipeline progress to OpenMontage projects/ so Backlot can observe live.
+ * Write SI pipeline progress to SI-owned project storage for the Production board.
  * Matches Backlot disk contract: checkpoint_<stage>.json, artifacts/*.json, events.jsonl
  */
 const fs = require('fs');
 const path = require('path');
-const { resolveOpenMontageRoot } = require('./openMontageBridge');
 
-/** Prefer OpenMontage projects/; fall back to SI-owned storage when vendor is not on the host (EB). */
+/** SI-owned project storage. */
 function resolveSiProjectsRoot() {
-  const omRoot = resolveOpenMontageRoot();
-  if (omRoot) return path.join(omRoot, 'projects');
   const candidates = [
     process.env.SI_BACKLOT_PROJECTS_DIR,
     path.join(__dirname, '../../../apps/api/storage/backlot-projects'),
@@ -332,8 +329,7 @@ function approveSiGate(projectDir, stage) {
 }
 
 /**
- * Pytest-free Backlot demo production — used when OpenMontage's
- * scripts/backlot_simulate_run.py fails (missing pytest on cloud hosts).
+ * SI-native Backlot demo production (writes stage checkpoints to disk).
  */
 function runSiNativeBacklotSimulate({ projectId = 'backlot-demo-run', brief } = {}) {
   const projectsRoot = resolveSiProjectsRoot();

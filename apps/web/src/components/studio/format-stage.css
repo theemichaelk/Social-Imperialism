@@ -1,0 +1,95 @@
+.format-stage {
+  position: relative;
+  overflow: hidden;
+}
+
+.format-stage .fmt-word {
+  display: inline-block;
+  margin-right: 0.28em;
+  animation: fmt-rise 0.55s ease both;
+  animation-delay: calc(var(--i, 0) * 0.12s);
+}
+
+.format-stage .fmt-row {
+  animation: fmt-drop 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 0.16s);
+}
+
+.format-stage .fmt-pan-track {
+  display: flex;
+  gap: 6px;
+  width: max-content;
+  animation: fmt-pan 9s linear infinite;
+}
+
+.format-stage .fmt-left {
+  animation: fmt-in-left 0.6s ease both;
+}
+
+.format-stage .fmt-right {
+  animation: fmt-in-right 0.6s ease 0.12s both;
+}
+
+.format-stage .fmt-stamp {
+  animation: fmt-stamp 0.5s cubic-bezier(0.2, 1.2, 0.4, 1) both;
+  animation-delay: calc(var(--i, 0) * 0.18s);
+}
+
+.format-stage .fmt-host {
+  animation: fmt-host 5.5s ease-in-out infinite alternate;
+}
+
+.format-stage .fmt-fg {
+  animation: fmt-fg 0.7s ease 0.15s both;
+}
+
+@keyframes fmt-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fmt-drop {
+  from { opacity: 0; transform: translateY(-14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fmt-pan {
+  from { transform: translateX(0); }
+  to { transform: translateX(-35%); }
+}
+
+@keyframes fmt-in-left {
+  from { opacity: 0; transform: translateX(-22px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes fmt-in-right {
+  from { opacity: 0; transform: translateX(22px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes fmt-stamp {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes fmt-host {
+  from { transform: translateX(-8px); }
+  to { transform: translateX(8px); }
+}
+
+@keyframes fmt-fg {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .format-stage *,
+  .format-stage *::before,
+  .format-stage *::after {
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

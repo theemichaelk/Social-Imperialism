@@ -6,7 +6,7 @@
     "branch":  "main",
     "framework":  "Next.js - SSR",
     "monorepoRoot":  "apps/web",
-    "bucket":  "social-imperialism",
+    "bucket":  "social-imperialism-data-072320589330",
     "buildsPrefix":  "builds/web",
     "lastJobId":  "248",
     "lastJobStatus":  "SUCCEED"

@@ -114,7 +114,8 @@ export function GuardianGatekeeperPanel({ onMsg }: { onMsg?: (m: string) => void
 
   const pendingAlerts = alerts.filter((a) => a.status === 'open' || a.status === 'pending_approval');
   const pendingApprovals = approvals.filter((a) => a.status === 'pending' || a.status === 'sandbox_required');
-  const apiBase = cfg.apiBase || partner.apiBase || 'https://api.socialimperialism.com/api/v1';
+  const defaultApiBase = `${(process.env.NEXT_PUBLIC_API_URL || 'https://api.socialimperialism.com').replace(/\/$/, '')}/api/v1`;
+  const apiBase = cfg.apiBase || partner.apiBase || defaultApiBase;
 
   const checklist = (cfg.setupChecklist || []).map((item) => ({
     ...item,

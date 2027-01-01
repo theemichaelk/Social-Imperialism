@@ -25,7 +25,16 @@ export function BrainNavigatorHost() {
     const onNavigate = (ev: Event) => {
       const detail = (ev as CustomEvent<BrainNavigateDetail>).detail;
       if (!detail?.href) return;
-      router.push(detail.href);
+      const target = detail.href;
+      router.push(target);
+      // Safety net: if Next.js soft-nav stalls on an uncompiled route, fall back cleanly
+      const targetPath = target.split('?')[0].replace(/\/+$/, '') || '/';
+      window.setTimeout(() => {
+        const curPath = window.location.pathname.replace(/\/+$/, '') || '/';
+        if (curPath !== targetPath) {
+          window.location.assign(target);
+        }
+      }, 900);
     };
 
     const onToast = (ev: Event) => {

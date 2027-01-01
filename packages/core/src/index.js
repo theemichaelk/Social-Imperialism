@@ -7,14 +7,18 @@ const { wrapInvokeError } = require('./resilience');
 const eventBus = require('./eventBus');
 
 const handlerCache = new Map();
+const inFlightHandlers = new Map();
 const CACHE_TTL_MS = parseInt(process.env.HANDLER_CACHE_TTL_MS || '1800000', 10);
 
 function clearHandlerCache(projectId, organizationId) {
   if (projectId && organizationId) {
-    handlerCache.delete(`${organizationId}:${projectId}`);
+    const key = `${organizationId}:${projectId}`;
+    handlerCache.delete(key);
+    inFlightHandlers.delete(key);
     return;
   }
   handlerCache.clear();
+  inFlightHandlers.clear();
 }
 
 async function getHandlersForProject({ projectId, organizationId, userDataPath, forceRefresh = false }) {
@@ -25,21 +29,36 @@ async function getHandlersForProject({ projectId, organizationId, userDataPath, 
     handlerCache.delete(cacheKey);
   }
 
-  const store = await createPrismaStore({ projectId, organizationId });
-  await syncProjectToStore(store, projectId);
+  // Coalesce concurrent cold-start requests for the same project into ONE initialization
+  // so 15+ parallel dashboard invokes don't register 444 handlers 15x simultaneously.
+  if (!forceRefresh && inFlightHandlers.has(cacheKey)) {
+    return inFlightHandlers.get(cacheKey);
+  }
 
-  const registry = await registerAllHandlers(store, { userDataPath });
-  const entry = { store, ...registry, projectId, organizationId };
+  const loadPromise = (async () => {
+    const store = await createPrismaStore({ projectId, organizationId });
+    await syncProjectToStore(store, projectId);
 
-  store.coordinateEvent = (type, data) => eventCoordination.dispatch(entry, {
-    type,
-    data,
-    projectId,
-    organizationId,
-  });
+    const registry = await registerAllHandlers(store, { userDataPath });
+    const entry = { store, ...registry, projectId, organizationId };
 
-  handlerCache.set(cacheKey, { entry, loadedAt: Date.now() });
-  return entry;
+    store.coordinateEvent = (type, data) => eventCoordination.dispatch(entry, {
+      type,
+      data,
+      projectId,
+      organizationId,
+    });
+
+    handlerCache.set(cacheKey, { entry, loadedAt: Date.now() });
+    return entry;
+  })();
+
+  inFlightHandlers.set(cacheKey, loadPromise);
+  try {
+    return await loadPromise;
+  } finally {
+    inFlightHandlers.delete(cacheKey);
+  }
 }
 
 async function persistActiveCampaignToProject(store, projectId) {
@@ -97,13 +116,10 @@ async function syncProjectToStore(store, projectId) {
   }
   store.setItem('campaigns', JSON.stringify(campaigns));
 
-  const isSaas = process.env.SAAS_MODE === '1' || process.env.SAAS_MODE === 'true';
   const previousActive = store.getItem('activeCampaignId');
-  if (isSaas) {
+  const hasValidActive = !!(previousActive && campaigns.some((c) => c.id === previousActive));
+  if (!hasValidActive) {
     store.setItem('activeCampaignId', project.id);
-  } else {
-    const hasValidActive = previousActive && campaigns.some((c) => c.id === previousActive);
-    if (!hasValidActive) store.setItem('activeCampaignId', project.id);
   }
   // Keys are resolved at request time (admin gets .env merge; clients use saved keys only).
 
@@ -111,24 +127,26 @@ async function syncProjectToStore(store, projectId) {
   ensureProjectDefaults(store, project);
   stripDemoSeedData(store, project.id);
 
-  const activeCampaignId = store.getItem('activeCampaignId') || project.id;
-  const linkedKey = `linkedAccounts_${activeCampaignId}`;
-  let linked = [];
-  try { linked = JSON.parse(store.getItem(linkedKey) || '[]'); } catch (e) { linked = []; }
-  let linkedEmpty = !Array.isArray(linked) || !linked.length;
+  // Only hydrate project-level SocialAccount rows into the project's own default campaign,
+  // never into other campaigns (prevents cross-campaign account leakage).
+  const projectLinkedKey = `linkedAccounts_${project.id}`;
+  let projectLinked = [];
+  try { projectLinked = JSON.parse(store.getItem(projectLinkedKey) || '[]'); } catch (e) { projectLinked = []; }
+  let projectLinkedEmpty = !Array.isArray(projectLinked) || !projectLinked.length;
 
-  if (linkedEmpty && previousActive && previousActive !== activeCampaignId) {
+  const previousIsLegacyDefault = previousActive === 'default' && !campaigns.some((c) => c.id === 'default');
+  if (projectLinkedEmpty && previousIsLegacyDefault && project.id !== 'default') {
     try {
-      const legacy = JSON.parse(store.getItem(`linkedAccounts_${previousActive}`) || '[]');
+      const legacy = JSON.parse(store.getItem('linkedAccounts_default') || '[]');
       const realLegacy = Array.isArray(legacy) ? legacy.filter((a) => !isDemoLinkedAccount(a)) : [];
       if (realLegacy.length) {
-        store.setItem(linkedKey, JSON.stringify(realLegacy));
-        linkedEmpty = false;
+        store.setItem(projectLinkedKey, JSON.stringify(realLegacy));
+        projectLinkedEmpty = false;
       }
     } catch (e) { /* ignore */ }
   }
 
-  if (project.socialAccounts?.length && linkedEmpty) {
+  if (project.socialAccounts?.length && projectLinkedEmpty) {
     const accounts = project.socialAccounts
       .filter((a) => !isDemoLinkedAccount({ id: a.id, handle: a.handle, platform: a.platform }))
       .map((a) => ({
@@ -138,7 +156,7 @@ async function syncProjectToStore(store, projectId) {
         type: a.accountType,
         ...(a.metadata ? JSON.parse(a.metadata) : {}),
       }));
-    if (accounts.length) store.setItem(linkedKey, JSON.stringify(accounts));
+    if (accounts.length) store.setItem(projectLinkedKey, JSON.stringify(accounts));
   }
 
   try {
@@ -174,6 +192,41 @@ async function syncProjectToStore(store, projectId) {
   await store.flush();
 }
 
+const PINECONE_SYNC_CHANNELS = new Set([
+  'save-brand-guidelines',
+  'save-settings',
+  'save-content-asset',
+  'import-text-to-library',
+  'import-website-to-library',
+  'import-rss-to-library',
+  'save-prompt-vault-item',
+  'create-prompt-vault-from-keyword',
+  'save-ai-reply',
+  'publish-ai-reply',
+  'publish-post',
+  'schedule-post',
+]);
+const pineconeSyncTimers = new Map();
+
+function schedulePineconeBrandSync(entry) {
+  try {
+    const { isPineconeConfigured, syncBrandMemoryFromStore } = require('./pineconeMemory');
+    const { resolveKeys } = require(path.join(__dirname, '../../../apps/desktop/services/keys'));
+    let rawKeys = {};
+    try { rawKeys = JSON.parse(entry.store.getItem('globalApiKeys') || '{}'); } catch { /* ignore */ }
+    const keys = resolveKeys(rawKeys);
+    if (!isPineconeConfigured(keys)) return;
+    const key = `${entry.organizationId}:${entry.projectId}`;
+    if (pineconeSyncTimers.has(key)) clearTimeout(pineconeSyncTimers.get(key));
+    const t = setTimeout(() => {
+      pineconeSyncTimers.delete(key);
+      syncBrandMemoryFromStore(entry.store, keys, entry.projectId).catch(() => {});
+    }, 2500);
+    t.unref?.();
+    pineconeSyncTimers.set(key, t);
+  } catch { /* non-fatal */ }
+}
+
 async function afterInvoke({ entry, channel, args, result }) {
   const mapped = eventCoordination.mapChannelEvent(channel, args, result);
   if (mapped) {
@@ -182,6 +235,10 @@ async function afterInvoke({ entry, channel, args, result }) {
       projectId: entry.projectId,
       organizationId: entry.organizationId,
     });
+  }
+
+  if (PINECONE_SYNC_CHANNELS.has(channel)) {
+    schedulePineconeBrandSync(entry);
   }
 
   if (['set-active-campaign', 'save-global-keys', 'save-settings'].includes(channel)) {
@@ -209,6 +266,7 @@ async function invoke({ projectId, organizationId, channel, args = [], userConte
 
   const entry = await getHandlersForProject({ projectId: targetProjectId, organizationId: targetOrgId });
   const { handlers, store, pendingOAuth } = entry;
+  const prevInvokeContext = store._invokeContext;
   if (userContext) {
     const { isPlatformAdminEmail } = require('./platformAdmin');
     const { releasePendingThreatsForPlatformAdmin } = require('./sovereignThreatCapture');
@@ -217,9 +275,12 @@ async function invoke({ projectId, organizationId, channel, args = [], userConte
     if (isPlatformAdmin) {
       releasePendingThreatsForPlatformAdmin(store, userContext.email);
     }
+  } else {
+    store._invokeContext = null;
   }
   const handler = handlers[channel];
   if (!handler) {
+    store._invokeContext = prevInvokeContext ?? null;
     const err = new Error(`Unknown channel: ${channel}`);
     err.code = 'UNKNOWN_CHANNEL';
     throw err;
@@ -228,7 +289,7 @@ async function invoke({ projectId, organizationId, channel, args = [], userConte
     const result = await handler(null, ...args);
     await store.flush();
     if (isPlatformOrgChannel(channel)) clearPlatformOrgStoreCache();
-    await persistEntitiesFromStore(store, projectId, channel);
+    await persistEntitiesFromStore(store, targetProjectId, channel);
     await afterInvoke({ entry, channel, args, result });
 
     const oauthUrl = typeof pendingOAuth === 'function' ? pendingOAuth() : null;
@@ -239,6 +300,8 @@ async function invoke({ projectId, organizationId, channel, args = [], userConte
     return { success: true, data: result, pendingOAuthUrl: oauthUrl };
   } catch (e) {
     throw wrapInvokeError(e);
+  } finally {
+    store._invokeContext = prevInvokeContext ?? null;
   }
 }
 
@@ -260,4 +323,15 @@ module.exports = {
   clearHandlerCache,
   eventBus,
   ...require('./platformOrgStore'),
+  ...require('./studioTemplatesCatalog'),
+  ...require('./videoProjectContract'),
+  ...require('./videoComplianceEngine'),
+  ...require('./creditLedgerEngine'),
+  ...require('./studioAnalyticsEngine'),
+  ...require('./studioSettingsContract'),
+  ...require('./brandContextCompiler'),
+  ...require('./mediaRoutingEngine'),
+  ...require('./brandGroups'),
+  commando: require('./commando'),
+  chiefOfStaff: require('./chiefOfStaff'),
 };

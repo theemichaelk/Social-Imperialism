@@ -10,12 +10,12 @@ const {
   ListObjectsV2Command,
 } = require('@aws-sdk/client-s3');
 
-const endpoint = (process.env.AWS_S3_ENDPOINT || process.env.FLOCI_ENDPOINT || 'http://127.0.0.1:4566').replace(/\/$/, '');
-const bucket = process.env.AWS_S3_BUCKET_NAME || process.env.FLOCI_S3_BUCKET || 'social-imperialism';
-const region = process.env.AWS_S3_REGION || 'us-east-1';
-const accessKeyId = process.env.AWS_ACCESS_KEY_ID || process.env.AWS_S3_ACCESS_KEY_ID || 'test';
-const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY || process.env.AWS_S3_SECRET_ACCESS_KEY || 'test';
-const prefix = (process.env.AWS_S3_UPLOAD_PREFIX || 'social-imperialism/uploads').replace(/^\/|\/$/g, '');
+const endpoint = (process.env.FLOCI_ENDPOINT || process.env.AWS_S3_ENDPOINT || 'http://127.0.0.1:4566').replace(/\/$/, '');
+const bucket = process.env.FLOCI_S3_BUCKET || process.env.AWS_S3_BUCKET_NAME || 'social-imperialism-data-072320589330';
+const region = process.env.FLOCI_DEFAULT_REGION || process.env.AWS_S3_REGION || 'us-east-1';
+const accessKeyId = process.env.FLOCI_ACCESS_KEY_ID || 'test';
+const secretAccessKey = process.env.FLOCI_SECRET_ACCESS_KEY || 'test';
+const prefix = (process.env.AWS_S3_UPLOAD_PREFIX || 'uploads').replace(/^\/|\/$/g, '');
 
 const client = new S3Client({
   region,

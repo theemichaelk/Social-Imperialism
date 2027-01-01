@@ -1,17 +1,20 @@
 {
   "name": "desktop",
-  "version": "1.2.26",
+  "version": "1.2.30",
   "description": "",
   "main": "index.js",
   "scripts": {
     "start": "electron .",
+    "build:video-editor": "node -e \"const {execFileSync}=require('child_process');const p=require('path');const d=p.join(process.cwd(),'video-editor-src');execFileSync(process.execPath,[p.join(d,'node_modules','vite','bin','vite.js'),'build'],{cwd:d,stdio:'inherit'});execFileSync(process.execPath,[p.join(process.cwd(),'scripts','sync-video-editor-web.js')],{stdio:'inherit'});\"",
+    "test:video-editor": "node _test-video-editor.js",
+    "test:video-editor:e2e": "electron _e2e-video-editor.js",
     "prebuild": "node scripts/verify-packaged-core.js",
     "build": "electron-builder",
     "postbuild": "node scripts/verify-packaged-asar.js",
     "audit:packaged": "node scripts/verify-packaged-asar.js"
   },
   "keywords": [],
-  "author": "",
+  "author": "Social Imperialism",
   "license": "ISC",
   "devDependencies": {
     "@prisma/client": "^5.22.0",
@@ -36,11 +39,13 @@
     "node-localstorage": "^3.0.5",
     "nodemailer": "^6.10.1",
 
-    "twitter-api-v2": "^1.29.0"
+    "twitter-api-v2": "^1.29.0",
+    "xml2js": "^0.6.2"
   },
   "build": {
     "appId": "com.socialimperialism.app",
     "productName": "Social Imperialism",
+    "electronVersion": "40.6.0",
     "asar": true,
     "files": [
       "**/*",
@@ -49,6 +54,10 @@
       "!_ipc-parity-report.js",
       "!_ipc-parity-output.json",
       "!_ipc-parity-err.txt",
+      "!_test-video-editor.js",
+      "!_e2e-video-editor.js",
+      "!video-editor-src/**",
+      "!tools/openserp/**",
       "!scripts/**",
       {
         "from": "../../packages/core",
@@ -58,13 +67,17 @@
     ],
     "win": {
       "target": "nsis",
-      "signAndEditExecutable": false,
+      "icon": "build/icon.ico",
       "executableName": "Social Imperialism"
     },
     "nsis": {
       "shortcutName": "Social Imperialism",
       "uninstallDisplayName": "Social Imperialism ${version}",
-      "artifactName": "${productName} Setup ${version}.${ext}"
+      "artifactName": "${productName} Setup ${version}.${ext}",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
     },
     "forceCodeSigning": false
   }

@@ -107,6 +107,7 @@ export function SettingsLiveProbes({
 
   return (
     <div className="settings-live-probes" data-settings-audit="api-health">
+      <OauthProbeStrip />
       <div className="dash-hero" style={{ marginBottom: '1rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'center', position: 'relative', zIndex: 1 }}>
           <RingChart percent={apiPct} label="connected" color="#38bdf8" />
@@ -209,6 +210,29 @@ export function SettingsLiveProbes({
           ))}
         </div>
       </DataPanel>
+    </div>
+  );
+}
+function OauthProbeStrip() {
+  const [text, setText] = useState<string>('OAuth Intelligence: not run yet');
+  const [busy, setBusy] = useState(false);
+  async function run() {
+    setBusy(true);
+    try {
+      const { runOauthPreflight } = await import('@/lib/oauthIntelligenceApi');
+      const r = await runOauthPreflight();
+      setText('OAuth preflight ' + r.report.overallStatus + ' (' + r.report.score + '/100) across ' + r.report.points.length + ' checks');
+    } catch (e) {
+      setText(e instanceof Error ? 'OAuth preflight failed: ' + e.message : 'OAuth preflight failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '0 0 10px', fontSize: '0.8rem', color: '#94a3b8' }}>
+      <span>{text}</span>
+      <button type="button" className="btn" disabled={busy} onClick={run}>{busy ? 'Checking…' : 'Run OAuth preflight'}</button>
+      <a href="/account-hub">Open OAuth Intelligence in Account Hub</a>
     </div>
   );
 }

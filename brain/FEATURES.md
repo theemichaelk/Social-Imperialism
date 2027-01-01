@@ -111,7 +111,7 @@ Persistent requirement for all past, current, and future modules — every actio
 | Welcome email drip | `leadCaptureService` + scheduler | — |
 | Predictive motivation | — | `PredictiveMotivationPanel` on dashboard |
 
-**IPC handlers:** **440** (verify via `npm run audit:accuracy`)
+**IPC handlers:** **444** (verify via `npm run audit:accuracy`)
 
 ## Imperialism Brain extensions (July 2026)
 
@@ -162,7 +162,7 @@ Does **not** remove SerpAPI keys or THEE_MICHAEL SEO REST routes — additive pr
 | Video Creator | `plan-video-production`, `render-video-production` | Video → Creator |
 | Video Editor controls | silence trim, captions, camera, music, export | Video Studio production board |
 
-**IPC handlers:** **440** (verify via `npm run audit:accuracy`)
+**IPC handlers:** **444** (verify via `npm run audit:accuracy`)
 
 ## Design Studio — Imperialism Design Compositor (July 2026)
 
@@ -178,6 +178,42 @@ Does **not** remove SerpAPI keys or THEE_MICHAEL SEO REST routes — additive pr
 | Format recreation | `recreate-from-format-template` | Saved formats panel |
 | Grok visuals | `grok-imagine` | Grok toolbar |
 
+## Social Imperialism Smart Memory & Blueprint Brain
+
+**Brain:** [features/PINECONE_SMART_MEMORY.md](./features/PINECONE_SMART_MEMORY.md)
+
+| Capability | IPC / Core | Web |
+|------------|------------|-----|
+| Status & brand stats | `get-pinecone-status` | Integrations → `PineconeMemoryPanel` |
+| Auto + manual brand sync | `sync-pinecone-brand-memory` | Integrations, Content Library, auto-sync on save |
+| Semantic search by meaning | `search-pinecone-memory` | Content Library, Prompt Vault ("Find by Idea"), Integrations |
+| Post freshness / duplicate guard | `check-pinecone-duplicate` | Content Hub → Quick Post |
+| Blueprint Q&A with citations | `ask-pinecone-brain` | Imperialism Brain Live Support + Integrations |
+| Grounded AI replies & Q&A | `buildBrandMemoryContext` | `draft-post-reply`, `composeAnswer` |
+| Self-Heal memory | `recordSelfHealMemory` / `findSimilarSelfHealFixes` | Daily Self-Heal audits |
+
+## Superpowers Engine
+
+**Brain:** [features/SUPERPOWERS_ENGINE.md](./features/SUPERPOWERS_ENGINE.md)
+
+| Capability | IPC / Core | Web |
+|------------|------------|-----|
+| Guided 7-day Campaign Blueprint | `run-superpowers-campaign-brainstorm`, `get-superpowers-campaign-blueprint` | Campaign Manager → `SuperpowersCampaignPanel` |
+| Side-by-side 3 Visual Directions | `generate-visual-layout-options` | Design Studio & Content Hub Quick Post → `VisualOptionPicker` |
+| One-click Campaign Diagnostics | `diagnose-campaign-health` | Campaign Manager → `SuperpowersCampaignPanel` |
+| 4-Phase Root-Cause Self-Heal | `run-four-phase-diagnosis` | Issue Control Plane (`/dashboard/issues`) → `FourPhaseDiagnosisPanel` |
+
+## Social Imperialism Specialist Engine
+
+**Brain:** [features/SPECIALIST_AGENTS_ENGINE.md](./features/SPECIALIST_AGENTS_ENGINE.md)
+
+| Capability | IPC / Core | Web |
+|------------|------------|-----|
+| Human Voice Guard & 1-Click Humanize | `audit-human-voice`, `humanize-copy` | Content Hub Quick Post & AI Replies → `HumanVoiceGuardPanel` |
+| 10-Specialist SEO War Room | `list-seo-specialists`, `run-seo-specialist` | SEO Tools → `SeoWarRoomPanel` |
+| Cited Social Evidence Briefs | `build-social-evidence-report` | Browse Posts, Reddit AI, Quora Ops → `SocialEvidencePanel` |
+| Weekly Growth Story & Sales Follow-Up | `generate-weekly-growth-story` | Dashboard → `WeeklyGrowthStoryPanel` |
+| Admin Incident Runbook & Signed Audit Trail | `run-admin-incident-runbook` | Issue Control (`/dashboard/issues`) → `AdminIncidentRunbookPanel` |
 ## Mobile Voice Commands (December 2026)
 
 **Status:** Live  
@@ -227,3 +263,49 @@ grok-close-browser, grok-build-prompt-preview
 | `apps/desktop/scripts/launch-grok-edge.js` | Open grok.com in Edge with saved profile |
 | `apps/desktop/scripts/run-grok-imagine-edge.js` | Full Imagine generation run |
 | `apps/desktop/scripts/seed-grok-credentials.js` | Seed brain defaults into local storage |
+
+<!-- VIDEO_ENGINEERING_KNOWLEDGE:COD92 -->
+## Video Engineering Knowledge
+
+- One internal knowledge layer (10 packs) covering 10 genres, 7 platform rule sets, 16 components, 24 production techniques, 14 formats, NLE tracks, retention triage, benchmarks and 2 shot sheets.
+- Knowledge Pack Import in Sheet Automation reads `.xlsx`, `.docx` and `.csv` (max 5 MB, macros and encrypted files rejected), shows a dry-run diff, and applies only after an organization admin approves.
+- Video Studio director tab hosts the pacing, scoring, pass-everywhere, triage and shot-sheet panel. Campaign Manager hosts the brief-to-matrix panel. The dashboard shows a knowledge summary card.
+- Every module page shows a collapsed knowledge hint through the shared page shell; the sidebar still has 32 modules.
+- Docs: `docs/knowledge/`.
+
+<!-- PLATFORM_HOW_TO_PLAYBOOKS:2026_12 -->
+## Platform Feature Docs & Intelligent How-To Playbooks (December 2026)
+
+- **Single Source of Truth:** `packages/core/src/knowledge/platformFeaturePlaybooks.js` (12 white-labeled, step-by-step How-To playbooks covering 6-Mode Edit Your Video Studio, Setup Wizard 30-Day Brand Flow, Live Data Gateway & 251k Shared Credit Pool, Viral Format Deconstructor & 24 Character Vaults, Commando 23-Platform Engagement, Video Engineering Knowledge Hub, Multi-Account OAuth & Calendar, Cloud S3 + Offline Local Sandbox, Design Studio & Notebook Infographics, 10-Specialist SEO War Room & Local Maps, Chief of Staff Command Prompt `Ctrl+K`, and Imperialism Brain + Live Support).
+- **Synced Surfaces:** Live Support (`POST /api/knowledge/support-answer`, `GET /api/knowledge/playbooks`, `POST /api/knowledge/how-to`, `FeatureHowToPlaybookHub` on `/support`), Imperialism Brain (`plannerGrounding`, `omniBrainPlanner.ts`), THEE_MICHAEL (`brain/thee-michael-capabilities.json`, `brain/THEE_MICHAEL_OVERLORD.md`), and Command Prompt (`Ctrl+K` `knowledge.how_to_playbook` DAG node + CLI `si knowledge howto [topic]`).
+- **Generated Doc:** `docs/knowledge/PLATFORM_HOW_TO_PLAYBOOK.md` (synced via `node scripts/sync-knowledge-docs.js`).
+
+## Facebook AI Label at Upload (December 2026)
+
+- Skill: [brain/skills/facebook-ai-label-at-upload/SKILL.md](skills/facebook-ai-label-at-upload/SKILL.md)
+- Every Facebook publish (personal profile Michael S Kaswatuka, Pages, Groups, stories) labels AI-made images at upload by default.
+- `apps/desktop/services/facebookAiLabelMetadata.js` embeds the IPTC XMP `Iptc4xmpExt:DigitalSourceType=trainedAlgorithmicMedia` marker (plus Credit "Made with AI") into a temp copy of each PNG/JPEG/WebP before upload, without re-encoding, and verifies it by reading it back.
+- `apps/desktop/services/facebookAiLabel.js` prepares the post in `publisher.publishPost` (API and signed-in browser routes) and in direct `meta.publish` calls. Remote image URLs are downloaded, tagged and uploaded as bytes.
+- Page posts published via the Graph API get `is_ai_generated=true` right after publishing through the Graph API v27.0 post edit (`POST /v27.0/{page-post-id}`). Best-effort; never fails the publish.
+- The signed-in browser composer turns on "Add AI label" before Post and reports `aiLabelToggle`.
+- Default ON. Per-post override `aiLabel: false` (also `facebookAiLabel`); `aiComposite: true` uses `compositeWithTrainedAlgorithmicMedia`; global `SI_FACEBOOK_AI_LABEL=off`.
+- Tests: `node --test tests/facebook-ai-label.test.js`.
+
+## Posting Campaign Import (December 2026)
+
+- scripts/import-posting-campaigns.js loads external posting campaigns into SI as campaigns with draft + pending-approval posts, writing the campaigns, scheduled_posts, linkedAccounts_<id> and brandBrainAutomation_si_outbox settings plus the ScheduledPost table.
+- Idempotent: posts match by id or by campaignId | platform | scheduleTime | mediaUrl; approved or published posts are never downgraded.
+- Production campaigns: camp_fb_puzzles_personal (35 Facebook drafts) and camp_reddit_tech_personal_daily (25 drafts across Facebook, Instagram, LinkedIn, Pinterest, X).
+- Skill: brain/skills/si-posting-campaign-import/SKILL.md. Doc: docs/POSTING_CAMPAIGN_IMPORT.md.
+
+## Brand Campaign Builder
+
+**Status:** Tooling (import script and data; no new UI)
+**Brain:** [features/BRAND_CAMPAIGN_BUILDER.md](./features/BRAND_CAMPAIGN_BUILDER.md) · **Skill:** [skills/si-brand-campaign-builder/SKILL.md](./skills/si-brand-campaign-builder/SKILL.md)
+
+Full per-brand campaign plans imported idempotently as paused campaigns with approval-gated drafts. Campaign Manager edits plans in `campaignPlan_<id>`, analytics and goals can be viewed per campaign, and Calendar and Posts Board load by date range or page.
+
+## RSS Video Draft Route (December 2026)
+
+- POST /api/rss-video/drafts creates approval-gated video drafts per campaign + normalized article URL + optional variant + target. Variants such as short-9x16 and long-16x9 keep separate drafts; requests without a variant use the original default draft.
+- Off unless SI_RSS_VIDEO_ENABLED=1. Code: apps/api/src/routes/rssVideo.js, packages/core/src/commando/sourcing/rssVideoDrafts.js. Tests: tests/rss-video-draft-route.test.js. Doc: docs/RSS_VIDEO_DRAFT_ROUTE.md.

@@ -1,7 +1,11 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { buildContentHubHref, readStudioHandoff, readVideoProjectPublishLink, rememberVideoProjectForPublishing, syncVideoProjectAfterPublish, writeStudioHandoff } from '@/lib/studioHandoff';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
+import ContentDiscoveryPanel from '@/components/suite/ContentDiscoveryPanel';
+import DiscoverRemixRail from '@/components/suite/DiscoverRemixRail';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
 import { BROWSE_LEGACY_TAB_MAP, BROWSE_VIEW_TABS, resolveLegacyTab } from '@/lib/smartTabs';
 import { BROWSE_PLATFORMS } from '@/lib/platforms';
@@ -10,10 +14,12 @@ import { useIntelligence } from '@/hooks/useIntelligence';
 import { FetchProfilesPanel } from '@/components/FetchProfilesPanel';
 import { PostExplorerModal } from '@/components/PostExplorerModal';
 import { BrowsePostsLivePanel } from '@/components/BrowsePostsLivePanel';
+import { SocialEvidencePanel } from '@/components/SocialEvidencePanel';
 import { AccountSelectField } from '@/components/AccountSelectField';
 import { FetchProfileFilters, LANGUAGE_OPTIONS, LOCATION_OPTIONS } from '@/lib/fetchProfiles';
 import { decodeHtmlEntities, toDisplayText } from '@/lib/textUtils';
 import { isEngageablePost } from '@/lib/postEngageability';
+import { ResearchLibraryPanel } from '@/components/ResearchLibraryPanel';
 
 type Post = {
   platform: string;
@@ -149,6 +155,21 @@ function mergeWithHistory(live: Post[], history: Array<{
 }
 
 export default function BrowsePostsPage() {
+  const router = useRouter();
+  useEffect(() => {
+    const handoff = readStudioHandoff(false);
+    if (handoff?.videoProjectId) {
+      rememberVideoProjectForPublishing({
+        videoProjectId: handoff.videoProjectId,
+        renderedMediaUrl: handoff.renderedMediaUrl || handoff.mediaUrl,
+        srtUrl: handoff.srtUrl,
+      });
+      const media = handoff.renderedMediaUrl || handoff.mediaUrl;
+      if (media) setMediaUrl((prev) => prev || media);
+    } else {
+      readVideoProjectPublishLink();
+    }
+  }, []);
   const { settings, accounts: intelAccounts, isSurfaceEnabled } = useIntelligence();
   const [rawPosts, setRawPosts] = useState<Post[]>([]);
   const [keywords, setKeywords] = useState<Keyword[]>([]);
@@ -344,6 +365,16 @@ export default function BrowsePostsPage() {
     return accs.find((a) => platformMatch(a.platform, selected.platform)) || accs[0];
   }
 
+
+  /** Only sync the Videos Kanban when this post actually carries the linked video's rendered media. */
+  function linkedVideoMatchesCurrentMedia(): boolean {
+    const link = readVideoProjectPublishLink();
+    if (!link) return false;
+    const current = mediaUrl || stockUrl || '';
+    if (!link.renderedMediaUrl) return !!current;
+    return current === link.renderedMediaUrl;
+  }
+
   async function scheduleDraft() {
     if (!selected || !draft.trim()) return;
     const accs = accounts.length ? accounts : asArray<LinkedAccount>(await invoke<LinkedAccount[]>('get-linked-accounts'));
@@ -359,6 +390,7 @@ export default function BrowsePostsPage() {
       scheduleTime: when,
     });
     setMsg(`Scheduled on ${acc.platform} for ${new Date(when).toLocaleString()}`);
+    if (linkedVideoMatchesCurrentMedia()) void syncVideoProjectAfterPublish('scheduled', { scheduledAt: when });
   }
 
   async function postNow() {
@@ -374,6 +406,7 @@ export default function BrowsePostsPage() {
       hasMedia: !!(mediaUrl || stockUrl),
     });
     setMsg(`Published to ${acc.platform}${acc.handle ? ` (${acc.handle})` : ''}`);
+    if (linkedVideoMatchesCurrentMedia()) void syncVideoProjectAfterPublish('published');
     loadFeed(false);
   }
 
@@ -474,6 +507,8 @@ export default function BrowsePostsPage() {
         <summary>Feed stats</summary>
         <BrowsePostsLivePanel feedCount={filtered.length} feedPosts={filtered} />
       </details>
+
+      <SocialEvidencePanel source="all" />
 
       <div className="card" style={{ marginBottom: '1rem' }}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -611,13 +646,27 @@ export default function BrowsePostsPage() {
                 <div>{toDisplayText(p.content).slice(0, 280)}</div>
                 {(p.stats?.likes || p.stats?.comments) ? (
                   <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: 4 }}>
-                    ♥ {p.stats.likes ?? 0} · 💬 {p.stats.comments ?? 0}
+                    {p.stats.likes ?? 0} likes · {p.stats.comments ?? 0} comments
                     {p.matchScore ? ` · score ${p.matchScore}` : ''}
                   </div>
                 ) : null}
                 <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                   <button className="btn primary" onClick={() => draftReply(p)}>Draft Reply</button>
                   <button className="btn" onClick={() => setExplorerPost(p)}>View Post</button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      writeStudioHandoff({
+                        source: "browse-posts",
+                        topic: (p.content || "").slice(0, 280),
+                        platforms: p.platform ? [p.platform.toLowerCase()] : [],
+                      });
+                      router.push(buildContentHubHref({ tab: "templates" }));
+                    }}
+                  >
+                    Remix with Video Template
+                  </button>
                   <button className="btn" onClick={() => watchPost(p)}>Watch</button>
                   {p.url && <a href={p.url} target="_blank" rel="noreferrer">View →</a>}
                 </div>
@@ -687,6 +736,17 @@ export default function BrowsePostsPage() {
         onClose={() => setExplorerPost(null)}
         onDraft={(text) => { setDraft(text); if (explorerPost) setSelected(explorerPost); }}
       />
+
+      {view === 'discover' && (
+        <div style={{ marginTop: 22 }}>
+          <DiscoverRemixRail />
+          <ResearchLibraryPanel surface="browse-posts" />
+        </div>
+      )}
+
+      <div style={{ marginTop: 22 }}>
+        <ContentDiscoveryPanel />
+      </div>
     </div>
   );
 }

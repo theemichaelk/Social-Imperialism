@@ -50,4 +50,21 @@ function resolveMetaAccessToken(account, keys = {}, allAccounts = []) {
   return keys.metaAccess || null;
 }
 
-module.exports = { resolveMetaAccessToken, looksLikeMetaToken, decodeBase64Credential };
+/**
+ * Structured IG <-> Page link diagnostic for a set of linked accounts (no tokens returned).
+ */
+function diagnoseMetaInstagramPageLinks(accounts = []) {
+  const list = Array.isArray(accounts) ? accounts : [];
+  const pages = list.filter((a) => a && /facebook/i.test(String(a.platform || '')));
+  const ig = list.filter((a) => a && /instagram/i.test(String(a.platform || '')));
+  const linkedIgIds = new Set(pages.map((p) => String(p.instagramBusinessAccountId || p.linkedInstagramId || '')).filter(Boolean));
+  const unlinked = ig.filter((a) => !(a.linkedPageId || a.facebookPageId || a.pageId || a.parentAccountId) && !linkedIgIds.has(String(a.platformAccountId || a.id)));
+  return {
+    pages: pages.length,
+    instagramAccounts: ig.length,
+    unlinkedInstagram: unlinked.map((a) => ({ accountId: String(a.id || ''), handle: String(a.handle || a.name || '') })),
+    code: unlinked.length ? 'IG_PAGE_UNLINKED' : null,
+  };
+}
+
+module.exports = { resolveMetaAccessToken, looksLikeMetaToken, decodeBase64Credential, diagnoseMetaInstagramPageLinks };

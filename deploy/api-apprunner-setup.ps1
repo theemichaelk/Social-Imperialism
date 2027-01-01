@@ -33,8 +33,10 @@ $envVars = [ordered]@{
   PORT = "8080"
   DATABASE_URL = "file:./packages/db/prisma/saas.db"
   WEB_URL = $AmplifyUrl
-  ALLOWED_ORIGINS = "$AmplifyUrl,https://d204r2r6gar3c8.amplifyapp.com,https://d2cu5rkstjz0rg.cloudfront.net,http://social-imperialism.s3-website-us-east-1.amazonaws.com"
-  AWS_S3_BUCKET_NAME = "social-imperialism"
+  ALLOWED_ORIGINS = "$AmplifyUrl,https://d204r2r6gar3c8.amplifyapp.com,https://d2cu5rkstjz0rg.cloudfront.net,https://www.socialimperialism.com"
+  STORAGE_PROVIDER = "s3"
+  SI_STORAGE_PROVIDER = "s3"
+  AWS_S3_BUCKET_NAME = "social-imperialism-data-072320589330"
   AWS_S3_UPLOAD_PREFIX = "uploads"
   AWS_S3_REGION = "us-east-1"
   DISABLE_SCHEDULER = "0"
@@ -46,7 +48,7 @@ function Merge-EnvFile($path) {
     if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$' -and $_ -notmatch '^\s*#') {
       $k = $Matches[1]
       $v = $Matches[2].Trim('"')
-      if ($k -notin @('API_PORT','WEB_URL','DATABASE_URL')) { $envVars[$k] = $v }
+      if ($k -notin @('API_PORT','WEB_URL','DATABASE_URL','STORAGE_PROVIDER','SI_STORAGE_PROVIDER','FLOCI_ENDPOINT','FLOCI_S3_BUCKET','FLOCI_PUBLIC_BASE_URL','FLOCI_DEFAULT_REGION','AWS_S3_ENDPOINT','AWS_S3_FORCE_PATH_STYLE')) { $envVars[$k] = $v }
     }
   }
 }

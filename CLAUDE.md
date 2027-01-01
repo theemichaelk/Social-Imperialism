@@ -87,3 +87,9 @@ Be pragmatic. Be reliable. Self-anneal.
 **WHEN ADDING A NEW FEATURE OR FIXING ANY FEATURE:**
 - You **MUST** check with the blueprint/PRD first.
 - You **MUST NOT** delete or override any existing features when updating or adding new features.
+
+## Engagement Commando (/api/commando/*)
+
+24 REST endpoints under `/api/commando` (requireAuth): 12 base, 5 hook/module (analytics, rate-budget, publish-watch GET/PATCH, modules/:moduleId), and 7 onboarding. CLI commands: **57** (9 `commando_*`). IPC handlers: **577** (20 `commando-*`). Four QuantumBus hooks: Publish-to-Watch, shared platform rate-limit budget, ideas and warm leads, analytics attribution. The 32-module sidebar matrix (`EXPECTED_MODULES = 32`) gains a per-module Commando strip. The onboarding pipeline provides secure intake, parallel provisioning with mandatory human checkpoints, AES-256-GCM vault key capture, preflight plus read smoke test, and idempotent draft-first launch. `auto_approved` requires `confirmCritical: true` (428); automation freeze returns 423; cross-tenant access returns 403.
+
+See [brain/COMMANDO_ENGAGEMENT_ENGINE.md](./brain/COMMANDO_ENGAGEMENT_ENGINE.md).

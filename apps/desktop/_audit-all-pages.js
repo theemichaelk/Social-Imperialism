@@ -33,6 +33,7 @@ function collectRegisteredIpc() {
   files.forEach((rel) => {
     const fp = path.isAbsolute(rel) ? rel : path.join(ROOT, rel);
     if (!fs.existsSync(fp)) return;
+    re.lastIndex = 0;
     const content = fs.readFileSync(fp, 'utf8');
     let m;
     while ((m = re.exec(content)) !== null) channels.add(m[1]);

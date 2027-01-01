@@ -83,7 +83,7 @@ function countQaPages() {
 
 // --- Checks ---
 const pageFocusRoutes = countPageFocusRoutes();
-const EXPECTED_MODULES = 29;
+const EXPECTED_MODULES = 32; // +1: Brand Brain & Automations (/brand-brain)
 
 if (pageFocusRoutes !== EXPECTED_MODULES) fail(`pageFocus.ts routes: expected ${EXPECTED_MODULES}, got ${pageFocusRoutes}`);
 
@@ -161,6 +161,9 @@ const featureIndexes = [
   'ONBOARDING_INTELLIGENCE.md',
   'IMPERIAL_VIDEO_STUDIO.md',
   'SOCIAL_IMPERIALISM_SERP.md',
+  'PINECONE_SMART_MEMORY.md',
+  'SUPERPOWERS_ENGINE.md',
+  'SPECIALIST_AGENTS_ENGINE.md',
 ];
 for (const f of featureIndexes) {
   const p = path.join(ROOT, 'brain/features', f);
@@ -295,8 +298,8 @@ if (!exists(promptVaultGallery)) {
   if (!gallerySrc.includes('Tips for Better Results')) {
     fail('promptVaultVideoGallery.js must include Tips for Better Results gallery guide');
   }
-  if (!gallerySrc.includes('How OpenMontage Works')) {
-    fail('promptVaultVideoGallery.js must include How OpenMontage Works architecture guides');
+  if (!gallerySrc.includes('How Imperial Video Studio Works')) {
+    fail('promptVaultVideoGallery.js must include How Imperial Video Studio Works architecture guides');
   }
   if (!gallerySrc.includes('Three-Layer Knowledge Architecture')) {
     fail('promptVaultVideoGallery.js must document three-layer knowledge architecture');
@@ -485,7 +488,7 @@ else if (!read(globalsCss).includes('grid-template-columns: repeat(3, 1fr)')) {
   fail('globals.css must use 3-column daily social trends grid');
 }
 
-const EXPECTED_HANDLERS = 440;
+const EXPECTED_HANDLERS = 732; // +5: account campaign assignment, mapping import, hub health, matrix sync // +13: main video-production handlers (render/plan/jobs/media) merged from origin/main // +63: Multi-Account Operations commando-ops-* channels // +34: Research Library commando-research-* channels // +5: Companion extension token + capture channels // +21: Content Sourcing & Publishing commando-sourcing-* channels // +4: Categorized Viral Template Library commando-deconstruct-templates-* channels // +10: Viral Format Deconstructor commando-deconstruct-* channels // +3: cos-oauth-preflight, cos-oauth-discover, cos-oauth-smoke-test // +9: Keyword & Daily Trending News -> Sheet feed channels // +20: Brand Brain & Automations channels // -3: removed the three retired external-runtime video handlers // +2: sync-oauth-accounts-campaign, get-oauth-accounts-inventory; +1: get-oauth-key-scope
 
 // --- Report (async handler count) ---
 (async () => {
@@ -498,6 +501,16 @@ const EXPECTED_HANDLERS = 440;
     if (handlerCount !== EXPECTED_HANDLERS) {
       fail(`IPC handlers: expected ${EXPECTED_HANDLERS}, got ${handlerCount}`);
     }
+    // Engagement Commando (COD-75)
+    for (const ch of ['commando-run-sweep', 'commando-get-analytics', 'commando-get-module-context', 'commando-onboarding-start']) {
+      if (!handlers[ch]) fail('handler registry missing ' + ch);
+    }
+    if (Object.keys(handlers).filter((k) => k.startsWith('commando-')).length !== 157) fail('expected 157 commando-* IPC handlers (20 Commando + 10 Viral Format Deconstructor + 4 Viral Template Library + 21 Content Sourcing & Publishing + 5 Companion Extension + 34 Research Library + 63 Multi-Account Operations)');
+    for (const d of ['brain/COMMANDO_ENGAGEMENT_ENGINE.md', 'brain/features/COMMANDO_ENGAGEMENT_ENGINE.md']) {
+      if (!exists(path.join(ROOT, d))) fail('Missing ' + d);
+      else if (!read(path.join(ROOT, d)).includes('AUDIT_ACCURACY_RULE.md')) fail(d + ' missing audit accuracy rule reference');
+    }
+    if (!read(path.join(ROOT, 'apps/api/src/server.js')).includes("'/api/commando'")) fail('server.js must mount /api/commando');
     if (!handlers['get-imperial-pipeline-config']) fail('handler registry missing get-imperial-pipeline-config');
     if (!handlers['run-imperial-pipeline']) fail('handler registry missing run-imperial-pipeline');
     if (!handlers['get-imperial-pipeline-result']) fail('handler registry missing get-imperial-pipeline-result');
@@ -511,6 +524,62 @@ const EXPECTED_HANDLERS = 440;
     if (!handlers['open-tiktok-trends-login']) fail('handler registry missing open-tiktok-trends-login');
     if (!handlers['get-design-compositor-config']) fail('handler registry missing get-design-compositor-config');
     if (!handlers['compose-social-layout']) fail('handler registry missing compose-social-layout');
+    if (!handlers['get-pinecone-status']) fail('handler registry missing get-pinecone-status');
+    if (!handlers['sync-pinecone-brand-memory']) fail('handler registry missing sync-pinecone-brand-memory');
+    if (!handlers['search-pinecone-memory']) fail('handler registry missing search-pinecone-memory');
+    if (!handlers['check-pinecone-duplicate']) fail('handler registry missing check-pinecone-duplicate');
+    if (!handlers['ask-pinecone-brain']) fail('handler registry missing ask-pinecone-brain');
+    if (!handlers['run-superpowers-campaign-brainstorm']) fail('handler registry missing run-superpowers-campaign-brainstorm');
+    if (!handlers['get-superpowers-campaign-blueprint']) fail('handler registry missing get-superpowers-campaign-blueprint');
+    if (!handlers['generate-visual-layout-options']) fail('handler registry missing generate-visual-layout-options');
+    if (!handlers['diagnose-campaign-health']) fail('handler registry missing diagnose-campaign-health');
+    if (!handlers['run-four-phase-diagnosis']) fail('handler registry missing run-four-phase-diagnosis');
+    if (!handlers['audit-human-voice']) fail('handler registry missing audit-human-voice');
+    if (!handlers['humanize-copy']) fail('handler registry missing humanize-copy');
+    if (!handlers['list-seo-specialists']) fail('handler registry missing list-seo-specialists');
+    if (!handlers['run-seo-specialist']) fail('handler registry missing run-seo-specialist');
+    if (!handlers['build-social-evidence-report']) fail('handler registry missing build-social-evidence-report');
+    if (!handlers['generate-weekly-growth-story']) fail('handler registry missing generate-weekly-growth-story');
+    if (!handlers['run-admin-incident-runbook']) fail('handler registry missing run-admin-incident-runbook');
+    if (!handlers['get-local-maps-config']) fail('handler registry missing get-local-maps-config');
+    if (!handlers['save-local-maps-admin-settings']) fail('handler registry missing save-local-maps-admin-settings');
+    if (!handlers['start-local-maps-job']) fail('handler registry missing start-local-maps-job');
+    if (!handlers['list-local-maps-jobs']) fail('handler registry missing list-local-maps-jobs');
+    if (!handlers['get-local-maps-job']) fail('handler registry missing get-local-maps-job');
+    if (!handlers['cancel-local-maps-job']) fail('handler registry missing cancel-local-maps-job');
+    if (!handlers['export-local-maps-job']) fail('handler registry missing export-local-maps-job');
+    if (!handlers['analyze-local-maps-leads']) fail('handler registry missing analyze-local-maps-leads');
+    if (!handlers['get-video-director-catalog']) fail('handler registry missing get-video-director-catalog');
+    if (!handlers['evaluate-video-originality']) fail('handler registry missing evaluate-video-originality');
+    if (!handlers['diagnose-video-retention']) fail('handler registry missing diagnose-video-retention');
+    if (!handlers['generate-viral-video-blueprint']) fail('handler registry missing generate-viral-video-blueprint');
+    if (!handlers['run-autonomous-video-crew']) fail('handler registry missing run-autonomous-video-crew');
+    if (!handlers['get-code-motion-catalog']) fail('handler registry missing get-code-motion-catalog');
+    if (!handlers['generate-code-motion-explainer']) fail('handler registry missing generate-code-motion-explainer');
+    if (!handlers['run-code-motion-readcheck']) fail('handler registry missing run-code-motion-readcheck');
+    if (!handlers['render-code-motion-mp4']) fail('handler registry missing render-code-motion-mp4');
+    if (!handlers['list-isolated-profiles']) fail('handler registry missing list-isolated-profiles');
+    if (!handlers['quick-create-isolated-profile']) fail('handler registry missing quick-create-isolated-profile');
+    if (!handlers['audit-all-isolated-profiles']) fail('handler registry missing audit-all-isolated-profiles');
+    if (!handlers['run-deepsleep-sweep']) fail('handler registry missing run-deepsleep-sweep');
+    if (!handlers['wake-isolated-profile']) fail('handler registry missing wake-isolated-profile');
+    if (!handlers['set-profile-proxy-node']) fail('handler registry missing set-profile-proxy-node');
+    if (!handlers['check-profile-leak-guard']) fail('handler registry missing check-profile-leak-guard');
+    if (!handlers['export-encrypted-profile']) fail('handler registry missing export-encrypted-profile');
+    if (!handlers['import-encrypted-profile']) fail('handler registry missing import-encrypted-profile');
+    if (!handlers['list-group-rooms']) fail('handler registry missing list-group-rooms');
+    if (!handlers['post-group-room-message']) fail('handler registry missing post-group-room-message');
+    if (!handlers['list-approval-cards']) fail('handler registry missing list-approval-cards');
+    if (!handlers['resolve-approval-card']) fail('handler registry missing resolve-approval-card');
+    if (!handlers['webdav-encrypted-sync']) fail('handler registry missing webdav-encrypted-sync');
+    if (!handlers['ocr-engine-status']) fail('handler registry missing ocr-engine-status');
+    if (!handlers['ocr-scan-document']) fail('handler registry missing ocr-scan-document');
+    if (!handlers['ocr-batch-scan']) fail('handler registry missing ocr-batch-scan');
+    if (!handlers['ocr-list-scans']) fail('handler registry missing ocr-list-scans');
+    if (!handlers['ocr-get-scan']) fail('handler registry missing ocr-get-scan');
+    if (!handlers['ocr-delete-scan']) fail('handler registry missing ocr-delete-scan');
+    if (!handlers['ocr-send-to-brand']) fail('handler registry missing ocr-send-to-brand');
+    if (!handlers['ocr-repurpose-content']) fail('handler registry missing ocr-repurpose-content');
   } catch (e) {
     fail(`handler registry load failed: ${e.message}`);
   }

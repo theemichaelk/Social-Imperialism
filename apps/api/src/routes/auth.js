@@ -6,6 +6,7 @@ const {
   requireAuth,
   createSession,
   revokeSession,
+  graceExpireSession,
 } = require('../middleware/auth');
 const { ensureDefaultProject } = require('../projectEnsure');
 const { sovereignAuthFailureCapture } = require('../middleware/sovereignThreatShield');
@@ -57,6 +58,11 @@ const LOGIN_FAIL_CAPTURE_THRESHOLD = 5;
 function shouldCaptureLoginBruteForce(req, email) {
   const key = `${req.ip || req.headers['x-forwarded-for'] || 'unknown'}:${String(email || '').toLowerCase()}`;
   const now = Date.now();
+  if (loginFailMap.size > 5000) {
+    for (const [k, v] of loginFailMap) {
+      if (now - v.start > LOGIN_FAIL_WINDOW_MS) loginFailMap.delete(k);
+    }
+  }
   let entry = loginFailMap.get(key);
   if (!entry || now - entry.start > LOGIN_FAIL_WINDOW_MS) {
     entry = { start: now, count: 0 };
@@ -90,16 +96,8 @@ router.post('/setup-password', async (req, res) => {
       include: { organization: true },
     });
 
-    const billingRow = await prisma.orgSetting.findUnique({
-      where: { organizationId_key: { organizationId: orgId, key: 'billingPlan' } },
-    });
-    let planName = 'Social Imperialism';
-    try {
-      const billing = billingRow?.value ? JSON.parse(billingRow.value) : {};
-      planName = billing.planName || billing.plan || planName;
-    } catch (e) {
-      /* use default plan name */
-    }
+    const billing = await getOrgBilling(orgId);
+    const planName = billing?.planName || billing?.plan || 'Social Imperialism';
 
     enrollOnPasswordSetup({
       userId: user.id,
@@ -113,9 +111,17 @@ router.post('/setup-password', async (req, res) => {
 
     res.json({
       token,
-      user: { id: user.id, email: user.email, name: user.name },
+      user: { id: user.id, email: user.email, name: user.name, isAdmin: isAdminEmail(user.email) },
       organization: membership?.organization || { id: orgId },
       project: { id: project.id, name: project.name },
+      billing: billing ? {
+        plan: billing.plan,
+        planName: billing.planName,
+        status: billing.status,
+        priceLabel: billing.priceLabel,
+        nextBillingDate: billing.nextBillingDate,
+        limits: billing.limits,
+      } : null,
     });
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -151,8 +157,8 @@ router.post('/login', async (req, res) => {
     });
     if (!membership) return res.status(403).json({ error: 'No organization' });
 
-    const billing = access.billing || null;
-    if (billing?.pendingPasswordSetup) {
+    const billing = access.billing || (isAdminEmail(user.email) ? await getOrgBilling(membership.organizationId) : null);
+    if (billing?.pendingPasswordSetup && !isAdminEmail(user.email)) {
       return res.status(403).json({
         error: 'Complete account setup with your subscription email.',
         setupUrl: `/setup-account?email=${encodeURIComponent(user.email)}`,
@@ -168,6 +174,14 @@ router.post('/login', async (req, res) => {
       user: { id: user.id, email: user.email, name: user.name, isAdmin: isAdminEmail(user.email) },
       organization: membership.organization,
       project: { id: project.id, name: project.name },
+      billing: billing ? {
+        plan: billing.plan,
+        planName: billing.planName,
+        status: billing.status,
+        priceLabel: billing.priceLabel,
+        nextBillingDate: billing.nextBillingDate,
+        limits: billing.limits,
+      } : null,
     });
   } catch (e) {
     res.status(500).json({ error: e.message || 'Sign in failed. Please try again.' });
@@ -193,6 +207,27 @@ router.post('/reset-password', async (req, res) => {
     res.json({ success: true, message: 'Password updated. You can sign in now.', email: result.email });
   } catch (e) {
     res.status(400).json({ error: e.message });
+  }
+});
+
+router.post('/refresh', requireAuth, async (req, res) => {
+  try {
+    const user = await prisma.user.findUnique({ where: { id: req.user.userId } });
+    if (!user) {
+      return res.status(401).json({ error: 'User not found.', code: 'AUTH_REQUIRED' });
+    }
+    const nextToken = signToken({
+      userId: user.id,
+      orgId: req.user.orgId,
+      email: user.email,
+    });
+    await createSession(user.id, nextToken);
+    if (req.authToken) {
+      await graceExpireSession(req.authToken).catch(() => {});
+    }
+    res.json({ token: nextToken });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Session refresh failed.' });
   }
 });
 
@@ -275,6 +310,8 @@ router.get('/me', requireAuth, async (req, res) => {
         status: billing.status,
         priceLabel: billing.priceLabel,
         billingEmail: billing.billingEmail,
+        nextBillingDate: billing.nextBillingDate,
+        limits: billing.limits,
       } : null,
     });
   } catch (e) {

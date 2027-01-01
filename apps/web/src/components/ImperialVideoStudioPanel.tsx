@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke, getToken } from '@/lib/api';
+import { FacebookPublishOptions, FacebookPlacement, FacebookTarget } from '@/components/FacebookPublishOptions';
 import { executeLiveSupportAction } from '@/lib/liveSupportActions';
 import { PromptVaultPicker, type VaultPrompt } from '@/components/PromptVaultPicker';
 import { briefFromVaultLoad } from '@/lib/promptVaultGallery';
@@ -16,30 +17,12 @@ type Pipeline = {
 
 type StageFlow = { id: string; label: string; approval: boolean };
 
-type OpenMontageStatus = {
-  connected?: boolean;
-  ready?: boolean;
-  composeReady?: boolean;
-  lastBananaReady?: boolean;
-  hasFalKey?: boolean;
-  qualityTiers?: { slideshow?: boolean; motionClips?: boolean; lastBanana?: boolean };
-  whyNotLastBanana?: string[] | null;
-  repo?: string;
-  ffmpeg?: boolean;
-  remotionComposer?: boolean;
-  pythonToolRegistry?: boolean;
-  issues?: string[];
-  siGap?: string | null;
-  referenceDemo?: string;
-};
-
 type StudioConfig = {
   pipelineCount: number;
   toolCount: number;
   skillCount: number;
   stageFlow: StageFlow[];
   pipelines: Pipeline[];
-  openMontage?: OpenMontageStatus;
 };
 
 type StoryboardStage = {
@@ -234,12 +217,14 @@ export function ImperialVideoStudioPanel() {
   const [running, setRunning] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [composeMsg, setComposeMsg] = useState('');
+  const [fbVideoTarget, setFbVideoTarget] = useState<FacebookTarget>('page');
+  const [fbVideoPlacement, setFbVideoPlacement] = useState<FacebookPlacement>('both');
+  const [fbVideoBusy, setFbVideoBusy] = useState(false);
   const [brandName, setBrandName] = useState('Social Imperialism');
   const [showToolDetail, setShowToolDetail] = useState(false);
   const [suggestedBrief, setSuggestedBrief] = useState('');
   const [expandedStage, setExpandedStage] = useState<string | null>(null);
   const [reviewedGates, setReviewedGates] = useState<Record<string, boolean>>({});
-  const [omStatus, setOmStatus] = useState<OpenMontageStatus | null>(null);
   const [renderedVideoUrl, setRenderedVideoUrl] = useState<string | null>(null);
   const [targetDurationSec, setTargetDurationSec] = useState(60);
   const [localClipPath, setLocalClipPath] = useState('');
@@ -248,7 +233,6 @@ export function ImperialVideoStudioPanel() {
   const [backlotBoard, setBacklotBoard] = useState<BacklotBoardState | null>(null);
   const [backlotProjectId, setBacklotProjectId] = useState<string | null>(null);
   const [backlotSimMsg, setBacklotSimMsg] = useState('');
-  const [setupMsg, setSetupMsg] = useState('');
   const [showPrereqs, setShowPrereqs] = useState(false);
   const [videoFormat, setVideoFormat] = useState('popout_card');
   const [genreId, setGenreId] = useState('explainer');
@@ -266,14 +250,12 @@ export function ImperialVideoStudioPanel() {
     setConfigLoading(true);
     setConfigError('');
     try {
-      const [cfg, tools, result, om, bl] = await Promise.all([
+      const [cfg, tools, result, bl] = await Promise.all([
         invoke<StudioConfig>('get-imperial-video-studio-config'),
         invoke<{ toolCount: number; skillCount: number; capabilities: Array<{ name: string; configured: number; total: number }> }>('get-imperial-video-tool-registry').catch(() => null),
         invoke<JobResult & { backlotProjectId?: string }>('get-imperial-video-pipeline-result').catch(() => null),
-        invoke<OpenMontageStatus>('get-openmontage-status').catch(() => null),
         invoke<BacklotStatus>('get-backlot-status').catch(() => null),
       ]);
-      if (om) setOmStatus(om);
       if (bl) setBacklotStatus(bl);
       if (cfg?.pipelines?.length) {
         setConfig(cfg);
@@ -563,7 +545,7 @@ export function ImperialVideoStudioPanel() {
         jobId?: string;
       }>('run-imperial-video-compose', {
         pipelineId: job?.pipelineId || selectedPipeline,
-        runtime: omStatus?.ready ? 'openmontage-remotion' : 'ffmpeg-kenburns',
+        runtime: 'ffmpeg-kenburns',
         brief: cleaned,
         script: cleaned,
         format: videoFormat,
@@ -581,7 +563,7 @@ export function ImperialVideoStudioPanel() {
         setComposeMsg(res.error);
         return;
       }
-      let jobId = res.jobId;
+      const jobId = res.jobId;
       if (res.status === 'running' && jobId) {
         for (let i = 0; i < 40; i += 1) {
           await new Promise((r) => setTimeout(r, 1500));
@@ -607,24 +589,6 @@ export function ImperialVideoStudioPanel() {
       setComposeMsg(res.message && res.status !== 'running' ? res.message : 'Video rendered.');
     } catch (e) {
       setComposeMsg((e as Error).message || 'Could not queue composition.');
-    } finally {
-      setRunning(false);
-    }
-  };
-
-  const runOpenMontageSetup = async () => {
-    setSetupMsg('');
-    setRunning(true);
-    try {
-      const res = await invoke<{ success?: boolean; error?: string; stdout?: string; method?: string }>('run-openmontage-setup');
-      if (res.error) {
-        setSetupMsg(res.error);
-        return;
-      }
-      setSetupMsg(res.success ? `Setup complete (${res.method || 'make setup'}). Refresh status below.` : 'Setup finished with warnings.');
-      await refresh();
-    } catch (e) {
-      setSetupMsg((e as Error).message || 'OpenMontage setup failed — run deploy/setup-openmontage.ps1 locally.');
     } finally {
       setRunning(false);
     }
@@ -705,35 +669,12 @@ export function ImperialVideoStudioPanel() {
 
   return (
     <div className="imperial-video-studio card">
-      <section className="imperial-video-studio-om card" style={{ marginBottom: 12, padding: '12px 14px' }}>
-        <h3 style={{ margin: '0 0 6px', fontSize: '0.95rem' }}>OpenMontage runtime</h3>
+      <section className="imperial-video-studio-render card" style={{ marginBottom: 12, padding: '12px 14px' }}>
+        <h3 style={{ margin: '0 0 6px', fontSize: '0.95rem' }}>Render video</h3>
         <p className="muted" style={{ margin: '0 0 8px', fontSize: '0.82rem' }}>
-          Connected to{' '}
-          <a href="https://github.com/calesthio/OpenMontage" target="_blank" rel="noopener noreferrer">
-            OpenMontage
-          </a>
-          {' '}— the open-source agentic video system behind demos like <em>The Last Banana</em>.
-          The Last Banana uses <strong>Kling v3</strong> motion clips (fal.ai), Remotion compose, and Chirp3 narration — not Ken Burns stills.
+          Render a finished MP4 with FFmpeg. Add a FAL key in{' '}
+          <Link href="/integrations">Settings → Integrations</Link> for Kling v3 motion clips — otherwise scenes use Ken Burns stills.
         </p>
-        {omStatus ? (
-          <div style={{ fontSize: '0.8rem' }}>
-            <p style={{ margin: '0 0 6px' }}>
-              <span className={`badge ${omStatus.lastBananaReady ? 'is-ok' : omStatus.composeReady ? 'is-warn' : ''}`}>
-                {omStatus.lastBananaReady ? 'Last Banana ready' : omStatus.qualityTiers?.motionClips ? 'Motion clips (FAL)' : omStatus.composeReady ? 'Slideshow only' : 'Setup needed'}
-              </span>
-              {' '}
-              FFmpeg {omStatus.ffmpeg ? '✓' : '✗'} · FAL_KEY {omStatus.hasFalKey ? '✓' : '✗'} · Remotion {omStatus.remotionComposer ? '✓' : '✗'}
-            </p>
-            {omStatus.whyNotLastBanana?.length ? (
-              <ul className="muted" style={{ margin: '0 0 6px', paddingLeft: 18 }}>
-                {omStatus.whyNotLastBanana.map((line) => <li key={line}>{line}</li>)}
-              </ul>
-            ) : null}
-            {omStatus.siGap && <p className="muted" style={{ margin: 0 }}>{omStatus.siGap}</p>}
-          </div>
-        ) : (
-          <p className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>Checking OpenMontage status…</p>
-        )}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
           <button type="button" className="btn primary" disabled={running} onClick={renderMonkeyKing}>
             Render: Last Monkey King
@@ -752,7 +693,7 @@ export function ImperialVideoStudioPanel() {
 
       <section className="ivs-prereqs card">
         <button type="button" className="ivs-prereqs-toggle" onClick={() => setShowPrereqs((s) => !s)}>
-          {showPrereqs ? 'Hide' : 'Show'} Prerequisites &amp; Install (OpenMontage)
+          {showPrereqs ? 'Hide' : 'Show'} Studio Guide &amp; Prompt Ideas
         </button>
         {showPrereqs && (
           <div className="ivs-prereqs-body">
@@ -763,43 +704,9 @@ export function ImperialVideoStudioPanel() {
               <li><strong>Node.js 18+</strong> — <a href="https://nodejs.org/" target="_blank" rel="noopener noreferrer">nodejs.org</a></li>
               <li><strong>AI coding assistant</strong> — Claude Code, Cursor, Copilot, Windsurf, or Codex (reads <code>brain/skills/video-studio/</code>)</li>
             </ul>
-            <h4>Install &amp; run</h4>
-            <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 8px' }}>
-              Standalone OpenMontage (official):
-            </p>
-            <pre className="ivs-backlot-cli">{`git clone https://github.com/calesthio/OpenMontage.git
-cd OpenMontage
-make setup`}</pre>
-            <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 4px' }}>
-              <strong>No make?</strong> macOS / Linux (inside <code>OpenMontage</code> or <code>vendor/OpenMontage</code>):
-            </p>
-            <pre className="ivs-backlot-cli">{`python3 -m venv .venv && source .venv/bin/activate && python -m pip install -r requirements.txt && cd remotion-composer && npm install && cd .. && python -m pip install piper-tts && cp .env.example .env`}</pre>
-            <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 4px' }}>
-              <strong>No make?</strong> Windows PowerShell (inside <code>OpenMontage</code> or <code>vendor\OpenMontage</code>):
-            </p>
-            <pre className="ivs-backlot-cli">{`py -3 -m venv .venv; .\\.venv\\Scripts\\Activate.ps1; python -m pip install -r requirements.txt; cd remotion-composer; npm install; cd ..; python -m pip install piper-tts; Copy-Item .env.example .env`}</pre>
-            <p className="muted" style={{ fontSize: '0.78rem', margin: '0 0 8px' }}>
-              <strong>Windows:</strong> If <code>npm install</code> fails with <code>ERR_INVALID_ARG_TYPE</code>, use{' '}
-              <code>npx --yes npm install</code> instead (still inside <code>remotion-composer</code>).
-            </p>
-            <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 8px' }}>
-              Social Imperialism wrappers (same result):
-            </p>
-            <pre className="ivs-backlot-cli">{`# macOS / Linux
-bash deploy/setup-openmontage.sh
-
-# Windows
-powershell -File deploy/setup-openmontage.ps1`}</pre>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
-              <button type="button" className="btn" disabled={running} onClick={runOpenMontageSetup}>
-                Run setup (local API / desktop)
-              </button>
-            </div>
-            {setupMsg && <p className="muted" style={{ fontSize: '0.78rem', margin: '0 0 8px' }}>{setupMsg}</p>}
             <h4>What you get with zero API keys</h4>
             <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 8px' }}>
-              You don&apos;t need paid API keys to make real videos. After <code>make setup</code> (or the manual one-liner),
-              OpenMontage gives you a full free floor — add keys later to unlock cloud gen.
+              You don&apos;t need paid API keys to make real videos. Imperial Video Studio gives you a full free floor — add keys later to unlock cloud gen.
             </p>
             <table className="ivs-zero-keys-table muted">
               <thead>
@@ -848,10 +755,9 @@ powershell -File deploy/setup-openmontage.ps1`}</pre>
               </tbody>
             </table>
             <p className="muted" style={{ fontSize: '0.78rem', margin: '0.65rem 0 8px' }}>
-              OpenMontage picks <strong>Remotion</strong> vs <strong>HyperFrames</strong> at proposal time (locked as{' '}
+              Imperial Video Studio picks <strong>Remotion</strong> vs <strong>HyperFrames</strong> at proposal time (locked as{' '}
               <code>render_runtime</code>). Remotion is the default for data-driven explainers and the React scene stack;
-              HyperFrames for motion-graphics-heavy briefs and character-animation SVG/GSAP output. See{' '}
-              <code>vendor/OpenMontage/skills/core/hyperframes.md</code> for the decision matrix.
+              HyperFrames for motion-graphics-heavy briefs and character-animation SVG/GSAP output.
             </p>
             <p className="muted" style={{ fontSize: '0.78rem', margin: '0 0 6px' }}>
               <strong>Two free-ish paths:</strong> (1) <em>zero-key</em> — Piper + public-domain stock + Remotion/HyperFrames + FFmpeg;
@@ -876,11 +782,10 @@ powershell -File deploy/setup-openmontage.ps1`}</pre>
             </p>
             <h4>Supported providers</h4>
             <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 8px' }}>
-              OpenMontage integrates <strong>14 video</strong>, <strong>10 image</strong>, and <strong>4 TTS</strong> providers plus Suno/ElevenLabs music,
+              Imperial Video Studio integrates <strong>14 video</strong>, <strong>10 image</strong>, and <strong>4 TTS</strong> providers plus Suno/ElevenLabs music,
               free stock (Pexels, Pixabay, Wikimedia), local GPU gen, and Remotion/HyperFrames compose.
               Agent preflight uses <code>provider_menu_summary()</code> — scored 7-dimension provider selection.
-              Full tables + pricing: <Link href="/prompt-vault">Prompt Vault</Link> → <em>Supported providers</em> or{' '}
-              <a href="https://github.com/calesthio/OpenMontage/blob/main/docs/PROVIDERS.md" target="_blank" rel="noopener noreferrer">docs/PROVIDERS.md</a>.
+              Full tables + pricing: <Link href="/prompt-vault">Prompt Vault</Link> → <em>Supported providers</em>.
               Style playbooks: Vault → <em>Style system</em> or table below.
             </p>
             <h4>Style system — playbooks</h4>
@@ -917,9 +822,6 @@ powershell -File deploy/setup-openmontage.ps1`}</pre>
                 </tr>
               </tbody>
             </table>
-            <p className="muted" style={{ fontSize: '0.78rem', margin: '0.65rem 0 8px' }}>
-              Files: <code>vendor/OpenMontage/styles/*.yaml</code>
-            </p>
             <h4>Platform output profiles</h4>
             <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 8px' }}>
               Built-in render targets — specify in your brief to lock aspect ratio at proposal. Full reference:{' '}
@@ -978,8 +880,8 @@ powershell -File deploy/setup-openmontage.ps1`}</pre>
             </table>
             <h4>Production governance</h4>
             <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 8px' }}>
-              OpenMontage enforces quality like engineering — not suggestions. Gates pause on proposal, script, scene plan, assets, and publish;
-              checkpoint writer rejects completed gated stages without approval. Review on the Production board below or Backlot.
+              Imperial Video Studio enforces quality like engineering — not suggestions. Gates pause on proposal, script, scene plan, assets, and publish;
+              checkpoint writer rejects completed gated stages without approval. Review on the Production board below.
             </p>
             <ul className="muted ivs-prereqs-list" style={{ fontSize: '0.78rem', margin: '0 0 8px' }}>
               <li>
@@ -1006,9 +908,8 @@ powershell -File deploy/setup-openmontage.ps1`}</pre>
               <code>.env</code> — every key is optional; add what you have to unlock cloud image/video gen, premium voice, and AI music.
             </p>
             <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 8px' }}>
-              <strong>Two places to configure:</strong>{' '}
-              <Link href="/integrations">Settings → Integrations</Link> (desktop API syncs into OpenMontage), or{' '}
-              <code>vendor/OpenMontage/.env</code> (see <code>.env.example</code> — put your key before any inline <code>#</code> comment).
+              <strong>Configure keys in:</strong>{' '}
+              <Link href="/integrations">Settings → Integrations</Link>.
             </p>
             <ul className="muted ivs-prereqs-list" style={{ fontSize: '0.8rem', margin: '0 0 8px' }}>
               <li><strong>FAL_KEY</strong> — FLUX images, Kling / Veo / MiniMax video, Recraft (<a href="https://fal.ai/dashboard/keys" target="_blank" rel="noopener noreferrer">fal.ai</a>)</li>
@@ -1021,12 +922,10 @@ powershell -File deploy/setup-openmontage.ps1`}</pre>
               <li><strong>VIDEO_GEN_LOCAL_ENABLED=true</strong> — free local video gen with a GPU (<code>diffusers</code> stack)</li>
               <li><strong>PEXELS_API_KEY</strong> / <strong>PIXABAY_API_KEY</strong> / <strong>UNSPLASH_ACCESS_KEY</strong> — stock footage &amp; stills (free tiers)</li>
             </ul>
-            <p className="muted" style={{ fontSize: '0.78rem', margin: '0 0 4px' }}>Re-check what unlocked (inside <code>vendor/OpenMontage</code>, venv active):</p>
-            <pre className="ivs-backlot-cli" style={{ margin: '0 0 12px' }}>{`python -c "from tools.tool_registry import registry; import json; registry.discover(); print(json.dumps(registry.provider_menu_summary(), indent=2))"`}</pre>
             <h4>How it works — agent-first (no code orchestrator)</h4>
             <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 8px' }}>
               Your AI coding assistant <strong>is</strong> the orchestrator. Python supplies tools and checkpoints; manifests + Markdown skills hold every creative rule.
-              Load the full flow and repo map from <Link href="/prompt-vault">Prompt Vault</Link> → <em>How OpenMontage works</em>.
+              Load the full flow and map from <Link href="/prompt-vault">Prompt Vault</Link> → <em>How Imperial Video Studio works</em>.
             </p>
             <pre className="ivs-backlot-cli" style={{ fontSize: '0.68rem', margin: '0 0 12px' }}>{`You: "Make an explainer about black holes"
   → read pipeline_defs/<pipeline>.yaml (manifest)
@@ -1047,12 +946,10 @@ powershell -File deploy/setup-openmontage.ps1`}</pre>
             </p>
             <ol className="muted ivs-prereqs-list" style={{ fontSize: '0.8rem', margin: '0 0 12px', paddingLeft: '1.25rem' }}>
               <li>
-                <strong>Contract</strong> — <code>vendor/OpenMontage/AGENT_GUIDE.md</code>, then{' '}
-                <code>vendor/OpenMontage/PROJECT_CONTEXT.md</code>.
+                <strong>Contract</strong> — <code>brain/skills/video-studio/INDEX.md</code>.
               </li>
               <li>
-                <strong>Pick pipeline</strong> — match the brief to one of 12 SI pipelines (config above) or OpenMontage{' '}
-                <code>pipeline_defs/*.yaml</code>. If unclear, ask.
+                <strong>Pick pipeline</strong> — match the brief to one of 12 SI pipelines (studio config). If unclear, ask.
               </li>
               <li>
                 <strong>Read manifest</strong> — <code>pipeline_defs/&lt;pipeline&gt;.yaml</code> (stages, tools, gates) or{' '}
@@ -1060,8 +957,7 @@ powershell -File deploy/setup-openmontage.ps1`}</pre>
               </li>
               <li>
                 <strong>Read stage skill</strong> — before each stage:{' '}
-                <code>brain/skills/video-studio/pipelines/&lt;id&gt;/&lt;stage&gt;.md</code> or OpenMontage{' '}
-                <code>skills/pipelines/&lt;pipeline&gt;/&lt;stage&gt;-director.md</code>.
+                <code>brain/skills/video-studio/pipelines/&lt;id&gt;/&lt;stage&gt;.md</code>.
               </li>
               <li>
                 <strong>Use tools</strong> — preflight via registry (<code>support_envelope()</code> /{' '}
@@ -1070,8 +966,7 @@ powershell -File deploy/setup-openmontage.ps1`}</pre>
             </ol>
             <h4>Pipelines</h4>
             <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 8px' }}>
-              Each pipeline is a complete production workflow, from idea to finished video. Manifests live in{' '}
-              <code>vendor/OpenMontage/pipeline_defs/</code>; Social Imperialism exposes matching pipelines in the studio config above.
+              Each pipeline is a complete production workflow, from idea to finished video. Social Imperialism exposes its pipelines in the studio config above.
             </p>
             <table className="ivs-zero-keys-table ivs-pipelines-table muted">
               <thead>
@@ -1154,9 +1049,9 @@ powershell -File deploy/setup-openmontage.ps1`}</pre>
             </p>
             <h4>Prompt Gallery (Vault)</h4>
             <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 8px' }}>
-              OpenMontage-tested prompts live in <Link href="/prompt-vault">Prompt Vault</Link> under{' '}
+              Tested video prompts live in <Link href="/prompt-vault">Prompt Vault</Link> under{' '}
               <strong>Imperial Video Studio</strong> — zero-key demos, explainers, FAL/anime, HyperFrames, broadcast quality (Veo/Kling + ElevenLabs + Suno), audience-specific briefs, and tips.
-              Load one into your brief below, or copy into your AI coding assistant after <code>make setup</code>.
+              Load one into your brief below.
             </p>
             <h4>Try these prompts</h4>
             <p className="muted" style={{ fontSize: '0.8rem', margin: '0 0 8px' }}>
@@ -1256,22 +1151,6 @@ powershell -File deploy/setup-openmontage.ps1`}</pre>
               <strong>Tips:</strong> Name chart types (bar, donut, KPI grid), specify duration and audience, or say &quot;use only free tools&quot; for zero-key routing.
               Load <em>Tips for better video results</em> from Prompt Vault for the full checklist.
             </p>
-            <p className="muted" style={{ fontSize: '0.78rem', margin: '0.85rem 0 0.35rem' }}>
-              Want more? See the full{' '}
-              <a href="https://github.com/calesthio/OpenMontage/blob/main/PROMPT_GALLERY.md" target="_blank" rel="noopener noreferrer">
-                Prompt Gallery
-              </a>{' '}
-              for tested prompts with expected costs and output examples, or render zero-key demos instantly:
-            </p>
-            <pre className="ivs-backlot-cli" style={{ margin: '0 0 0', fontSize: '0.7rem' }}>{`# macOS / Linux (inside vendor/OpenMontage)
-make demo
-make demo-list
-
-# Windows / no make
-cd vendor/OpenMontage
-.\\.venv\\Scripts\\Activate.ps1
-python render_demo.py
-python render_demo.py --list`}</pre>
           </div>
         )}
       </section>
@@ -1542,7 +1421,7 @@ python render_demo.py --list`}</pre>
         )}
         <p className="muted ivs-backlot-replay" style={{ fontSize: '0.72rem', margin: '10px 0 0' }}>
           When a run completes, hit <strong>▶ REPLAY RUN</strong> on the board — scrub the whole production end-to-end from timestamps.
-          See <code>vendor/OpenMontage/backlot/README.md</code> for how it works.
+          When a run completes, the Production board lets you review the whole production end-to-end stage by stage.
         </p>
       </section>
 
@@ -1765,7 +1644,49 @@ python render_demo.py --list`}</pre>
             <div className="imperial-video-studio-deliverable">
               <h4>Deliverable preview</h4>
               <pre>{formatDeliverablePreview(job.deliverable).slice(0, 1400)}{job.deliverable.length > 1400 ? '…' : ''}</pre>
+              <div style={{ marginTop: 12 }}>
+                <FacebookPublishOptions
+                  label="Post Video to Facebook (Page / Personal Profile & Feed / Story)"
+                  placement={fbVideoPlacement}
+                  onPlacementChange={setFbVideoPlacement}
+                  target={fbVideoTarget}
+                  onTargetChange={setFbVideoTarget}
+                  compact
+                />
+              </div>
               <div className="imperial-video-studio-publish-row" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={running || fbVideoBusy}
+                  onClick={async () => {
+                    setFbVideoBusy(true);
+                    setComposeMsg('Publishing video to Facebook…');
+                    try {
+                      const res = await invoke<{ success?: boolean; error?: string; partialFailure?: boolean; warnings?: string[] }>('publish-post', {
+                        platform: 'Facebook',
+                        content: (job?.deliverable || '').slice(0, 1200) || 'New AI Video',
+                        isVideo: true,
+                        mediaType: 'video',
+                        facebookTarget: fbVideoTarget,
+                        facebookPlacement: fbVideoPlacement,
+                      });
+                      if (res?.success === false) {
+                        setComposeMsg(res.error || 'Facebook video publish failed');
+                      } else if (res?.partialFailure && res.warnings?.length) {
+                        setComposeMsg('Published with warnings: ' + res.warnings.join(' | '));
+                      } else {
+                        setComposeMsg('Posted video to Facebook (' + fbVideoTarget + ' · ' + fbVideoPlacement + ')');
+                      }
+                    } catch (err) {
+                      setComposeMsg(err instanceof Error ? err.message : 'Facebook video publish failed');
+                    } finally {
+                      setFbVideoBusy(false);
+                    }
+                  }}
+                >
+                  {fbVideoBusy ? 'Posting to Facebook…' : 'Post Video to Facebook'}
+                </button>
                 <button type="button" className="btn primary" disabled={running} onClick={() => queueComposition()}>
                   Queue composition
                 </button>

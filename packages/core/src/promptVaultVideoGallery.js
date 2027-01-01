@@ -1,6 +1,5 @@
 /**
- * OpenMontage Prompt Gallery — seeded into Prompt Vault (feature: video-studio).
- * Source: vendor/OpenMontage/PROMPT_GALLERY.md
+ * Imperial Video Studio Prompt Gallery — seeded into Prompt Vault (feature: video-studio).
  */
 
 function formatEstimatedTime(minutes) {
@@ -24,10 +23,10 @@ function galleryPrompt({
   minutes = '',
   deliverable = '',
   setupNote = '',
-  seedRevision = 1,
+  seedRevision = 4,
 }) {
   const headerLines = [
-    `[OpenMontage Prompt Gallery — ${tier}]${pipeline ? ` · Pipeline: ${pipeline}` : ''}`,
+    `[Video Studio Prompt Gallery — ${tier}]${pipeline ? ` · Pipeline: ${pipeline}` : ''}`,
   ];
   const timeCost = [
     minutes ? `Estimated time: ${formatEstimatedTime(minutes)}` : null,
@@ -38,14 +37,14 @@ function galleryPrompt({
   const footer = deliverable ? `\n\nWhat you get: ${deliverable}` : '';
   const setup = setupNote
     ? `\n\nSetup: ${setupNote}`
-    : '\n\nSetup: make setup or deploy/setup-openmontage.ps1. Rule zero: pick pipeline → read manifest → stage skill → use tools.';
+    : '\n\nSetup: install FFmpeg (winget install Gyan.FFmpeg). Rule zero: pick pipeline → read manifest → stage skill → use tools.';
   return {
     id,
     title,
     body: `${header}\n\n${body.trim()}${footer}${setup}`,
-    keywords: ['openmontage', 'video', 'prompt gallery', ...keywords],
+    keywords: ['imperial video studio', 'video', 'prompt gallery', ...keywords],
     feature: 'video-studio',
-    platform: 'OpenMontage',
+    platform: 'Imperial Video Studio',
     tags: ['gallery', 'video-studio', ...tags],
     galleryTier: tier,
     estimatedCost: cost,
@@ -67,7 +66,7 @@ macOS/Linux:
   make demo-list
   ./render-demo.sh world-in-numbers
 
-Windows (vendor/OpenMontage, venv active):
+Windows (Remotion demo project, venv active):
   python render_demo.py
   python render_demo.py --list
   python render_demo.py world-in-numbers`,
@@ -412,8 +411,8 @@ Windows (vendor/OpenMontage, venv active):
   }),
   galleryPrompt({
     id: 'pv_skill_video_arch_how_it_works',
-    title: 'How OpenMontage works — agent orchestration flow',
-    body: `OpenMontage uses an agent-first architecture. There is no code orchestrator. Your AI coding assistant IS the orchestrator.
+    title: 'How Imperial Video Studio works — agent orchestration flow',
+    body: `Imperial Video Studio uses an agent-first architecture. There is no code orchestrator. Your AI coding assistant IS the orchestrator.
 
 You: "Make an explainer video about how black holes form"
   → Agent reads pipeline manifest (YAML) — stages, tools, review criteria, success gates
@@ -430,17 +429,17 @@ You: "Make an explainer video about how black holes form"
 Python provides tools and persistence. Creative decisions, orchestration logic, review criteria, and quality standards live in readable instruction files (YAML manifests + Markdown skills) you can inspect and customize. Every decision is logged with alternatives considered, confidence scores, and reasoning.`,
     keywords: ['how it works', 'agent-first', 'orchestrator', 'manifest', 'checkpoint', 'reviewer', 'architecture'],
     tags: ['architecture', 'reference', 'gallery-guide', 'agent'],
-    tier: 'How OpenMontage Works',
+    tier: 'How Imperial Video Studio Works',
     pipeline: '',
     cost: 'reference',
     minutes: '',
     deliverable: 'End-to-end agent flow from user brief → manifest → skills → tools → review → checkpoint → approval → render → post-review → deliverable.',
-    setupNote: 'SI mirror: brain/skills/video-studio/ + get-imperial-video-studio-config. OM source: vendor/OpenMontage/AGENT_GUIDE.md',
+    setupNote: 'SI skills: brain/skills/video-studio/ + get-imperial-video-studio-config.',
   }),
   galleryPrompt({
     id: 'pv_skill_video_arch_repo_layers',
-    title: 'OpenMontage architecture — repo layout & three layers',
-    body: `OpenMontage/
+    title: 'Imperial Video Studio architecture — layout & three layers',
+    body: `Imperial Video Studio/
 ├── tools/              # 48 Python tools (the agent's hands)
 │   ├── video/          # 13 video gen tools + compose, stitch, trim
 │   ├── audio/          # 4 TTS providers + Suno/ElevenLabs music, mixing, enhancement
@@ -463,24 +462,24 @@ Python provides tools and persistence. Creative decisions, orchestration logic, 
 
 Three-Layer Knowledge Architecture:
 • Layer 1: tools/ + pipeline_defs/ — "What exists" (executable capabilities + orchestration)
-• Layer 2: skills/ — "How to use it" (OpenMontage conventions and quality bars)
+• Layer 2: skills/ — "How to use it" (Imperial Video Studio conventions and quality bars)
 • Layer 3: .agents/skills/ — "How it works" (external technology knowledge packs)
 
 Each tool declares which Layer 3 skills it relies on. The agent reads Layer 1 for availability, Layer 2 for OM conventions, Layer 3 for deep technical knowledge when needed.`,
     keywords: ['architecture', 'tools', 'pipeline_defs', 'skills', 'three-layer', 'remotion', 'schemas'],
     tags: ['architecture', 'reference', 'gallery-guide'],
-    tier: 'How OpenMontage Works',
+    tier: 'How Imperial Video Studio Works',
     pipeline: '',
     cost: 'reference',
     minutes: '',
     deliverable: 'Repo map (48 tools, manifests, skills, schemas) plus L1/L2/L3 knowledge model for agent routing.',
-    setupNote: 'In Social Imperialism: vendor/OpenMontage/ is the runtime; brain/skills/video-studio/ is the SI skill mirror.',
+    setupNote: 'In Social Imperialism: brain/skills/video-studio/ holds the SI skill files.',
   }),
   galleryPrompt({
     id: 'pv_skill_video_providers_capability_map',
     title: 'Supported providers — full capability tables',
-    seedRevision: 2,
-    body: `Full setup guide with pricing and free tiers: vendor/OpenMontage/docs/PROVIDERS.md
+    seedRevision: 4,
+    body: `Full provider guide with pricing and free tiers: docs/PROVIDERS.md
 
 VIDEO GENERATION — 14 providers
 • Kling (Cloud) — High quality, fast
@@ -552,7 +551,7 @@ Scored selection (7 dimensions): task fit 30%, quality 20%, control 15%, reliabi
 11. $0 + GPU — VIDEO_GEN_LOCAL_ENABLED=true → WAN, Hunyuan, CogVideo, LTX local video gen
 12. $0 + GPU — local Stable Diffusion images
 
-Key env vars (vendor/OpenMontage/.env):
+Key env vars (provider API keys in Settings → Integrations):
 PEXELS_API_KEY · PIXABAY_API_KEY · UNSPLASH_ACCESS_KEY
 GOOGLE_API_KEY · ELEVENLABS_API_KEY · OPENAI_API_KEY · XAI_API_KEY
 FAL_KEY · HEYGEN_API_KEY · RUNWAY_API_KEY · SUNO_API_KEY
@@ -570,13 +569,13 @@ python -c "from tools.tool_registry import registry; import json; registry.disco
     cost: 'reference',
     minutes: '',
     deliverable: '12-step provider setup ladder, env var cheat sheet, and provider_menu_summary preflight command.',
-    setupNote: 'SI: Settings → Integrations syncs keys to vendor/OpenMontage/.env on desktop.',
+    setupNote: 'SI: configure provider keys in Settings → Integrations.',
   }),
   galleryPrompt({
     id: 'pv_skill_video_style_playbooks',
     title: 'Style system — visual playbooks',
-    seedRevision: 3,
-    body: `Style playbooks define the visual language for your productions (YAML in vendor/OpenMontage/styles/).
+    seedRevision: 4,
+    body: `Style playbooks define the visual language for your productions (YAML style playbooks).
 
 PLAYBOOK — BEST FOR
 • Clean Professional — Corporate, educational, SaaS
@@ -599,7 +598,7 @@ Platform render profiles (YouTube, Reels, TikTok, …): see vault seed pv_skill_
     cost: 'reference',
     minutes: '',
     deliverable: 'Five YAML playbooks — typography, palette, motion, and audio rules applied consistently across assets.',
-    setupNote: 'Loader: vendor/OpenMontage/styles/playbook_loader.py. Schema: schemas/styles/playbook.schema.json',
+    setupNote: 'Schema: schemas/styles/playbook.schema.json',
   }),
   galleryPrompt({
     id: 'pv_skill_video_platform_output_profiles',
@@ -626,12 +625,12 @@ Profiles are enforced at proposal alongside render_runtime (Remotion vs HyperFra
     cost: 'reference',
     minutes: '',
     deliverable: 'Eight built-in platform render profiles — resolution and aspect ratio locked at proposal.',
-    setupNote: 'Compose stage reads profile from checkpoint; see vendor/OpenMontage/README.md § Platform Output Profiles.',
+    setupNote: 'Compose stage reads profile from checkpoint; see the Platform Output Profiles reference.',
   }),
   galleryPrompt({
     id: 'pv_skill_video_production_governance',
     title: 'Production governance — quality gates & audit',
-    body: `OpenMontage treats video production like real engineering — quality gates, audit trails, and enforcement at every stage.
+    body: `Imperial Video Studio treats video production like real engineering — quality gates, audit trails, and enforcement at every stage.
 
 QUALITY GATES
 • Human approval gates are enforced, not suggested — proposal, script, scene plan, generated assets, and publish all pause for sign-off. Checkpoint writer rejects a "completed" gated stage without recorded approval; superseded checkpoints are archived for audit trail. Review on the Backlot board.
@@ -662,12 +661,12 @@ No surprise bills — agent states cost before spend.`,
     cost: 'reference',
     minutes: '',
     deliverable: 'Enforced gates, pre/post-compose validation, slideshow scoring, provider audit trail, and budget controls.',
-    setupNote: 'Backlot: vendor/OpenMontage/backlot/ or SI Production board. Checkpoint schema: schemas/checkpoints/',
+    setupNote: 'Review on the SI Production board. Checkpoint schema: schemas/checkpoints/',
   }),
   galleryPrompt({
     id: 'pv_skill_video_agent_compatibility',
     title: 'Agent compatibility — platform instruction files',
-    body: `OpenMontage works with any AI coding assistant that can read files and execute Python. Dedicated instruction files per platform:
+    body: `Imperial Video Studio works with any AI coding assistant that can read files and execute Python. Dedicated instruction files per platform:
 
 PLATFORM — CONFIG FILE
 • Claude Code — CLAUDE.md
@@ -690,12 +689,12 @@ Coming soon: local LLM support via Ollama and LM Studio — full pipeline withou
     cost: 'reference',
     minutes: '',
     deliverable: 'Per-platform config files mapping to AGENT_GUIDE.md and PROJECT_CONTEXT.md.',
-    setupNote: 'SI agents: read vendor/OpenMontage/AGENT_GUIDE.md first, then brain/skills/video-studio/INDEX.md.',
+    setupNote: 'SI agents: read brain/skills/video-studio/INDEX.md first.',
   }),
   galleryPrompt({
     id: 'pv_skill_video_contributing',
     title: 'Contributing — add tools & pipelines',
-    body: `OpenMontage is built to be extended. Two most common contributions:
+    body: `Imperial Video Studio is built to be extended. Two most common contributions:
 
 ADDING A NEW TOOL
 1. Create a Python file in the appropriate tools/ subdirectory
@@ -740,7 +739,7 @@ function extractGalleryBrief(body) {
       continue;
     }
     if (
-      line.startsWith('[OpenMontage')
+      line.startsWith('[Video Studio Prompt Gallery')
       || line.startsWith('Estimated time:')
       || line.startsWith('Est. time:')
       || line.startsWith('Pipeline:')

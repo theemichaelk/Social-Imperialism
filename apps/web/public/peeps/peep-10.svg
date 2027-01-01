@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="240" height="324" viewBox="0 0 240 324" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bodyGrad_10" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#31236b"/>
+      <stop offset="100%" stop-color="#1a1638"/>
+    </linearGradient>
+    <linearGradient id="skinGrad_10" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9e6848"/>
+      <stop offset="100%" stop-color="#784a30"/>
+    </linearGradient>
+    <radialGradient id="aura_10" cx="50%" cy="42%" r="50%">
+      <stop offset="0%" stop-color="#a855f7" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="120" cy="175" rx="92" ry="125" fill="url(#aura_10)"/>
+  <path d="M68,94 C64,132 62,170 72,192 L168,192 C178,170 176,132 172,94 C166,54 146,42 120,42 C94,42 74,54 68,94 Z" fill="#1f1629"/>
+  
+    <path d="M40,318 L46,232 C49,192 78,172 106,166 L134,166 C162,172 191,192 194,232 L200,318 Z"
+          fill="url(#bodyGrad_10)" stroke="#a855f7" stroke-opacity="0.48" stroke-width="2"/>
+      <rect x="102" y="152" width="36" height="24" rx="8" fill="#31236b" stroke="#a855f7" stroke-opacity="0.55" stroke-width="1.6"/>
+      <path d="M76,220 Q120,238 164,220" fill="none" stroke="#a855f7" stroke-width="1.5" opacity="0.35"/>
+  <!-- Neck -->
+  <rect x="106" y="138" width="28" height="32" rx="12" fill="#784a30"/>
+  <!-- Ears -->
+  <circle cx="82" cy="108" r="8" fill="#784a30"/>
+  <circle cx="158" cy="108" r="8" fill="#9e6848"/>
+  <!-- Head -->
+  <rect x="84" y="58" width="72" height="90" rx="34" fill="url(#skinGrad_10)" stroke="#a855f7" stroke-opacity="0.25" stroke-width="1.2"/>
+  <circle cx="105" cy="103" r="3.2" fill="#0f172a"/>
+          <circle cx="135" cy="103" r="3.2" fill="#0f172a"/>
+          <circle cx="106.2" cy="101.8" r="1" fill="#ffffff" opacity="0.85"/>
+          <circle cx="136.2" cy="101.8" r="1" fill="#ffffff" opacity="0.85"/>
+          <path d="M97,94 Q105,91 113,94" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round" fill="none" opacity="0.75"/>
+          <path d="M127,94 Q135,91 143,94" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round" fill="none" opacity="0.75"/>
+          <path d="M120,104 L118,117 Q120,119 123,117" stroke="#784a30" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M109,128 Q120,136 131,128" stroke="#0f172a" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+  <path d="M76,94 C78,58 98,44 120,44 C142,44 162,58 164,94 C154,74 140,66 124,66 C104,66 86,76 76,94 Z" fill="#1f1629"/>
+              <path d="M92,58 C110,50 134,52 150,62" stroke="#3b2854" stroke-width="2.5" stroke-linecap="round" fill="none" opacity="0.55"/>
+  <path d="M76,102 C74,56 96,38 120,38 C144,38 166,56 164,102" fill="none" stroke="#1e293b" stroke-width="6" stroke-linecap="round"/>
+              <path d="M76,102 C74,56 96,38 120,38 C144,38 166,56 164,102" fill="none" stroke="#a855f7" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+              <rect x="69" y="92" width="12" height="26" rx="6" fill="#0f172a" stroke="#a855f7" stroke-width="1.8"/>
+              <rect x="159" y="92" width="12" height="26" rx="6" fill="#0f172a" stroke="#a855f7" stroke-width="1.8"/>
+</svg>

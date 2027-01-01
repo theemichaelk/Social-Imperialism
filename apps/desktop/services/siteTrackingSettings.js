@@ -3,6 +3,25 @@
  */
 const STORE_KEY = 'org_siteTrackingSettings';
 const LEGACY_STORE_KEY = 'siteTrackingSettings';
+const PUBLIC_TRACKING_CACHE_MS = 60000;
+let publicTrackingCache = null;
+let publicTrackingCacheAt = 0;
+
+function readPublicTrackingCache() {
+  if (!publicTrackingCache) return null;
+  if (Date.now() - publicTrackingCacheAt > PUBLIC_TRACKING_CACHE_MS) return null;
+  return publicTrackingCache;
+}
+
+function writePublicTrackingCache(value) {
+  publicTrackingCache = value;
+  publicTrackingCacheAt = Date.now();
+}
+
+function clearPublicTrackingCache() {
+  publicTrackingCache = null;
+  publicTrackingCacheAt = 0;
+}
 
 const DEFAULT_PAGES = [
   { id: 'page_home', path: '/', title: 'Homepage', type: 'marketing', enabled: true },
@@ -115,7 +134,11 @@ function getSiteTrackingSettings(store) {
 function saveSiteTrackingSettings(store, payload) {
   const current = getSiteTrackingSettings(store);
   const merged = { ...current, ...payload };
-  if (merged.ga4MeasurementId?.trim()) merged.ga4Enabled = true;
+  if (payload?.ga4Enabled === true) merged.ga4DisabledByAdmin = false;
+  if (merged.ga4MeasurementId?.trim()) {
+    merged.ga4Enabled = true;
+    merged.ga4DisabledByAdmin = false;
+  }
   if (merged.gtmContainerId?.trim()) merged.gtmEnabled = true;
   const next = {
     ...merged,
@@ -125,18 +148,24 @@ function saveSiteTrackingSettings(store, payload) {
   const serialized = JSON.stringify(next);
   store.setItem(STORE_KEY, serialized);
   store.setItem(LEGACY_STORE_KEY, serialized);
+  clearPublicTrackingCache();
   return { success: true, settings: next };
 }
 
+const DEFAULT_GA4_MEASUREMENT_ID = 'G-PHQRD7HEVV';
+
 function resolveGa4Id(settings) {
+  const stored = String(settings.ga4MeasurementId || '').trim();
   const id = String(
-    settings.ga4MeasurementId
+    stored
     || process.env.PLATFORM_GA4_MEASUREMENT_ID
     || process.env.GA4_MEASUREMENT_ID
-    || '',
+    || process.env.NEXT_PUBLIC_GA4_ID
+    || DEFAULT_GA4_MEASUREMENT_ID,
   ).trim();
-  if (!id) return '';
-  if (settings.ga4Enabled === false) return '';
+  if (settings.ga4DisabledByAdmin === true) return '';
+  // Older records defaulted to disabled when no measurement ID had been set.
+  if (stored && settings.ga4Enabled === false) return '';
   return id;
 }
 
@@ -177,6 +206,7 @@ function getPublicSiteTrackingPayload(settings, pathname = '/') {
     globalHeaderHtml: settings.globalHeaderHtml || '',
     globalFooterHtml: settings.globalFooterHtml || '',
     ga4MeasurementId: resolveGa4Id(settings),
+    ga4Disabled: !resolveGa4Id(settings),
     gtmContainerId: resolveGtmId(settings),
     googleSearchConsoleVerification: settings.googleSearchConsoleVerification || '',
     bingWebmasterVerification: settings.bingWebmasterVerification || '',
@@ -222,6 +252,9 @@ module.exports = {
   emptySettings,
   getSiteTrackingSettings,
   saveSiteTrackingSettings,
+  readPublicTrackingCache,
+  writePublicTrackingCache,
+  clearPublicTrackingCache,
   getPublicSiteTrackingPayload,
   getSitePagesCatalog,
   normalizePath,

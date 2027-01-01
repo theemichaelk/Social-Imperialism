@@ -4,6 +4,7 @@ const { fetchRealFeed } = require('./feedFetcher');
 const { resolveKeys } = require('./keys');
 const { engagePost } = require('./engagement');
 const { publishPost } = require('./publisher');
+const { normalizePublishMedia } = require('./calendarIpc');
 
 const WEBHOOK_PORT = parseInt(process.env.WEBHOOK_PORT || '3847', 10);
 
@@ -325,13 +326,13 @@ async function executeActionNode(node, context, deps) {
       pushLog(store, { node: title, status: 'error', reason: 'No content to publish' });
       return context;
     }
-    await publishPost({
+    await publishPost(normalizePublishMedia({
       accountId: account.id,
       platform: account.platform,
       content,
       hasMedia: !!context.mediaUrl,
       mediaUrl: context.mediaUrl,
-    }, keys, linkedAccounts);
+    }, store), keys, linkedAccounts);
     pushWorkerTask(store, 'Published content via flow', account.platform);
     pushLog(store, { node: title, status: 'success', action: 'publish', platform: account.platform });
     return context;
@@ -747,4 +748,5 @@ module.exports = {
   syncFlowToGlobalRules,
   normalizeEdges,
   normalizeEdge,
+  executeActionNode,
 };

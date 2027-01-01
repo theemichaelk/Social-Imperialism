@@ -32,6 +32,12 @@
 - `campaign-mastery` — A→Z campaign guide
 - `imperial-video-studio` — 12 agentic video pipelines (see [IMPERIAL_VIDEO_STUDIO.md](./IMPERIAL_VIDEO_STUDIO.md))
 
+## AI & Knowledge Connections (Live)
+
+- **Primary AI Model:** Google Gemini (`gemini-3-flash-preview` → `gemini-3.1-flash-lite-preview` → `gemini-flash-latest`) via `apps/desktop/saasAi.js` (`generate-ai`), with automatic fallback if unavailable.
+- **Blueprint Brain Grounding:** Both `ImperialismBrainPromptBar.tsx` and `LiveSupportPanel.tsx` query verified `.md` blueprints (`ask-pinecone-brain`) AND per-brand semantic memory (`search-pinecone-memory`) in parallel with strict client timeouts (never hangs on "Thinking…" or "Planning…").
+- **Instant Live Navigation:** Explicit navigation commands (e.g., `"Take me to Integrations"`) execute immediately via `BrainNavigatorHost.tsx` (`router.push` + safe location fallback), while product/strategy questions route through Gemini + Blueprint Brain.
+
 ## SERP research (complement)
 
 Live Support SEO routing and planner workflows may call IPC `serp-search`. Provider: **Social Imperialism SERP** (preferred) or SerpAPI — [SOCIAL_IMPERIALISM_SERP.md](./SOCIAL_IMPERIALISM_SERP.md). Brain name stays **Imperialism Brain**; SERP engine is infrastructure, not a separate user-facing agent.
@@ -44,3 +50,9 @@ Live Support SEO routing and planner workflows may call IPC `serp-search`. Provi
 ## Audit accuracy rule (mandatory)
 
 Before any past/current/future update, comply with [AUDIT_ACCURACY_RULE.md](./AUDIT_ACCURACY_RULE.md): verify claims against code, run `node apps/api/_audit-accuracy-check.js`, run production QA, update Brain docs if counts change.
+
+## Engagement Commando orchestration
+
+Imperialism Brain decomposes natural-language engagement directives into Commando watchlist planning, routine scheduling, sweeps and diagnostics through `classifyCommandoIntent` and `COMMANDO_NODE_ACTIONS`, including cross-module directives routed through `sidebarModuleBridge.js`. It also orchestrates onboarding ("set up my business") into the secure onboarding pipeline. Commando nodes are read-only or draft-first plans and never post autonomously.
+
+See [COMMANDO_ENGAGEMENT_ENGINE.md](./COMMANDO_ENGAGEMENT_ENGINE.md) and [AUDIT_ACCURACY_RULE.md](./AUDIT_ACCURACY_RULE.md).

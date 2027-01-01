@@ -128,15 +128,19 @@ export function OverlordInterventionBanner() {
       )}
 
       {!current && history.length > 0 && !showHistory && (
-        <button
-          type="button"
-          className="thee-michael-notification-history-collapsed btn"
-          onClick={() => setShowHistory(true)}
-        >
-          {resumable.length > 0
-            ? `${countLabel(resumable.length, 'action')} ready to continue · View history`
-            : `View ${countLabel(history.length, 'notification')} in history`}
-        </button>
+        <div className="thee-michael-notification-pill-row">
+          <button
+            type="button"
+            className="thee-michael-notification-history-collapsed"
+            onClick={() => setShowHistory(true)}
+            title="View Imperialism Brain notification history"
+          >
+            <span className="thee-michael-notif-dot" aria-hidden />
+            {resumable.length > 0
+              ? `${countLabel(resumable.length, 'action')} ready · History`
+              : `${countLabel(history.length, 'notification')} · History`}
+          </button>
+        </div>
       )}
 
       {showHistory && history.length > 0 && (

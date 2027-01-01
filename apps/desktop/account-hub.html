@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Social Imperialism - Account Hub</title>
 <style>
 body { 
@@ -446,6 +447,8 @@ button.publish-btn:hover { box-shadow: 0 6px 20px rgba(37, 99, 235, 0.5); transf
       <h2 class="hub-title">Connections</h2>
       <p class="hub-subtitle">Manage & publish across networks.</p>
       <div class="api-status-bar" id="hubApiStatus"></div>
+      <div id="hubHealthBanner" role="status" style="margin:0.5rem 0;padding:0.6rem 0.75rem;border-radius:8px;border:1px solid #334155;font-size:0.82rem;color:#cbd5e1;"></div>
+      <button type="button" class="add-account-btn" id="importMappingBtn" style="margin-bottom:0.5rem;">Import mapping CSV</button>
       
       <button class="add-account-btn" id="addAccountBtn">+ Add Platform Link</button>
       
@@ -467,6 +470,7 @@ button.publish-btn:hover { box-shadow: 0 6px 20px rgba(37, 99, 235, 0.5); transf
         </div>
         <div style="margin-left:auto; display:flex; gap:0.5rem;">
           <button class="refresh-btn" id="refreshSubAccountsBtn" title="Re-discover pages, groups, servers, and subreddits"><i class="fas fa-sync"></i> Refresh Sub-Accounts</button>
+          <button id="assignCampaignsBtn" style="background: transparent; border: 1px solid #3b82f6; color: #93c5fd; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer;">Assign to campaigns</button>
           <button id="disconnectBtn" style="background: transparent; border: 1px solid #ef4444; color: #ef4444; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; transition: all 0.2s;">Disconnect</button>
         </div>
       </div>
@@ -735,8 +739,130 @@ async function refreshAccountData({ silent = false } = {}) {
   }
 }
 
+
+function escapeHtmlSafe(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function renderHubHealth(health) {
+  const el = document.getElementById('hubHealthBanner');
+  if (!el) return;
+  if (!health) { el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  const color = health.level === 'healthy' ? '#22c55e' : health.level === 'empty' ? '#38bdf8' : '#f59e0b';
+  el.style.borderLeft = '4px solid ' + color;
+  let html = '<strong>' + escapeHtmlSafe(health.headline) + '</strong>';
+  const issues = [...(health.needsRelink || []).map((x) => ({ ...x, relink: true })), ...(health.missingCredentials || []).map((x) => ({ ...x, relink: true }))];
+  if (issues.length) {
+    html += '<ul style="margin:6px 0 0;padding-left:18px;">' + issues.map((x) => '<li>' + escapeHtmlSafe(x.platform) + ' · ' + escapeHtmlSafe(x.account) + ': ' + escapeHtmlSafe(x.reason || (x.relink ? 'token expired or invalid' : 'no token or saved login')) + (x.relink ? ' <button type="button" class="hub-relink-btn" data-platform="' + escapeHtmlSafe(x.platform) + '" data-account-id="' + escapeHtmlSafe(x.accountId) + '">Re-link</button>' : '') + '</li>').join('') + '</ul>';
+  }
+  if (health.level === 'empty') html += '<div style="margin-top:6px;"><button type="button" id="hubHealthConnectBtn">Connect a platform</button></div>';
+  el.innerHTML = html;
+  const detail = document.createElement('div');
+  detail.style.marginTop = '4px';
+  detail.textContent = health.detail || '';
+  if (health.detail) el.firstElementChild ? el.firstElementChild.after(detail) : el.appendChild(detail);
+  el.querySelectorAll('.hub-relink-btn').forEach((btn) => btn.addEventListener('click', () => {
+    const card = document.getElementById(btn.dataset.accountId);
+    if (card) card.click();
+    const raw = String(btn.dataset.platform || '').toLowerCase();
+    const options = [...document.querySelectorAll('.platform-option')];
+    let opt = options.find((o) => String(o.dataset.platform || '').toLowerCase() === raw);
+    if (!opt) opt = options.find((o) => {
+      const p = String(o.dataset.platform || '').toLowerCase();
+      if (p === 'twitter') return raw.includes('twitter') || raw === 'x';
+      return p && (raw.includes(p) || p.includes(raw));
+    });
+    if (opt) opt.click();
+    else document.getElementById('addAccountBtn')?.click();
+  }));
+  const connect = document.getElementById('hubHealthConnectBtn');
+  if (connect) connect.addEventListener('click', () => document.getElementById('addAccountBtn')?.click());
+}
+
+function openAssignCampaignsDialog(info) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;z-index:9999;';
+    const rows = (info.campaigns || []).map((c) => '<label style="display:flex;gap:8px;margin:6px 0;"><input type="checkbox" class="assign-campaign-check" value="' + escapeHtmlSafe(c.id) + '"' + (c.assigned ? ' checked' : '') + '> ' + escapeHtmlSafe(c.name || c.id) + (c.active ? ' (current)' : '') + '</label>').join('');
+    overlay.innerHTML = '<div style="background:#1a1d2e;color:#e8eaed;border:1px solid #3b82f6;border-radius:12px;padding:1.25rem;max-width:460px;width:90%;max-height:80vh;overflow:auto;">'
+      + '<h3 style="margin:0 0 0.5rem;">Assign ' + escapeHtmlSafe(info.label || 'this account') + ' to campaigns</h3>'
+      + '<p style="color:#9aa0b8;font-size:0.85rem;">Checked campaigns use this existing account and its stored token. No re-link is needed. Unchecking a campaign removes the account from that campaign only.</p>'
+      + (rows || '<p>No campaigns found.</p>')
+      + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;"><button type="button" id="assignCancelBtn">Cancel</button><button type="button" id="assignSaveBtn" style="background:#3b82f6;color:#fff;border:0;border-radius:6px;padding:0.45rem 0.8rem;">Save assignments</button></div></div>';
+    document.body.appendChild(overlay);
+    const onKey = (e) => { if (e.key === 'Escape') done(null); };
+    const done = (v) => { document.removeEventListener('keydown', onKey); overlay.remove(); resolve(v); };
+    document.addEventListener('keydown', onKey);
+    overlay.querySelector('#assignCancelBtn')?.focus();
+    overlay.querySelector('#assignCancelBtn').addEventListener('click', () => done(null));
+    overlay.querySelector('#assignSaveBtn').addEventListener('click', () => {
+      done([...overlay.querySelectorAll('.assign-campaign-check')].filter((c) => c.checked).map((c) => c.value));
+    });
+  });
+}
+
+document.getElementById('assignCampaignsBtn')?.addEventListener('click', async () => {
+  if (!currentAccountId) return;
+  try {
+    const info = await ipcRenderer.invoke('get-account-campaign-assignments', { accountId: currentAccountId });
+    if (!info || info.success === false) { showToast((info && info.error) || 'Could not load campaigns.', 'error'); return; }
+    const chosen = await openAssignCampaignsDialog(info);
+    if (!chosen) return;
+    let confirmRemoveAll = false;
+    if (!chosen.length) {
+      confirmRemoveAll = confirm('No campaign is selected. Remove this account from every campaign?');
+      if (!confirmRemoveAll) return;
+    }
+    const res = await ipcRenderer.invoke('set-account-campaigns', { accountId: currentAccountId, campaignIds: chosen, confirmRemoveAll });
+    if (!res || res.success === false) { showToast((res && res.error) || 'Could not save campaign assignments.', 'error'); return; }
+    showToast('Campaign assignments saved: ' + (res.added || []).length + ' added, ' + (res.removed || []).length + ' removed. No re-link needed.', 'success');
+    loadAccounts();
+    loadHubStatus();
+  } catch (e) {
+    showToast(e.message || 'Could not save campaign assignments.', 'error');
+  }
+});
+
+document.getElementById('importMappingBtn')?.addEventListener('click', () => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.csv,text/csv';
+  input.addEventListener('change', async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const csv = await file.text();
+    const preview = await ipcRenderer.invoke('import-account-campaign-mapping', { csv, apply: false });
+    if (!preview || preview.success === false) { showToast((preview && preview.error) || 'Could not read the mapping CSV.', 'error'); return; }
+    const lines = [
+      'Dry-run preview: ' + preview.rows + ' row(s)',
+      (preview.toAssign || 0) + ' to assign',
+      (preview.alreadyAssigned || 0) + ' already assigned',
+      (preview.unknownAccounts || []).length + ' unknown account(s)',
+      (preview.unknownCampaigns || []).length + ' unknown campaign(s)',
+    ];
+    const problems = [
+      ...(preview.unknownAccounts || []).map((u) => 'Line ' + u.line + ': unknown account ' + u.account + ' (' + (u.platform || 'any platform') + ')'),
+      ...(preview.unknownCampaigns || []).map((u) => 'Line ' + u.line + ': unknown campaign ' + u.campaign),
+    ];
+    if (problems.length) lines.push('', ...problems.slice(0, 15));
+    if (problems.length > 15) lines.push('…and ' + (problems.length - 15) + ' more');
+    if (!preview.toAssign) { alert(lines.join('\n') + '\n\nNothing to apply.'); return; }
+    if (!confirm(lines.join('\n') + '\n\nApply these assignments? Existing tokens are reused; nothing is removed.')) return;
+    const applied = await ipcRenderer.invoke('import-account-campaign-mapping', { csv, apply: true });
+    if (!applied || applied.success === false) { showToast((applied && applied.error) || 'Import failed.', 'error'); return; }
+    showToast('Mapping applied: ' + (applied.assigned || 0) + ' assignment(s) added.', 'success');
+    loadAccounts();
+    loadHubStatus();
+  });
+  input.click();
+});
+
 async function loadHubStatus() {
   hubStatus = await ipcRenderer.invoke('get-account-hub-status');
+  renderHubHealth(hubStatus && hubStatus.health);
   const bar = document.getElementById('hubApiStatus');
   const pk = hubStatus.platformKeys || {};
   const dot = (on, label) => `<span class="api-dot ${on ? 'on' : 'off'}"><i class="fas fa-circle" style="font-size:0.45rem;"></i> ${label}</span>`;
@@ -789,6 +915,17 @@ async function loadAccounts() {
       `;
       
       div.addEventListener('click', () => selectAccount(acc, div, config));
+      const rowAssign = document.createElement('button');
+      rowAssign.type = 'button';
+      rowAssign.className = 'account-row-assign';
+      rowAssign.textContent = 'Assign to campaigns';
+      rowAssign.style.cssText = 'margin-left:auto;font-size:0.7rem;background:transparent;border:1px solid #3b82f6;color:#93c5fd;border-radius:5px;padding:2px 6px;cursor:pointer;';
+      rowAssign.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectAccount(acc, div, config);
+        document.getElementById('assignCampaignsBtn')?.click();
+      });
+      div.appendChild(rowAssign);
       listEl.appendChild(div);
       
       // Auto-select first account
@@ -896,7 +1033,7 @@ document.getElementById('addAccountBtn').addEventListener('click', async () => {
 
 document.getElementById('closeModalBtn').addEventListener('click', () => modal.classList.remove('active'));
 
-const OAUTH_FIRST_PLATFORMS = new Set(['Twitter', 'LinkedIn', 'Facebook', 'Instagram', 'YouTube', 'Reddit', 'TikTok', 'Pinterest', 'Snapchat', 'Discord', 'Threads', 'Twitch']);
+const OAUTH_FIRST_PLATFORMS = new Set(['Twitter', 'LinkedIn', 'Facebook', 'Instagram', 'YouTube', 'Reddit', 'TikTok', 'Pinterest', 'Snapchat', 'Discord', 'Threads', 'Twitch', 'Tumblr', 'Medium']);
 const TOKEN_FIRST_PLATFORMS = new Set(['Telegram', 'WhatsApp']);
 const CREDENTIAL_ONLY_PLATFORMS = new Set(['Telegram', 'WhatsApp', 'Quora']);
 
@@ -1098,18 +1235,48 @@ window.refreshGroups = async function() {
 document.getElementById('refreshSubAccountsBtn').addEventListener('click', refreshGroups);
 document.getElementById('refreshProfileBtn').addEventListener('click', () => refreshAccountData({ silent: false }));
 
+function askDisconnectScope() {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;z-index:9999;';
+    overlay.innerHTML = `
+      <div style="background:#1a1d2e;color:#e8eaed;border:1px solid #ef4444;border-radius:12px;padding:1.25rem;max-width:440px;width:90%;">
+        <h3 style="margin:0 0 0.5rem;">Disconnect this account?</h3>
+        <p style="color:#9aa0b8;font-size:0.85rem;">By default this removes the account from the current campaign only. Other campaigns that still use it are left unchanged.</p>
+        <label style="display:flex;gap:8px;margin:8px 0;"><input type="radio" name="disconnect-scope" value="campaign" checked> Remove from this campaign only</label>
+        <label style="display:flex;gap:8px;margin:8px 0 14px;"><input type="radio" name="disconnect-scope" value="all"> Remove from every campaign</label>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" id="disconnectCancelBtn">Cancel</button>
+          <button type="button" id="disconnectConfirmBtn" style="background:#ef4444;color:#fff;border:0;border-radius:6px;padding:0.45rem 0.8rem;">Confirm disconnect</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const done = (value) => { overlay.remove(); resolve(value); };
+    overlay.querySelector('#disconnectCancelBtn').addEventListener('click', () => done(null));
+    overlay.querySelector('#disconnectConfirmBtn').addEventListener('click', () => {
+      const chosen = overlay.querySelector('input[name="disconnect-scope"]:checked');
+      done(chosen && chosen.value === 'all' ? 'all' : 'campaign');
+    });
+  });
+}
+
 document.getElementById('disconnectBtn').addEventListener('click', async () => {
   if (!currentAccountId) return;
-  
-  if (confirm("Are you sure you want to completely disconnect this account from this Campaign?")) {
-    try {
-      await ipcRenderer.invoke('unlink-account', currentAccountId);
-      currentAccountId = null;
-      document.querySelector('.workspace').style.display = 'none';
-      loadAccounts();
-    } catch (e) {
-      showToast('Failed to disconnect account.', 'error');
+  const scope = await askDisconnectScope();
+  if (!scope) return;
+  try {
+    const res = await ipcRenderer.invoke('unlink-account', { accountId: currentAccountId, scope, confirmed: true });
+    if (!res || res.success === false) {
+      showToast((res && res.error) || 'Failed to disconnect account.', 'error');
+      return;
     }
+    currentAccountId = null;
+    document.querySelector('.workspace').style.display = 'none';
+    loadAccounts();
+  } catch (e) {
+    showToast('Failed to disconnect account.', 'error');
   }
 });
 
@@ -1119,5 +1286,6 @@ document.getElementById('disconnectBtn').addEventListener('click', async () => {
 })();
 
 </script>
+<script src="js/desktop-isolation-ui.js"></script>
 </body>
 </html>

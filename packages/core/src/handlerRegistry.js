@@ -16,12 +16,29 @@ function safeRequireService(moduleName, label) {
 }
 
 function createMockIpc() {
-  const handlers = {};
+  const invokeHandlers = new Map();
+  const handlers = new Proxy({}, {
+    set(target, prop, value) {
+      target[prop] = value;
+      if (typeof prop === 'string') invokeHandlers.set(prop, value);
+      return true;
+    },
+    deleteProperty(target, prop) {
+      delete target[prop];
+      if (typeof prop === 'string') invokeHandlers.delete(prop);
+      return true;
+    },
+  });
   return {
     handlers,
     ipcMain: {
-      handle: (channel, fn) => { handlers[channel] = fn; },
-      removeHandler: (channel) => { delete handlers[channel]; },
+      _invokeHandlers: invokeHandlers,
+      handle(channel, fn) {
+        handlers[channel] = fn;
+      },
+      removeHandler(channel) {
+        delete handlers[channel];
+      },
     },
   };
 }
@@ -47,6 +64,12 @@ function buildApiMetrics(resolveKeys, keys) {
     NewsAPI: status(!!k.newsApiKey),
     SerpAPI: status(!!k.serpApiKey),
     'Social Imperialism SERP': status(!!(k.siSerpBaseUrl || k.siSerpApiKey || k.openSerpBaseUrl || k.openSerpApiKey)),
+    'Antigravity CLI (Primary)': (() => {
+      try {
+        const s = require('./antigravityCliEngine').getAntigravityCliStatusSync();
+        return s.installed && s.enabled ? 'Connected' : 'Fallback to API';
+      } catch { return 'Fallback to API'; }
+    })(),
     'Gemini AI': status(!!k.gemini),
     OpenRouter: status(!!k.openrouter),
     Unsplash: status(!!k.unsplashAccessKey),
@@ -65,6 +88,15 @@ function buildApiMetrics(resolveKeys, keys) {
     MailChimp: status(hasMailchimpKeys(k)),
     'Amazon SES': status(hasSmtpKeys(k)),
     Acumbamail: status(hasAcumbamailKeys(k)),
+    'Imperial Smart Memory': status(!!k.pineconeApiKey),
+    'Local Maps Intelligence': 'Live (native engine)',
+    'Document Vision OCR': 'Live (Hybrid)',
+    'Live Data Gateway': (() => {
+      try {
+        const s = require('./imperialLiveDataGateway').getGatewayConfigSnapshot();
+        return s.configured ? 'Live (Own-Key First)' : 'Local Fallback';
+      } catch { return 'Local Fallback'; }
+    })(),
   };
 }
 
@@ -191,7 +223,7 @@ async function registerAllHandlers(store, deps = {}) {
   registerSeoToolsHandlers({ ipcMain, store, resolveKeys });
 
   const { registerPageHealthHandlers } = require(path.join(DESKTOP_SERVICES, 'pageHealthCheck'));
-  registerPageHealthHandlers({ ipcMain, store, resolveKeys, appRoot: DESKTOP_ROOT });
+  registerPageHealthHandlers({ ipcMain, store, resolveKeys, appRoot: DESKTOP_ROOT, runtimeMode: 'web' });
 
   const { registerIntegrationHubHandlers } = require(path.join(DESKTOP_SERVICES, 'integrationHubIpc'));
   registerIntegrationHubHandlers({ ipcMain, store });
@@ -226,6 +258,27 @@ async function registerAllHandlers(store, deps = {}) {
 
   const { registerVideoProductionHandlers } = require('./videoProduction/registerVideoProductionHandlers');
   registerVideoProductionHandlers({ ipcMain, store });
+
+  const { registerPineconeHandlers } = require('./pineconeMemory');
+  registerPineconeHandlers({ ipcMain, store, resolveKeys });
+
+  const { registerSuperpowersHandlers } = require('./superpowersEngine');
+  registerSuperpowersHandlers({ ipcMain, store, resolveKeys, generateAI });
+
+  const { registerSpecialistAgentsHandlers } = require('./specialistAgentsEngine');
+  registerSpecialistAgentsHandlers({ ipcMain, store, resolveKeys, generateAI });
+
+  const { registerLocalMapsHandlers } = require('./localMapsIntelligence');
+  registerLocalMapsHandlers({ ipcMain, store, resolveKeys, generateAI });
+
+  const { registerVideoDirectorHandlers } = require('./autonomousMediaDirector');
+  registerVideoDirectorHandlers({ ipcMain, store, generateAI });
+
+  const { registerCodeMotionHandlers } = require('./codeMotionExplainerEngine');
+  registerCodeMotionHandlers({ ipcMain, store, generateAI });
+
+  const { registerMultiAccountOrchestrationHandlers } = require('./multiAccountOrchestrationIpc');
+  registerMultiAccountOrchestrationHandlers({ ipcMain, store, generateAI });
 
   // Core index.js handlers
   const { registerCoreHandlers } = require('./coreHandlers');
@@ -269,6 +322,9 @@ async function registerAllHandlers(store, deps = {}) {
     publishPost: (postData) => calendarApi.executePublishPost(postData),
   });
 
+  const { registerBrandGroupHandlers } = require(path.join(DESKTOP_SERVICES, 'brandGroupsIpc'));
+  registerBrandGroupHandlers({ ipcMain, store });
+
   const { registerContentLibraryHandlers } = require(path.join(DESKTOP_SERVICES, 'contentLibraryIpc'));
   registerContentLibraryHandlers({ ipcMain, store, generateAI });
 
@@ -277,6 +333,12 @@ async function registerAllHandlers(store, deps = {}) {
 
   const { registerDesignCompositorHandlers } = require('./designCompositor');
   registerDesignCompositorHandlers({ ipcMain, store, generateAI });
+
+  const { registerDocumentVisionOcrHandlers } = require('./documentVisionOcrIpc');
+  registerDocumentVisionOcrHandlers({ ipcMain, store, generateAI });
+
+  const { registerLiveDataGatewayHandlers } = require('./liveDataGatewayIpc');
+  registerLiveDataGatewayHandlers({ ipcMain, store, resolveKeys });
 
   const { registerImageFormatIntelligenceHandlers } = require(path.join(DESKTOP_SERVICES, 'imageFormatIntelligenceIpc'));
   registerImageFormatIntelligenceHandlers({
@@ -312,7 +374,59 @@ async function registerAllHandlers(store, deps = {}) {
   ipcMain.handle('test-all-connections', liveAuditFn);
   ipcMain.handle('run-live-connection-audit', liveAuditFn);
 
+  const { registerSheetLinkAutomationHandlers } = require(path.join(DESKTOP_SERVICES, 'sheetLinkAutomationIpc'));
+  registerSheetLinkAutomationHandlers({
+    ipcMain,
+    store,
+    generateAI,
+    publishPost: (postData) => calendarApi.executePublishPost(postData),
+  });
+
+  const { registerRssPodcastAutomationHandlers } = require(path.join(DESKTOP_SERVICES, 'rssPodcastAutomationIpc'));
+  registerRssPodcastAutomationHandlers({
+    ipcMain,
+    store,
+    generateAI,
+    resolveKeys,
+    publishPost: (postData) => calendarApi.executePublishPost(postData),
+  });
+
+  const { registerBrandBrainAutomationHandlers } = require(path.join(DESKTOP_SERVICES, 'brandBrainAutomationIpc'));
+  registerBrandBrainAutomationHandlers({
+    ipcMain,
+    store,
+    generateAI,
+    publishPost: (postData) => calendarApi.executePublishPost(postData),
+  });
+
+  const { registerTrendingSheetFeedHandlers } = require(path.join(DESKTOP_SERVICES, 'trendingSheetFeedIpc'));
+  registerTrendingSheetFeedHandlers({
+    ipcMain,
+    store,
+    generateAI,
+    userDataPath,
+    publishPost: (postData) => calendarApi.executePublishPost(postData),
+  });
+
+  const { registerCommandoHandlers } = require('./commando/handlers');
+  registerCommandoHandlers({ ipcMain, store });
+
+  const { registerViralDeconstructorHandlers } = require('./commando/viralDeconstructor/handlers');
+  registerViralDeconstructorHandlers({ ipcMain, store });
+
+  const { registerSourcingHandlers } = require('./commando/sourcing/handlers');
+  registerSourcingHandlers({ ipcMain, store });
+
+  const { registerResearchHandlers } = require('./commando/researchLibrary/handlers');
+  registerResearchHandlers({ ipcMain, store });
+
+  const { registerOperationsHandlers } = require('./commando/operations/handlers');
+  registerOperationsHandlers({ ipcMain, store });
+
+  const { registerChiefOfStaffHandlers } = require('./chiefOfStaff/handlers');
+  registerChiefOfStaffHandlers({ ipcMain, store });
+
   return { handlers, calendarApi, integrations, pendingOAuth: () => deps.pendingOAuthUrl };
 }
 
-module.exports = { registerAllHandlers, createMockIpc, DESKTOP_ROOT, DESKTOP_SERVICES };
+module.exports = { registerAllHandlers, createMockIpc, DESKTOP_ROOT, DESKTOP_SERVICES };

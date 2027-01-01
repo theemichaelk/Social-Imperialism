@@ -464,3 +464,10 @@ export function searchRouteToAction(route: SearchRoute, autoExecute = true): Liv
     message: `Taking you to ${route.label}…`,
   };
 }
+
+/** Commando 1-click diagnostic and setup actions for LIVE SUPPORT. */
+export const COMMANDO_SUPPORT_ACTIONS = [
+  { id: 'commando_open_center', label: 'Open Engagement Commando', href: '/engagement' },
+  { id: 'commando_seed_routines', label: 'Seed Commando routines', endpoint: 'POST /api/commando/routines/seed' },
+  { id: 'commando_start_onboarding', label: 'Set up my business', endpoint: 'POST /api/commando/onboarding/start' },
+] as const;

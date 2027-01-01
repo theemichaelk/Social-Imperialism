@@ -1,8 +1,10 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { invoke } from '@/lib/api';
+import { confirmAction } from '@/components/ConfirmDialog';
 import { openBrowserTab, pollOAuthUntilComplete, startBrowserConnect } from '@/lib/oauthConnect';
+import { dispatchCampaignChanged, setStoredActiveCampaignId, SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 import { PageShell } from '@/components/PageShell';
 import { IntelligenceProfilePanel } from '@/components/IntelligenceProfilePanel';
 import { IntelligenceRecommendations } from '@/components/IntelligenceRecommendations';
@@ -11,13 +13,37 @@ import { useIntelligence } from '@/hooks/useIntelligence';
 import { normalizeProfile } from '@/lib/intelligenceProfile';
 import { ALL_PLATFORMS } from '@/lib/platforms';
 import { connectHintFor } from '@/lib/connectHints';
+import { MultiAccountIsolationPanel } from '@/components/MultiAccountIsolationPanel';
+import { MultiAccountOperationsPanel } from '@/components/MultiAccountOperationsPanel';
+import { OAuthIntelligencePanel } from '@/components/OAuthIntelligencePanel';
 
 const PLATFORMS = [...ALL_PLATFORMS];
 
 const PLATFORM_ICONS: Record<string, string> = {
-  Twitter: '𝕏', LinkedIn: 'in', Facebook: 'f', Instagram: '📷', Reddit: 'r/',
-  YouTube: '▶', TikTok: '♪', Pinterest: 'P', Threads: '@', Snapchat: '👻',
-  Twitch: '📺', Quora: 'Q', Discord: '💬', Telegram: '✈', WhatsApp: '💚',
+  'Facebook Business Page': 'FB+',
+  'Facebook Pages': 'FBP',
+  Facebook: 'f',
+  Instagram: 'IG',
+  Twitter: 'X',
+  'YouTube Channel': 'YT',
+  YouTube: 'YT',
+  Pinterest: 'P',
+  Snapchat: 'SC',
+  TikTok: 'TT',
+  Tumblr: 't',
+  Twitch: 'TV',
+  Flickr: 'FL',
+  Medium: 'M',
+  LinkedIn: 'in',
+  'LinkedIn Company Page': 'in+',
+  Reddit: 'r/',
+  Quora: 'Q',
+  Threads: '@',
+  Bluesky: 'BS',
+  'Google Business': 'GB',
+  Discord: 'DC',
+  Telegram: 'TG',
+  WhatsApp: 'WA',
 };
 
 type Proxy = {
@@ -62,18 +88,27 @@ type Account = {
 
 const PASSWORD_PLACEHOLDERS: Record<string, string> = {
   Facebook: 'Facebook password or Meta access token (EAA…)',
+  'Facebook Business Page': 'Meta Business password or Business access token (EAA…)',
+  'Facebook Pages': 'Facebook password or Meta Page access token (EAA…)',
   Instagram: 'Instagram password or Meta access token (EAA…)',
   WhatsApp: 'Meta Business access token (EAA…)',
-  YouTube: 'Google password (browser sign-in) or API key',
+  YouTube: 'Google password (browser sign-in) or API key (AIza…)',
+  'YouTube Channel': 'Google password (OAuth/browser) or YouTube API key (AIza…)',
   TikTok: 'TikTok password or access token',
   Twitter: 'X password (browser/OAuth) or access token',
-  Pinterest: 'Pinterest password or access token',
-  Snapchat: 'Snapchat password or access token',
-  Threads: 'Threads password or Meta access token',
-  Twitch: 'Twitch password or access token',
+  Pinterest: 'Pinterest password or v5 access token',
+  Snapchat: 'Snapchat password or OAuth access token',
+  Threads: 'Threads password or Meta/Threads access token',
+  Twitch: 'Twitch password or Helix access token',
+  Tumblr: 'Tumblr password or OAuth Bearer access token',
+  Flickr: 'Flickr password, API key, or OAuth token',
+  Medium: 'Medium Integration Token (Settings → Security & Apps) or password',
+  Bluesky: 'Bluesky App Password (Settings → App Passwords)',
+  'Google Business': 'Google password (browser/OAuth) or access token',
   LinkedIn: 'LinkedIn password (opens browser) or access token (AQW…)',
+  'LinkedIn Company Page': 'LinkedIn password (OAuth/browser) or Organization token (AQW…)',
   Reddit: 'Reddit password or access token',
-  Quora: 'Quora password (browser session for answers)',
+  Quora: 'Quora password (session for Q&A automation)',
   Discord: 'Discord password or bot token',
   Telegram: '@BotFather bot token (123456:ABC…)',
 };
@@ -81,15 +116,21 @@ const PASSWORD_PLACEHOLDERS: Record<string, string> = {
 const EMAIL_PLACEHOLDERS: Record<string, string> = {
   WhatsApp: 'Phone Number ID (Meta WhatsApp API)',
   YouTube: 'Google email',
+  'YouTube Channel': 'Google email',
+  'Google Business': 'Google Business email',
   Telegram: 'Optional @channel or chat ID',
   Reddit: 'Email (optional if username set)',
   Discord: 'Email or username',
   Twitter: 'Email / phone / @handle',
+  Bluesky: 'Bluesky handle (e.g. brand.bsky.social)',
+  Flickr: 'Flickr email or username',
+  Tumblr: 'Tumblr email or blog name',
+  Medium: 'Medium email or @username',
 };
 
 /** Only these platforms need a separate handle field (avoid 3 autofilled “login” boxes). */
 function needsSeparateHandle(platform: string): boolean {
-  return platform === 'Reddit' || platform === 'YouTube' || platform === 'Telegram';
+  return ['Reddit', 'YouTube', 'YouTube Channel', 'Telegram', 'Flickr', 'Bluesky'].includes(platform);
 }
 
 type AutomationTarget = {
@@ -104,7 +145,28 @@ type AutomationTarget = {
   linked?: boolean;
 };
 
+type MappingResult = {
+  success?: boolean;
+  error?: string;
+  dryRun?: boolean;
+  rows?: number;
+  toAssign?: number;
+  assigned?: number;
+  alreadyAssigned?: number;
+  unknownAccounts?: Array<{ line: number; account: string; platform: string; campaign: string }>;
+  unknownCampaigns?: Array<{ line: number; account: string; campaign: string; reason?: string }>;
+};
+
+type HubHealth = {
+  level: 'empty' | 'attention' | 'partial' | 'healthy';
+  headline: string;
+  detail?: string;
+  needsRelink?: Array<{ accountId: string; platform: string; account: string; reason?: string | null }>;
+  missingCredentials?: Array<{ accountId: string; platform: string; account: string; reason?: string | null }>;
+};
+
 type HubStatus = {
+  health?: HubHealth | null;
   platformKeys?: Record<string, boolean>;
   /** Client ID + Secret ready for OAuth popup (not token-only) */
   oauthReady?: Record<string, boolean>;
@@ -119,6 +181,16 @@ export default function AccountHubPage() {
   const { settings, isSurfaceEnabled } = useIntelligence();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selected, setSelected] = useState<Account | null>(null);
+  const [disconnectTarget, setDisconnectTarget] = useState<Account | null>(null);
+  const [disconnectScope, setDisconnectScope] = useState<'campaign' | 'all'>('campaign');
+  const [assignTarget, setAssignTarget] = useState<Account | null>(null);
+  const [assignCampaigns, setAssignCampaigns] = useState<Array<{ id: string; name: string; assigned: boolean; active?: boolean }>>([]);
+  const [assignChecked, setAssignChecked] = useState<Record<string, boolean>>({});
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importCsv, setImportCsv] = useState('');
+  const [importPreview, setImportPreview] = useState<MappingResult | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
   const [hubStatus, setHubStatus] = useState<HubStatus>({});
   const [targets, setTargets] = useState<AutomationTarget[]>([]);
   const [connectPlatform, setConnectPlatform] = useState('LinkedIn');
@@ -155,20 +227,28 @@ export default function AccountHubPage() {
     );
   }
 
-  async function refresh() {
+  const oauthHandledRef = useRef<string | null>(null);
+
+  async function refresh(explicitCampaignId?: string) {
     try {
       const [a, s] = await Promise.all([
-        invoke<Account[]>('get-linked-accounts'),
+        explicitCampaignId
+          ? invoke<Account[]>('get-linked-accounts', explicitCampaignId)
+          : invoke<Account[]>('get-linked-accounts'),
         invoke<HubStatus>('get-account-hub-status'),
       ]);
       const list = Array.isArray(a) ? a : [];
       setAccounts(list);
       setHubStatus(s || {});
-      if (!selected && list.length) setSelected(list[0]);
-      else if (selected) setSelected(list.find((x) => x.id === selected.id) || list[0] || null);
+      setSelected((prev) => {
+        if (!list.length) return null;
+        if (prev && list.some((x) => x.id === prev.id)) return list.find((x) => x.id === prev.id) || list[0];
+        return list[0];
+      });
     } catch (e) {
       setMsg((e as Error).message || 'Failed to load linked accounts');
       setAccounts([]);
+      setSelected(null);
     }
   }
 
@@ -178,22 +258,69 @@ export default function AccountHubPage() {
   }
 
   useEffect(() => {
-    refresh().catch(console.error);
     loadProxies().catch(console.error);
+    if (typeof window !== 'undefined' && ['success', 'error'].includes(new URLSearchParams(window.location.search).get('oauth') || '')) {
+      return;
+    }
+    refresh().catch(console.error);
+  }, []);
+
+  useEffect(() => {
+    const onCampaignChanged = (ev: Event) => {
+      const campId = (ev as CustomEvent<{ campaignId?: string }>).detail?.campaignId;
+      setSelected(null);
+      setTargets([]);
+      setPendingSelection([]);
+      setShowSelection(false);
+      refresh(campId).catch(console.error);
+      loadProxies().catch(console.error);
+    };
+    window.addEventListener(SI_CAMPAIGN_CHANGED, onCampaignChanged);
+    return () => window.removeEventListener(SI_CAMPAIGN_CHANGED, onCampaignChanged);
   }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('oauth') === 'success') {
-      const state = params.get('state');
-      if (state) {
-        finishOAuthConnect(state).catch(console.error);
-      } else {
-        setMsg('OAuth complete — refresh accounts or finish account selection.');
-        refresh().catch(console.error);
-      }
+    if (params.get('oauth') === 'error') {
+      const campId = params.get('campaignId') || '';
+      const platform = (params.get('platform') || 'Account').slice(0, 40);
+      const reason = (params.get('error') || 'Authorization failed').slice(0, 240);
+      const key = 'oauth_error_' + (params.get('state') || reason);
+      if (oauthHandledRef.current === key) return;
+      oauthHandledRef.current = key;
       window.history.replaceState({}, '', '/account-hub');
+      (async () => {
+        if (campId) {
+          setStoredActiveCampaignId(campId);
+          await invoke('set-active-campaign', campId).catch(() => {});
+          dispatchCampaignChanged(campId);
+        }
+        setMsg(platform + ' connection failed: ' + reason + ' — please try OAuth Connect again.');
+        await refresh(campId || undefined);
+      })().catch(console.error);
+      return;
+    }
+    if (params.get('oauth') === 'success') {
+      const state = params.get('state') || '';
+      const campId = params.get('campaignId') || '';
+      const key = state || 'oauth_success_no_state';
+      if (oauthHandledRef.current === key) return;
+      oauthHandledRef.current = key;
+      window.history.replaceState({}, '', '/account-hub');
+      (async () => {
+        if (campId) {
+          setStoredActiveCampaignId(campId);
+          await invoke('set-active-campaign', campId).catch(() => {});
+          dispatchCampaignChanged(campId);
+        }
+        if (state) {
+          await finishOAuthConnect(state);
+        } else {
+          setMsg('OAuth complete — refresh accounts or finish account selection.');
+          await refresh(campId || undefined);
+        }
+      })().catch(console.error);
     }
     const relink = params.get('relink');
     if (relink && (PLATFORMS as readonly string[]).includes(relink)) {
@@ -228,12 +355,14 @@ export default function AccountHubPage() {
     linked?: number;
     autoLinked?: boolean;
     needsSelection?: boolean;
+    optInSelection?: boolean;
     discovered?: Account[];
     useBrowserConnect?: boolean;
     openUrl?: string;
     state?: string;
     mode?: string;
     message?: string;
+    campaignId?: string;
   };
 
   function handleConnectResult(res: ConnectResult & { message?: string; savedCredentials?: boolean }) {
@@ -246,7 +375,7 @@ export default function AccountHubPage() {
       const n = res.linked || discovered.length || 1;
       setMsg(res.message || `Saved & linked ${n} account(s) on ${connectPlatform} — profile details ready for automations`);
       if (discovered[0]) setSelected(discovered[0] as Account);
-      refresh().then(() => {
+      refresh(res.campaignId).then(() => {
         const first = discovered[0] as Account | undefined;
         if (first?.id) {
           invoke('refresh-account-profile', first.id)
@@ -260,9 +389,13 @@ export default function AccountHubPage() {
     if (discovered.length > 1 || res.needsSelection) {
       const withProxy = attachProxyMeta(discovered as Account[]);
       setPendingSelection(withProxy);
-      setSelectionChecked(Object.fromEntries(withProxy.map((a) => [a.id, true])));
+      // Re-link opt-in: new Pages start unchecked so they are not imported by accident.
+      const optIn = res.optInSelection === true;
+      setSelectionChecked(Object.fromEntries(withProxy.map((a) => [a.id, !optIn])));
       setShowSelection(true);
-      setMsg(`Found ${withProxy.length} account(s) — select which to link`);
+      setMsg(optIn
+        ? (res.message || `Found ${withProxy.length} new account(s) — select any to add to this campaign`)
+        : `Found ${withProxy.length} account(s) — select which to link`);
       return;
     }
     if (discovered.length === 1) {
@@ -623,7 +756,7 @@ export default function AccountHubPage() {
   const dynamicHint = hubStatus.connectHints?.[connectPlatform] || connectHintFor(connectPlatform);
 
   async function removeDuplicateAccounts() {
-    if (!window.confirm('Remove duplicate linked accounts (same platform + OAuth connection)?')) return;
+    if (!await confirmAction({ title: 'Remove duplicate accounts?', message: 'Remove duplicate linked accounts (same platform + OAuth connection)?', confirmLabel: 'Remove duplicates', tone: 'danger' })) return;
     try {
       const res = await invoke<{ success?: boolean; removed?: number; error?: string }>('dedupe-linked-accounts');
       if (!res.success) throw new Error(res.error || 'Cleanup failed');
@@ -634,18 +767,141 @@ export default function AccountHubPage() {
     }
   }
 
+  async function openAssign(a: Account) {
+    setAssignTarget(a);
+    setAssignCampaigns([]);
+    try {
+      const res = await invoke<{ success?: boolean; campaigns?: Array<{ id: string; name: string; assigned: boolean; active?: boolean }>; error?: string }>('get-account-campaign-assignments', { accountId: a.id });
+      const list = res?.campaigns || [];
+      setAssignCampaigns(list);
+      setAssignChecked(Object.fromEntries(list.map((c) => [c.id, c.assigned])));
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  }
+
+  async function saveAssign() {
+    if (!assignTarget) return;
+    const campaignIds = assignCampaigns.filter((c) => assignChecked[c.id]).map((c) => c.id);
+    let confirmRemoveAll = false;
+    if (!campaignIds.length) {
+      confirmRemoveAll = await confirmAction({ title: 'Remove from all campaigns?', message: 'No campaign is selected. Remove this account from every campaign?', confirmLabel: 'Remove everywhere', tone: 'danger' });
+      if (!confirmRemoveAll) return;
+    }
+    setAssignBusy(true);
+    try {
+      const res = await invoke<{ success?: boolean; error?: string; added?: string[]; removed?: string[] }>('set-account-campaigns', { accountId: assignTarget.id, campaignIds, confirmRemoveAll });
+      if (res?.success) {
+        setMsg('Campaign assignments saved: ' + (res.added?.length || 0) + ' added, ' + (res.removed?.length || 0) + ' removed. No re-link needed.');
+        setAssignTarget(null);
+        await refresh();
+      } else {
+        setMsg(res?.error || 'Could not save campaign assignments');
+      }
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setAssignBusy(false);
+    }
+  }
+
+  async function runMappingImport(apply: boolean) {
+    if (!importCsv.trim()) { setMsg('Choose a CSV file or paste CSV rows first.'); return; }
+    setImportBusy(true);
+    try {
+      const res = await invoke<MappingResult>('import-account-campaign-mapping', { csv: importCsv, apply });
+      setImportPreview(res || null);
+      if (apply && res?.success) {
+        setMsg('Mapping applied: ' + (res.assigned || 0) + ' assignment(s) added.');
+        await refresh();
+      }
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setImportBusy(false);
+    }
+  }
+
+  function startHubRelink(x: { accountId: string; platform: string; account: string }) {
+    const hit = accounts.find((a) => String(a.id) === String(x.accountId));
+    if (hit) setSelected(hit);
+    const raw = String(x.platform || '');
+    const lower = raw.toLowerCase();
+    let target = PLATFORMS.find((p) => String(p).toLowerCase() === lower) as string | undefined;
+    if (!target && lower.includes('facebook')) target = lower.includes('business') ? 'Facebook Business Page' : lower.includes('page') ? 'Facebook Pages' : 'Facebook';
+    if (!target && (lower.includes('twitter') || lower === 'x')) target = 'Twitter';
+    if (!target && lower.includes('youtube')) target = 'YouTube Channel';
+    if (!target && lower.includes('linkedin')) target = 'LinkedIn';
+    if (!target && lower.includes('google')) target = 'Google Business';
+    if (target) setConnectPlatform(target);
+    setMsg('Re-link ' + raw + ' · ' + x.account + ' — use OAuth Connect or paste a fresh access token.');
+    document.getElementById('ah-connect-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  const hubHealth = hubStatus.health || null;
+  const healthColor = hubHealth?.level === 'healthy' ? '#22c55e' : hubHealth?.level === 'empty' ? '#38bdf8' : '#f59e0b';
+
   return (
     <div>
       <PageShell title="Accounts" />
+
+      {hubHealth && (
+        <div className="card" id="ah-health-banner" role="status" style={{ borderLeft: '4px solid ' + healthColor, marginBottom: '1rem' }}>
+          <strong>{hubHealth.headline}</strong>
+          {hubHealth.detail && <p style={{ color: '#94a3b8', margin: '4px 0 0', fontSize: '0.85rem' }}>{hubHealth.detail}</p>}
+          {(hubHealth.needsRelink?.length || hubHealth.missingCredentials?.length) ? (
+            <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: '0.85rem' }}>
+              {(hubHealth.needsRelink || []).map((x) => (
+                <li key={'r-' + x.accountId}>
+                  {x.platform} · {x.account}: {x.reason || 'token expired or invalid'}{' '}
+                  <button type="button" className="btn" style={{ padding: '2px 8px', fontSize: '0.75rem' }} onClick={() => startHubRelink(x)}>Re-link</button>
+                </li>
+              ))}
+              {(hubHealth.missingCredentials || []).map((x) => (
+                <li key={'m-' + x.accountId}>{x.platform} · {x.account}: {x.reason || 'no token or saved login'}{' '}<button type="button" className="btn" style={{ padding: '2px 8px', fontSize: '0.75rem' }} onClick={() => startHubRelink(x)}>Re-link</button></li>
+              ))}
+            </ul>
+          ) : null}
+          {hubHealth.level === 'empty' && (
+            <button type="button" className="btn primary" style={{ marginTop: 8 }} onClick={() => document.getElementById('ah-connect-panel')?.scrollIntoView({ behavior: 'smooth' })}>Connect a platform</button>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-2">
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
             <h3 style={{ margin: 0 }}>Linked Accounts ({accounts.length})</h3>
-            {accounts.length > 1 && (
-              <button type="button" className="btn" onClick={removeDuplicateAccounts}>Remove duplicates</button>
-            )}
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" className="btn" onClick={() => { setImportOpen((v) => !v); setImportPreview(null); }}>Import mapping CSV</button>
+              {accounts.length > 1 && (
+                <button type="button" className="btn" onClick={removeDuplicateAccounts}>Remove duplicates</button>
+              )}
+            </div>
           </div>
+          {importOpen && (
+            <div className="card" style={{ marginBottom: 10, border: '1px solid #334155' }}>
+              <h4 style={{ marginTop: 0 }}>Bulk mapping import (account to campaign)</h4>
+              <p style={{ color: '#94a3b8', fontSize: '0.8rem' }}>CSV columns: name, handle, platform, group (group is the target campaign). Preview runs first; nothing changes until you apply. Existing tokens are reused.</p>
+              <input type="file" accept=".csv,text/csv" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; const reader = new FileReader(); reader.onload = () => { setImportCsv(String(reader.result || '')); setImportPreview(null); }; reader.readAsText(f); }} />
+              <textarea className="input" rows={4} style={{ width: '100%', marginTop: 6 }} placeholder="name,handle,platform,group,market,language,dailyCap" value={importCsv} onChange={(e) => { setImportCsv(e.target.value); setImportPreview(null); }} />
+              <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                <button type="button" className="btn" disabled={importBusy} onClick={() => runMappingImport(false)}>Preview (dry-run)</button>
+                <button type="button" className="btn primary" disabled={importBusy || !importPreview || importPreview.dryRun !== true || !importPreview.toAssign} onClick={() => runMappingImport(true)}>Apply previewed mapping</button>
+              </div>
+              {importPreview && (
+                <div style={{ marginTop: 8, fontSize: '0.82rem' }}>
+                  {importPreview.success === false ? <p style={{ color: '#f87171' }}>{importPreview.error}</p> : (
+                    <>
+                      <p>{importPreview.dryRun ? 'Dry-run preview' : 'Applied'}: {importPreview.rows} row(s) · {importPreview.dryRun ? (importPreview.toAssign + ' to assign') : (importPreview.assigned + ' assigned')} · {importPreview.alreadyAssigned} already assigned · {importPreview.unknownAccounts?.length || 0} unknown account(s) · {importPreview.unknownCampaigns?.length || 0} unknown campaign(s)</p>
+                      {(importPreview.unknownAccounts || []).slice(0, 20).map((u) => <div key={'ua' + u.line} style={{ color: '#fbbf24' }}>Line {u.line}: unknown account {u.account} ({u.platform})</div>)}
+                      {(importPreview.unknownCampaigns || []).slice(0, 20).map((u) => <div key={'uc' + u.line} style={{ color: '#fbbf24' }}>Line {u.line}: unknown campaign {u.campaign}</div>)}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {accounts.map((a) => (
             <div
               key={a.id}
@@ -681,7 +937,10 @@ export default function AccountHubPage() {
                   {a.linkedAt && <span>linked {new Date(a.linkedAt).toLocaleDateString()}</span>}
                 </div>
               </div>
-              <button className="btn" onClick={async (e) => { e.stopPropagation(); await invoke('unlink-account', a.id); refresh(); }}>Disconnect</button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="btn" onClick={(e) => { e.stopPropagation(); void openAssign(a); }}>Assign to campaigns</button>
+                <button type="button" className="btn" onClick={(e) => { e.stopPropagation(); setDisconnectScope('campaign'); setDisconnectTarget(a); }}>Disconnect</button>
+              </div>
             </div>
           ))}
           {!accounts.length && <p style={{ color: '#94a3b8' }}>No accounts linked. Connect a platform below.</p>}
@@ -699,6 +958,7 @@ export default function AccountHubPage() {
               const linked = accounts.some((a) => a.platform === p);
               return (
                 <button
+                  type="button"
                   key={p}
                   className="btn"
                   style={{ opacity: linked ? 1 : 0.7, fontSize: '0.8rem' }}
@@ -837,6 +1097,7 @@ export default function AccountHubPage() {
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button
+              type="button"
               className="btn primary"
               onClick={() => connect('credentials')}
               disabled={connecting}
@@ -845,6 +1106,7 @@ export default function AccountHubPage() {
               {connecting ? 'Saving & connecting…' : 'Save password & connect'}
             </button>
             <button
+              type="button"
               className="btn"
               onClick={() => connect('oauth')}
               disabled={connecting}
@@ -858,7 +1120,7 @@ export default function AccountHubPage() {
             Saved logins feed automations (publish targets, replies, discovery).
           </p>
           {msg && (
-            <p style={{ marginTop: 8, color: msg.toLowerCase().includes('fail') || msg.toLowerCase().includes('not') || msg.toLowerCase().includes('error') || msg.toLowerCase().includes('expired') ? '#fbbf24' : '#94a3b8', fontSize: '0.85rem', lineHeight: 1.45 }}>
+            <p role={/fail|error|expired/i.test(msg) ? 'alert' : undefined} style={{ marginTop: 8, color: msg.toLowerCase().includes('fail') || msg.toLowerCase().includes('not') || msg.toLowerCase().includes('error') || msg.toLowerCase().includes('expired') ? '#fbbf24' : '#94a3b8', fontSize: '0.85rem', lineHeight: 1.45 }}>
               {msg}
             </p>
           )}
@@ -907,19 +1169,19 @@ export default function AccountHubPage() {
                   <option key={p.id} value={p.id}>{p.label} — {p.host}:{p.port}</option>
                 ))}
               </select>
-              <button className="btn primary" style={{ marginTop: 8 }} onClick={saveAccountProxy}>Save connection route</button>
+              <button type="button" className="btn primary" style={{ marginTop: 8 }} onClick={saveAccountProxy}>Save connection route</button>
             </div>
 
             <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-              <button className="btn primary" disabled={refreshing} onClick={refreshProfile}>
+              <button type="button" className="btn primary" disabled={refreshing} onClick={refreshProfile}>
                 {refreshing ? 'Refreshing…' : 'Refresh Profile'}
               </button>
-              <button className="btn" onClick={discoverSubAccounts}>Link Sub-Accounts</button>
-              <button className="btn" onClick={async () => {
+              <button type="button" className="btn" onClick={discoverSubAccounts}>Link Sub-Accounts</button>
+              <button type="button" className="btn" onClick={async () => {
                 const g = await invoke('get-account-groups', selected.id);
                 setMsg(`Groups: ${JSON.stringify(g).slice(0, 120)}`);
               }}>Load Groups</button>
-              <button className="btn" onClick={async () => {
+              <button type="button" className="btn" onClick={async () => {
                 const d = await invoke('discover-sub-accounts', selected.id);
                 setMsg(`Discovered: ${JSON.stringify(d).slice(0, 120)}`);
                 refresh();
@@ -951,10 +1213,65 @@ export default function AccountHubPage() {
             ))}
             {targets.length > 0 && (
               <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                <button className="btn" onClick={() => setTargets((prev) => prev.map((t) => ({ ...t, automationEnabled: true })))}>Enable All</button>
-                <button className="btn primary" onClick={saveTargets}>Save Automation Targets</button>
+                <button type="button" className="btn" onClick={() => setTargets((prev) => prev.map((t) => ({ ...t, automationEnabled: true })))}>Enable All</button>
+                <button type="button" className="btn primary" onClick={saveTargets}>Save Automation Targets</button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {assignTarget && (
+        <div role="dialog" aria-modal="true" aria-labelledby="assign-title" className="card" style={{ position: 'fixed', inset: 0, margin: 'auto', maxWidth: 480, height: 'fit-content', maxHeight: '80vh', overflow: 'auto', zIndex: 50, border: '1px solid #3b82f6', background: '#0f172a', padding: '1rem' }}>
+          <h3 id="assign-title">Assign {assignTarget.displayName || assignTarget.handle || 'this account'} to campaigns</h3>
+          <p style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Checked campaigns use this existing account and its stored token. No re-link is needed. Unchecking a campaign removes the account from that campaign only.</p>
+          {!assignCampaigns.length && <p style={{ color: '#94a3b8' }}>Loading campaigns…</p>}
+          {assignCampaigns.map((c) => (
+            <label key={c.id} style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
+              <input type="checkbox" checked={!!assignChecked[c.id]} onChange={(e) => setAssignChecked((prev) => ({ ...prev, [c.id]: e.target.checked }))} />
+              <span>{c.name || c.id}{c.active ? ' (current)' : ''}</span>
+            </label>
+          ))}
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            <button className="btn" type="button" onClick={() => setAssignTarget(null)}>Cancel</button>
+            <button className="btn primary" type="button" disabled={assignBusy || !assignCampaigns.length} onClick={() => void saveAssign()}>Save assignments</button>
+          </div>
+        </div>
+      )}
+
+      {disconnectTarget && (
+        <div role="dialog" aria-modal="true" aria-labelledby="disconnect-title" className="card" style={{ position: 'fixed', inset: 0, margin: 'auto', maxWidth: 460, height: 'fit-content', zIndex: 50, border: '1px solid #ef4444', background: '#0f172a', padding: '1rem' }}>
+          <h3 id="disconnect-title">Disconnect {disconnectTarget.displayName || disconnectTarget.handle || 'this account'}?</h3>
+          <p style={{ color: '#94a3b8', fontSize: '0.85rem' }}>By default this removes the account from the current campaign only. Other campaigns that still use it are left unchanged.</p>
+          <label style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+            <input type="radio" name="disconnect-scope" checked={disconnectScope === 'campaign'} onChange={() => setDisconnectScope('campaign')} />
+            <span>Remove from this campaign only</span>
+          </label>
+          <label style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <input type="radio" name="disconnect-scope" checked={disconnectScope === 'all'} onChange={() => setDisconnectScope('all')} />
+            <span>Remove from every campaign</span>
+          </label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn" type="button" onClick={() => setDisconnectTarget(null)}>Cancel</button>
+            <button
+              className="btn"
+              type="button"
+              onClick={async () => {
+                const target = disconnectTarget;
+                setDisconnectTarget(null);
+                const res = await invoke<{ success?: boolean; error?: string; removedFrom?: string[] }>('unlink-account', {
+                  accountId: target.id,
+                  scope: disconnectScope,
+                  confirmed: true,
+                });
+                setMsg(res.success
+                  ? (disconnectScope === 'all'
+                    ? `Disconnected from ${res.removedFrom?.length || 0} campaign(s).`
+                    : 'Disconnected from this campaign only.')
+                  : (res.error || 'Disconnect failed'));
+                refresh();
+              }}
+            >Confirm disconnect</button>
           </div>
         </div>
       )}
@@ -978,15 +1295,21 @@ export default function AccountHubPage() {
           ))}
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <button
+              type="button"
               className="btn primary"
               onClick={() => confirmSelection(pendingSelection.filter((a) => selectionChecked[a.id] !== false))}
             >
               Link Selected ({pendingSelection.filter((a) => selectionChecked[a.id] !== false).length})
             </button>
-            <button className="btn" onClick={() => { setShowSelection(false); setPendingSelection([]); setSelectionChecked({}); }}>Cancel</button>
+            <button type="button" className="btn" onClick={() => { setShowSelection(false); setPendingSelection([]); setSelectionChecked({}); }}>Cancel</button>
           </div>
         </div>
       )}
+
+      <OAuthIntelligencePanel pathname="/account-hub" />
+
+      <MultiAccountIsolationPanel />
+      <MultiAccountOperationsPanel surface="account-hub" />
     </div>
   );
 }

@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { confirmAction } from '@/components/ConfirmDialog';
 import { PageShell } from '@/components/PageShell';
 import { RichTextEditor } from '@/components/RichTextEditor';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
+import { SocialEvidencePanel } from '@/components/SocialEvidencePanel';
+import { readBrandFlowSnapshot, SI_BRAND_FLOW_UPDATED } from '@/lib/brandFlowContext';
 
 type Framework = { id: string; name: string; description: string };
 type Angle = {
@@ -121,6 +124,21 @@ export default function QuoraTrafficPage() {
 
   useEffect(() => { refresh().catch(console.error); }, [refresh]);
 
+  useEffect(() => {
+    const syncBrandKeyword = () => {
+      const snap = readBrandFlowSnapshot();
+      const topTerm = snap?.qaAngles?.[0]?.keyword
+        || snap?.keywordStrategy?.seoRanking?.[0]?.term
+        || snap?.keywordStrategy?.clientGetting?.[0]?.term
+        || snap?.keywords?.[0]?.term;
+      if (!topTerm) return;
+      setKeyword((prev) => (prev === 'marketing automation' || !prev.trim() ? topTerm : prev));
+    };
+    syncBrandKeyword();
+    window.addEventListener(SI_BRAND_FLOW_UPDATED, syncBrandKeyword);
+    return () => window.removeEventListener(SI_BRAND_FLOW_UPDATED, syncBrandKeyword);
+  }, []);
+
   async function saveSettings(partial: Partial<QuoraSettings>) {
     const res = await invoke<{ settings?: QuoraSettings }>('save-quora-traffic-settings', partial);
     if (res.settings) setSettings(res.settings);
@@ -228,7 +246,7 @@ export default function QuoraTrafficPage() {
 
   async function clearDrafts() {
     if (!drafts.length) return;
-    if (!window.confirm(`Delete all ${drafts.length} Quora drafts? Published log is kept.`)) return;
+    if (!await confirmAction({ title: 'Delete all Quora drafts?', message: `Delete all ${drafts.length} Quora drafts? Published log is kept.`, confirmLabel: 'Delete drafts', tone: 'danger' })) return;
     setLoading(true);
     try {
       const res = await invoke<{ success?: boolean; removed?: number; error?: string }>('clear-quora-traffic-drafts');
@@ -273,9 +291,20 @@ export default function QuoraTrafficPage() {
 
   return (
     <div className="quora-traffic-page">
-      <PageShell title="Quora Ops" />
+      <PageShell title="Quora Traffic Ops" />
 
       <SectionLivePanel section="quora-traffic" accountPlatform="Quora" />
+
+      <SocialEvidencePanel source="quora" defaultTopic={keyword} />
+
+      <div className="quora-hero card">
+        <div className="feature-pills">
+          <span className="feature-pill">Views & upvotes upfront</span>
+          <span className="feature-pill">Brand angles + CTAs</span>
+          <span className="feature-pill">Website & YouTube modes</span>
+          <span className="feature-pill">4 answer frameworks</span>
+        </div>
+      </div>
 
       <div className="status-bar" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
         {statusChips.map((c, i) => (

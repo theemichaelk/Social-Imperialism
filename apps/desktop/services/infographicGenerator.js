@@ -29,7 +29,7 @@ ${visualHint}
 Style: smart analysis dashboard, data-driven visual storytelling, precise labels, no watermark, no blurry text.`;
 }
 
-async function generateInfographic(store, userDataPath, payload = {}, getCampaignFn) {
+async function generateInfographic(store, userDataPath, payload = {}, getCampaignFn, deps = {}) {
   const content = payload.content || payload.topic || '';
   const style = payload.style || 'modern';
   const includeVideo = !!payload.includeVideo;
@@ -42,6 +42,84 @@ async function generateInfographic(store, userDataPath, payload = {}, getCampaig
       const activeId = store.getItem('activeCampaignId') || 'default';
       campaign = JSON.parse(store.getItem('campaigns') || '[]').find((c) => c.id === activeId) || {};
     } catch (e) {}
+  }
+
+  // Primary: Notebook-style Infographic Maker via Gemini API + Fal AI + Brand-Token Layout Rules
+  try {
+    const path = require('path');
+    const { getGeminiKey, geminiGenerateNotebookInfographic } = require('@si/core/src/imperialGeminiEngine');
+    if (getGeminiKey()) {
+      const outDir = path.resolve(__dirname, '../../api/tmp/studio-renders');
+      const result = await geminiGenerateNotebookInfographic({
+        topic: content,
+        sourceText: payload.sourceText || '',
+        sourceUrl: payload.sourceUrl || campaign.domain || '',
+        style,
+        aspectRatio: payload.aspectRatio || '4:5',
+        includeAiPoster: true,
+        dna: {
+          brandName: campaign.brandName || campaign.name || 'Social Imperialism',
+          voiceTone: campaign.tone || 'authoritative',
+          palette: ['#38bdf8', '#0a1530', '#f5c04a'],
+        },
+        layouts: [],
+        outputDir: outDir,
+      });
+
+      let svgUrl = result.svgUrl;
+      let aiPosterUrl = result.aiPosterUrl;
+      const storageRefs = {};
+      const orgId = store?._invokeContext?.orgId || null;
+      if (orgId) {
+        const copyFn = deps.copyRenderToOrgStorage
+          || require(path.resolve(__dirname, '../../api/src/storage/renderCopy')).copyRenderToOrgStorage;
+        const projectName = campaign.brandName || campaign.name || 'Untitled';
+        if (result.svgUrl) {
+          const copiedSvg = await copyFn({
+            orgId,
+            projectName,
+            folder: 'renders',
+            localPath: result.svgFilename ? path.join(outDir, result.svgFilename) : undefined,
+            url: result.svgUrl,
+            outputDir: outDir,
+          }, deps);
+          svgUrl = copiedSvg.url;
+          if (copiedSvg.ref) storageRefs.svg = copiedSvg.ref;
+        }
+        if (result.aiPosterUrl) {
+          const copiedPoster = await copyFn({
+            orgId,
+            projectName,
+            folder: 'renders',
+            url: result.aiPosterUrl,
+            outputDir: outDir,
+          }, deps);
+          aiPosterUrl = copiedPoster.url;
+          if (copiedPoster.ref) storageRefs.aiPoster = copiedPoster.ref;
+        }
+      }
+
+      return {
+        success: true,
+        analysis: JSON.stringify(result.plan, null, 2),
+        headline: result.plan.title,
+        caption: result.plan.socialCaption,
+        postText: `${result.plan.title}\n\n${result.plan.socialCaption}`,
+        imageAsset: { url: aiPosterUrl || svgUrl, svgUrl },
+        svgUrl,
+        aiPosterUrl,
+        ...(Object.keys(storageRefs).length ? { storageRefs } : {}),
+        plan: result.plan,
+        imageAssets: [svgUrl, aiPosterUrl].filter(Boolean),
+        videoAsset: null,
+        imaginePrompt: result.plan.posterPrompt,
+        analysisPrompt: content,
+        engine: `gemini-notebook (${result.researchModel})`,
+      };
+    }
+  } catch (e) {
+    if (e?.code === 'STORAGE_UNAVAILABLE') throw e;
+    console.warn('[infographicGenerator] Gemini Notebook fallback to legacy:', e.message);
   }
 
   const grokBrowser = getGrokBrowser();
@@ -93,7 +171,7 @@ async function generateInfographic(store, userDataPath, payload = {}, getCampaig
     imageAssets: imagineResult.assets || [],
     videoAsset,
     imaginePrompt,
-    analysisPrompt,
+    analysisPrompt: built.prompt,
     engine: 'grok-browser',
   };
 }

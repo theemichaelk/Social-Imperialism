@@ -6,12 +6,20 @@ import { invoke } from '@/lib/api';
  */
 export function openBrowserTab(url: string) {
   if (typeof window === 'undefined' || !url) return null;
-  // Full tab — matches "open my browser" UX better than a 520×720 popup
-  const win = window.open(url, '_blank', 'noopener,noreferrer');
+  // NOTE: Never pass 'noopener' or 'noreferrer' in windowFeatures when checking the
+  // return value — per HTML spec, window.open(..., 'noopener') ALWAYS returns null
+  // even when the new tab succeeded, which would erroneously trigger the top-level
+  // fallback and navigate the original Account Hub tab too.
+  const win = window.open(url, '_blank');
   if (!win) {
-    // Popup blocked — navigate top-level as last resort
+    // Genuinely blocked by popup blocker — navigate top-level as last resort
     window.location.href = url;
     return null;
+  }
+  try {
+    win.opener = null;
+  } catch {
+    /* ignore */
   }
   try {
     win.focus();

@@ -253,7 +253,7 @@ async function fetchEngineSnapshot(keyword, engineId, keys) {
   };
 }
 
-async function fetchLivePulse(topic, keys) {
+async function fetchLivePulse(topic, keys, tenantCtx = {}) {
   const q = String(topic || 'SEO algorithm updates').trim();
   const pulse = { topic: q, fetchedAt: new Date().toISOString(), sources: [], insights: [] };
 
@@ -276,6 +276,37 @@ async function fetchLivePulse(topic, keys) {
     }
   }
 
+  // Fallback to cached, credit-governed Social Imperialism Live Intelligence when no own SerpAPI key is connected
+  if (!pulse.sources.length) {
+    try {
+      const liveGw = require('@si/core/src/imperialLiveDataGateway');
+      if (liveGw.getGatewayConfigSnapshot().configured) {
+        const gwRes = await liveGw.runLiveSeoPulse(null, {
+          keyword: q,
+          limit: 5,
+          organizationId: tenantCtx.organizationId,
+          projectId: tenantCtx.projectId,
+          planTier: tenantCtx.planTier,
+          isAdmin: tenantCtx.isAdmin,
+        });
+        if (gwRes?.success && Array.isArray(gwRes.organicResults) && gwRes.organicResults.length) {
+          pulse.sources = gwRes.organicResults.slice(0, 5).map((r) => ({
+            title: r.title,
+            link: r.url,
+            source: r.domain || 'Live Intelligence',
+            snippet: String(r.snippet || '').slice(0, 180),
+          }));
+          pulse.routingTier = gwRes.routingTier;
+          pulse.insights.push(
+            `Pulled ${pulse.sources.length} live SERP signals via Social Imperialism Live Intelligence (${gwRes.routingTier === 'CACHE_HIT' ? '0 cr cached' : `${gwRes.creditsUsed || 0} cr`}).`
+          );
+        }
+      }
+    } catch {
+      /* non-fatal fallback */
+    }
+  }
+
   if (!pulse.sources.length) {
     pulse.sources = [
       {
@@ -286,7 +317,7 @@ async function fetchLivePulse(topic, keys) {
       },
     ];
     pulse.insights.push('Operating on perpetual framework knowledge until SerpAPI key is connected.');
-  } else {
+  } else if (!pulse.insights.length) {
     pulse.insights.push(`Pulled ${pulse.sources.length} live signals for "${q}" across Google news/SERP.`);
   }
 
@@ -425,7 +456,12 @@ async function buildIntelligenceBrief(query, context = {}) {
   }
 
   const pulseTopic = keyword || (intents.includes('geo') ? 'generative engine optimization' : 'SEO trends');
-  const pulse = await fetchLivePulse(pulseTopic, keys);
+  const pulse = await fetchLivePulse(pulseTopic, keys, {
+    organizationId: orgId,
+    projectId,
+    planTier: context.planTier,
+    isAdmin: context.isAdmin,
+  });
 
   const brief = {
     query: q,

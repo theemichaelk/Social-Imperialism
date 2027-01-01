@@ -145,3 +145,9 @@ When Social Imperialism needs to integrate a new tool not listed above:
 3. Identify the authentication method (OAuth2, Bearer Token, API Key).
 4. Map the necessary scopes required for Social Imperialism's features.
 5. Create a simulated/mock version of the API in `index.js` first for UI testing, then replace it with the live `fetch` or SDK calls once API keys are provided.
+
+## Engagement Commando (/api/commando/*)
+
+24 REST endpoints under `/api/commando` (requireAuth): 12 base, 5 hook/module (analytics, rate-budget, publish-watch GET/PATCH, modules/:moduleId), and 7 onboarding. CLI commands: **57** (9 `commando_*`). IPC handlers: **577** (20 `commando-*`). Four QuantumBus hooks: Publish-to-Watch, shared platform rate-limit budget, ideas and warm leads, analytics attribution. The 32-module sidebar matrix (`EXPECTED_MODULES = 32`) gains a per-module Commando strip. The onboarding pipeline provides secure intake, parallel provisioning with mandatory human checkpoints, AES-256-GCM vault key capture, preflight plus read smoke test, and idempotent draft-first launch. `auto_approved` requires `confirmCritical: true` (428); automation freeze returns 423; cross-tenant access returns 403.
+
+See [brain/COMMANDO_ENGAGEMENT_ENGINE.md](./brain/COMMANDO_ENGAGEMENT_ENGINE.md).

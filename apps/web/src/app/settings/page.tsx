@@ -1,16 +1,23 @@
 'use client';
+import { StudioGovernancePanel } from '@/components/settings/StudioGovernancePanel';
+import { confirmAction } from '@/components/ConfirmDialog';
+import { ResearchScoringSettings } from '@/components/settings/ResearchScoringSettings';
+import { MultiAccountOperationsPanel } from '@/components/MultiAccountOperationsPanel';
 
 import { useCallback, useEffect, useState, Suspense } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { NavAnchor } from '@/components/NavAnchor';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { auth, invoke, logout, clearSession } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
+import { CampaignSwitcher } from '@/components/CampaignSwitcher';
+import { dispatchCampaignChanged, setStoredActiveCampaignId, SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
 import { IntegrationKeyForm } from '@/components/IntegrationKeyForm';
-import { SettingsHealthPanel } from '@/components/SettingsHealthPanel';
+import { OAuthKeyScopeBar } from '@/components/OAuthKeyScopeBar';
+import { TumblrConnectButton } from '@/components/TumblrConnectButton';
 import { BarChart, chartShortLabel, DataPanel, MetricTile, RingChart, SparkRow } from '@/components/DashboardViz';
 import { INTEGRATION_GROUPS } from '@/lib/integrationCatalog';
-import { SettingsLiveProbes } from '@/components/SettingsLiveProbes';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
 import {
   SETTINGS_COLLAPSE_GROUPS,
@@ -20,10 +27,69 @@ import {
   resolveLegacyTab,
   type SettingsTabId,
 } from '@/lib/smartTabs';
-import { GuardianGatekeeperPanel } from '@/components/GuardianGatekeeperPanel';
-import { SovereignThreatPanel } from '@/components/SovereignThreatPanel';
-import { SitePagesTrackingPanel } from '@/components/SitePagesTrackingPanel';
 import { THEE_MICHAEL } from '@/lib/sovereignThreatCapture';
+
+const ImperialCliPanel = dynamic(
+  () => import('@/components/settings/ImperialCliPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening Imperial Studio CLI…" /> },
+);
+const CreditsBillingPanel = dynamic(
+  () => import('@/components/settings/CreditsBillingPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening credits…" /> },
+);
+const StudioDefaultsPanel = dynamic(
+  () => import('@/components/settings/StudioDefaultsPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening studio defaults…" /> },
+);
+const CreditsBadge = dynamic(
+  () => import('@/components/settings/CreditsBillingPanel').then((m) => m.CreditsBadge),
+  { ssr: false },
+);
+
+function PanelSlot({ label }: { label: string }) {
+  return (
+    <div role="status" aria-live="polite" style={{ minHeight: 72, display: 'grid', placeItems: 'center' }}>
+      <p style={{ margin: 0, color: '#cbd5e1' }}>{label}</p>
+    </div>
+  );
+}
+
+const AgencyWorkspacesPanel = dynamic(
+  () => import('@/components/suite/AgencyWorkspacesPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening workspaces…" /> },
+);
+const DeveloperAutomationPanel = dynamic(
+  () => import('@/components/studio/DeveloperAutomationPanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening developer tools…" /> },
+);
+const WebDavSyncPanel = dynamic(
+  () => import('@/components/WebDavSyncPanel').then((m) => m.WebDavSyncPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening sync…" /> },
+);
+const GoogleDrivePanel = dynamic(
+  () => import('@/components/suite/GoogleDrivePanel'),
+  { ssr: false, loading: () => <PanelSlot label="Opening storage…" /> },
+);
+const SettingsHealthPanel = dynamic(
+  () => import('@/components/SettingsHealthPanel').then((m) => m.SettingsHealthPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening page health…" /> },
+);
+const SettingsLiveProbes = dynamic(
+  () => import('@/components/SettingsLiveProbes').then((m) => m.SettingsLiveProbes),
+  { ssr: false, loading: () => <PanelSlot label="Opening live probes…" /> },
+);
+const GuardianGatekeeperPanel = dynamic(
+  () => import('@/components/GuardianGatekeeperPanel').then((m) => m.GuardianGatekeeperPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening guardian…" /> },
+);
+const SovereignThreatPanel = dynamic(
+  () => import('@/components/SovereignThreatPanel').then((m) => m.SovereignThreatPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening threat review…" /> },
+);
+const SitePagesTrackingPanel = dynamic(
+  () => import('@/components/SitePagesTrackingPanel').then((m) => m.SitePagesTrackingPanel),
+  { ssr: false, loading: () => <PanelSlot label="Opening site tracking…" /> },
+);
 
 type Campaign = {
   id: string; brandName?: string; domain?: string; status?: string;
@@ -76,9 +142,12 @@ function SettingsContent() {
   const [isAdmin, setIsAdmin] = useState(false);
 
   async function deleteAccount() {
-    const confirmed = window.confirm(
-      'Delete your account permanently? This cannot be undone. Your login, sessions, campaigns, and stored workspace data will be removed. Limited billing records required by law may be kept.',
-    );
+    const confirmed = await confirmAction({
+      title: 'Delete account permanently?',
+      message: 'This cannot be undone. Your login, sessions, campaigns, and stored workspace data will be removed. Limited billing records required by law may be kept.',
+      confirmLabel: 'Delete account',
+      tone: 'danger',
+    });
     if (!confirmed) return;
     setLoading(true);
     setMsg('Deleting account…');
@@ -106,40 +175,80 @@ function SettingsContent() {
   };
 
   const refresh = useCallback(async () => {
-    const [me, k, ks, a, c, b, p, t, ss, active] = await Promise.all([
-      auth.me().catch(() => ({})),
-      invoke<Record<string, string>>('get-global-keys'),
-      invoke<KeySources>('get-key-sources'),
-      invoke<Record<string, string>>('check-api-status'),
-      invoke<Campaign[]>('get-settings'),
-      invoke<BillingPlan>('get-billing-plan'),
-      invoke<Record<string, unknown>>('get-payment-settings'),
-      invoke<{ tutorials?: Tutorial[]; completed?: string[] }>('get-setup-tutorials'),
-      invoke<Record<string, unknown>>('get-settings-status'),
-      invoke<Campaign | null>('get-active-campaign'),
+    const failures: string[] = [];
+    const note = (label: string, err: unknown) => {
+      failures.push(`${label}: ${(err as Error).message || 'failed'}`);
+    };
+    let campaignRows: Campaign[] = [];
+    let activeRow: Campaign | null = null;
+    await Promise.all([
+      auth.me()
+        .then((me) => setIsAdmin(!!(me as { user?: { isAdmin?: boolean } })?.user?.isAdmin))
+        .catch(() => setIsAdmin(false)),
+      invoke<Record<string, string>>('get-global-keys')
+        .then((k) => setKeys(k || {}))
+        .catch((e) => note('Keys', e)),
+      invoke<KeySources>('get-key-sources')
+        .then((ks) => setKeySources(ks || {}))
+        .catch((e) => note('Key sources', e)),
+      invoke<Record<string, string>>('check-api-status')
+        .then((a) => setApiStatus(a || {}))
+        .catch((e) => note('API status', e)),
+      invoke<Campaign[]>('get-settings')
+        .then((c) => {
+          campaignRows = c || [];
+          setCampaigns(campaignRows);
+        })
+        .catch((e) => note('Campaigns', e)),
+      invoke<BillingPlan>('get-billing-plan')
+        .then((b) => {
+          const plan = b || {};
+          setBilling(plan);
+          setBillingEmail(plan.billingEmail || '');
+        })
+        .catch((e) => note('Billing', e)),
+      invoke<Record<string, unknown>>('get-payment-settings')
+        .then((p) => setPayment(p || {}))
+        .catch((e) => note('Payment', e)),
+      invoke<{ tutorials?: Tutorial[]; completed?: string[] }>('get-setup-tutorials')
+        .then((t) => {
+          setTutorials(t?.tutorials || []);
+          setCompletedTutorials(t?.completed || []);
+        })
+        .catch((e) => note('Tutorials', e)),
+      invoke<Record<string, unknown>>('get-settings-status')
+        .then((ss) => setSettingsStatus(ss || {}))
+        .catch((e) => note('Status', e)),
+      invoke<Campaign | null>('get-active-campaign')
+        .then((active) => {
+          activeRow = active;
+          setActiveId(active?.id || '');
+        })
+        .catch((e) => note('Active campaign', e)),
     ]);
-    setIsAdmin(!!(me as { user?: { isAdmin?: boolean } })?.user?.isAdmin);
-    setKeys(k || {});
-    setKeySources(ks || {});
-    setApiStatus(a || {});
-    setCampaigns(c || []);
-    setBilling(b || {});
-    setPayment(p || {});
-    setTutorials(t?.tutorials || []);
-    setCompletedTutorials(t?.completed || []);
-    setSettingsStatus(ss || {});
-    setActiveId(active?.id || '');
-    setBillingEmail(b?.billingEmail || '');
-    const activeCamp = (c || []).find((x) => x.id === (active?.id || '')) || active;
+    const activeCamp = campaignRows.find((x) => x.id === (activeRow?.id || '')) || activeRow;
     if (activeCamp) {
       setEditUtm({
         utmSource: activeCamp.utmSource || 'social_imperialism',
         utmMedium: activeCamp.utmMedium || 'ai_reply',
       });
     }
+    if (failures.length) {
+      setMsg(failures.length === 1
+        ? `${failures[0]}. The other settings still loaded.`
+        : `${failures.length} settings sections could not refresh. ${failures[0]}. The other sections still loaded.`);
+    }
   }, []);
 
   useEffect(() => { refresh().catch(console.error); }, [refresh]);
+
+  useEffect(() => {
+    const onCampaignChanged = () => {
+      refresh().catch(console.error);
+    };
+    window.addEventListener(SI_CAMPAIGN_CHANGED, onCampaignChanged);
+    return () => window.removeEventListener(SI_CAMPAIGN_CHANGED, onCampaignChanged);
+  }, [refresh]);
 
   useEffect(() => {
     const q = searchParams.get('tab');
@@ -221,7 +330,9 @@ function SettingsContent() {
       const id = `camp_${Date.now()}`;
       const updated = [...campaigns, { id, ...newCamp, status: 'Active' }];
       await invoke('save-settings', updated);
+      setStoredActiveCampaignId(id);
       await invoke('set-active-campaign', id);
+      dispatchCampaignChanged(id);
       setCampaigns(updated);
       setActiveId(id);
       setNewCamp({ brandName: '', domain: '', description: '', tone: 'Professional', utmSource: 'social_imperialism', utmMedium: 'ai_reply' });
@@ -243,7 +354,9 @@ function SettingsContent() {
   }
 
   async function switchCampaign(id: string) {
+    setStoredActiveCampaignId(id);
     await invoke('set-active-campaign', id);
+    dispatchCampaignChanged(id);
     setActiveId(id);
     setMsg('Active campaign switched');
   }
@@ -295,7 +408,11 @@ function SettingsContent() {
       <PageShell
         title="Settings"
         actions={
-          <button className="btn" onClick={() => refresh()} disabled={loading}>Refresh</button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <CreditsBadge />
+            <CampaignSwitcher onSwitch={() => refresh()} />
+            <button className="btn" onClick={() => refresh()} disabled={loading}>Refresh</button>
+          </div>
         }
         focusStats={{ Campaigns: campaigns.length, Plan: billing.planName || 'Starter', Keys: `${keysSet}/${keysTotal}` }}
         onFocusTab={(t) => { if (TABS.some((x) => x.id === t)) setTabAndUrl(t as TabId); }}
@@ -330,6 +447,12 @@ function SettingsContent() {
               <MetricTile label="Env Keys" value={keySources.envKeyCount ?? 0} sub={keySources.isAdminEnv ? 'admin' : 'none'} />
             </div>
           </div>
+        </div>
+        <div className="settings-quick-links">
+          <button type="button" className="btn primary" onClick={() => setTabAndUrl('site-tracking')}>Site & Tracking</button>
+          <button type="button" className="btn" onClick={() => setTabAndUrl('api-keys')}>API Keys</button>
+          <button type="button" className="btn" onClick={() => setTabAndUrl('live-probes')}>Live Audit →</button>
+          <Link href="/campaign-manager" className="btn">Campaign Manager</Link>
         </div>
         <div className="grid grid-2">
           <DataPanel title="Key Coverage by Group" live>
@@ -398,6 +521,8 @@ function SettingsContent() {
             <button className="btn" onClick={testConnections} disabled={loading}>Test Connections</button>
             <button className="btn" onClick={() => setTabAndUrl('live-probes')}>Live Audit →</button>
           </div>
+          <OAuthKeyScopeBar onScopeChange={() => { refresh().catch(console.error); }} />
+          <TumblrConnectButton beforeConnect={async () => { await invoke('save-global-keys', keys); }} />
           <IntegrationKeyForm
             keys={keys}
             apiStatus={apiStatus}
@@ -507,6 +632,28 @@ function SettingsContent() {
         </div>
       )}
 
+      {tab === 'billing' && (
+        <div style={{ marginTop: 16, display: 'grid', gap: 16 }}>
+          <CreditsBillingPanel />
+          <StudioGovernancePanel section="rate-card" />
+        </div>
+      )}
+
+      {tab === 'cli' && (
+        <div style={{ marginTop: 16 }}>
+          <ImperialCliPanel />
+        </div>
+      )}
+
+      {tab === 'studio' && (
+        <div style={{ marginTop: 16, display: 'grid', gap: 16 }}>
+          <StudioDefaultsPanel />
+          <StudioGovernancePanel section="studio" />
+          <ResearchScoringSettings />
+          <MultiAccountOperationsPanel surface="settings" />
+        </div>
+      )}
+
       {tab === 'guardian-api' && (
         <>
           <p className="settings-panel-desc" style={{ marginBottom: '1rem' }}>
@@ -577,6 +724,13 @@ function SettingsContent() {
           )}
         </>
       )}
+
+      <div style={{ marginTop: 22, display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <WebDavSyncPanel />
+        <GoogleDrivePanel />
+        <AgencyWorkspacesPanel />
+        <DeveloperAutomationPanel />
+      </div>
     </div>
   );
 }

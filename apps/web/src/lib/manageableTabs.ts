@@ -26,10 +26,103 @@ export type TabLayoutStorage = {
 
 const STORAGE_PREFIX = 'si-tab-layout:';
 
-export function defaultLayout(catalog: TabCatalogItem[]): TabLayoutStorage {
+function uniqueStrings(values: readonly string[] | undefined): string[] {
+  if (!Array.isArray(values)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of values) {
+    if (typeof raw !== 'string' || !raw) continue;
+    if (seen.has(raw)) continue;
+    seen.add(raw);
+    out.push(raw);
+  }
+  return out;
+}
+
+function dedupeCatalog(catalog: TabCatalogItem[]): TabCatalogItem[] {
+  const seen = new Set<string>();
+  const out: TabCatalogItem[] = [];
+  for (const item of catalog) {
+    if (!item?.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
+
+function normalizeLabel(label: string | undefined): string {
+  return String(label || '').trim().toLowerCase();
+}
+
+export function sanitizeTabLayout(
+  catalog: TabCatalogItem[],
+  layout: Partial<TabLayoutStorage> | null | undefined,
+): TabLayoutStorage {
+  const uniqueCatalog = dedupeCatalog(catalog);
+  const catalogIds = new Set(uniqueCatalog.map((t) => t.id));
+  const catalogById = new Map(uniqueCatalog.map((t) => [t.id, t]));
+  const hidden = uniqueStrings(layout?.hidden).filter(
+    (id) => catalogIds.has(id) && !catalogById.get(id)?.locked,
+  );
+  const hiddenSet = new Set(hidden);
+
+  // Deduplicate custom tabs by id and drop shortcuts that duplicate an already-visible built-in tab
+  const seenCustomIds = new Set<string>();
+  const seenShortcutSignatures = new Set<string>();
+  const customTabs: CustomTabItem[] = [];
+  for (const raw of layout?.customTabs || []) {
+    if (!raw?.id || seenCustomIds.has(raw.id) || catalogIds.has(raw.id)) continue;
+    const normLabel = normalizeLabel(raw.label);
+    if (!normLabel) continue;
+    const target = raw.targetTabId?.trim() || undefined;
+    if (target && catalogById.has(target) && !hiddenSet.has(target)) {
+      const builtIn = catalogById.get(target)!;
+      if (normalizeLabel(builtIn.label) === normLabel) continue;
+    }
+    const sig = `${normLabel}::${target || ''}::${raw.href || ''}`;
+    if (seenShortcutSignatures.has(sig)) continue;
+    seenShortcutSignatures.add(sig);
+    seenCustomIds.add(raw.id);
+    customTabs.push({
+      ...raw,
+      label: raw.label.trim(),
+      targetTabId: target,
+    });
+  }
+
+  const allIds = new Set([...catalogIds, ...seenCustomIds]);
+  const order = uniqueStrings(layout?.order).filter((id) => allIds.has(id));
+  const orderSet = new Set(order);
+
+  uniqueCatalog.forEach((t) => {
+    if (!orderSet.has(t.id) && !hiddenSet.has(t.id)) {
+      order.push(t.id);
+      orderSet.add(t.id);
+    }
+  });
+  customTabs.forEach((t) => {
+    if (!orderSet.has(t.id)) {
+      order.push(t.id);
+      orderSet.add(t.id);
+    }
+  });
+
   return {
     version: 1,
-    order: catalog.map((t) => t.id),
+    order,
+    hidden,
+    collapsedGroups: uniqueStrings(layout?.collapsedGroups),
+    navCollapsed: !!layout?.navCollapsed,
+    groupOverrides: layout?.groupOverrides && typeof layout.groupOverrides === 'object' ? { ...layout.groupOverrides } : {},
+    customTabs,
+  };
+}
+
+export function defaultLayout(catalog: TabCatalogItem[]): TabLayoutStorage {
+  const uniqueCatalog = dedupeCatalog(catalog);
+  return {
+    version: 1,
+    order: uniqueCatalog.map((t) => t.id),
     hidden: [],
     collapsedGroups: [],
     navCollapsed: false,
@@ -44,17 +137,19 @@ export function defaultFocusLayout(
   focusTabIds: string[],
   collapseGroups: string[] = [],
 ): TabLayoutStorage {
-  const focusSet = new Set(focusTabIds);
-  const hidden = catalog
+  const uniqueCatalog = dedupeCatalog(catalog);
+  const uniqueFocusIds = uniqueStrings(focusTabIds);
+  const focusSet = new Set(uniqueFocusIds);
+  const hidden = uniqueCatalog
     .filter((t) => !t.locked && !focusSet.has(t.id))
     .map((t) => t.id);
-  const focusOrder = focusTabIds.filter((id) => catalog.some((t) => t.id === id));
-  const rest = catalog.map((t) => t.id).filter((id) => !focusOrder.includes(id));
+  const focusOrder = uniqueFocusIds.filter((id) => uniqueCatalog.some((t) => t.id === id));
+  const rest = uniqueCatalog.map((t) => t.id).filter((id) => !focusOrder.includes(id));
   return {
     version: 1,
     order: [...focusOrder, ...rest],
     hidden,
-    collapsedGroups: collapseGroups,
+    collapsedGroups: uniqueStrings(collapseGroups),
     navCollapsed: false,
     groupOverrides: {},
     customTabs: [],
@@ -79,25 +174,7 @@ export function loadTabLayout(
         : defaultLayout(catalog);
     }
     const parsed = JSON.parse(raw) as TabLayoutStorage;
-    const catalogIds = new Set(catalog.map((t) => t.id));
-    const customIds = new Set((parsed.customTabs || []).map((t) => t.id));
-    const allIds = new Set([...catalogIds, ...customIds]);
-    const order = (parsed.order || []).filter((id) => allIds.has(id));
-    catalog.forEach((t) => {
-      if (!order.includes(t.id) && !(parsed.hidden || []).includes(t.id)) order.push(t.id);
-    });
-    (parsed.customTabs || []).forEach((t) => {
-      if (!order.includes(t.id)) order.push(t.id);
-    });
-    return {
-      version: 1,
-      order,
-      hidden: (parsed.hidden || []).filter((id) => catalogIds.has(id)),
-      collapsedGroups: parsed.collapsedGroups || [],
-      navCollapsed: !!parsed.navCollapsed,
-      groupOverrides: parsed.groupOverrides || {},
-      customTabs: parsed.customTabs || [],
-    };
+    return sanitizeTabLayout(catalog, parsed);
   } catch {
     return defaultLayout(catalog);
   }
@@ -112,12 +189,21 @@ export function resolveVisibleTabs(
   catalog: TabCatalogItem[],
   layout: TabLayoutStorage,
 ): Array<TabCatalogItem & { custom?: boolean; targetTabId?: string; href?: string }> {
-  const catalogMap = new Map(catalog.map((t) => [t.id, t]));
+  const uniqueCatalog = dedupeCatalog(catalog);
+  const catalogMap = new Map(uniqueCatalog.map((t) => [t.id, t]));
   const customMap = new Map((layout.customTabs || []).map((t) => [t.id, t]));
-  const visibleIds = layout.order.filter((id) => {
-    if (customMap.has(id)) return true;
-    return catalogMap.has(id) && !layout.hidden.includes(id);
-  });
+  const hiddenSet = new Set(layout.hidden || []);
+  const seen = new Set<string>();
+  const visibleIds: string[] = [];
+
+  for (const id of layout.order || []) {
+    if (!id || seen.has(id)) continue;
+    if (customMap.has(id) || (catalogMap.has(id) && !hiddenSet.has(id))) {
+      seen.add(id);
+      visibleIds.push(id);
+    }
+  }
+
   return visibleIds.map((id) => {
     const custom = customMap.get(id);
     if (custom) {

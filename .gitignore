@@ -13,6 +13,9 @@ dist/
 out/
 release/
 apps/web/.next/
+apps/web/.next-prod/
+apps/web/tsconfig.tsbuildinfo
+exports/
 packages/db/prisma/saas.db
 packages/db/prisma/saas.db-journal
 apps/api/.env
@@ -33,8 +36,6 @@ apps/desktop/storage/
 apps/desktop/prisma/dev.db
 apps/desktop/prisma/dev.db-journal
 
-# OpenMontage vendor clone (run deploy/setup-openmontage.ps1)
-vendor/OpenMontage/
 data/video-projects/
 
 # Temp / patch artifacts (regenerable)
@@ -78,3 +79,8 @@ apps/mobile-android/local.properties
 apps/mobile-ios/DerivedData/
 apps/mobile/.expo/
 
+# API temp renders (regenerable)
+apps/api/tmp/
+
+# Companion extension packages (regenerable)
+extension-packages/

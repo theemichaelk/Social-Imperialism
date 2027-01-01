@@ -3,8 +3,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
+import { ViralDeconstructorPanel } from '@/components/ViralDeconstructorPanel';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { getSeoToolForm, SeoToolResults } from '@/components/SeoToolResults';
+import { SeoWarRoomPanel } from '@/components/SeoWarRoomPanel';
+import { LocalMapsIntelligencePanel } from '@/components/LocalMapsIntelligencePanel';
+import { LiveDataGatewayWorkbench } from '@/components/LiveDataGatewayWorkbench';
+import { readBrandFlowSnapshot, SI_BRAND_FLOW_UPDATED } from '@/lib/brandFlowContext';
+import Link from 'next/link';
 
 type SeoTool = { id: string; name: string; desc?: string; needsSerp?: boolean };
 
@@ -35,6 +41,25 @@ export default function SeoToolsPage() {
   }, []);
 
   useEffect(() => { loadTools().catch(console.error); }, [loadTools]);
+
+  useEffect(() => {
+    const seedFromBrand = () => {
+      const snap = readBrandFlowSnapshot();
+      if (!snap?.brand?.brandName && !snap?.brand?.domain) return;
+      const seoTerms = (snap.keywordStrategy?.seoRanking || []).map((k) => k.term).filter(Boolean);
+      const topSeo = seoTerms[0] || snap.keywords?.[0]?.term || snap.brand?.brandName || '';
+      const domain = snap.brand?.domain || '';
+      const f = getSeoToolForm(selected);
+      const defaultVal = /domain|url|site/i.test(f.input)
+        ? (domain || topSeo)
+        : (selected === 'grouping' && seoTerms.length ? seoTerms.slice(0, 6).join('\n') : topSeo);
+      if (!defaultVal) return;
+      setInputs((prev) => (prev[selected]?.trim() ? prev : { ...prev, [selected]: defaultVal }));
+    };
+    seedFromBrand();
+    window.addEventListener(SI_BRAND_FLOW_UPDATED, seedFromBrand);
+    return () => window.removeEventListener(SI_BRAND_FLOW_UPDATED, seedFromBrand);
+  }, [selected]);
 
   const form = getSeoToolForm(selected);
   const inputVal = inputs[selected] || '';
@@ -91,7 +116,16 @@ export default function SeoToolsPage() {
 
   return (
     <div>
-      <PageShell title="SEO Tools" />
+      <PageShell
+        title="SEO Tools"
+        actions={
+          <>
+            <Link href="/keywords" className="btn primary">Add Keywords →</Link>
+            <Link href="/quora-traffic" className="btn">Quora Ops</Link>
+            <Link href="/browse-posts" className="btn">Browse Posts</Link>
+          </>
+        }
+      />
 
       <SectionLivePanel section="seo-tools" showAccounts={false} />
 
@@ -177,6 +211,14 @@ export default function SeoToolsPage() {
           )}
         </div>
       </div>
+
+      <LocalMapsIntelligencePanel />
+
+      <LiveDataGatewayWorkbench mode="seo" />
+
+      <SeoWarRoomPanel />
+
+      <ViralDeconstructorPanel surface="seo-tools" />
     </div>
   );
 }

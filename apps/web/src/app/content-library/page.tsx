@@ -1,350 +1,750 @@
 'use client';
+import { LibraryTopicsAndDocsPanel } from '@/components/suite/LibraryTopicsAndDocsPanel';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { invoke } from '@/lib/api';
-import { PageShell } from '@/components/PageShell';
-import { GrokToolbar } from '@/components/GrokToolbar';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { PageShell } from '@/components/PageShell';
+import { ViralDeconstructorPanel } from '@/components/ViralDeconstructorPanel';
+import { ContentSourcingPanel } from '@/components/ContentSourcingPanel';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
-import { buildContentLibraryTabs, libraryAssetCounts } from '@/lib/smartTabs';
-import { stripHtmlForDisplay } from '@/lib/textUtils';
+import { suiteFetch } from '@/lib/suiteApi';
+import { studioFetch } from '@/lib/studioApi';
+import { SI_CAMPAIGN_CHANGED } from '@/lib/campaignContext';
+import LibraryNotesPanel from '@/components/suite/LibraryNotesPanel';
+import { TemplateCatalogBrowser } from '@/components/templates/TemplateCatalogBrowser';
+import { TemplateProduceModal } from '@/components/templates/TemplateProduceModal';
+import {
+  getVfxPipelineById,
+  recommendTemplatesForBrief,
+  type StudioTemplate,
+} from '@/lib/templatesCatalog';
+import {
+  buildContentHubHref,
+  buildVideoStudioHref,
+  readLocalPresets,
+  writeLocalPresets,
+  writeFlowHandoff,
+  writeStudioHandoff,
+  type SavedTemplatePreset,
+  type StudioHandoffAsset,
+} from '@/lib/studioHandoff';
+import { ResearchLibraryPanel } from '@/components/ResearchLibraryPanel';
 
-type ImageAnalysis = {
-  category?: { primary?: string; isNews?: boolean; isTrending?: boolean; hasFamousPeople?: boolean };
-  content?: { whatItSays?: string; whyItSays?: string; headline?: string };
-  psychology?: { engagementStyle?: string; emotionalTriggers?: string[]; responseIntent?: string };
-  format?: { layout?: string; orientation?: string };
-  dimensions?: { width?: number; height?: number; aspectRatio?: number; orientation?: string };
-  labels?: string[];
-};
-
-type Asset = {
+interface MediaFolder {
   id: string;
   name: string;
-  type: string;
-  url?: string;
-  text?: string;
-  tags?: string[];
-  source?: string;
-  imageAnalysis?: ImageAnalysis;
-  formatTemplateId?: string;
-};
+}
 
-export default function ContentLibraryPage() {
-  const [assets, setAssets] = useState<Asset[]>([]);
-  const [msg, setMsg] = useState('');
-  const [importUrl, setImportUrl] = useState('');
-  const [rssUrl, setRssUrl] = useState('');
-  const [pasteText, setPasteText] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [filter, setFilter] = useState('all');
-  const [studyOnUpload, setStudyOnUpload] = useState(true);
-  const [studyingId, setStudyingId] = useState('');
+interface MediaAsset {
+  id: string;
+  name: string;
+  url: string;
+  assetType: string;
+  folderId: string | null;
+  tags: string[] | Record<string, unknown>;
+  createdAt: string;
+}
 
-  const refresh = useCallback(async () => {
+const LIBRARY_TABS = [
+  { id: 'all', label: 'All Uploads' },
+  { id: 'ai', label: 'AI Creations' },
+  { id: 'image', label: 'Images' },
+  { id: 'video', label: 'Videos' },
+  { id: 'audio', label: 'Audio' },
+  { id: 'stock', label: 'Stock Media' },
+  { id: 'presets', label: 'Saved Templates & Kits' },
+  { id: 'topics', label: 'Topic Pillars' },
+  { id: 'docs', label: 'Brand Docs & URL Import' },
+];
+
+function ContentLibraryInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
+
+  const [activeTab, setActiveTab] = useState(
+    tabParam && LIBRARY_TABS.some((t) => t.id === tabParam) ? tabParam : 'all',
+  );
+  const [folders, setFolders] = useState<MediaFolder[]>([]);
+  const [assets, setAssets] = useState<MediaAsset[]>([]);
+  const [activeFolder, setActiveFolder] = useState('all');
+  const [search, setSearch] = useState('');
+  const [newFolder, setNewFolder] = useState('');
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('');
+  const [assetType, setAssetType] = useState('image');
+  const [isAiTag, setIsAiTag] = useState(false);
+  const [stockQuery, setStockQuery] = useState('modern brand studio');
+  const [stockItems, setStockItems] = useState<any[]>([]);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  // Templates & Presets Vault state
+  const [presets, setPresets] = useState<SavedTemplatePreset[]>([]);
+  const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
+  const [animateAsset, setAnimateAsset] = useState<StudioHandoffAsset | null>(null);
+  const [produceTemplate, setProduceTemplate] = useState<StudioTemplate | null>(null);
+  const [produceAsset, setProduceAsset] = useState<StudioHandoffAsset | null>(null);
+
+  useEffect(() => {
+    if (tabParam && LIBRARY_TABS.some((t) => t.id === tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, [tabParam]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
     try {
-      const res = await invoke<{ assets?: Asset[]; success?: boolean; error?: string }>('get-content-library');
-      if (res && typeof res === 'object' && 'success' in res && res.success === false) {
-        throw new Error(res.error || 'Failed to load library');
-      }
-      setAssets(res?.assets || []);
-    } catch (e) {
-      setMsg((e as Error).message);
+      setActiveCampaignId(window.localStorage.getItem('siActiveCampaignId'));
+    } catch {
+      /* ignore */
     }
   }, []);
 
-  useEffect(() => { refresh().catch(console.error); }, [refresh]);
-
-  async function uploadFile(file: File) {
-    setLoading(true);
-    setMsg(`Uploading ${file.name}…`);
+  const load = useCallback(async () => {
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Could not read file'));
-        reader.readAsDataURL(file);
-      });
-      const uploaded = await invoke<string>('upload-local-media', dataUrl);
-      if (!uploaded || typeof uploaded !== 'string') {
-        throw new Error('Upload failed — media could not be processed');
+      const [fRes, aRes] = await Promise.all([
+        suiteFetch<{ folders: MediaFolder[] }>('/media/folders'),
+        suiteFetch<{ assets: MediaAsset[] }>(`/media/assets?folderId=${activeFolder}`),
+      ]);
+      setFolders(fRes.folders || []);
+      setAssets(aRes.assets || []);
+    } catch {
+      /* ignore */
+    }
+  }, [activeFolder]);
+
+  const loadPresets = useCallback(async () => {
+    try {
+      const q = activeCampaignId ? `?campaignId=${encodeURIComponent(activeCampaignId)}` : '';
+      const res = await studioFetch<{ presets?: SavedTemplatePreset[] }>(`/templates/presets${q}`);
+      if (res?.presets) {
+        setPresets(res.presets);
+        writeLocalPresets(res.presets);
+        return;
       }
-      const saved = await invoke<{ success?: boolean; asset?: Asset; error?: string }>('save-content-asset', {
-        name: file.name,
-        type: file.type.startsWith('video') ? 'video' : 'image',
-        url: uploaded,
-        tags: ['upload'],
-        source: 'upload',
-      });
-      if (saved && typeof saved === 'object' && 'success' in saved && saved.success === false) {
-        throw new Error(saved.error || 'Save failed');
-      }
-      const assetId = saved?.asset?.id;
-      if (studyOnUpload && assetId && !file.type.startsWith('video')) {
-        setMsg(`Studying format of ${file.name}…`);
-        await studyImage(assetId, true);
-      } else {
-        setMsg(`Uploaded ${file.name}`);
-        await refresh();
-      }
-    } catch (e) {
-      setMsg((e as Error).message);
-    } finally {
-      setLoading(false);
+    } catch {
+      /* fallback to local storage */
     }
-  }
-
-  async function importWebsite() {
-    if (!importUrl.trim()) return;
-    setLoading(true);
-    setMsg('Importing from website…');
-    try {
-      const res = await invoke<{ success?: boolean; error?: string; count?: number; assets?: Asset[] }>('import-website-to-library', { url: importUrl.trim() });
-      if (!res.success) throw new Error(res.error || 'Import failed');
-      setMsg(`Imported ${res.assets?.length ?? res.count ?? 0} asset(s) from website`);
-      refresh();
-    } catch (e) {
-      setMsg((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function importRss() {
-    if (!rssUrl.trim()) return;
-    setLoading(true);
-    try {
-      const res = await invoke<{ success?: boolean; error?: string }>('import-rss-to-library', { feedUrl: rssUrl.trim() });
-      if (!res.success) throw new Error(res.error || 'RSS failed');
-      setMsg('RSS items imported');
-      refresh();
-    } catch (e) {
-      setMsg((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function importPaste() {
-    if (!pasteText.trim()) return;
-    setLoading(true);
-    setMsg('Saving copy…');
-    try {
-      const res = await invoke<{ success?: boolean; error?: string }>('import-text-to-library', { text: pasteText, name: 'Pasted copy', tags: ['paste'] });
-      if (res && typeof res === 'object' && 'success' in res && res.success === false) {
-        throw new Error(res.error || 'Save failed');
-      }
-      setPasteText('');
-      setMsg('Copy saved to library');
-      await refresh();
-    } catch (e) {
-      setMsg((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function studyImage(assetId: string, autoSaveTemplate = false) {
-    setStudyingId(assetId);
-    setLoading(true);
-    setMsg('Studying image format, psychology, and category…');
-    try {
-      const analyzed = await invoke<{ success?: boolean; asset?: Asset; error?: string }>('analyze-library-image', { assetId });
-      if (!analyzed.success) throw new Error(analyzed.error || 'Analysis failed');
-      if (autoSaveTemplate) {
-        const saved = await invoke<{ success?: boolean; template?: { label?: string }; error?: string }>(
-          'save-format-template-from-asset',
-          { assetId },
-        );
-        if (!saved.success) throw new Error(saved.error || 'Could not save format template');
-        setMsg(`Studied & saved format: ${saved.template?.label || 'template ready in Design Studio'}`);
-      } else {
-        setMsg('Image studied — labels and psychology saved to library');
-      }
-      await refresh();
-    } catch (e) {
-      setMsg((e as Error).message);
-    } finally {
-      setStudyingId('');
-      setLoading(false);
-    }
-  }
-
-  async function saveFormatTemplate(assetId: string) {
-    setLoading(true);
-    setMsg('Saving format template…');
-    try {
-      const res = await invoke<{ success?: boolean; template?: { label?: string }; error?: string }>(
-        'save-format-template-from-asset',
-        { assetId },
-      );
-      if (!res.success) throw new Error(res.error || 'Save failed');
-      setMsg(`Format saved: ${res.template?.label || 'ready in Design Studio'}`);
-      await refresh();
-    } catch (e) {
-      setMsg((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function removeAsset(id: string) {
-    setMsg('Removing asset…');
-    try {
-      await invoke('delete-content-asset', { id });
-      setMsg('Asset removed');
-      await refresh();
-    } catch (e) {
-      setMsg((e as Error).message);
-    }
-  }
-
-  const filterTabs = useMemo(
-    () => buildContentLibraryTabs(libraryAssetCounts(assets)),
-    [assets],
-  );
+    setPresets(readLocalPresets());
+  }, [activeCampaignId]);
 
   useEffect(() => {
-    if (!filterTabs.some((t) => t.id === filter)) setFilter('all');
-  }, [filter, filterTabs]);
+    void load();
+  }, [load]);
 
-  const filtered = assets.filter((a) => {
-    if (filter === 'all') return true;
-    if (filter === 'format-intel') return !!(a.imageAnalysis || a.formatTemplateId);
-    if (filter === 'copy') return a.type === 'copy' || a.type === 'text';
+  useEffect(() => {
+    void loadPresets();
+    const onCampaignChanged = (ev: Event) => {
+      const id = (ev as CustomEvent<{ campaignId?: string }>).detail?.campaignId || null;
+      setActiveCampaignId(id);
+      void load();
+      void loadPresets();
+    };
+    window.addEventListener(SI_CAMPAIGN_CHANGED, onCampaignChanged);
+    return () => window.removeEventListener(SI_CAMPAIGN_CHANGED, onCampaignChanged);
+  }, [load, loadPresets]);
+
+  // Escape key closes the asset compatibility picker modal
+  useEffect(() => {
+    if (!animateAsset) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAnimateAsset(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [animateAsset]);
+
+  const searchStock = async () => {
+    try {
+      const res = await suiteFetch<{ items: any[] }>(`/media/stock?q=${encodeURIComponent(stockQuery)}`);
+      setStockItems(res.items || []);
+    } catch {
+      setStockItems([]);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'stock' && !stockItems.length) void searchStock();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
+  const addAsset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !url.trim()) return;
+    await suiteFetch('/media/assets', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: name.trim(),
+        url: url.trim(),
+        assetType,
+        folderId: activeFolder === 'all' ? null : activeFolder,
+        tags: isAiTag ? ['ai-generated', 'synthetic-media'] : ['brand-upload'],
+      }),
+    });
+    setName('');
+    setUrl('');
+    setMsg('Asset uploaded to Imperial Content Library.');
+    await load();
+  };
+
+  const tagList = (tags: MediaAsset['tags']) => (Array.isArray(tags) ? tags : []);
+
+  const sendToComposer = (a: MediaAsset) => {
+    const isAi = tagList(a.tags).some((t) => /ai-generated|synthetic/i.test(t));
+    writeStudioHandoff({
+      source: 'content-library',
+      mediaUrl: a.url,
+      isAiVideo: isAi && a.assetType === 'video',
+      topic: a.name,
+      captionText: `${a.name}\n\n`,
+      asset: { id: a.id, name: a.name, url: a.url, assetType: a.assetType, tags: tagList(a.tags) },
+    });
+    writeFlowHandoff('libraryAssetToComposer', { assetId: a.id, storageRef: a.url, assetType: a.assetType, captionHint: a.name, campaignId: activeCampaignId });
+    router.push('/content-hub?tab=compose&handoff=1');
+  };
+
+  const starredIds = useMemo(() => new Set(presets.map((p) => p.templateId)), [presets]);
+
+  const handleToggleStar = async (tpl: StudioTemplate) => {
+    const existing = presets.find((p) => p.templateId === tpl.id);
+    if (existing) {
+      await handleDeletePreset(existing.id);
+      return;
+    }
+    const optimistic: SavedTemplatePreset = {
+      id: `local_${Date.now()}_${tpl.id}`,
+      campaignId: activeCampaignId,
+      templateId: tpl.id,
+      templateName: tpl.name,
+      category: tpl.category,
+      vfxPipeline: tpl.vfxPipeline,
+      templateFormulaIds: [tpl.id],
+      name: `${tpl.name} Kit`,
+      topic: tpl.defaultTopic,
+      aspectRatio: '9:16',
+      durationSec: tpl.durationSec,
+      starred: true,
+      useBrandDna: true,
+      createdAt: new Date().toISOString(),
+    };
+    const next = [optimistic, ...presets];
+    setPresets(next);
+    writeLocalPresets(next);
+    setMsg(`Saved "${tpl.name}" to Saved Templates & Kits.`);
+    try {
+      const res = await studioFetch<{ preset?: SavedTemplatePreset }>('/templates/presets', {
+        method: 'POST',
+        body: JSON.stringify(optimistic),
+      });
+      if (res?.preset) {
+        const saved = res.preset;
+        setPresets((prev) => {
+          const synced = prev.map((p) => (p.id === optimistic.id ? saved : p));
+          writeLocalPresets(synced);
+          return synced;
+        });
+      }
+    } catch {
+      /* keep local preset */
+    }
+  };
+
+  const handleDeletePreset = async (id: string) => {
+    const next = presets.filter((p) => p.id !== id);
+    setPresets(next);
+    writeLocalPresets(next);
+    try {
+      await studioFetch(`/templates/presets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    } catch {
+      /* local already updated */
+    }
+  };
+
+  const openPresetInVideoStudio = (preset: SavedTemplatePreset) => {
+    writeStudioHandoff({
+      source: 'content-library',
+      presetId: preset.id,
+      templateId: preset.templateId,
+      templateFormulaIds: preset.templateFormulaIds,
+      topic: preset.topic,
+      aspectRatio: preset.aspectRatio,
+      durationSec: preset.durationSec,
+      campaignId: preset.campaignId || activeCampaignId,
+    });
+    router.push(
+      buildVideoStudioHref({
+        tab: 'templates',
+        templateId: preset.templateId,
+        presetId: preset.id,
+      }),
+    );
+  };
+
+  const spinCampaignFromPreset = (preset: SavedTemplatePreset) => {
+    writeStudioHandoff({
+      source: 'content-library',
+      presetId: preset.id,
+      templateId: preset.templateId,
+      templateFormulaIds: preset.templateFormulaIds,
+      topic: preset.topic,
+      campaignId: preset.campaignId || activeCampaignId,
+    });
+    router.push(buildContentHubHref({ tab: 'campaign', presetId: preset.id, templateId: preset.templateId }));
+  };
+
+  const launchAssetWithTemplate = (asset: StudioHandoffAsset, tpl: StudioTemplate) => {
+    const rec = recommendTemplatesForBrief({
+      text: asset.name,
+      assetType: asset.assetType,
+      excludeIds: [tpl.id],
+      count: 3,
+    });
+    writeStudioHandoff({
+      source: 'content-library',
+      templateId: tpl.id,
+      templateFormulaIds: [tpl.id, ...rec.formula.map((f) => f.id)],
+      topic: asset.name,
+      asset,
+      campaignId: activeCampaignId,
+    });
+    setAnimateAsset(null);
+    router.push(
+      buildVideoStudioHref({
+        tab: 'templates',
+        templateId: tpl.id,
+        assetId: asset.id,
+      }),
+    );
+  };
+
+  const visible = assets.filter((a) => {
+    if (search.trim() && !a.name.toLowerCase().includes(search.toLowerCase())) return false;
+    if (activeTab === 'ai') return tagList(a.tags).some((t) => /ai-generated|synthetic/i.test(t));
+    if (['image', 'video', 'audio'].includes(activeTab)) return a.assetType === activeTab;
     return true;
   });
-  const LIBRARY_PAGE_SIZE = 24;
-  const shown = filtered.slice(0, LIBRARY_PAGE_SIZE);
+
+  const compatibleQuickPicks = useMemo(() => {
+    if (!animateAsset) return [];
+    return recommendTemplatesForBrief({
+      text: animateAsset.name,
+      assetType: animateAsset.assetType,
+      count: 4,
+    }).formula;
+  }, [animateAsset]);
 
   return (
-    <div>
-      <PageShell title="Library" />
-
-      <details className="page-disclosure">
-        <summary>Grok tools</summary>
-        <GrokToolbar pageId="content-library" compact />
-      </details>
-
-      <div className="grid grid-2" style={{ marginBottom: '1rem' }}>
-        <div className="card">
-          <h3>Upload</h3>
-          <input type="file" accept="image/*,video/*" onChange={(e) => e.target.files?.[0] && uploadFile(e.target.files[0])} />
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: '0.85rem', color: '#94a3b8' }}>
-            <input type="checkbox" checked={studyOnUpload} onChange={(e) => setStudyOnUpload(e.target.checked)} />
-            Study format on upload (size, psychology, category, news type)
-          </label>
-          <p className="settings-panel-desc" style={{ marginTop: 8 }}>Images are analyzed, labeled, and saved as reusable formats for Design Studio.</p>
-        </div>
-        <div className="card">
-          <h3>Import website</h3>
-          <div className="ch-overview-cta-row">
-            <input className="input" placeholder="https://yourbusiness.com" value={importUrl} onChange={(e) => setImportUrl(e.target.value)} />
-            <button type="button" className="btn" onClick={importWebsite} disabled={loading}>Import</button>
+    <div className="space-y-4">
+      <PageShell
+        title="Content Library"
+        subtitle="Centralized digital asset vault with Folders, AI Creation badges, Stock Media, Saved Templates & Kits, and 1-click Animate with Template."
+        eyebrow="Create & Publish"
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Link href="/content-hub?tab=templates" className="btn">Templates Hub</Link>
+            <Link href="/design-studio" className="btn">Design Studio</Link>
+            <Link href="/video-studio" className="btn primary">AI Video Studio</Link>
           </div>
-        </div>
-        <div className="card">
-          <h3>Import RSS</h3>
-          <div className="ch-overview-cta-row">
-            <input className="input" placeholder="https://feed.url/rss.xml" value={rssUrl} onChange={(e) => setRssUrl(e.target.value)} />
-            <button type="button" className="btn" onClick={importRss} disabled={loading}>Import</button>
-          </div>
-        </div>
-        <div className="card">
-          <h3>Paste copy</h3>
-          <textarea className="input" rows={3} value={pasteText} onChange={(e) => setPasteText(e.target.value)} placeholder="Brand copy, captions, snippets…" />
-          <button type="button" className="btn" style={{ marginTop: 8 }} onClick={importPaste} disabled={loading}>Save to library</button>
-        </div>
-      </div>
+        }
+      />
+
+      <ViralDeconstructorPanel surface="content-library" />
+      <ContentSourcingPanel surface="content-library" />
+      <ResearchLibraryPanel surface="content-library" />
 
       <ManageableTabNav
         pageId="content-library"
-        catalog={filterTabs}
-        active={filter}
-        onChange={setFilter}
-        focusTabIds={filterTabs.map((t) => t.id)}
+        catalog={LIBRARY_TABS}
+        active={activeTab}
+        onChange={(next) => {
+          setActiveTab(next);
+          if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.set('tab', next);
+            window.history.replaceState({}, '', url.pathname + url.search);
+          }
+        }}
       />
 
-      <div className="grid grid-2">
-        {shown.map((a) => (
-          <div key={a.id} className="card post-card">
-            <div className="post-meta">{a.type} · {a.source} · {(a.tags || []).join(', ')}</div>
-            <strong>{stripHtmlForDisplay(a.name)}</strong>
-            {a.url && a.type === 'video' && (
-              <video src={a.url} controls style={{ maxWidth: '100%', maxHeight: 160, borderRadius: 8, marginTop: 8 }} />
-            )}
-            {a.url && a.type !== 'copy' && a.type !== 'text' && a.type !== 'video' && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={a.url} alt="" style={{ maxWidth: '100%', maxHeight: 160, borderRadius: 8, marginTop: 8 }} />
-            )}
-            {a.text && (
-              <p style={{ fontSize: '0.85rem', color: '#94a3b8', marginTop: 8 }}>
-                {stripHtmlForDisplay(a.text, 280)}
-              </p>
-            )}
-            {a.imageAnalysis && (
-              <div style={{ marginTop: 8, fontSize: '0.8rem', color: '#94a3b8' }}>
-                <div><strong>Category:</strong> {a.imageAnalysis.category?.primary || '—'}
-                  {a.imageAnalysis.category?.isNews ? ' · news' : ''}
-                  {a.imageAnalysis.category?.hasFamousPeople ? ' · celebrity' : ''}
-                  {a.imageAnalysis.category?.isTrending ? ' · trending' : ''}
-                </div>
-                {a.imageAnalysis.content?.whatItSays && (
-                  <div style={{ marginTop: 4 }}><strong>Says:</strong> {a.imageAnalysis.content.whatItSays.slice(0, 120)}</div>
-                )}
-                {a.imageAnalysis.psychology?.engagementStyle && (
-                  <div style={{ marginTop: 4 }}><strong>Psychology:</strong> {a.imageAnalysis.psychology.engagementStyle}
-                    {(a.imageAnalysis.psychology.emotionalTriggers || []).length > 0 && ` · ${a.imageAnalysis.psychology.emotionalTriggers?.join(', ')}`}
-                  </div>
-                )}
-                {(a.imageAnalysis.labels || a.tags || []).length > 0 && (
-                  <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                    {(a.imageAnalysis.labels || a.tags || []).slice(0, 8).map((tag) => (
-                      <span key={tag} className="badge" style={{ fontSize: '0.7rem' }}>{tag}</span>
-                    ))}
-                  </div>
-                )}
-                {a.formatTemplateId && <div style={{ marginTop: 6, color: '#10b981' }}>Format saved for Design Studio</div>}
-              </div>
-            )}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-              {a.type === 'image' && a.url && (
-                <>
-                  <button type="button" className="btn" onClick={() => studyImage(a.id)} disabled={loading || studyingId === a.id}>
-                    {studyingId === a.id ? 'Studying…' : a.imageAnalysis ? 'Re-study' : 'Study format'}
-                  </button>
-                  {a.imageAnalysis && !a.formatTemplateId && (
-                    <button type="button" className="btn" onClick={() => saveFormatTemplate(a.id)} disabled={loading}>Save format</button>
-                  )}
-                  {a.formatTemplateId && (
-                    <Link href="/design-studio" className="btn primary">Recreate in Design →</Link>
-                  )}
-                </>
-              )}
-              <button type="button" className="btn" onClick={() => removeAsset(a.id)}>Remove</button>
-            </div>
-          </div>
-        ))}
-        {filtered.length > LIBRARY_PAGE_SIZE && (
-          <p className="settings-panel-desc" style={{ gridColumn: '1 / -1' }}>
-            Showing {LIBRARY_PAGE_SIZE} of {filtered.length} assets — remove duplicates or filter by type.
-          </p>
-        )}
-        {!shown.length && (
-          <div className="card">
-            <p className="settings-panel-desc">
-              {filter === 'format-intel'
-                ? 'No studied formats yet — upload an image with "Study format on upload" enabled.'
-                : 'No assets yet — upload or import above.'}
-            </p>
-          </div>
-        )}
-      </div>
+      <LibraryNotesPanel />
+
       {msg && (
-        <div className="card" style={{ marginTop: 12, borderColor: msg.includes('failed') || msg.includes('error') || msg.includes('No ') ? '#f59e0b' : '#10b981' }}>
-          <p style={{ margin: 0, fontSize: '0.9rem' }}>{msg}</p>
+        <div role="status" aria-live="polite" className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 px-4 py-2 text-xs text-emerald-200">
+          {msg}
         </div>
       )}
+
+      {activeTab === 'topics' ? (
+        <LibraryTopicsAndDocsPanel mode="topics" />
+      ) : activeTab === 'docs' ? (
+        <LibraryTopicsAndDocsPanel mode="docs" onMediaImported={() => void load()} />
+      ) : activeTab === 'presets' ? (
+        <div className="space-y-4">
+          <section className="rounded-2xl border border-sky-500/25 bg-[#071124]/95 p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-white m-0">
+                  Saved Templates &amp; Brand-DNA Kits ({presets.length})
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5 mb-0">
+                  Campaign-scoped favorites and reusable Brand-DNA video kits. Launch straight into Video Studio or spin a 30-Day Campaign batch.
+                </p>
+              </div>
+              <Link href="/video-studio?tab=templates" className="btn btn-sm primary">
+                Open Templates Studio →
+              </Link>
+            </div>
+
+            {presets.length === 0 ? (
+              <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-6 text-center text-xs text-slate-400">
+                No saved template presets for this campaign yet — star any template below or save a kit from Video Studio.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {presets.map((p) => {
+                  const vfx = getVfxPipelineById(p.vfxPipeline);
+                  return (
+                    <div
+                      key={p.id}
+                      className="rounded-xl border border-slate-800 bg-[#050a14] overflow-hidden flex flex-col justify-between"
+                    >
+                      <div className="p-3" style={{ background: vfx.gradient }}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="px-2 py-0.5 rounded bg-slate-950/75 text-[10px] font-bold text-slate-100">
+                            {p.category}
+                          </span>
+                          <span className="text-[10px] font-bold text-white/90">
+                            {p.aspectRatio} · {p.durationSec}s
+                          </span>
+                        </div>
+                        <div className="text-sm font-extrabold text-white mt-2">{p.name}</div>
+                      </div>
+                      <div className="p-3 space-y-2.5 flex-1 flex flex-col justify-between">
+                        <div>
+                          <div className="text-[11px] font-semibold text-sky-300">{p.templateName}</div>
+                          <p className="text-[11px] text-slate-400 mt-1 mb-0 line-clamp-2">{p.topic}</p>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => openPresetInVideoStudio(p)}
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px]"
+                          >
+                            Video Studio →
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => spinCampaignFromPreset(p)}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px]"
+                          >
+                            30-Day Batch
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeletePreset(p.id)}
+                            className="px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-rose-400 text-[11px]"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-2xl border border-slate-800 bg-[#071124]/85 p-5 space-y-2">
+            <h3 className="text-sm font-extrabold text-white m-0">Browse &amp; Star Templates for Your Vault</h3>
+            <TemplateCatalogBrowser
+              mode="vault"
+              starredIds={starredIds}
+              onToggleStar={handleToggleStar}
+              onPrimaryAction={(tpl) => {
+                setProduceAsset(null);
+                setProduceTemplate(tpl);
+              }}
+              primaryActionLabel="Use Template →"
+            />
+          </section>
+        </div>
+      ) : activeTab === 'stock' ? (
+        <section className="rounded-2xl border border-sky-500/25 bg-[#071124]/95 p-5 space-y-4">
+          <div className="flex gap-2">
+            <input
+              value={stockQuery}
+              onChange={(e) => setStockQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void searchStock()}
+              placeholder="Search royalty-free stock media…"
+              className="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"
+            />
+            <button type="button" onClick={searchStock} className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs">
+              Search Stock
+            </button>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {stockItems.map((it) => (
+              <div key={it.id} className="rounded-xl border border-slate-800 bg-[#050a14] overflow-hidden flex flex-col justify-between">
+                <img src={it.thumbnailUrl} alt={it.name} className="w-full h-32 object-cover" />
+                <div className="p-2.5 space-y-2">
+                  <div className="text-[11px] text-slate-200 truncate">{it.name}</div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await suiteFetch('/media/assets', {
+                          method: 'POST',
+                          body: JSON.stringify({ name: it.name, url: it.url, assetType: 'image', tags: it.tags }),
+                        });
+                        setMsg(`Saved "${it.name}" to Library.`);
+                        await load();
+                      }}
+                      className="px-2.5 py-1 rounded bg-sky-500 text-slate-950 text-[10px] font-bold"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAnimateAsset({
+                          id: String(it.id),
+                          name: it.name,
+                          url: it.url,
+                          assetType: 'image',
+                        })
+                      }
+                      className="flex-1 px-2 py-1 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 text-[10px] font-bold"
+                    >
+                      Animate →
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Left Folder Sidebar */}
+          <aside className="lg:col-span-3 rounded-2xl border border-sky-500/20 bg-[#071124]/95 p-4 space-y-3">
+            <div className="text-xs font-bold text-white">Folders</div>
+            <button
+              type="button"
+              onClick={() => setActiveFolder('all')}
+              className={`w-full text-left px-3 py-1.5 rounded-lg text-xs ${activeFolder === 'all' ? 'bg-sky-500/20 text-sky-200 font-bold' : 'text-slate-400'}`}
+            >
+              All Uploads ({assets.length})
+            </button>
+            {folders.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setActiveFolder(f.id)}
+                className={`w-full text-left px-3 py-1.5 rounded-lg text-xs ${activeFolder === f.id ? 'bg-sky-500/20 text-sky-200 font-bold' : 'text-slate-400'}`}
+              >
+                {f.name}
+              </button>
+            ))}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!newFolder.trim()) return;
+                await suiteFetch('/media/folders', { method: 'POST', body: JSON.stringify({ name: newFolder.trim() }) });
+                setNewFolder('');
+                await load();
+              }}
+              className="flex gap-1.5 pt-2 border-t border-slate-800"
+            >
+              <input
+                value={newFolder}
+                onChange={(e) => setNewFolder(e.target.value)}
+                placeholder="New folder"
+                className="flex-1 rounded bg-slate-950 border border-slate-700 px-2 py-1 text-xs text-white"
+              />
+              <button type="submit" className="px-2.5 rounded bg-sky-500 text-slate-950 font-bold text-xs">
+                +
+              </button>
+            </form>
+          </aside>
+
+          {/* Main Asset Grid */}
+          <div className="lg:col-span-9 space-y-3">
+            <form onSubmit={addAsset} className="rounded-2xl border border-sky-500/20 bg-[#071124]/95 p-4 grid grid-cols-1 md:grid-cols-6 gap-2 items-center">
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Asset name" className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-white" />
+              <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Media URL (image/video/audio)" className="md:col-span-2 rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-white" />
+              <select value={assetType} onChange={(e) => setAssetType(e.target.value)} className="rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-white">
+                <option value="image">Image</option>
+                <option value="video">Video</option>
+                <option value="audio">Audio</option>
+              </select>
+              <label className="flex items-center gap-1.5 text-[11px] text-amber-300 cursor-pointer">
+                <input type="checkbox" checked={isAiTag} onChange={(e) => setIsAiTag(e.target.checked)} />
+                AI-Generated
+              </label>
+              <button type="submit" className="py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold text-xs">+ Upload</button>
+            </form>
+
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search library assets…"
+              className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white"
+            />
+
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+              {visible.length === 0 && (
+                <div className="col-span-full rounded-2xl border border-slate-800 bg-[#071124]/95 p-8 text-center text-xs text-slate-400">
+                  No assets in this view yet. Upload above, save from Stock Media, or render a video in Video Studio.
+                </div>
+              )}
+              {visible.map((a) => {
+                const isAi = tagList(a.tags).some((t) => /ai-generated|synthetic/i.test(t));
+                return (
+                  <div key={a.id} className="rounded-xl border border-slate-800 bg-[#050a14] overflow-hidden flex flex-col">
+                    <div className="h-32 bg-slate-900 flex items-center justify-center relative overflow-hidden">
+                      {a.assetType === 'video' ? (
+                        <video src={a.url} muted className="w-full h-full object-cover" />
+                      ) : a.assetType === 'image' ? (
+                        <img src={a.url} alt={a.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="text-xs font-bold uppercase text-sky-300">{a.assetType}</span>
+                      )}
+                      {isAi && (
+                        <span
+                          className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-black uppercase"
+                          style={{ position: 'absolute', top: 6, right: 6 }}
+                        >
+                          AI Media
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-2.5 space-y-2 flex-1 flex flex-col justify-between">
+                      <div className="text-xs font-bold text-white truncate">{a.name}</div>
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAnimateAsset({
+                              id: a.id,
+                              name: a.name,
+                              url: a.url,
+                              assetType: a.assetType,
+                              tags: tagList(a.tags),
+                            })
+                          }
+                          className="w-full px-2 py-1 rounded bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/50 text-amber-200 font-bold text-[10px] transition"
+                        >
+                          ✦ Animate with Template →
+                        </button>
+                        <div className="flex items-center justify-between gap-1 text-[10px]">
+                          <button type="button" onClick={() => sendToComposer(a)} className="px-2 py-1 rounded bg-sky-500 text-slate-950 font-bold">
+                            Compose →
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await suiteFetch(`/media/assets/${a.id}`, { method: 'DELETE' });
+                              await load();
+                            }}
+                            className="text-rose-400"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Asset-Compatible Template Picker Modal */}
+      {animateAsset && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Animate ${animateAsset.name} with a template`}
+          onClick={() => setAnimateAsset(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl max-h-[85vh] rounded-2xl border border-sky-500/30 bg-[#071124] flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="p-4 border-b border-slate-800 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-white m-0">
+                  Animate &ldquo;{animateAsset.name}&rdquo; with a Compatible Template
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5 mb-0">
+                  Filtered to {animateAsset.assetType.toUpperCase()}-compatible templates. Your asset will open pre-bound in Video Studio.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAnimateAsset(null)}
+                aria-label="Close compatibility picker"
+                className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 flex items-center justify-center text-sm font-bold"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto space-y-4">
+              {compatibleQuickPicks.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold text-amber-300">Recommended for this {animateAsset.assetType}:</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                    {compatibleQuickPicks.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => launchAssetWithTemplate(animateAsset, tpl)}
+                        className="text-left rounded-xl border border-amber-400/35 hover:border-amber-400 bg-slate-900/90 p-2.5 transition"
+                      >
+                        <div className="text-[10px] font-bold text-amber-300">{tpl.category}</div>
+                        <div className="text-xs font-bold text-white mt-0.5">{tpl.name}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <TemplateCatalogBrowser
+                mode="vault"
+                compact
+                assetTypeFilter={(animateAsset.assetType as 'image' | 'video' | 'audio') || 'all'}
+                starredIds={starredIds}
+                onToggleStar={handleToggleStar}
+                onPrimaryAction={(tpl) => launchAssetWithTemplate(animateAsset, tpl)}
+                primaryActionLabel="Animate in Video Studio →"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <TemplateProduceModal
+        template={produceTemplate}
+        attachedAsset={produceAsset}
+        campaignId={activeCampaignId}
+        source="content-library"
+        onClose={() => {
+          setProduceTemplate(null);
+          setProduceAsset(null);
+        }}
+      />
     </div>
+  );
+}
+
+export default function ContentLibraryPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-xs text-slate-400">Loading Imperial Content Library…</div>}>
+      <ContentLibraryInner />
+    </Suspense>
   );
 }

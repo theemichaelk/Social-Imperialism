@@ -32,6 +32,10 @@
     "dev:mobile-android": "cd apps/mobile-android && gradlew.bat :app:installDebug",
     "dev:mobile": "npm run start:lan --prefix apps/mobile",
     "deploy:mobile": "powershell -ExecutionPolicy Bypass -File apps/mobile/scripts/deploy-mobile.ps1",
+    "test": "node --test tests/core-engines.test.js && node apps/api/_audit-accuracy-check.js && npm run test:storage && node --test tests/auth-login-mount-order.test.js tests/brand-brain-automation.test.js tests/tumblr-twitter-profile.test.js tests/studio-auth-token.test.js tests/studio-video-6tabs-fixes.test.js && node --test tests/commando-engagement-engine.test.js tests/commando-onboarding-provisioning.test.js tests/commando-quantumbus-hooks.test.js tests/commando-routines-and-api.test.js tests/commando-security-isolation.test.js tests/commando-self-audit.test.js tests/commando-sidebar-modules.test.js tests/commando-qa-fixes.test.js tests/thee-michael-sync.test.js tests/commando-viral-deconstructor-core.test.js tests/commando-viral-kit-drive-format.test.js tests/commando-viral-variations.test.js tests/commando-viral-security.test.js tests/commando-viral-surfaces.test.js tests/commando-viral-template-library.test.js tests/commando-content-sourcing.test.js tests/commando-extension-companion.test.js tests/wave1-mymarky-gap-closure.test.js tests/wave2-video-runtime-character-vault.test.js tests/wave3-research-library.test.js tests/wave4-multi-account-operations.test.js tests/matrix-brandgroups-s3-health-fixes.test.js tests/knowledge-integration.test.js tests/reddit-personal-brand-pipeline.test.js tests/campaign-setup-audit.test.js tests/facebook-relink-disconnect.test.js tests/account-assign.test.js tests/qp-rss-autopost.test.js tests/facebook-ai-label.test.js tests/reauth-account-matching.test.js tests/oauth-x-callback-late-error.test.js",
+    "test:unit": "node --test tests/core-engines.test.js",
+    "test:storage": "node --test tests/storage/",
+    "test:e2e": "node tests/ui-smoke.spec.js",
     "audit:accuracy": "node apps/api/_audit-accuracy-check.js",
     "audit:desktop": "node apps/desktop/_audit-all-pages.js",
     "audit:desktop-ipc": "node apps/desktop/_ipc-parity-report.js",
@@ -60,6 +64,7 @@
     "test:lead-capture": "node apps/api/_test-lead-capture.js",
     "test:plugins": "node apps/api/_test-plugins.js",
     "test:video-production": "node apps/api/_test-video-production.js",
+    "smoke:video-live": "node apps/api/_smoke-video-live.js",
     "si-serp:setup": "node apps/desktop/scripts/setup-si-serp-desktop.mjs",
     "si-serp:start": "powershell -ExecutionPolicy Bypass -File apps/desktop/scripts/start-si-serp-desktop.ps1",
     "si-serp:watch": "powershell -ExecutionPolicy Bypass -File apps/desktop/scripts/si-serp-watchdog.ps1",
@@ -69,7 +74,13 @@
     "si-serp:verify": "node -e \"const p=require('./packages/core/src/serpProvider'); const k={siSerpBaseUrl:process.env.SI_SERP_BASE_URL||'http://127.0.0.1:7000'}; p.getSerpProviderStatusAsync(k).then(s=>console.log(JSON.stringify(s,null,2))).catch(e=>{console.error(e);process.exit(1)})\"",
     "floci:up": "powershell -ExecutionPolicy Bypass -File deploy/floci-up.ps1",
     "floci:bootstrap": "node deploy/floci-bootstrap.js",
-    "floci:down": "docker compose -f deploy/docker-compose.floci.yml down"
+    "floci:down": "docker compose -f deploy/docker-compose.floci.yml down",
+    "pinecone:sync-brain": "node deploy/sync-pinecone-brain.js",
+    "sync:viral-templates": "node scripts/sync-viral-templates.js",
+    "check:viral-templates": "node scripts/sync-viral-templates.js --check",
+    "sync:thee-michael": "node scripts/sync-thee-michael.js",
+    "check:thee-michael": "node scripts/sync-thee-michael.js --check",
+    "hooks:install": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

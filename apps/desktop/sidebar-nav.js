@@ -8,7 +8,7 @@ const NAV_ITEMS = [
   { id: 'content-hub', href: 'content-hub.html', icon: 'fa-edit', label: 'Create' },
   { id: 'content-library', href: 'content-library.html', icon: 'fa-folder-open', label: 'Library' },
   { id: 'design-studio', href: 'design-studio.html', icon: 'fa-palette', label: 'Design Studio' },
-  { id: 'video-studio', href: '#', icon: 'fa-film', label: 'Video Studio', saasPath: '/video-studio' },
+  { id: 'video-studio', href: 'video-studio.html', icon: 'fa-film', label: 'Video Studio' },
   { id: 'brand', href: 'brand.html', icon: 'fa-bullseye', label: 'Brand' },
   { id: 'calendar', href: 'calendar.html', icon: 'fa-calendar-alt', label: 'Calendar' },
   { id: 'scheduler', href: 'scheduler.html', icon: 'fa-clock', label: 'Scheduler' },
@@ -20,6 +20,9 @@ const NAV_ITEMS = [
   { id: 'reddit-ai', href: 'reddit-ai-suite.html', icon: 'fa-brain', label: 'Growth Lab' },
   { id: 'quora-traffic', href: 'quora-traffic-ops.html', icon: 'fa-quora', label: 'Quora Ops' },
   { id: 'automations', href: 'automations.html', icon: 'fa-project-diagram', label: 'Automations' },
+  { id: 'sheet-automation', href: '#', icon: 'fa-table', label: 'Sheet Automation', saasPath: '/sheet-automation' },
+  { id: 'podcast-studio', href: '#', icon: 'fa-podcast', label: 'AI Podcast Studio', saasPath: '/podcast-studio' },
+  { id: 'brand-brain', href: '#', icon: 'fa-brain', label: 'Brand Brain', saasPath: '/brand-brain' },
   { id: 'rules', href: 'rules.html', icon: 'fa-cogs', label: 'Auto-Rules' },
   { id: 'account-hub', href: 'account-hub.html', icon: 'fa-link', label: 'Accounts' },
   { id: 'account-creator', href: 'account-creator.html', icon: 'fa-user-plus', label: 'Acct Creator' },
@@ -34,11 +37,11 @@ const NAV_ITEMS = [
 ];
 
 const NAV_SECTIONS = [
-  { id: 'mission', label: 'Mission Control', ids: ['dashboard', 'browse-posts'] },
-  { id: 'create', label: 'Create & Publish', ids: ['onboarding', 'content-hub', 'content-library', 'design-studio', 'video-studio', 'brand', 'calendar', 'scheduler'] },
+  { id: 'mission', label: 'Dashboard', ids: ['dashboard'] },
+  { id: 'create', label: 'Create & Publish', ids: ['onboarding', 'content-hub', 'browse-posts', 'content-library', 'design-studio', 'video-studio', 'brand', 'calendar', 'scheduler'] },
   { id: 'discovery', label: 'Discovery & Replies', ids: ['prompt-vault', 'engagement', 'history', 'keywords', 'seo-tools'] },
   { id: 'labs', label: 'Growth Labs', ids: ['reddit-ai', 'quora-traffic'] },
-  { id: 'automation', label: 'Automation', ids: ['automations', 'rules'] },
+  { id: 'automation', label: 'Automation', ids: ['automations', 'sheet-automation', 'podcast-studio', 'brand-brain', 'rules'] },
   { id: 'accounts', label: 'Accounts', ids: ['account-hub', 'account-creator'] },
   { id: 'system', label: 'System', ids: ['dashboard-users', 'dashboard-admin', 'dashboard-issues', 'campaign-manager', 'support', 'dns', 'integrations', 'settings'] },
 ];
@@ -61,6 +64,7 @@ const FILE_TO_PAGE_ID = {
   'content-hub': 'content-hub',
   'content-library': 'content-library',
   'design-studio': 'design-studio',
+  'video-studio': 'video-studio',
   brand: 'brand',
   calendar: 'calendar',
   settings: 'settings',
@@ -69,8 +73,59 @@ const FILE_TO_PAGE_ID = {
   integrations: 'integrations',
 };
 
+const NAV_SEARCH_ALIASES = {
+  support: ['thee', 'michael', 'help', 'copilot', 'brain', 'support', 'admin', 'chat'],
+  'video-studio': ['video', 'reel', 'reels', 'tiktok', 'short', 'shorts', 'youtube', 'mp4', 'clip', 'avatar', 'audiogram', 'explainer'],
+  'content-hub': ['compose', 'composer', 'post', 'write', 'ai writer', 'quick prompt', 'campaign'],
+  'content-library': ['media', 'assets', 'files', 'uploads', 'images', 'stock', 'folders'],
+  'dashboard-users': ['billing', 'plan', 'subscription', 'credits', 'account', 'profile', 'team'],
+  'dashboard-admin': ['admin', 'governance', 'clients', 'subscriptions', 'overlord'],
+  'account-hub': ['oauth', 'connect', 'login', 'facebook', 'instagram', 'linkedin', 'twitter', 'x', 'youtube', 'tiktok'],
+  'sheet-automation': ['google sheets', 'excel', 'csv', 'spreadsheet', 'bulk'],
+  'podcast-studio': ['audio', 'podcast', 'rss', 'episode', 'voiceover'],
+  brand: ['bio', 'link in bio', 'short link', 'utm', 'dna', 'report'],
+  dns: ['domain', 'custom domain', 'ssl', 'cname'],
+  integrations: ['api', 'keys', 'webhook', 'webhooks', 'cli', 'openapi', 'mcp'],
+  engagement: ['inbox', 'dm', 'dms', 'comment', 'comments', 'reply', 'replies'],
+};
+
 const COLLAPSE_KEY = 'siNavCollapsedSections';
 const SIDEBAR_COLLAPSED_KEY = 'siSidebarCollapsed';
+const PINNED_NAV_KEY = 'siDeskPinnedNavIds';
+const RECENT_NAV_KEY = 'siDeskRecentNavIds';
+
+function readIdList(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveIdList(key, list) {
+  try {
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch (e) { /* ignore */ }
+}
+
+function recordRecentPage(pageId) {
+  if (!pageId || pageId === 'dashboard' || !NAV_BY_ID[pageId]) return;
+  const prev = readIdList(RECENT_NAV_KEY);
+  if (prev[0] === pageId) return;
+  const next = [pageId, ...prev.filter((id) => id !== pageId)].slice(0, 6);
+  saveIdList(RECENT_NAV_KEY, next);
+}
+
+function togglePinnedPage(pageId) {
+  if (!pageId || !NAV_BY_ID[pageId]) return;
+  const prev = readIdList(PINNED_NAV_KEY);
+  const next = prev.includes(pageId)
+    ? prev.filter((id) => id !== pageId)
+    : [...prev, pageId].slice(-8);
+  saveIdList(PINNED_NAV_KEY, next);
+}
 
 let _hashListenerBound = false;
 
@@ -115,41 +170,80 @@ function sectionForPageId(pageId) {
   return sec?.id || null;
 }
 
+function buildNavLinkRowHtml(item, active, isPinned, keyPrefix = '') {
+  const isActive = item.id === active;
+  const cls = isActive ? 'nav-link active' : 'nav-link';
+  const currentAttr = isActive ? ' aria-current="page"' : '';
+  const saasAttr = item.saasPath ? ` data-saas-path="${item.saasPath}"` : '';
+  const pinLabel = isPinned ? `Unpin ${item.label}` : `Pin ${item.label}`;
+  const pinCls = isPinned ? 'nav-pin-btn is-pinned' : 'nav-pin-btn';
+  const dataNavId = keyPrefix ? `${keyPrefix}-${item.id}` : item.id;
+  return `<div class="nav-link-row">
+    <a href="${item.href}" class="${cls}"${currentAttr} title="${item.label}" data-nav-id="${dataNavId}" data-item-id="${item.id}" data-nav-label="${item.label.toLowerCase()}"${saasAttr}><i class="fas ${item.icon}" aria-hidden="true"></i><span>${item.label}</span></a>
+    <button type="button" class="${pinCls}" data-pin-id="${item.id}" aria-label="${pinLabel}" title="${pinLabel}">${isPinned ? '★' : '☆'}</button>
+  </div>`;
+}
+
 function buildNavHtml(activeId) {
   const active = activeId || detectActivePageId();
+  recordRecentPage(active);
   const collapsed = getCollapsedSections();
   const activeSection = sectionForPageId(active);
+  const pinnedIds = readIdList(PINNED_NAV_KEY).filter((id) => !!NAV_BY_ID[id]);
+  const pinnedSet = new Set(pinnedIds);
+  const recentIds = readIdList(RECENT_NAV_KEY).filter((id) => !!NAV_BY_ID[id] && !pinnedSet.has(id)).slice(0, 4);
 
-  return NAV_SECTIONS.map((section) => {
+  const pinnedHtml = pinnedIds.length
+    ? `<div class="nav-section nav-section-quick" data-section-id="pinned">
+        <div class="nav-section-label nav-section-label-static">Pinned</div>
+        <div class="nav-section-items">${pinnedIds.map((id) => buildNavLinkRowHtml(NAV_BY_ID[id], active, true, 'pin')).join('')}</div>
+      </div>`
+    : '';
+
+  const recentHtml = recentIds.length
+    ? `<div class="nav-section nav-section-quick" data-section-id="recent">
+        <div class="nav-section-label nav-section-label-static">Recent</div>
+        <div class="nav-section-items">${recentIds.map((id) => buildNavLinkRowHtml(NAV_BY_ID[id], active, false, 'recent')).join('')}</div>
+      </div>`
+    : '';
+
+  const sectionsHtml = NAV_SECTIONS.map((section) => {
     const links = section.ids
       .map((id) => NAV_BY_ID[id])
       .filter(Boolean)
-      .map((item) => {
-        const cls = item.id === active ? 'nav-link active' : 'nav-link';
-        const saasAttr = item.saasPath ? ` data-saas-path="${item.saasPath}"` : '';
-        return `<a href="${item.href}" class="${cls}" data-nav-id="${item.id}" data-nav-label="${item.label.toLowerCase()}"${saasAttr}><i class="fas ${item.icon}"></i><span>${item.label}</span></a>`;
-      })
+      .map((item) => buildNavLinkRowHtml(item, active, pinnedSet.has(item.id)))
       .join('');
     if (!links) return '';
 
-    const isCollapsed = collapsed[section.id] === true && section.id !== activeSection;
+    const singleItem = section.ids.length === 1 && NAV_BY_ID[section.ids[0]];
+    const isSingleSelfNamed = singleItem && section.label.trim().toLowerCase() === singleItem.label.trim().toLowerCase();
+    const isCollapsed = !isSingleSelfNamed && collapsed[section.id] === true && section.id !== activeSection;
     const collapsedCls = isCollapsed ? ' collapsed' : '';
+    const itemsId = `nav-section-items-${section.id}`;
+    const toggleHtml = isSingleSelfNamed
+      ? ''
+      : `<button type="button" class="nav-section-toggle" aria-expanded="${!isCollapsed}" aria-controls="${itemsId}" title="${isCollapsed ? 'Expand' : 'Collapse'} ${section.label}">
+        <span class="nav-section-label">${section.label}</span>
+        <i class="fas fa-chevron-down nav-section-chevron" aria-hidden="true"></i>
+      </button>`;
 
     return `<div class="nav-section${collapsedCls}" data-section-id="${section.id}">
-      <button type="button" class="nav-section-toggle" aria-expanded="${!isCollapsed}" title="${isCollapsed ? 'Expand' : 'Collapse'} ${section.label}">
-        <span class="nav-section-label">${section.label}</span>
-        <i class="fas fa-chevron-down nav-section-chevron"></i>
-      </button>
-      <div class="nav-section-items">${links}</div>
+      ${toggleHtml}
+      <div id="${itemsId}" class="nav-section-items">${links}</div>
     </div>`;
   }).join('');
+
+  return `${pinnedHtml}${recentHtml}${sectionsHtml}`;
 }
 
 function updateSidebarActiveState(activeId) {
   if (typeof document === 'undefined') return;
   const active = activeId || detectActivePageId();
   document.querySelectorAll('.sidebar-nav-links .nav-link').forEach((el) => {
-    el.classList.toggle('active', el.dataset.navId === active);
+    const isAct = el.dataset.navId === active;
+    el.classList.toggle('active', isAct);
+    if (isAct) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
   });
 
   const secId = sectionForPageId(active);
@@ -180,6 +274,8 @@ function bindSectionToggles() {
       saveCollapsedSections(collapsed);
       section.classList.toggle('collapsed', willCollapse);
       btn.setAttribute('aria-expanded', willCollapse ? 'false' : 'true');
+      const secLabel = btn.querySelector('.nav-section-label')?.textContent?.trim() || '';
+      if (secLabel) btn.setAttribute('title', `${willCollapse ? 'Expand' : 'Collapse'} ${secLabel}`);
     });
     btn.dataset.bound = '1';
   });
@@ -215,17 +311,48 @@ function bindNavSearch() {
   const input = document.getElementById('siNavSearch');
   if (!input || input.dataset.bound === '1') return;
 
-  input.addEventListener('input', () => {
+  let selectedIdx = 0;
+
+  const getVisibleLinks = () =>
+    [...document.querySelectorAll('.sidebar-nav-links .nav-section:not(.nav-section-quick) .nav-link:not(.nav-hidden)')];
+
+  const syncKbdHighlight = (hasQuery) => {
+    const visibleLinks = getVisibleLinks();
+    if (!visibleLinks.length || !hasQuery) {
+      document.querySelectorAll('.sidebar-nav-links .nav-link.is-kbd-selected').forEach((el) => {
+        el.classList.remove('is-kbd-selected');
+      });
+      selectedIdx = 0;
+      return;
+    }
+    selectedIdx = ((selectedIdx % visibleLinks.length) + visibleLinks.length) % visibleLinks.length;
+    visibleLinks.forEach((el, idx) => {
+      el.classList.toggle('is-kbd-selected', idx === selectedIdx);
+    });
+    visibleLinks[selectedIdx]?.scrollIntoView?.({ block: 'nearest' });
+  };
+
+  const runFilter = () => {
     const q = input.value.trim().toLowerCase();
     let visible = 0;
-    document.querySelectorAll('.sidebar-nav-links .nav-link').forEach((link) => {
+    document.querySelectorAll('.sidebar-nav-links .nav-section-quick').forEach((sec) => {
+      sec.style.display = q ? 'none' : '';
+    });
+    document.querySelectorAll('.sidebar-nav-links .nav-section:not(.nav-section-quick) .nav-link').forEach((link) => {
+      const id = (link.dataset.itemId || link.dataset.navId || '').toLowerCase();
       const label = link.dataset.navLabel || link.textContent.toLowerCase();
-      const show = !q || label.includes(q);
+      const aliases = NAV_SEARCH_ALIASES[id] || [];
+      const show = !q
+        || label.includes(q)
+        || id.includes(q)
+        || aliases.some((a) => a.includes(q) || (a.length >= 3 && q.includes(a)));
       link.classList.toggle('nav-hidden', !show);
+      const row = link.closest('.nav-link-row');
+      if (row) row.classList.toggle('nav-hidden', !show);
       if (show) visible += 1;
     });
 
-    document.querySelectorAll('.nav-section').forEach((sec) => {
+    document.querySelectorAll('.nav-section:not(.nav-section-quick)').forEach((sec) => {
       const anyVisible = !!sec.querySelector('.nav-link:not(.nav-hidden)');
       sec.style.display = anyVisible ? '' : 'none';
       if (q && anyVisible) {
@@ -233,9 +360,66 @@ function bindNavSearch() {
       }
     });
 
+    const meta = document.getElementById('siNavSearchMeta');
+    if (meta) {
+      meta.textContent = q ? `${visible} ${visible === 1 ? 'module' : 'modules'} match · ↑↓ Enter ↵` : '';
+      meta.style.display = q ? 'block' : 'none';
+    }
+
     const empty = document.getElementById('siNavNoResults');
     if (empty) empty.classList.toggle('visible', q.length > 0 && visible === 0);
+
+    selectedIdx = 0;
+    syncKbdHighlight(q.length > 0);
+  };
+
+  input.addEventListener('input', runFilter);
+  input.addEventListener('keydown', (e) => {
+    const hasQuery = input.value.trim().length > 0;
+    if (e.key === 'Escape') {
+      input.value = '';
+      runFilter();
+      input.blur();
+    } else if (e.key === 'ArrowDown' && hasQuery) {
+      e.preventDefault();
+      selectedIdx += 1;
+      syncKbdHighlight(true);
+    } else if (e.key === 'ArrowUp' && hasQuery) {
+      e.preventDefault();
+      selectedIdx -= 1;
+      syncKbdHighlight(true);
+    } else if (e.key === 'Enter' && hasQuery) {
+      const visibleLinks = getVisibleLinks();
+      const target = visibleLinks[selectedIdx] || visibleLinks[0];
+      if (target) {
+        e.preventDefault();
+        target.click();
+      }
+    }
   });
+
+  document.getElementById('siNavResetSearch')?.addEventListener('click', () => {
+    input.value = '';
+    runFilter();
+    input.focus();
+  });
+
+  if (typeof window !== 'undefined' && !window.__siDeskNavShortcutBound) {
+    window.__siDeskNavShortcutBound = true;
+    window.addEventListener('keydown', (e) => {
+      const isCmdK = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k';
+      const el = e.target;
+      const isTyping = el && (/^(INPUT|TEXTAREA|SELECT)$/i.test(el.tagName) || el.isContentEditable);
+      if (isCmdK || (e.key === '/' && !isTyping)) {
+        const searchEl = document.getElementById('siNavSearch');
+        if (searchEl) {
+          e.preventDefault();
+          document.body.classList.remove('sidebar-collapsed');
+          searchEl.focus();
+        }
+      }
+    });
+  }
 
   input.dataset.bound = '1';
 }
@@ -246,6 +430,9 @@ function bindSidebarCollapse() {
 
   const apply = (collapsed) => {
     document.body.classList.toggle('sidebar-collapsed', collapsed);
+    btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    btn.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    btn.setAttribute('title', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
     const icon = btn.querySelector('i');
     if (icon) {
       icon.className = collapsed ? 'fas fa-angle-double-right' : 'fas fa-angle-double-left';
@@ -274,6 +461,17 @@ function bindSidebarNavLinks() {
   if (!nav || nav.dataset.bound === '1') return;
 
   nav.addEventListener('click', (e) => {
+    const pinBtn = e.target.closest('button.nav-pin-btn');
+    if (pinBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const pinId = pinBtn.dataset.pinId;
+      if (pinId) {
+        togglePinnedPage(pinId);
+        renderAppSidebar(detectActivePageId());
+      }
+      return;
+    }
     const link = e.target.closest('a.nav-link');
     if (!link) return;
     const saasPath = link.dataset.saasPath;
@@ -338,8 +536,9 @@ function renderAppSidebar(activeId) {
       </div>
       <div class="si-sidebar-search">
         <i class="fas fa-search"></i>
-        <input type="search" id="siNavSearch" placeholder="Filter menu…" autocomplete="off" aria-label="Filter navigation">
+        <input type="search" id="siNavSearch" placeholder="Filter menu… (Ctrl+K or /)" autocomplete="off" aria-label="Filter navigation" aria-keyshortcuts="Control+K /">
       </div>
+      <div class="nav-search-meta" id="siNavSearchMeta" role="status" aria-live="polite" style="display:none;"></div>
       <div class="si-sidebar-section-controls">
         <button type="button" class="si-section-ctrl" id="siExpandAllSections" title="Expand all sections">Expand all</button>
         <button type="button" class="si-section-ctrl" id="siCollapseAllSections" title="Collapse all sections">Collapse all</button>
@@ -352,7 +551,10 @@ function renderAppSidebar(activeId) {
     </div>
     <nav class="sidebar-nav-links" aria-label="Main navigation">
       ${navHtml}
-      <div class="nav-no-results" id="siNavNoResults">No menu items match your search.</div>
+      <div class="nav-no-results" id="siNavNoResults">
+        <div>No menu items match your search.</div>
+        <button type="button" class="si-section-ctrl" id="siNavResetSearch" style="margin-top:6px;">Reset search</button>
+      </div>
     </nav>
     <div class="si-sidebar-footer">
       <button type="button" class="si-collapse-btn" id="siSidebarCollapseBtn" title="Collapse sidebar">
@@ -374,6 +576,7 @@ function renderAppSidebar(activeId) {
     if (verEl) verEl.textContent = `v${ver}`;
   } catch (e) { /* ignore */ }
 
+  if (typeof window !== 'undefined') window.siOpenSaasModule = openSaasModule;
   bindSidebarNavLinks();
   bindSidebarFooterLinks();
   bindHashActiveSync();
@@ -535,4 +738,5 @@ module.exports = {
   mountAppSidebar,
   integratePageGrokAssist,
   bindSidebarNavLinks,
+  openSaasModule,
 };

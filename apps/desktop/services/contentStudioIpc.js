@@ -1,4 +1,5 @@
 const contentStudio = require('./contentStudio');
+const { normalizePublishMedia } = require('./calendarIpc');
 const fs = require('fs');
 const path = require('path');
 
@@ -191,14 +192,14 @@ function registerContentStudioHandlers({
         for (const item of normalizedItems) {
           if (publishPost) {
             try {
-              const res = await publishPost({
+              const res = await publishPost(normalizePublishMedia({
                 accountId: item.accountId,
                 platform: item.platform,
                 content: item.content,
                 mediaUrl: item.mediaUrl,
                 hasMedia: !!item.mediaUrl,
                 isVideo: !!item.isVideo,
-              });
+              }, store));
               published.push({ item, res });
             } catch (e) {
               published.push({ item, error: e.message });
@@ -220,7 +221,9 @@ function registerContentStudioHandlers({
         scheduled: sched.scheduled,
         scheduledCount: sched.count,
         dateRange: sched.dateRange,
-        message: `Generated ${gen.count} and scheduled ${sched.count} post(s).`,
+        cycledContent: sched.cycledContent,
+        message: sched.message
+          || `Generated ${gen.count} and scheduled ${sched.count} post(s).`,
       };
     } catch (e) {
       return { success: false, error: e.message };

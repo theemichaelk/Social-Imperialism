@@ -14,8 +14,9 @@ const http = require('http');
 const integrations = require('./services');
 const brandGuidelines = require('./services/brandGuidelines');
 const { resolveKeys, hasTwitterKeys, hasRedditKeys, hasLinkedInKeys, hasMetaKeys, hasYouTubeKeys, hasTikTokKeys, hasTwitchKeys } = require('./services/keys');
+const keysStore = require('./services/keys');
 const { fetchTrendingTopics } = require('./services/feedFetcher');
-const { FREQUENCY_OPTIONS, shouldRunOnSchedule, markScheduleRun, workerSleepMs } = require('./services/scheduleIntervals');
+const { FREQUENCY_OPTIONS, shouldRunOnSchedule, markScheduleRun, workerSleepMs, frequencyToMs } = require('./services/scheduleIntervals');
 const { buildGlobalCustomPromptRequest } = require('./services/customPromptGenerator');
 const { coreRequire } = require('./coreRequire');
 const {
@@ -34,6 +35,66 @@ if (process.defaultApp) {
   app.setAsDefaultProtocolClient('social-imperialism');
 }
 
+// Video Studio deep links from the web app: socialimperialism://video-studio?projectId=<id>&orgId=<id>&campaignId=<id>
+if (process.defaultApp) {
+  if (process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient('socialimperialism', process.execPath, [path.resolve(process.argv[1])]);
+  }
+} else {
+  app.setAsDefaultProtocolClient('socialimperialism');
+}
+
+let pendingStudioDeepLink = null;
+let studioDeepLinkLoadedPage = false;
+
+function studioDeepLinkFromArgv(argv) {
+  const list = Array.isArray(argv) ? argv : [];
+  return list.find((arg) => typeof arg === 'string' && /^socialimperialism:/i.test(arg.trim())) || null;
+}
+
+/** Validate with the shared strict allow-list parser, then open Video Studio and notify the renderer. */
+function handleStudioDeepLink(rawUrl) {
+  let parsed;
+  try {
+    const { loadCoreModule } = require('./coreRequire');
+    parsed = loadCoreModule('videoProjectContract').parseStudioDeepLink(String(rawUrl || ''));
+  } catch (err) {
+    parsed = { ok: false, error: 'Deep-link validator unavailable: ' + err.message };
+  }
+  if (!parsed || !parsed.ok) {
+    console.warn('[video-studio] Rejected deep link:', parsed && parsed.error);
+    return { ok: false, error: (parsed && parsed.error) || 'Invalid deep link' };
+  }
+  const payload = {
+    projectId: parsed.projectId,
+    orgId: parsed.orgId || null,
+    campaignId: parsed.campaignId || null,
+    surface: parsed.surface || null,
+    receivedAt: new Date().toISOString(),
+  };
+  pendingStudioDeepLink = payload;
+  const deliver = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    const current = mainWindow.webContents.getURL() || '';
+    let signedIn = false;
+    try { signedIn = !!getSaasSession(); } catch { signedIn = false; }
+    // Never skip the login screen: when signed out the link stays pending until Video Studio is opened.
+    if (!/video-studio\.html/i.test(current) && signedIn) {
+      studioDeepLinkLoadedPage = true;
+      mainWindow.loadFile('video-studio.html');
+      // The page pulls the pending link via siVideoStudio:pendingDeepLink once it mounts.
+    } else {
+      mainWindow.webContents.send('siVideoStudio:onDeepLink', payload);
+    }
+  };
+  if (app.isReady()) deliver();
+  else app.whenReady().then(deliver);
+  return { ok: true, ...payload };
+}
+
 const dataPath = app.getPath('userData');
 if (!fs.existsSync(dataPath)) {
   fs.mkdirSync(dataPath, { recursive: true });
@@ -41,28 +102,39 @@ if (!fs.existsSync(dataPath)) {
 const { LocalStorage } = require('node-localstorage');
 const quoraBrowserAutomation = require('./services/quoraBrowserAutomation');
 const store = new LocalStorage(path.join(dataPath, 'storage'));
+keysStore.installCampaignKeyView(store);
 quoraBrowserAutomation.setUserDataPath(dataPath, store);
 
-const SAAS_API_URL = (process.env.SAAS_API_URL || process.env.API_URL || 'https://api.socialimperialism.com').replace(/\/$/, '');
-const SAAS_WEB_URL = (process.env.WEB_URL || 'https://www.socialimperialism.com').replace(/\/$/, '');
+const SAAS_API_URL = (process.env.SAAS_API_URL || process.env.API_URL || 'https://socialimperialism.com').replace(/\/$/, '');
+const SAAS_WEB_URL = (process.env.WEB_URL || 'https://socialimperialism.com').replace(/\/$/, '');
+const SAAS_API_CANDIDATES = Array.from(new Set([
+  SAAS_API_URL,
+  'https://socialimperialism.com',
+  'https://www.socialimperialism.com',
+  'http://localhost:4000',
+].filter(Boolean)));
+
+const {
+  getSaasSession: readSaasSession,
+  saveSaasSession,
+  getStoredSaasSession,
+  clearSaasSession,
+} = require('./services/saasSession');
+
+function getSaasSession() {
+  return readSaasSession(store, SAAS_API_URL);
+}
 
 ipcMain.handle('get-saas-api-url', () => SAAS_API_URL);
+ipcMain.handle('get-saas-api-candidates', () => SAAS_API_CANDIDATES);
 ipcMain.handle('get-saas-web-url', () => SAAS_WEB_URL);
 ipcMain.handle('save-saas-session', (_event, session) => {
-  if (session?.token) store.setItem('saasAuthToken', session.token);
-  if (session?.project?.id) store.setItem('saasProjectId', session.project.id);
-  if (session?.user?.email) store.setItem('saasUserEmail', session.user.email);
+  saveSaasSession(store, session);
   return { ok: true };
 });
-ipcMain.handle('get-saas-session', () => ({
-  token: store.getItem('saasAuthToken') || null,
-  projectId: store.getItem('saasProjectId') || null,
-  email: store.getItem('saasUserEmail') || null,
-}));
+ipcMain.handle('get-saas-session', () => getStoredSaasSession(store));
 ipcMain.handle('clear-saas-session', () => {
-  store.removeItem('saasAuthToken');
-  store.removeItem('saasProjectId');
-  store.removeItem('saasUserEmail');
+  clearSaasSession(store);
   return { ok: true };
 });
 ipcMain.handle('open-external-url', (_event, url) => {
@@ -70,6 +142,7 @@ ipcMain.handle('open-external-url', (_event, url) => {
   return { ok: true };
 });
 const { registerCalendarHandlers } = require('./services/calendarIpc');
+const { registerBrandGroupHandlers } = require('./services/brandGroupsIpc');
 const { registerBackgroundRunHandlers } = require('./services/backgroundRunIpc');
 const backgroundRunScheduler = require('./services/backgroundRunScheduler');
 const { registerSettingsHandlers } = require('./services/settingsIpc');
@@ -112,6 +185,7 @@ function buildApiMetrics(keys) {
 }
 
 const calendarApi = registerCalendarHandlers({ ipcMain, store, resolveKeys, buildApiMetrics, integrations });
+registerBrandGroupHandlers({ ipcMain, store });
 registerBackgroundRunHandlers({ ipcMain, store });
 registerGrokHandlers({ ipcMain, store, userDataPath: dataPath });
 registerNativeBrowserHandlers({ ipcMain, store, userDataPath: dataPath });
@@ -325,6 +399,7 @@ ipcMain.handle('get-domain-metrics', async (event, domain) => {
 
 // Auto content / fanpage settings for the "Explore a new marketing channel" UI (RSS + hands-free to fanpages)
 ipcMain.handle('get-auto-content-settings', (event) => {
+  const lastRun = parseInt(store.getItem('autoContentLastRun') || '0', 10) || 0;
   const data = store.getItem('autoContentSettings');
   if (data) {
     try {
@@ -336,10 +411,12 @@ ipcMain.handle('get-auto-content-settings', (event) => {
         publishMode: 'queue',
         targetPlatforms: ['Facebook', 'LinkedIn', 'Twitter'],
         ...JSON.parse(data),
+        lastRun,
+        autoContentLastRun: lastRun,
       };
     } catch(e) {}
   }
-  return { enabled: false, rssUrls: [], targetAccountIds: [], frequency: 'daily', publishMode: 'queue', targetPlatforms: ['Facebook', 'LinkedIn', 'Twitter'] };
+  return { enabled: false, rssUrls: [], targetAccountIds: [], frequency: 'daily', publishMode: 'queue', targetPlatforms: ['Facebook', 'LinkedIn', 'Twitter'], lastRun, autoContentLastRun: lastRun };
 });
 
 ipcMain.handle('save-auto-content-settings', (event, settings) => {
@@ -348,7 +425,7 @@ ipcMain.handle('save-auto-content-settings', (event, settings) => {
 });
 
 // Dynamically fetch the latest model version to prevent falling behind
-let latestModelName = "gemini-3.1-pro"; // fallback
+let latestModelName = "gemini-3-flash-preview"; // fallback
 
 async function checkLatestModel() {
   const geminiKey = getGlobalKey('gemini') || GEMINI_API_KEY;
@@ -473,9 +550,9 @@ Rules for this brand:
   if (!geminiKey) throw new Error("No AI API Keys configured. Please add one in Settings > API Integrations.");
   const geminiModels = [...new Set([
     latestModelName,
-    'gemini-2.0-flash',
-    'gemini-1.5-flash',
-    'gemini-1.5-pro',
+    'gemini-3-flash-preview',
+    'gemini-3.1-flash-lite-preview',
+    'gemini-flash-latest',
   ].filter(Boolean))];
   let lastGeminiError = null;
   for (const modelName of geminiModels) {
@@ -618,21 +695,31 @@ ipcMain.handle('set-active-campaign', (event, campaignId) => {
   return { success: true };
 });
 
-ipcMain.handle('save-global-keys', (event, keys) => {
-  store.setItem('globalApiKeys', JSON.stringify(keys));
-  return true;
+ipcMain.handle('save-global-keys', (event, keys, campaignId) => {
+  // Per-campaign storage: writes campaignApiKeys_<campaignId|active> and never overwrites
+  // other campaigns' keys or (when a campaign scope exists) globalApiKeys.
+  const scopeArg = campaignId && typeof campaignId === 'object' ? campaignId.campaignId : campaignId;
+  const result = keysStore.writeStoredApiKeys(store, keys, scopeArg);
+  return { success: true, campaignId: result.campaignId, storageKey: result.storageKey };
 });
 
-ipcMain.handle('get-global-keys', (event) => {
-  let data = store.getItem('globalApiKeys');
-  let stored = {};
-  if (data) {
-    try { stored = JSON.parse(data); } catch(e) {}
-  }
+ipcMain.handle('get-global-keys', (event, campaignId) => {
+  // Strictly read-only: never writes to disk.
+  const scopeArg = campaignId && typeof campaignId === 'object' ? campaignId.campaignId : campaignId;
+  const stored = keysStore.readStoredApiKeys(store, scopeArg);
+  return keysStore.resolveKeysFromStore(store, stored, scopeArg);
+});
 
-  const keys = resolveKeys(stored);
-  store.setItem('globalApiKeys', JSON.stringify(keys));
-  return keys;
+ipcMain.handle('get-oauth-key-scope', (event, campaignId) => {
+  const scopeArg = campaignId && typeof campaignId === 'object' ? campaignId.campaignId : campaignId;
+  const scope = keysStore.describeKeyScope(store, scopeArg);
+  let redirect = null;
+  try {
+    const oauthSvc = require('./services/oauth');
+    const info = oauthSvc.getRedirectUriInfo();
+    redirect = { ...info, all: oauthSvc.getOAuthRedirectUris() };
+  } catch (e) { redirect = null; }
+  return { ...scope, redirectUri: redirect ? redirect.redirectUri : null, redirectSource: redirect ? redirect.source : null, redirectUris: redirect ? redirect.all : [] };
 });
 
 ipcMain.handle('get-active-campaign', (event) => {
@@ -680,7 +767,7 @@ function getCampaignStats(campaignId) {
   let keywords = 0;
   try {
     const accData = store.getItem('linkedAccounts_' + campaignId);
-    if (accData) linkedAccounts = JSON.parse(accData).length;
+    linkedAccounts = require('./services/accountCampaignAssign').countCampaignAccounts(store, campaignId).count;
   } catch (e) {}
   try {
     const kwData = store.getItem('keywords');
@@ -1378,6 +1465,7 @@ ipcMain.handle('use-selected-accounts', async (event, selectedAccounts) => {
       connectionId,
       sharedTokens,
     },
+    campaignId: selectedAccounts[0]?.campaignId || null,
   });
 
   return { success: true, linked: linked.length, profileAccountId };
@@ -1396,45 +1484,33 @@ ipcMain.handle('link-account', async (event, payload) => {
   };
   return integrations.discoverAccounts(credentials, keys, (url) => openOAuthUrl(url));
 });
-ipcMain.handle('get-linked-accounts_OLD1', (event) => {
-  // Try to get active campaign id first
-  const activeCampaignId = store.getItem('activeCampaignId') || 'default';
-  
-  const data = store.getItem('linkedAccounts_' + activeCampaignId);
-  if (data) {
-    try { return JSON.parse(data); } catch(e) {}
-  }
-  return []; // return empty array if no accounts linked yet
-});
 
-ipcMain.handle('link-account_OLD1', async (event, payload) => {
-  const { connectPlatform } = require('./services/connectionService');
-  const creds = typeof payload === 'string' ? { platform: payload } : (payload || {});
-  const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
-  return connectPlatform({
-    platform: creds.platform,
-    email: creds.email,
-    password: creds.password,
-    username: creds.username,
-    method: creds.method || 'credentials',
-    keys,
-    openExternal: (url) => openOAuthUrl(url),
-    store,
-    integrations,
-  });
+// Account setup: assign existing linked accounts to campaigns without re-auth
+ipcMain.handle('get-account-campaign-assignments', (event, payload) => {
+  const svc = require('./services/accountCampaignAssign');
+  return svc.getAccountCampaignAssignments(store, payload || {});
 });
-
-ipcMain.handle('unlink-account', (event, accountId) => {
-  const activeCampaignId = store.getItem('activeCampaignId') || 'default';
-  let accounts = [];
-  const data = store.getItem('linkedAccounts_' + activeCampaignId);
-  if (data) {
-    try { accounts = JSON.parse(data); } catch(e) {}
-  }
-  
-  accounts = accounts.filter(a => a.id !== accountId);
-  store.setItem('linkedAccounts_' + activeCampaignId, JSON.stringify(accounts));
-  return { success: true };
+ipcMain.handle('set-account-campaigns', (event, payload) => {
+  const svc = require('./services/accountCampaignAssign');
+  return svc.setAccountCampaigns(store, payload || {});
+});
+ipcMain.handle('import-account-campaign-mapping', (event, payload) => {
+  const svc = require('./services/accountCampaignAssign');
+  const p = payload && typeof payload === 'object' ? payload : { csv: String(payload || '') };
+  return svc.importAccountCampaignMapping(store, p, { apply: p.apply === true });
+});
+ipcMain.handle('get-account-hub-health', (event, campaignId) => {
+  const svc = require('./services/accountCampaignAssign');
+  return svc.computeAccountHubHealth(store, typeof campaignId === 'string' ? campaignId : (campaignId && campaignId.campaignId) || null);
+});
+ipcMain.handle('sync-linked-accounts-to-matrix', (event, payload) => {
+  const svc = require('./services/accountCampaignAssign');
+  const p = payload && typeof payload === 'object' ? payload : {};
+  return svc.syncLinkedAccountsToMatrix(store, { apply: p.apply === true, campaignIds: p.campaignIds });
+});
+ipcMain.handle('unlink-account', (event, payload) => {
+  const { disconnectAccount } = require('./services/accountDisconnect');
+  return disconnectAccount(store, payload);
 });
 
 ipcMain.handle('publish-post', async (event, postData) => {
@@ -1975,7 +2051,7 @@ ipcMain.handle('shorten-url', async (event, longUrl) => {
 });
 
 ipcMain.handle('serp-search', async (event, q) => {
-  const { serpSearch, getSerpProviderStatus } = require('../../packages/core/src/serpProvider');
+  const { serpSearch, getSerpProviderStatus } = coreRequire('src/serpProvider');
   const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
   if (!getSerpProviderStatus(keys).configured) {
     return { success: false, error: 'No SERP provider — Social Imperialism SERP base URL or SerpAPI key in Integrations' };
@@ -1984,7 +2060,7 @@ ipcMain.handle('serp-search', async (event, q) => {
 });
 
 ipcMain.handle('get-serp-provider-status', async () => {
-  const { getSerpProviderStatusAsync } = require('../../packages/core/src/serpProvider');
+  const { getSerpProviderStatusAsync } = coreRequire('src/serpProvider');
   const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
   return { success: true, ...(await getSerpProviderStatusAsync(keys)) };
 });
@@ -2928,13 +3004,12 @@ async function workerLoop() {
             const autoSettingsRaw = store.getItem('autoContentSettings');
             const autoSettings = autoSettingsRaw ? JSON.parse(autoSettingsRaw) : { enabled: false };
             const formatSchedulerOn = autoSettings.formatIntelligenceEnabled;
+            // realtime for content = 15m floor (avoid hammering RSS/AI every worker tick)
+            const contentFreq = autoSettings.frequency === 'realtime'
+              ? '15m'
+              : (autoSettings.frequency || 'daily');
             if ((autoSettings.enabled && autoSettings.rssUrls?.length) || formatSchedulerOn) {
-                const now = Date.now();
-                const lastRun = parseInt(store.getItem('autoContentLastRun') || '0');
-                let freqMs = 86400000;
-                if (autoSettings.frequency === 'hourly') freqMs = 3600000;
-                if (autoSettings.frequency === 'realtime') freqMs = 900000;
-                if (now - lastRun > freqMs) {
+                if (shouldRunOnSchedule(store, 'autoContentLastRun', contentFreq)) {
                     const schedResult = await integrations.runContentScheduler({
                         store,
                         generateAI,
@@ -2942,6 +3017,7 @@ async function workerLoop() {
                         campaign,
                         publishFn: (post, accountIds) => postCuratedToFanpages(post, accountIds),
                     });
+                    // runContentScheduler already stamps autoContentLastRun
                     if (schedResult.processed > 0) {
                         let tasks = JSON.parse(store.getItem('workerTasks') || '[]');
                         const fmt = schedResult.formatProcessed || 0;
@@ -2951,7 +3027,7 @@ async function workerLoop() {
                         if (fmt) parts.push(`${fmt} format`);
                         tasks.unshift({
                             time: new Date().toLocaleTimeString(),
-                            action: `Auto content: ${parts.join(' + ') || schedResult.processed} item(s) ${autoSettings.publishMode === 'auto' ? 'posted' : 'queued'}`,
+                            action: `Auto content (${autoSettings.frequency || 'daily'}): ${parts.join(' + ') || schedResult.processed} item(s) ${autoSettings.publishMode === 'auto' ? 'posted' : 'queued'}`,
                             platform: 'Multi',
                         });
                         store.setItem('workerTasks', JSON.stringify(tasks.slice(0, 10)));
@@ -2959,12 +3035,7 @@ async function workerLoop() {
                 }
             }
             if (autoSettings.enabled && autoSettings.categoryRouting) {
-                const nowCat = Date.now();
-                const lastCatRun = parseInt(store.getItem('categoryRssLastRun') || '0');
-                let catFreqMs = 86400000;
-                if (autoSettings.frequency === 'hourly') catFreqMs = 3600000;
-                if (autoSettings.frequency === 'realtime') catFreqMs = 900000;
-                if (nowCat - lastCatRun > catFreqMs) {
+                if (shouldRunOnSchedule(store, 'categoryRssLastRun', contentFreq)) {
                     const { runCategoryRssRouter } = require('./services/rssCategoryRouter');
                     const catResult = await runCategoryRssRouter({
                         store,
@@ -2973,6 +3044,7 @@ async function workerLoop() {
                         resolveKeys,
                         publishMode: autoSettings.publishMode || 'queue',
                     });
+                    markScheduleRun(store, 'categoryRssLastRun');
                     if (catResult.processed > 0) {
                         let tasks = JSON.parse(store.getItem('workerTasks') || '[]');
                         tasks.unshift({
@@ -2991,9 +3063,7 @@ async function workerLoop() {
           const fanSettings = integrations.getFanpageSettings(store);
           if (fanSettings.handsFree || fanSettings.enabled) {
             const lastFan = parseInt(store.getItem('fanpageLastRun') || '0', 10);
-            let fanFreqMs = 86400000;
-            if (fanSettings.frequency === 'hourly') fanFreqMs = 3600000;
-            if (fanSettings.frequency === 'realtime') fanFreqMs = 900000;
+            const fanFreqMs = frequencyToMs(fanSettings.frequency || 'daily');
             if (Date.now() - lastFan > fanFreqMs) {
               const fanResult = await integrations.runHandsFreeCycle({
                 store,
@@ -3256,7 +3326,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
-    icon: path.join(__dirname, 'icon.svg'),
+    icon: path.join(__dirname, 'icon.png'),
     webPreferences: {
       nodeIntegration: true,
       contextIsolation: false
@@ -3288,10 +3358,37 @@ function startBrowserBatchPoller() {
   }, 60000);
 }
 
+/**
+ * Independent due-post poller — publishes calendar/campaign weekly slots even when
+ * the background worker is stopped. Respects background-run "alwaysPublishScheduledPosts".
+ */
+function startDueScheduledPostsPoller() {
+  const intervalMs = parseInt(process.env.SI_DUE_POSTS_POLL_MS || '120000', 10);
+  const tick = async () => {
+    try {
+      if (!backgroundRunScheduler.shouldPublishScheduledPosts(store)) return;
+      const result = await calendarApi.processDueScheduledPosts();
+      if (result?.published > 0) {
+        console.log(`[due-posts] Published ${result.published} scheduled post(s)`);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('scheduled-posts-published', result);
+        }
+      }
+      if (result?.failed > 0) {
+        console.warn(`[due-posts] ${result.failed} scheduled post(s) failed`);
+      }
+    } catch (err) {
+      console.warn('[due-posts] poll error:', err.message);
+    }
+  };
+  setInterval(tick, intervalMs);
+  setTimeout(tick, 8000);
+}
+
 app.whenReady().then(() => {
   const readyDataPath = app.getPath('userData');
   try {
-    const { ensureSiSerpSidecar } = require('../../packages/core/src/siSerpSidecar');
+    const { ensureSiSerpSidecar } = coreRequire('src/siSerpSidecar');
     const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
     ensureSiSerpSidecar(keys).catch((err) => {
       console.warn('OpenSERP sidecar warmup:', err.message);
@@ -3312,6 +3409,7 @@ app.whenReady().then(() => {
   startWebhookServer();
   startBrowserBatchPoller();
   startBackgroundRunPoller();
+  startDueScheduledPostsPoller();
   integrations.ensureOAuthLoopbackServer?.().catch((err) => {
     console.warn('OAuth loopback server not started:', err.message);
   });
@@ -3323,6 +3421,34 @@ app.whenReady().then(() => {
 app.on('window-all-closed', function() {
   if (process.platform !== 'darwin') app.quit();
 });
+
+/**
+ * Browser-connect flows persist their state (local file on offline desktop). When the
+ * HTTPS callback bounces back via social-imperialism://oauth-callback, exchange the code
+ * here with the active campaign's keys and mark the flow complete so the UI poll finishes.
+ */
+async function completeDesktopOAuthCallback(url) {
+  const oauthFlowStore = require('./services/oauthFlowStore');
+  const oauthSvc = require('./services/oauth');
+  const parsed = oauthSvc.parseCallbackUrl(url);
+  const state = parsed && parsed.state;
+  if (!state) return;
+  const flow = await oauthFlowStore.getFlow(state);
+  if (!flow || flow.status === 'complete') return;
+  if (parsed.error || parsed.providerError) {
+    await oauthFlowStore.markError(state, parsed.providerError || parsed.error);
+    return;
+  }
+  if (!parsed.code) return;
+  try {
+    const { resolveKeysFromStore } = require('./services/keys');
+    const keys = resolveKeysFromStore(store, undefined, flow.projectId || undefined);
+    const tokens = await oauthSvc.exchangeToken(flow.platform, parsed.code, keys, flow.pkceVerifier, flow.redirectUri || oauthSvc.getRedirectUri(flow.platform));
+    await oauthFlowStore.markComplete(state, tokens);
+  } catch (e) {
+    await oauthFlowStore.markError(state, e.message);
+  }
+}
 
 function handleProtocolRedirect(url) {
   if (!url.startsWith('social-imperialism://')) return null;
@@ -3339,6 +3465,7 @@ function handleProtocolRedirect(url) {
 
   console.log('OAuth callback received:', url);
   const result = integrations.handleOAuthCallback(url);
+  completeDesktopOAuthCallback(url).catch((e) => console.error('OAuth flow completion failed:', e.message));
   if (result && mainWindow) {
     mainWindow.webContents.send('oauth-complete', result);
   }
@@ -3349,6 +3476,8 @@ app.on('open-url', (event, url) => {
   event.preventDefault();
   if (url.startsWith('social-imperialism://')) {
     handleProtocolRedirect(url);
+  } else if (/^socialimperialism:/i.test(url)) {
+    handleStudioDeepLink(url);
   }
 });
 
@@ -3359,6 +3488,8 @@ if (!gotTheLock) {
   app.on('second-instance', (event, commandLine) => {
     const url = commandLine.find(arg => arg.startsWith('social-imperialism://'));
     if (url) handleProtocolRedirect(url);
+    const studioUrl = studioDeepLinkFromArgv(commandLine);
+    if (studioUrl) handleStudioDeepLink(studioUrl);
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
@@ -3433,12 +3564,18 @@ ipcMain.handle('get-available-accounts', async (event, credentials) => {
 
 const { registerGuardianGatekeeperHandlers } = coreRequire('src/guardianGatekeeper');
 const { registerSovereignThreatHandlers } = coreRequire('src/sovereignThreatCapture');
+const { registerPineconeHandlers } = coreRequire('src/pineconeMemory');
+const { registerSuperpowersHandlers } = coreRequire('src/superpowersEngine');
+const { registerSpecialistAgentsHandlers } = coreRequire('src/specialistAgentsEngine');
 const {
   registerIssueControlPlaneHandlers,
   installProcessErrorInterceptors,
 } = coreRequire('src/issueControlPlane');
 registerGuardianGatekeeperHandlers({ ipcMain, store, handlers: desktopIpcHandlers });
 registerSovereignThreatHandlers({ ipcMain, store, handlers: desktopIpcHandlers });
+registerPineconeHandlers({ ipcMain, store, resolveKeys });
+registerSuperpowersHandlers({ ipcMain, store, resolveKeys, generateAI });
+registerSpecialistAgentsHandlers({ ipcMain, store, resolveKeys, generateAI });
 registerIssueControlPlaneHandlers({
   ipcMain,
   store,
@@ -3455,6 +3592,75 @@ registerParityHandlers({
   integrations,
   buildApiMetrics,
   desktopIpcHandlers,
+});
+
+// Imperial Video Editor — screen recorder, multi-track editor and exporter (Video Studio page).
+const { registerVideoEditorHandlers } = require('./services/videoEditorIpc');
+const { createVideoStudioSync } = require('./services/videoStudioSync');
+const videoStudioSync = createVideoStudioSync({
+  store,
+  userDataDir: dataPath,
+  checkEngine: () => require('./services/videoEditor/mediaTools').checkEngine(),
+});
+try {
+  const { registerStudioFlowHandlers } = require('./services/studioFlowIpc');
+  registerStudioFlowHandlers({ store });
+} catch (err) {
+  console.warn('[studioFlowIpc] registration skipped:', err && err.message);
+}
+videoStudioSync.takePendingDeepLink = () => {
+  const link = pendingStudioDeepLink;
+  pendingStudioDeepLink = null;
+  return link;
+};
+
+registerVideoEditorHandlers({
+  store,
+  handlers: desktopIpcHandlers,
+  videoStudioSync,
+  getMainWindow: () => mainWindow,
+});
+
+const { registerLabStepsHandlers } = require('./services/labStepsIpc');
+registerLabStepsHandlers({ sync: videoStudioSync });
+
+// Cold-start deep link (Windows/Linux pass the URL on the command line).
+{
+  const studioUrl = studioDeepLinkFromArgv(process.argv);
+  if (studioUrl) handleStudioDeepLink(studioUrl);
+}
+
+// Desktop Render Worker: heartbeat every 30s while signed in; poll + claim queued desktop renders when enabled.
+const VIDEO_STUDIO_WORKER_INTERVAL_MS = 30 * 1000;
+let videoStudioWorkerBusy = false;
+async function tickVideoStudioWorker() {
+  if (videoStudioWorkerBusy) return;
+  videoStudioWorkerBusy = true;
+  try {
+    if (!videoStudioSync.isSignedIn()) return;
+    const st = videoStudioSync.workerState();
+    if (st.enabled) {
+      await videoStudioSync.sendWorkerHeartbeat(store, { workerId: videoStudioSync.workerId() });
+      const claimed = await videoStudioSync.pollAndClaimDesktopJobs(store, videoStudioSync.workerId());
+      if (claimed && claimed.newlyClaimed && claimed.newlyClaimed.length && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('siVideoStudio:workerJobs', claimed.newlyClaimed);
+      }
+    }
+    if (videoStudioSync.queueSummary().pending > 0) await videoStudioSync.processUploadQueue();
+  } catch (err) {
+    console.warn('[video-studio] worker tick failed:', err.message);
+  } finally {
+    videoStudioWorkerBusy = false;
+  }
+}
+app.whenReady().then(() => {
+  const timer = setInterval(tickVideoStudioWorker, VIDEO_STUDIO_WORKER_INTERVAL_MS);
+  if (timer.unref) timer.unref();
+  setTimeout(tickVideoStudioWorker, 8000);
+});
+
+app.on('before-quit', () => {
+  try { require('./services/desktopIsolationBridge').stopAllSidecars(); } catch { /* ignore */ }
 });
 
 const pkg = require('./package.json');

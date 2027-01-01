@@ -17,6 +17,30 @@ function registerParityHandlers(deps) {
   const { registerBrandGuidelinesHandlers } = require('./services/brandGuidelinesIpc');
   registerBrandGuidelinesHandlers({ ipcMain, store });
 
+  try {
+    const { coreRequire } = require('./coreRequire');
+    const { registerVideoDirectorHandlers } = coreRequire('src/autonomousMediaDirector');
+    const { registerCodeMotionHandlers } = coreRequire('src/codeMotionExplainerEngine');
+    const { registerMultiAccountOrchestrationHandlers } = coreRequire('src/multiAccountOrchestrationIpc');
+    const { registerDocumentVisionOcrHandlers } = coreRequire('src/documentVisionOcrIpc');
+    const desktopBridge = require('./services/desktopIsolationBridge');
+    const desktopOcrBridge = require('./services/desktopOcrBridge');
+    if (typeof registerVideoDirectorHandlers === 'function' && !desktopIpcHandlers['get-video-director-catalog']) {
+      registerVideoDirectorHandlers({ ipcMain, store, generateAI: deps.generateAI });
+    }
+    if (typeof registerCodeMotionHandlers === 'function' && !desktopIpcHandlers['get-code-motion-catalog']) {
+      registerCodeMotionHandlers({ ipcMain, store, generateAI: deps.generateAI });
+    }
+    if (typeof registerMultiAccountOrchestrationHandlers === 'function' && !desktopIpcHandlers['list-isolated-profiles']) {
+      registerMultiAccountOrchestrationHandlers({ ipcMain, store, generateAI: deps.generateAI, desktopBridge });
+    }
+    if (typeof registerDocumentVisionOcrHandlers === 'function' && !desktopIpcHandlers['ocr-engine-status']) {
+      registerDocumentVisionOcrHandlers({ ipcMain, store, generateAI: deps.generateAI, desktopOcrBridge });
+    }
+  } catch (e) {
+    console.warn('[desktop-parity] Code-Motion / Video Director optional registration:', e.message);
+  }
+
   const { runLiveConnectionAudit } = require('./services/connectionProbeService');
   const liveAuditFn = async () => {
     const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
@@ -120,6 +144,40 @@ function registerParityHandlers(deps) {
     });
   }
 
+  try {
+    const { registerSheetLinkAutomationHandlers } = require('./services/sheetLinkAutomationIpc');
+    registerSheetLinkAutomationHandlers({ ipcMain, store, publishPost: deps.publishPost });
+    const { registerRssPodcastAutomationHandlers } = require('./services/rssPodcastAutomationIpc');
+    registerRssPodcastAutomationHandlers({ ipcMain, store, resolveKeys, publishPost: deps.publishPost });
+    const { registerBrandBrainAutomationHandlers } = require('./services/brandBrainAutomationIpc');
+    registerBrandBrainAutomationHandlers({ ipcMain, store, generateAI: deps.generateAI, publishPost: deps.publishPost });
+    const { registerTrendingSheetFeedHandlers } = require('./services/trendingSheetFeedIpc');
+    registerTrendingSheetFeedHandlers({ ipcMain, store, publishPost: deps.publishPost, userDataPath: deps.userDataPath });
+  } catch (e) {
+    console.warn('[desktop] Sheet/Podcast automation handlers skipped:', e.message);
+  }
+
+  try {
+    const { registerCommandoHandlers } = require('../../packages/core/src/commando/handlers');
+    const commandoIpc = {
+      handle(channel, fn) {
+        if (desktopIpcHandlers[channel]) return;
+        try { ipcMain.removeHandler(channel); } catch { /* ignore */ }
+        ipcMain.handle(channel, fn);
+      },
+    };
+    registerCommandoHandlers({ ipcMain: commandoIpc, store });
+    const { registerViralDeconstructorHandlers } = require('../../packages/core/src/commando/viralDeconstructor/handlers');
+    registerViralDeconstructorHandlers({ ipcMain: commandoIpc, store });
+    const { registerSourcingHandlers } = require('../../packages/core/src/commando/sourcing/handlers');
+    registerSourcingHandlers({ ipcMain: commandoIpc, store });
+    const { registerResearchHandlers } = require('../../packages/core/src/commando/researchLibrary/handlers');
+    registerResearchHandlers({ ipcMain: commandoIpc, store });
+    const { registerOperationsHandlers } = require('../../packages/core/src/commando/operations/handlers');
+    registerOperationsHandlers({ ipcMain: commandoIpc, store });
+  } catch (e) {
+    console.warn('[desktop] Commando handlers skipped:', e.message);
+  }
   console.log('[desktop] Parity handlers registered (brand, live audit, intelligence, traffic health)');
 }
 

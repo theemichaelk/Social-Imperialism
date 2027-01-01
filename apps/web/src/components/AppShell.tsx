@@ -1,35 +1,70 @@
 'use client';
-import { Suspense, useLayoutEffect, useState, useEffect } from 'react';
+import { useLayoutEffect, useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
-import { Sidebar } from './Sidebar';
-import { LiveSupportPanel } from './LiveSupportPanel';
-import { ImperialismBrainPromptBar } from './ImperialismBrainPromptBar';
-import { BrainNavigatorHost } from './BrainNavigatorHost';
-import { OverlordProtocolHost } from './OverlordProtocolHost';
-import { GuideExecutorHost } from './GuideExecutorHost';
-import { bootstrapSession, enforceAccessGate, getToken, clearSession } from '@/lib/api';
-import { SovereignThreatBanner } from './SovereignThreatBanner';
-import { OverlordInterventionBanner } from './OverlordInterventionBanner';
-import { LeadCaptureModal } from './LeadCaptureModal';
-import { CampaignMasteryBanner } from './CampaignMasteryBanner';
+import { FooterCredit } from './FooterCredit';
+import { bootstrapSession, buildLoginRedirectUrl, enforceAccessGate, getToken, clearSession } from '@/lib/api';
 import { CampaignSwitcher } from './CampaignSwitcher';
 import { SiteTrackingInjector } from './SiteTrackingInjector';
+import { isPublicPath } from '@/lib/publicPaths';
 
-const PUBLIC_PATHS = new Set([
-  '/', '/login', '/subscribe', '/setup-account', '/forgot-password', '/reset-password',
-  '/founder', '/about', '/contact', '/privacy', '/terms', '/account-deletion', '/delete-account', '/download', '/blog',
-  '/videos', '/author/michael-k', '/rss', '/llms.txt', '/llms-full.txt',
-  '/oauth/callback', '/billing/success', '/billing/cancel',
-  '/sitemap.html', '/sitemap.xml', '/feed.xml', '/rss.xml',
-]);
+const Sidebar = dynamic(
+  () => import('./Sidebar').then((m) => m.Sidebar),
+  { ssr: false, loading: () => <aside className="sidebar sidebar-suspense-fallback" aria-hidden="true" /> },
+);
+const ImperialismBrainPromptBar = dynamic(
+  () => import('./ImperialismBrainPromptBar').then((m) => m.ImperialismBrainPromptBar),
+  { ssr: false },
+);
+const BrainNavigatorHost = dynamic(
+  () => import('./BrainNavigatorHost').then((m) => m.BrainNavigatorHost),
+  { ssr: false },
+);
+const OverlordProtocolHost = dynamic(
+  () => import('./OverlordProtocolHost').then((m) => m.OverlordProtocolHost),
+  { ssr: false },
+);
+const GuideExecutorHost = dynamic(
+  () => import('./GuideExecutorHost').then((m) => m.GuideExecutorHost),
+  { ssr: false },
+);
+const SovereignThreatBanner = dynamic(
+  () => import('./SovereignThreatBanner').then((m) => m.SovereignThreatBanner),
+  { ssr: false },
+);
+const OverlordInterventionBanner = dynamic(
+  () => import('./OverlordInterventionBanner').then((m) => m.OverlordInterventionBanner),
+  { ssr: false },
+);
+const CampaignMasteryBanner = dynamic(
+  () => import('./CampaignMasteryBanner').then((m) => m.CampaignMasteryBanner),
+  { ssr: false },
+);
+const BrandFlowStrip = dynamic(
+  () => import('./BrandFlowStrip').then((m) => m.BrandFlowStrip),
+  { ssr: false },
+);
+const LiveSupportPanel = dynamic(
+  () => import('./LiveSupportPanel').then((m) => m.LiveSupportPanel),
+  { ssr: false },
+);
+const ChiefOfStaffCommandModal = dynamic(
+  () => import('./ChiefOfStaffCommandModal').then((m) => m.ChiefOfStaffCommandModal),
+  { ssr: false },
+);
 
-function isPublicPath(pathname: string) {
-  const normalized = pathname.replace(/\/+$/, '') || '/';
-  if (PUBLIC_PATHS.has(normalized)) return true;
-  if (normalized.startsWith('/blog/')) return true;
-  if (normalized.startsWith('/author/')) return true;
-  return false;
-}
+const LeadCaptureModal = dynamic(
+  () => import('./LeadCaptureModal').then((m) => m.LeadCaptureModal),
+  { ssr: false },
+);
+
+const ConfirmDialogHost = dynamic(
+  () => import('./ConfirmDialog').then((m) => m.ConfirmDialogHost),
+  { ssr: false },
+);
+
+const BUILD_STAMP = process.env.NEXT_PUBLIC_BUILD_SHA || 'dev';
+const WARM_ROUTES = ['/dashboard', '/content-hub', '/video-studio', '/settings'];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -39,6 +74,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const isPublic = isPublicPath(pathname);
   const isSupportWorkspace = pathname === '/support';
+  const isDashboardHome = pathname === '/dashboard';
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -51,17 +87,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.location.replace(`/login?returnTo=${returnTo}`);
       return;
     }
+    setChecked(true);
     if (token && !isPublic) {
       bootstrapSession()
         .then(() => enforceAccessGate())
-        .catch(() => {
-          clearSession();
-          window.location.replace('/login');
-        })
-        .finally(() => setChecked(true));
-      return;
+        .catch((err) => {
+          if ((err as { status?: number })?.status === 401) {
+            clearSession();
+            window.location.replace(buildLoginRedirectUrl('session_expired'));
+          }
+        });
     }
-    setChecked(true);
   }, [pathname, isPublic]);
 
   useEffect(() => {
@@ -72,6 +108,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [isPublic]);
+
+  useEffect(() => {
+    if (!checked || isPublic) return;
+    const timer = window.setTimeout(() => {
+      WARM_ROUTES.forEach((href) => {
+        if (href !== pathname) router.prefetch(href);
+      });
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [checked, isPublic, pathname, router]);
 
   const showLeadModal = pathname === '/' || pathname === '/founder';
   if (isPublic) {
@@ -102,44 +148,58 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="app-shell">
+      <SiteTrackingInjector />
+      <a href="#main-content" className="si-skip-link">
+        Skip to main content
+      </a>
+      <div className="dash-bg-grid" aria-hidden="true" />
+      <div className="hex-mesh" aria-hidden="true" />
+      <div className="dash-orb dash-orb-1" aria-hidden="true" />
+      <div className="dash-orb dash-orb-2" aria-hidden="true" />
+      <div className="dash-orb dash-orb-3" aria-hidden="true" />
+      <div className="dash-scanlines" aria-hidden="true" />
+      <div className="data-stream" aria-hidden="true" />
       {mobileNavOpen && (
         <button
           type="button"
           className="mobile-nav-backdrop"
-          aria-label="Close menu"
+          aria-label="Close navigation menu"
           onClick={() => setMobileNavOpen(false)}
         />
       )}
-      <Suspense fallback={<aside className="sidebar sidebar-suspense-fallback" aria-hidden />}>
-        <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
-      </Suspense>
-      <main className="main">
+      <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
+      <main id="main-content" tabIndex={-1} className="main">
         <div className="mobile-top-bar">
           <button
             type="button"
             className="mobile-nav-toggle"
-            aria-label="Open navigation"
-            onClick={() => setMobileNavOpen(true)}
+            aria-label={mobileNavOpen ? 'Close navigation' : 'Open navigation'}
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen((v) => !v)}
           >
             ☰
           </button>
           <span className="mobile-top-title">Social Imperialism</span>
         </div>
-        <div className="app-topbar">
+        {!isDashboardHome && (
           <div className="app-campaign-bar">
             <CampaignSwitcher onSwitch={() => router.refresh()} />
           </div>
-          {!isSupportWorkspace && <ImperialismBrainPromptBar />}
-        </div>
-        <SiteTrackingInjector />
+        )}
+        {!isSupportWorkspace && !isDashboardHome && pathname !== '/onboarding' && <BrandFlowStrip />}
+        {!isSupportWorkspace && <ImperialismBrainPromptBar />}
         <CampaignMasteryBanner />
         <SovereignThreatBanner />
         <OverlordInterventionBanner />
         {children}
+        <FooterCredit className="app-footer-credit" />
         {!isSupportWorkspace && <LiveSupportPanel />}
         <BrainNavigatorHost />
         <OverlordProtocolHost />
         <GuideExecutorHost />
+        <ChiefOfStaffCommandModal />
+        <ConfirmDialogHost />
+        <div className="build-stamp" title={`Deployed build ${BUILD_STAMP}`}>v{BUILD_STAMP.slice(0, 7)}</div>
       </main>
     </div>
   );

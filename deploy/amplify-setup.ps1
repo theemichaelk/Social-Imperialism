@@ -1,7 +1,7 @@
 # Creates Amplify app for Social Imperialism Next.js SSR (pulls from S3 builds/web)
 param(
   [string]$AppName = "social-imperialism-web",
-  [string]$Bucket = "social-imperialism",
+  [string]$Bucket = "social-imperialism-data-072320589330",
   [string]$Region = "us-east-1"
 )
 

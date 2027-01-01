@@ -4,7 +4,7 @@
  */
 const oauth = require('./oauth');
 const oauthFlowStore = require('./oauthFlowStore');
-const { resolveKeys, hasStoredConnectToken } = require('./keys');
+const { resolveKeys, resolveKeysFromStore, hasStoredConnectToken } = require('./keys');
 const { looksLikeLoginPassword, looksLikeAccessToken, encryptCredential } = require('./credentialAuth');
 const { discoverAccounts } = require('./accountDiscovery');
 const { linkAllDiscoveredAccounts } = require('./accountAutomation');
@@ -107,6 +107,60 @@ const LOGIN_FLOWS = {
     email: [],
     password: [],
     submit: [],
+  },
+  'Facebook Business Page': {
+    loginUrl: 'https://business.facebook.com/login',
+    email: ['#email', 'input[name="email"]'],
+    password: ['#pass', 'input[name="pass"]'],
+    submit: ['button[name="login"]', 'button[type="submit"]'],
+  },
+  'Facebook Pages': {
+    loginUrl: 'https://www.facebook.com/pages/?category=your_pages',
+    email: ['#email', 'input[name="email"]'],
+    password: ['#pass', 'input[name="pass"]'],
+    submit: ['button[name="login"]', 'button[type="submit"]'],
+  },
+  'LinkedIn Company Page': {
+    loginUrl: 'https://www.linkedin.com/login',
+    email: ['#username', 'input[name="session_key"]', 'input[type="email"]'],
+    password: ['#password', 'input[name="session_password"]', 'input[type="password"]'],
+    submit: ['button[type="submit"]', 'button[data-litms-control-urn="login-submit"]'],
+  },
+  'YouTube Channel': {
+    loginUrl: 'https://studio.youtube.com/',
+    email: ['input[type="email"]', '#identifierId'],
+    password: ['input[type="password"]', 'input[name="Passwd"]'],
+    submit: ['button', '#identifierNext', '#passwordNext'],
+  },
+  Tumblr: {
+    loginUrl: 'https://www.tumblr.com/login',
+    email: ['input[name="email"]', 'input[type="email"]'],
+    password: ['input[name="password"]', 'input[type="password"]'],
+    submit: ['button[type="submit"]'],
+  },
+  Flickr: {
+    loginUrl: 'https://identity.flickr.com/login',
+    email: ['input[id="login-email"]', 'input[type="email"]'],
+    password: ['input[id="login-password"]', 'input[type="password"]'],
+    submit: ['button[type="submit"]'],
+  },
+  Medium: {
+    loginUrl: 'https://medium.com/m/signin',
+    email: ['input[type="email"]', 'input[name="email"]'],
+    password: ['input[type="password"]'],
+    submit: ['button[type="submit"]'],
+  },
+  Bluesky: {
+    loginUrl: 'https://bsky.app/',
+    email: ['input[data-testid="loginUsernameInput"]', 'input[type="text"]'],
+    password: ['input[data-testid="loginPasswordInput"]', 'input[type="password"]'],
+    submit: ['button[data-testid="loginNextButton"]', 'button[type="submit"]'],
+  },
+  'Google Business': {
+    loginUrl: 'https://business.google.com/',
+    email: ['input[type="email"]', '#identifierId'],
+    password: ['input[type="password"]', 'input[name="Passwd"]'],
+    submit: ['button', '#identifierNext', '#passwordNext'],
   },
 };
 
@@ -243,7 +297,7 @@ async function beginBrowserPlatformConnect({
 }) {
   if (!platform) return { success: false, error: 'Platform required' };
 
-  const keys = resolveKeys(rawKeys || {});
+  const keys = store ? resolveKeysFromStore(store, rawKeys) : resolveKeys(rawKeys || {});
   const oauthMap = platformOAuthReady(keys);
   const canOAuth = oauthMap[platform] === true;
   const loginEmail = (email || username || '').trim().toLowerCase() || null;
@@ -278,11 +332,15 @@ async function beginBrowserPlatformConnect({
     const projectId = store.projectId || store.getItem('activeCampaignId');
     if (!projectId) return { success: false, error: 'No active project' };
 
+    const activeCampaignId = store.getItem('activeCampaignId') || projectId;
     await oauthFlowStore.saveFlow(projectId, prepared.state, {
       platform: prepared.platform,
+      campaignId: activeCampaignId,
+      returnOrigin: store._invokeContext?.origin || null,
       pkceVerifier: prepared.pkce.verifier,
       redirectUri: prepared.redirectUri,
       loginEmail,
+      userEmail: store._invokeContext?.email || null,
       proxyId: proxyId || null,
       useProxy: useProxy === true,
       browserConnect: true,
@@ -330,6 +388,7 @@ async function beginBrowserPlatformConnect({
     await oauthFlowStore.saveFlow(projectId, state, {
       platform,
       loginEmail,
+      userEmail: store._invokeContext?.email || null,
       encryptedPassword: pw ? encryptCredential(pw) : null,
       browserLoginOnly: true,
       status: 'awaiting_user_login',
@@ -412,7 +471,7 @@ async function saveCredentialLinkedAccount({
   oauthTokens = null,
 }) {
   if (!platform) return { success: false, error: 'Platform required' };
-  const keys = resolveKeys(rawKeys || {});
+  const keys = store ? resolveKeysFromStore(store, rawKeys) : resolveKeys(rawKeys || {});
   const loginEmail = (email || username || '').trim().toLowerCase();
   const handleRaw = (username || email || platform).trim();
   const handle = handleRaw.startsWith('@') ? handleRaw : (handleRaw.includes('@') ? handleRaw.split('@')[0] : handleRaw);
@@ -505,10 +564,18 @@ async function saveCredentialLinkedAccount({
         enriched.push(acc);
       }
     }
+    let brandGroups = [];
+    try {
+      const { runDeepDiscoveryAndMatch } = require('./brandDiscovery');
+      const discRes = await runDeepDiscoveryAndMatch({ store, keys, liveFetch: true, extraAccounts: enriched });
+      brandGroups = discRes?.brandGroups || [];
+    } catch { /* non-fatal */ }
+
     return {
       success: true,
       linked: enriched.length,
       accounts: enriched,
+      brandGroups,
       autoLinked: true,
       platform,
       savedCredentials: true,
@@ -552,27 +619,32 @@ async function saveCredentialLinkedAccount({
     },
   };
 
-  const { getLinkedAccounts, saveLinkedAccounts } = require('./accountAutomation');
+  const { getLinkedAccounts, saveLinkedAccounts, findCredentialAccountIndex } = require('./accountAutomation');
   let accounts = getLinkedAccounts(store);
-  // Upsert by platform + loginEmail/handle
-  const existingIdx = accounts.findIndex((a) => (
-    a.platform === platform
-    && !a.parentAccountId
-    && (
-      (loginEmail && a.loginEmail === loginEmail)
-      || (a.handle && a.handle === entry.handle)
-    )
-  ));
+  // Upsert by normalized platform + login/handle, including rows whose parent is a connection id.
+  const existingIdx = findCredentialAccountIndex(accounts, entry);
   if (existingIdx >= 0) {
-    accounts[existingIdx] = {
-      ...accounts[existingIdx],
+    const existing = accounts[existingIdx];
+    const keepOAuth = !entry.encryptedTokens && require('./accountIdentity').hasUserToken(existing);
+    const updated = {
+      ...existing,
       ...entry,
-      id: accounts[existingIdx].id,
-      encryptedTokens: entry.encryptedTokens || accounts[existingIdx].encryptedTokens,
-      encryptedPassword: entry.encryptedPassword || accounts[existingIdx].encryptedPassword,
-      groups: accounts[existingIdx].groups || [],
+      id: existing.id,
+      parentAccountId: existing.parentAccountId || null,
+      connectionId: existing.connectionId || entry.connectionId,
+      linkedAt: existing.linkedAt || entry.linkedAt,
+      type: existing.type || entry.type,
+      encryptedTokens: entry.encryptedTokens || existing.encryptedTokens,
+      encryptedPassword: entry.encryptedPassword || existing.encryptedPassword,
+      groups: existing.groups || [],
+      settings: existing.settings ? { ...entry.settings, ...existing.settings } : entry.settings,
+      authMethod: keepOAuth ? (existing.authMethod || entry.authMethod) : entry.authMethod,
     };
-    entry.id = accounts[existingIdx].id;
+    if (!existing.parentAccountId && existing.parentAccountId === undefined) delete updated.parentAccountId;
+    accounts[existingIdx] = updated;
+    entry.id = existing.id;
+    // Return and run discovery against the same record that was saved.
+    Object.assign(entry, updated);
   } else {
     accounts.push(entry);
   }
@@ -584,10 +656,18 @@ async function saveCredentialLinkedAccount({
   }
   saveLinkedAccounts(store, null, accounts);
 
+  let brandGroups = [];
+  try {
+    const { runDeepDiscoveryAndMatch } = require('./brandDiscovery');
+    const discRes = await runDeepDiscoveryAndMatch({ store, keys, liveFetch: !!tokenPayload, extraAccounts: [entry] });
+    brandGroups = discRes?.brandGroups || [];
+  } catch { /* non-fatal */ }
+
   const { enrichLinkedAccount } = require('./accountDisplay');
   return {
     success: true,
     linked: 1,
+    brandGroups,
     accounts: [enrichLinkedAccount(entry, accounts)],
     autoLinked: true,
     platform,
@@ -602,7 +682,7 @@ async function saveCredentialLinkedAccount({
 /**
  * After browser OAuth completes — link every discovered account and enrich profiles.
  */
-async function finishBrowserPlatformConnect({
+async function finishBrowserPlatformConnectOnce({
   state,
   platform: platformHint,
   email,
@@ -650,11 +730,20 @@ async function finishBrowserPlatformConnect({
     };
   }
 
+  if (flow.status === 'linked' && flow.linkedResult) {
+    return flow.linkedResult;
+  }
+
+  if (flow.status === 'error') {
+    return { success: false, error: (flow.platform || platformHint || 'Account') + ' authorization failed: ' + (flow.error || 'Authorization failed') + ' — please try OAuth Connect again.' };
+  }
+
   if (flow.status !== 'complete' || !flow.tokens) {
     return { success: false, error: 'Authorization not complete yet — finish signing in in the browser tab' };
   }
 
-  const keys = resolveKeys(rawKeys || {});
+  const targetCampaignId = flow.campaignId || store.getItem('activeCampaignId') || store.projectId || 'default';
+  const keys = store ? resolveKeysFromStore(store, flow.campaignId ? undefined : rawKeys, targetCampaignId) : resolveKeys(rawKeys || {});
   const platform = flow.platform || platformHint;
   const loginEmail = (flow.loginEmail || email || username || `${String(platform).toLowerCase()}@oauth.local`).trim().toLowerCase();
 
@@ -665,8 +754,6 @@ async function finishBrowserPlatformConnect({
     useCredentials: false,
     oauthTokens: flow.tokens,
   }, keys, () => {});
-
-  await oauthFlowStore.removeFlow(state);
 
   if (!discovered?.length) {
     return { success: false, error: `No accounts returned from ${platform} after browser login` };
@@ -686,14 +773,92 @@ async function finishBrowserPlatformConnect({
     encryptedPassword = encryptCredential(password);
   }
 
-  // Always auto-link every discovered profile/page/channel
+  // Facebook/Instagram re-link from a campaign that already has Meta records:
+  // refresh only the records already attached to this campaign. Newly discovered
+  // Pages are offered as an opt-in selection instead of being auto-imported.
+  const relinkScope = require('./facebookRelinkScope');
+  const { getLinkedAccounts, saveLinkedAccounts } = require('./accountAutomation');
+  let relinkPlan = null;
+  if (relinkScope.isMetaConnectPlatform(platform)) {
+    relinkPlan = relinkScope.planCampaignRelink(getLinkedAccounts(store, targetCampaignId), withProxy, platform);
+  }
+  if (relinkPlan && relinkPlan.relink) {
+    let refreshed = [];
+    if (relinkPlan.matched.length) {
+      const linkRes = await linkAllDiscoveredAccounts({
+        store,
+        integrations,
+        keys,
+        discovered: relinkPlan.matched,
+        campaignId: targetCampaignId,
+        meta: {
+          campaignId: targetCampaignId,
+          loginEmail,
+          connectionId: relinkPlan.matched[0].connectionId,
+          encryptedPassword,
+          proxyId: (useProxy || flow.useProxy) ? (proxyId || flow.proxyId) : null,
+        },
+      });
+      refreshed = linkRes.linked || [];
+      if (typeof store.flush === 'function') await store.flush();
+      const collapsed = relinkScope.collapseMetaDuplicates(getLinkedAccounts(store, targetCampaignId));
+      if (collapsed.removed > 0) saveLinkedAccounts(store, targetCampaignId, collapsed.accounts);
+    }
+    const missingNames = relinkPlan.missing.map((a) => a.handle || a.displayName || a.id).filter(Boolean);
+    const safeRefreshed = refreshed.map(relinkScope.publicAccount);
+    const optIn = relinkPlan.fresh.map((a) => ({ ...a, campaignId: targetCampaignId, optIn: true }));
+    // Keep token material server-side for the opt-in step: store the fresh accounts on the flow
+    // and give the browser only public fields plus a selection token id.
+    const messageParts = [
+      `Re-linked ${refreshed.length} existing ${platform} account(s) in this campaign.`,
+    ];
+    if (relinkPlan.fresh.length) {
+      messageParts.push(`${relinkPlan.fresh.length} other account(s) were found and were not imported. Select any you want to add to this campaign.`);
+    }
+    if (missingNames.length) {
+      messageParts.push(`Facebook did not return ${missingNames.length} account(s) already in this campaign (${missingNames.slice(0, 5).join(', ')}). Their stored tokens were left unchanged.`);
+    }
+    const finalResult = {
+      success: true,
+      linked: refreshed.length,
+      refreshed: refreshed.length,
+      accounts: optIn.length ? optIn : safeRefreshed,
+      refreshedAccounts: safeRefreshed,
+      autoLinked: optIn.length === 0,
+      needsSelection: optIn.length > 0,
+      optInSelection: optIn.length > 0,
+      browserConnect: true,
+      relink: true,
+      platform,
+      campaignId: targetCampaignId,
+      missingAccounts: missingNames,
+      message: messageParts.join(' '),
+    };
+    if (optIn.length) {
+      await oauthFlowStore.updateFlow(state, {
+        pendingSelection: relinkPlan.fresh,
+        campaignId: targetCampaignId,
+      }).catch(() => {});
+    } else {
+      await oauthFlowStore.updateFlow(state, {
+        status: 'linked',
+        tokens: null,
+        linkedResult: finalResult,
+      }).catch(() => {});
+    }
+    return finalResult;
+  }
+
+  // Always auto-link every discovered profile/page/channel on a first connect
   if (autoLinkAll || withProxy.length === 1) {
     const linkRes = await linkAllDiscoveredAccounts({
       store,
       integrations,
       keys,
       discovered: withProxy,
+      campaignId: targetCampaignId,
       meta: {
+        campaignId: targetCampaignId,
         loginEmail,
         connectionId: withProxy[0].connectionId,
         encryptedPassword,
@@ -701,6 +866,7 @@ async function finishBrowserPlatformConnect({
       },
     });
 
+    if (typeof store.flush === 'function') await store.flush();
     const linked = linkRes.linked || withProxy;
     // Pull full intelligence profile for each linked account
     const enriched = [];
@@ -720,7 +886,8 @@ async function finishBrowserPlatformConnect({
       }
     }
 
-    return {
+    const safeSummaryAccounts = enriched.map(({ encryptedTokens: _et, accessToken: _at, refreshToken: _rt, encryptedPassword: _ep, oauthTokens: _ot, ...pub }) => pub);
+    const finalResult = {
       success: true,
       linked: enriched.length,
       accounts: enriched,
@@ -728,11 +895,37 @@ async function finishBrowserPlatformConnect({
       browserConnect: true,
       savedCredentials: !!encryptedPassword,
       platform,
+      campaignId: targetCampaignId,
       message: `Linked ${enriched.length} ${platform} account(s) and pulled profile details for automations.`,
     };
+    if (typeof store.flush === 'function') await store.flush();
+    await oauthFlowStore.updateFlow(state, {
+      status: 'linked',
+      tokens: null,
+      linkedResult: { ...finalResult, accounts: safeSummaryAccounts },
+    }).catch(() => {});
+    return finalResult;
   }
 
-  return { success: true, accounts: withProxy, needsSelection: true, platform };
+  await oauthFlowStore.removeFlow(state).catch(() => {});
+  return { success: true, accounts: withProxy, needsSelection: true, platform, campaignId: targetCampaignId };
+}
+
+// Polling and the callback page can finish the same flow together. Serialize finishes
+// per project so each one reads the accounts saved by the previous one.
+const finishQueues = new Map();
+function finishBrowserPlatformConnect(options = {}) {
+  const opts = options || {};
+  const store = opts.store;
+  const key = store && store.projectId != null ? 'project:' + String(store.projectId) : 'default';
+  const previous = finishQueues.get(key) || Promise.resolve();
+  const run = previous.then(() => finishBrowserPlatformConnectOnce(opts));
+  const tail = run.then(() => undefined, () => undefined);
+  finishQueues.set(key, tail);
+  tail.then(() => {
+    if (finishQueues.get(key) === tail) finishQueues.delete(key);
+  });
+  return run;
 }
 
 module.exports = {

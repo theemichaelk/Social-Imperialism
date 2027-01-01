@@ -1,13 +1,17 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { confirmAction } from '@/components/ConfirmDialog';
 import { PageShell } from '@/components/PageShell';
 import { ManageableTabNav } from '@/components/ManageableTabNav';
 import { HISTORY_LEGACY_TAB_MAP, HISTORY_VIEW_TABS, resolveLegacyTab } from '@/lib/smartTabs';
 import { BarChart, chartShortLabel } from '@/components/DashboardViz';
 import { sanitizeDiscoverySnippet, stripHtmlForDisplay } from '@/lib/textUtils';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
+import { HumanVoiceGuardPanel } from '@/components/HumanVoiceGuardPanel';
 import { buildCsvExport, downloadCsv } from '@/lib/csvExport';
+import UnifiedInboxPanel from '@/components/suite/UnifiedInboxPanel';
+import { ImperialCommanderPanel } from '@/components/suite/ImperialCommanderPanel';
 
 type Reply = {
   id: string;
@@ -70,6 +74,23 @@ export default function HistoryPage() {
     if (resolved === 'pending') setFilter('draft');
     else if (resolved === 'published') setFilter('published');
     else setFilter('all');
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', resolved);
+      window.history.replaceState({}, '', url.pathname + url.search);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const param = new URLSearchParams(window.location.search).get('tab');
+    if (param) {
+      const resolved = resolveLegacyTab(param, HISTORY_VIEW_TABS, HISTORY_LEGACY_TAB_MAP, 'pending');
+      setViewTab(resolved);
+      if (resolved === 'pending') setFilter('draft');
+      else if (resolved === 'published') setFilter('published');
+      else setFilter('all');
+    }
   }, []);
 
   const filterPayload = useMemo(() => ({
@@ -122,7 +143,7 @@ export default function HistoryPage() {
   }
 
   async function remove(id: string) {
-    if (!window.confirm('Delete this reply draft?')) return;
+    if (!await confirmAction({ title: 'Delete reply draft?', message: 'Delete this reply draft?', confirmLabel: 'Delete', tone: 'danger' })) return;
     setBusyId(id);
     setMsg('');
     try {
@@ -179,16 +200,24 @@ export default function HistoryPage() {
 
   async function exportAll() {
     const history = await invoke<Reply[]>('get-all-replies-history');
-    if (!history?.length) return alert('No data to export');
+    if (!history?.length) {
+      setMsg('No reply data available to export yet.');
+      return;
+    }
     downloadCsv(buildCsvExport(history), 'ai_replies_export.csv');
+    setMsg(`Exported ${history.length} replies to CSV.`);
   }
 
   async function exportAgency() {
     const replies = hub.replies || [];
-    if (!replies.length) return alert('No replies for current filters');
+    if (!replies.length) {
+      setMsg('No replies match the current filters to export.');
+      return;
+    }
     const campaign = await invoke<{ brandName?: string }>('get-active-campaign').catch(() => ({ brandName: 'client' }));
     const brand = (campaign?.brandName || 'client').replace(/[^a-z0-9]/gi, '_');
     downloadCsv(buildCsvExport(replies), `agency_report_${brand}_${new Date().toISOString().slice(0, 10)}.csv`);
+    setMsg(`Exported ${replies.length} filtered replies for ${campaign?.brandName || 'client'}.`);
   }
 
   const replies = Array.isArray(hub?.replies) ? hub.replies : [];
@@ -240,7 +269,7 @@ export default function HistoryPage() {
         active={viewTab}
         onChange={setViewAndFilter}
         grouped
-        focusTabIds={['pending', 'published', 'archive']}
+        focusTabIds={['pending', 'published', 'archive', 'inbox', 'commander']}
       />
 
       {msg && (
@@ -259,7 +288,17 @@ export default function HistoryPage() {
         </div>
       </details>
 
-      <>
+      {viewTab === 'inbox' && (
+        <div style={{ marginBottom: 16 }}>
+          <UnifiedInboxPanel />
+        </div>
+      )}
+      {viewTab === 'commander' && (
+        <div style={{ marginBottom: 16 }}>
+          <ImperialCommanderPanel />
+        </div>
+      )}
+      {viewTab !== 'inbox' && viewTab !== 'commander' && (<>
       <div className="card">
         <div className="source-tabs" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
           <button className={`tab ${sourceFilter === 'all' ? 'active' : ''}`} onClick={() => setSourceFilter('all')}>All Sources</button>
@@ -363,7 +402,7 @@ export default function HistoryPage() {
         ))}
         {!replies.length && <p style={{ color: '#94a3b8' }}>No replies match filters — run auto-rules or draft from Browse Posts.</p>}
       </div>
-      </>
+      </>)}
 
       {editing && (
         <div className="modal-overlay" onClick={() => setEditing(null)}>
@@ -382,6 +421,12 @@ export default function HistoryPage() {
               rows={8}
               value={editing.replyContent || ''}
               onChange={(e) => setEditing({ ...editing, replyContent: e.target.value })}
+            />
+            <HumanVoiceGuardPanel
+              text={editing.replyContent || ''}
+              context="casual"
+              compact
+              onApplyRewrite={(rewritten) => setEditing({ ...editing, replyContent: rewritten })}
             />
             <div className="modal-actions">
               <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>

@@ -1,5 +1,6 @@
 const axios = require('axios');
-const { decodeHtmlEntities } = require('../../../packages/core/src/textUtils');
+const { coreRequire } = require('../coreRequire');
+const { decodeHtmlEntities } = coreRequire('src/textUtils');
 const twitter = require('./platforms/twitter');
 const reddit = require('./platforms/reddit');
 const quora = require('./platforms/quora');
@@ -59,9 +60,12 @@ function sortPosts(posts, sort) {
 async function fetchRedditHotFeed(limit = 15, matchedKeyword = 'trending') {
   try {
     const res = await axios.get('https://www.reddit.com/hot.json', {
-      params: { limit: Math.min(limit, 25) },
-      headers: { 'User-Agent': UA },
-      timeout: 15000,
+      params: { limit: Math.min(limit, 25), raw_json: 1 },
+      headers: {
+        'User-Agent': 'desktop:social-imperialism:v1.2 (by /u/socialimperialism)',
+        Accept: 'application/json',
+      },
+      timeout: 5000,
     });
 
     return (res.data?.data?.children || []).slice(0, limit).map((child) => {
@@ -88,7 +92,7 @@ async function fetchRedditHotFeed(limit = 15, matchedKeyword = 'trending') {
       };
     });
   } catch (e) {
-    console.error('Reddit hot feed error:', e.message);
+    // Silent graceful fallback to RSS/other sources when Reddit rate-limits anonymous JSON requests
     return [];
   }
 }
@@ -332,7 +336,7 @@ async function fetchNewsAsPosts(keys, keyword = 'technology', limit = 8) {
 
 /** Prefer real publisher feeds — feedburner TechCrunch often returns spam/hijack content. */
 const RSS_TRENDING_FEEDS = [
-  { url: 'https://hnrss.org/frontpage', source: 'Hacker News', momentum: 'Tech' },
+  { url: 'https://news.ycombinator.com/rss', source: 'Hacker News', momentum: 'Tech' },
   { url: 'https://feeds.bbci.co.uk/news/technology/rss.xml', source: 'BBC Tech', momentum: 'News' },
   { url: 'https://www.theverge.com/rss/index.xml', source: 'The Verge', momentum: 'Tech' },
   { url: 'https://techcrunch.com/feed/', source: 'TechCrunch', momentum: 'Tech' },
@@ -341,7 +345,7 @@ const RSS_TRENDING_FEEDS = [
 async function fetchOneRssFeed(feed, limit = 6) {
   try {
     const res = await axios.get(feed.url, {
-      timeout: 10000,
+      timeout: 4500,
       headers: { 'User-Agent': UA, Accept: 'application/rss+xml, application/xml, text/xml, */*' },
       maxRedirects: 3,
     });

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { confirmAction } from '@/components/ConfirmDialog';
 import { PageShell } from '@/components/PageShell';
 import { SectionLivePanel } from '@/components/SectionLivePanel';
 import { DataPanel, MetricTile } from '@/components/DashboardViz';
@@ -164,7 +165,7 @@ export default function DnsPage() {
 
   async function deleteSite() {
     if (!selectedId || !selected) return;
-    if (!confirm(`Delete DNS site "${selected.domain}" and all its records?`)) return;
+    if (!await confirmAction({ title: 'Delete DNS site?', message: `Delete DNS site "${selected.domain}" and all its records?`, confirmLabel: 'Delete site', tone: 'danger' })) return;
     setBusy('delete-site');
     try {
       const res = await invoke<{ success?: boolean; error?: string }>('delete-dns-site', { siteId: selectedId });
@@ -201,7 +202,7 @@ export default function DnsPage() {
   }
 
   async function deleteRecord(recordId: string) {
-    if (!selectedId || !confirm('Delete this DNS record?')) return;
+    if (!selectedId || !await confirmAction({ title: 'Delete DNS record?', message: 'Delete this DNS record?', confirmLabel: 'Delete record', tone: 'danger' })) return;
     try {
       const res = await invoke<{ success?: boolean; error?: string }>('delete-dns-record', { siteId: selectedId, recordId });
       if (res.success === false && res.error) { setMsg(res.error); return; }
@@ -226,7 +227,7 @@ export default function DnsPage() {
   }
 
   async function applyToRoute53() {
-    if (!selectedId || !confirm(`Apply ${records.length} record(s) to Route53 for ${selected?.domain}?`)) return;
+    if (!selectedId || !await confirmAction({ title: 'Apply records to Route53?', message: `Apply ${records.length} record(s) to Route53 for ${selected?.domain}?`, confirmLabel: 'Apply to Route53', tone: 'primary' })) return;
     setBusy('apply');
     try {
       const res = await invoke<{ success?: boolean; changeId?: string; error?: string; applied?: number }>(

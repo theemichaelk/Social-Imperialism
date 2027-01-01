@@ -49,7 +49,7 @@ function buildSequenceSteps() {
       subject: 'Welcome to {{planName}} — let’s get you live in 5 minutes',
       html: `<div style="font-family:Segoe UI,sans-serif;color:#0f172a;max-width:600px;line-height:1.6;">
 <h1 style="color:#0284c7;">You’re in, {{userName}} 🎯</h1>
-<p>Your <strong>{{planName}}</strong> plan is active. Social Imperialism will monitor keywords, draft AI replies, and publish content across <strong>14+ platforms</strong> — while you focus on growth.</p>
+<p>Your <strong>{{planName}}</strong> plan is active. Social Imperialism will monitor keywords, draft AI replies, and publish content across <strong>23 platforms</strong> — while you focus on growth.</p>
 <p><strong>Your first move:</strong> create your password (takes 30 seconds).</p>
 <p><a href="{{setupUrl}}?email={{email}}" style="display:inline-block;background:#0284c7;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;">Set up password →</a></p>
 <p style="font-size:0.9rem;color:#64748b;">Already set up? <a href="{{loginUrl}}">Sign in</a> · Desktop app available after login</p>
@@ -75,7 +75,7 @@ function buildSequenceSteps() {
       subject: 'Day 1 — Connect one account (unlock everything)',
       html: `<div style="font-family:Segoe UI,sans-serif;color:#0f172a;max-width:600px;line-height:1.6;">
 <h2 style="color:#0284c7;">Hi {{userName}} — one connection unlocks the engine</h2>
-<p>Link <strong>one</strong> platform today in Account Hub (X, LinkedIn, Meta, YouTube, TikTok, and 9 more). Secure OAuth — we never store your password.</p>
+<p>Link <strong>one</strong> platform today in Account Hub (X, LinkedIn, Meta, YouTube, TikTok, and 18 more). Secure OAuth — we never store your password.</p>
 <p><a href="{{accountHubUrl}}" style="color:#0284c7;font-weight:600;">Connect in Account Hub →</a></p>
 <p style="font-size:0.9rem;color:#64748b;">Pick the platform where your buyers already hang out. You can add the rest later.</p>
 </div>`,

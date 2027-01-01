@@ -347,33 +347,76 @@ async function generateContentBatch(deps, payload) {
   return { success: true, items, count: items.length };
 }
 
-async function scheduleGeneratedItems(store, saveScheduledPosts, items, scheduleConfig) {
+/**
+ * Resolve schedule slots for campaign / single / frequency shorthand modes.
+ * Modes: single | campaign | daily | weekly | biweekly | every2days | 3xweek
+ * (daily/weekly/… are treated as campaign with that frequency and default date range)
+ */
+function resolveScheduleDates(scheduleConfig = {}) {
   const {
     mode, startDate, endDate, frequency, timeOfDay, publishNow,
   } = scheduleConfig;
+
+  if (publishNow || mode === 'now' || mode === 'preview' || mode === 'generate_only') {
+    return [];
+  }
+
+  if (mode === 'single' && scheduleConfig.singleDateTime) {
+    const d = new Date(scheduleConfig.singleDateTime);
+    if (Number.isNaN(d.getTime())) throw new Error('Invalid single schedule date/time');
+    return [d];
+  }
+
+  const freqAliases = new Set(['daily', 'every2days', '3xweek', 'weekly', 'biweekly']);
+  const isCampaign = mode === 'campaign' || freqAliases.has(mode);
+  if (!isCampaign) return [];
+
+  const freq = (freqAliases.has(mode) ? mode : null)
+    || frequency
+    || 'daily';
+  const start = startDate || new Date().toISOString().slice(0, 10);
+  let end = endDate;
+  if (!end) {
+    const e = new Date(start);
+    e.setDate(e.getDate() + MAX_CAMPAIGN_DAYS);
+    end = e.toISOString().slice(0, 10);
+  }
+
+  return buildScheduleDates({
+    startDate: start,
+    endDate: end,
+    frequency: freq,
+    timeOfDay: timeOfDay || '10:00',
+  });
+}
+
+async function scheduleGeneratedItems(store, saveScheduledPosts, items, scheduleConfig) {
+  const {
+    mode, publishNow,
+  } = scheduleConfig || {};
 
   const scheduled = [];
   if (publishNow || mode === 'now') {
     return { scheduled: [], mode: 'now', items };
   }
 
-  let dates = [];
-  if (mode === 'single' && scheduleConfig.singleDateTime) {
-    dates = [new Date(scheduleConfig.singleDateTime)];
-  } else if (mode === 'campaign') {
-    dates = buildScheduleDates({ startDate, endDate, frequency, timeOfDay });
+  if (!items?.length) throw new Error('No content items to schedule.');
+
+  const dates = resolveScheduleDates(scheduleConfig || {});
+  if (!dates.length) {
+    throw new Error('No schedule dates generated. Use single schedule, multi-month campaign, or daily/weekly frequency.');
   }
 
-  if (!dates.length) throw new Error('No schedule dates generated. Check date range and frequency.');
-
+  // Fill EVERY cadence slot (weekly/daily/etc.) by cycling generated items.
+  // Previous logic stopped after items.length, so a weekly 6-month campaign
+  // with 1 article only created 1 post instead of ~26 weekly posts.
   const posts = [];
-  let dateIdx = 0;
-  for (let i = 0; i < items.length && dateIdx < dates.length; i += 1) {
-    const item = items[i];
-    const slot = dates[dateIdx % dates.length];
-    dateIdx += 1;
+  const baseId = Date.now();
+  for (let dateIdx = 0; dateIdx < dates.length; dateIdx += 1) {
+    const item = items[dateIdx % items.length];
+    const slot = dates[dateIdx];
     const post = {
-      id: `sched_${Date.now()}_${i}`,
+      id: `sched_${baseId}_${dateIdx}`,
       campaignId: store.getItem('activeCampaignId') || 'default',
       platform: item.platform,
       accountId: item.accountId,
@@ -387,6 +430,8 @@ async function scheduleGeneratedItems(store, saveScheduledPosts, items, schedule
       status: 'scheduled',
       contentType: item.type,
       keywords: item.keywords,
+      scheduleFrequency: scheduleConfig.frequency || (mode === 'campaign' ? 'daily' : mode) || null,
+      scheduleSlotIndex: dateIdx,
       createdAt: new Date().toISOString(),
     };
     posts.push(post);
@@ -397,7 +442,17 @@ async function scheduleGeneratedItems(store, saveScheduledPosts, items, schedule
   const merged = [...existing, ...posts];
   if (saveScheduledPosts.save) saveScheduledPosts.save(merged);
   else saveScheduledPosts(merged);
-  return { scheduled, count: scheduled.length, dateRange: { from: dates[0]?.toISOString(), to: dates[dates.length - 1]?.toISOString() } };
+
+  const cycled = items.length < dates.length;
+  return {
+    scheduled,
+    count: scheduled.length,
+    dateRange: { from: dates[0]?.toISOString(), to: dates[dates.length - 1]?.toISOString() },
+    cycledContent: cycled,
+    message: cycled
+      ? `Scheduled ${scheduled.length} post(s) across the campaign (cycled ${items.length} content piece(s) across ${dates.length} slots).`
+      : `Scheduled ${scheduled.length} post(s) across the campaign.`,
+  };
 }
 
 module.exports = {
@@ -409,6 +464,7 @@ module.exports = {
   MAX_SCHEDULED_POSTS,
   parseKeywords,
   buildScheduleDates,
+  resolveScheduleDates,
   generateContentBatch,
   scheduleGeneratedItems,
   typePrompt,

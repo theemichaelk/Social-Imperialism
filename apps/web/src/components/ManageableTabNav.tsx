@@ -119,10 +119,12 @@ export function ManageableTabNav({
 
   const renderTab = (tab: typeof visibleTabs[number], group?: string) => {
     const locked = !tab.custom && fullCatalog.find((t) => t.id === tab.id)?.locked;
+    const isSelected = active === tab.id || Boolean(tab.custom && tab.targetTabId === active);
     return (
       <div
         key={tab.id}
-        className={`mtab-chip ${active === tab.id || (tab.custom && tab.targetTabId === active) ? 'active' : ''} ${dragId === tab.id ? 'dragging' : ''}`}
+        data-tab-id={tab.id}
+        className={`mtab-chip ${isSelected ? 'active' : ''} ${dragId === tab.id ? 'dragging' : ''}`}
         draggable
         onDragStart={() => setDragId(tab.id)}
         onDragEnd={() => setDragId(null)}
@@ -134,6 +136,8 @@ export function ManageableTabNav({
       >
         <button
           type="button"
+          role="tab"
+          aria-selected={isSelected}
           className="mtab-chip-label"
           data-guide-tab={tab.id}
           onClick={() => onSelect(tab)}
@@ -209,7 +213,7 @@ export function ManageableTabNav({
                 </button>
               )}
               {(!grouped || !layout.collapsedGroups.includes(group)) && (
-                <div className={grouped ? 'ch-tab-group-items' : 'mtab-strip-items'}>
+                <div role="tablist" aria-label={`${pageId} ${group} tabs`} className={grouped ? 'ch-tab-group-items' : 'mtab-strip-items'}>
                   {tabs.map((t) => renderTab(t, group))}
                 </div>
               )}

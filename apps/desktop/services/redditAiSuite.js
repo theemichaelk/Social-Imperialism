@@ -244,14 +244,14 @@ function parseSubreddits(raw) {
     .filter(Boolean);
 }
 
-async function fetchSubredditHot(subreddit, limit = 10) {
+async function fetchSubredditHot(subreddit, limit = 10, store = null) {
   try {
     const res = await axios.get(`https://www.reddit.com/r/${encodeURIComponent(subreddit)}/hot.json`, {
       params: { limit, raw_json: 1 },
       headers: { 'User-Agent': 'SocialImperialism/1.2 (by /u/socialimperialism)' },
       timeout: 12000,
     });
-    return (res.data?.data?.children || []).map((c) => {
+    const list = (res.data?.data?.children || []).map((c) => {
       const p = c.data;
       return {
         id: p.id,
@@ -263,9 +263,30 @@ async function fetchSubredditHot(subreddit, limit = 10) {
         selftext: (p.selftext || '').slice(0, 400),
       };
     });
-  } catch (e) {
-    return [];
+    if (list.length) return list;
+  } catch {
+    /* Reddit 403/429 rate-limit -> fall back to cached Live Intelligence */
   }
+  try {
+    const liveGw = require('../../../packages/core/src/imperialLiveDataGateway');
+    if (liveGw.getGatewayConfigSnapshot().configured) {
+      const gwRes = await liveGw.runRedditDiscovery(store, { subreddit, limit, source: 'interactive' });
+      if (gwRes?.success && Array.isArray(gwRes.posts) && gwRes.posts.length) {
+        return gwRes.posts.map((p) => ({
+          id: p.id,
+          title: p.title,
+          subreddit: p.subreddit || `r/${subreddit}`,
+          url: p.url,
+          ups: p.score,
+          num_comments: p.numComments,
+          selftext: p.selftext,
+        }));
+      }
+    }
+  } catch {
+    /* non-fatal fallback */
+  }
+  return [];
 }
 
 async function runSubredditAscent(store, { generateAI, campaign }) {
@@ -275,7 +296,7 @@ async function runSubredditAscent(store, { generateAI, campaign }) {
   const posts = [];
 
   for (const sub of subs.slice(0, 5)) {
-    const hot = await fetchSubredditHot(sub, settings.browsePostsPerRun || 10);
+    const hot = await fetchSubredditHot(sub, settings.browsePostsPerRun || 10, store);
     posts.push(...hot);
   }
 

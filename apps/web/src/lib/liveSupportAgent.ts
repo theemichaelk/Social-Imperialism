@@ -5,6 +5,7 @@
 
 import { buildProductKnowledgeAppend } from '@/lib/productKnowledge';
 import { OVERLORD_SYSTEM_APPEND } from '@/lib/theeMichaelOverlord';
+import { THEE_MICHAEL_CAPABILITY_APPEND } from '@/lib/theeMichaelCapabilityManifest';
 import { recordApprovalResolution } from '@/lib/theeMichaelNotificationLedger';
 import { isSeoIntelligencePrompt, THEE_MICHAEL_SEO_EXPERT_APPEND, SEO_QUICK_PROMPTS } from '@/lib/theeMichaelSeoExpert';
 import { SELF_HEAL_EXPERT_APPEND } from '@/lib/selfHealIntelligence';
@@ -182,10 +183,28 @@ export const SEARCH_ROUTES: Array<{ patterns: RegExp[]; route: SearchRoute }> = 
   {
     patterns: [
       /video\s+studio/i, /make\s+(a\s+)?video/i, /agentic\s+video/i, /video\s+pipeline/i,
+      /animated\s+doc/i, /motion\s+explainer/i, /auto[- ]edit\s+video/i, /clip\s+viral\s+shorts/i,
+      /audio\s+to\s+video/i, /6[- ]?mode/i, /six[- ]?mode/i, /tier\s+list/i,
       /animated\s+explainer/i, /cinematic\s+teaser/i, /clip\s+repurpose/i, /stock\s+montage/i,
       /like\s+this\s+(short|reel|video)/i, /reference\s+video/i,
     ],
     route: { label: 'Video Studio', href: '/video-studio', action: 'video-studio' },
+  },
+  {
+    patterns: [/live\s+data\s+gateway/i, /credit\s+(pool|caps?|control|balance)/i, /251,?000/i, /scrapier/i],
+    route: { label: 'Admin · Live Data & Credits', href: '/dashboard/admin' },
+  },
+  {
+    patterns: [/viral\s+(format\s+)?deconstructor/i, /character\s+vault/i, /viral\s+template/i],
+    route: { label: 'Video Studio · Viral Deconstructor', href: '/video-studio' },
+  },
+  {
+    patterns: [/how[- ]?to\s+playbook/i, /feature\s+(docs|guide|playbook)/i, /all\s+new\s+features/i, /command\s+prompt|ctrl\+k/i],
+    route: { label: 'Feature Playbooks & Live Support', href: '/support' },
+  },
+  {
+    patterns: [/sheet\s+automation/i, /knowledge\s+pack\s+import/i],
+    route: { label: 'Sheet Automation · Knowledge Import', href: '/sheet-automation' },
   },
   {
     patterns: [/\bkgr\b/i, /keyword\s+research/i, /serp\s+research/i, /national\s+seo/i],
@@ -230,14 +249,16 @@ export const SEARCH_ROUTES: Array<{ patterns: RegExp[]; route: SearchRoute }> = 
 ];
 
 export const QUICK_PROMPTS = [
+  'What are all the newest features and how do I use them?',
+  'How do I use all 6 tabs in Edit Your Video?',
+  'Walk me through Setup Wizard from domain to 30-day calendar',
+  'How do Live Data credits, caching, and client caps work?',
+  'How do I use the Viral Format Deconstructor & Character Vault?',
+  'How do I use the Ctrl+K Command Prompt & CLI?',
   MASTERY_QUICK_PROMPTS[0],
-  'Take me to Integrations',
   'Connect a platform',
   'Posts not scheduling',
   SEO_QUICK_PROMPTS[0],
-  SEO_QUICK_PROMPTS[1],
-  'What should I improve today?',
-  'Research my brand in Setup Wizard',
 ];
 
 export function buildConnectPlatformReply(): string {
@@ -425,10 +446,15 @@ export function resolveApprovalTicket(
   return tickets[idx];
 }
 
+/** Full-platform campaign setup & audit guidance for Live Support (Imperialism Brain). */
+const LIVE_SUPPORT_SETUP_GUIDANCE = "Full-Platform Campaign Setup & Audit: every one of the 32 sidebar modules has a setup and campaign blueprint (route, steps, prerequisites, tokens by name, official resources, campaign wiring, audit checks, next actions). For \"where am I at\" / \"what needs to be done\", use GET /api/campaign-setup/audit or /where-am-i: report % readiness, per-module status (complete | partial | missing | blocked), current module, prioritized next actions, accounts inventory (OAuth vs Browser Backup per Standing Rule 6), and missing tokens by name only. Secure token entry: tokens go only into the secure Integrations / Vault / Settings input (POST /api/campaign-setup/tokens routes to the encrypted campaign vault or existing settings key storage). Never ask users to paste tokens in chat; never repeat, log or display token values. Guide: docs/FULL_PLATFORM_CAMPAIGN_SETUP_GUIDE.md. Skill: brain/skills/full-platform-campaign-setup-audit/SKILL.md. CLI: si run campaign_setup_audit | where_am_i | token_vault_status | accounts_inventory | module_setup_guide.";
+
+export const CAMPAIGN_SETUP_AUDIT_APPEND = '\n\n' + LIVE_SUPPORT_SETUP_GUIDANCE + '\n';
+
 export function buildSupportPrompt(
   messages: SupportMessage[],
   userMessage: string,
-  context?: { pathname?: string; seoIntel?: string; selfHealIntel?: string; onboardingIntel?: string; masteryIntel?: string },
+  context?: { pathname?: string; seoIntel?: string; selfHealIntel?: string; onboardingIntel?: string; masteryIntel?: string; knowledgeIntel?: string },
 ): string {
   const history = messages
     .slice(-8)
@@ -438,12 +464,13 @@ export function buildSupportPrompt(
   const seoBlock = context?.seoIntel ? `\n${context.seoIntel}` : '';
   const healBlock = context?.selfHealIntel ? `\n${context.selfHealIntel}` : '';
   const onboardBlock = context?.onboardingIntel ? `\n${context.onboardingIntel}` : '';
+  const knowledgeBlock = context?.knowledgeIntel ? '\n' + context.knowledgeIntel : '';
   const masteryBlock = context?.masteryIntel ? `\n${context.masteryIntel}` : '';
   const productBlock = buildProductKnowledgeAppend();
   const lostPage = context?.pathname === '/404' || context?.pathname?.includes('not-found')
     ? '\nUser is on a 404 / lost page — prioritize finding the right module and [[NAV:...]] routing.'
     : '';
-  return `${LIVE_SUPPORT_SYSTEM_PROMPT}${productBlock}${THEE_MICHAEL_SEO_EXPERT_APPEND}${SELF_HEAL_EXPERT_APPEND}${ONBOARDING_EXPERT_APPEND}${MASTERY_EXPERT_APPEND}${OVERLORD_SYSTEM_APPEND}${ctx}${lostPage}${seoBlock}${healBlock}${onboardBlock}${masteryBlock}
+  return `${LIVE_SUPPORT_SYSTEM_PROMPT}${productBlock}${THEE_MICHAEL_SEO_EXPERT_APPEND}${SELF_HEAL_EXPERT_APPEND}${ONBOARDING_EXPERT_APPEND}${MASTERY_EXPERT_APPEND}${OVERLORD_SYSTEM_APPEND}${THEE_MICHAEL_CAPABILITY_APPEND}${CAMPAIGN_SETUP_AUDIT_APPEND}${ctx}${lostPage}${seoBlock}${healBlock}${onboardBlock}${masteryBlock}${knowledgeBlock}
 
 Conversation:
 ${history}
@@ -455,3 +482,7 @@ Reply as the Imperialism Brain. Be concise. End with one clear next step or one 
 export function approvalAcknowledgement(ticket: ApprovalTicket): string {
   return `I prepared this for review and routed it to ${ticket.routedTo}. **Waiting on ${ticket.routedTo} approval.**\n\nTicket \`${ticket.id}\` · Module: ${ticket.module} · Risk: ${ticket.riskLevel}\n\nOnce approved, Social Imperialism can apply the update safely. You can keep working in draft or review mode meanwhile.`;
 }
+
+/** Engagement Commando guidance for LIVE SUPPORT answers. */
+export const COMMANDO_LIVE_SUPPORT_GUIDANCE =
+  'Engagement Commando watches keywords, brands and accounts across 23 platforms on a schedule (default every 30 minutes) and drafts first comments for approval. Diagnose issues with GET /api/commando/diagnostics (token health, browser fallback, automation freeze, rate-limit cooldowns, anti-spam blocks, next sweep). Business onboarding starts with POST /api/commando/onboarding/start; secrets are only entered in the secure key input, never in chat.';

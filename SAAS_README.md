@@ -57,6 +57,8 @@ npm run dev
 
 All desktop IPC channels are available at `POST /api/invoke/:channel`.
 
+**Full-Platform Campaign Setup Guide:** [docs/FULL_PLATFORM_CAMPAIGN_SETUP_GUIDE.md](docs/FULL_PLATFORM_CAMPAIGN_SETUP_GUIDE.md) — setup and campaign blueprints for all 32 sidebar modules, live readiness audit, and secure token entry.
+
 ## Production
 
 1. Set `DATABASE_URL` to PostgreSQL

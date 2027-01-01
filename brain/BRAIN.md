@@ -21,6 +21,9 @@ This folder is the **internal intelligence layer** for Social Imperialism deskto
 | [features/GROK_ENGINE.md](./features/GROK_ENGINE.md) | Feature index — Grok browser automation |
 | [features/AETHELGARD_PROTOCOL.md](./features/AETHELGARD_PROTOCOL.md) | THEE_MICHAEL v3.0-Aethelgard — pipelines, R2, lead capture |
 | [features/DESIGN_STUDIO.md](./features/DESIGN_STUDIO.md) | Design Studio — Imperialism Design Compositor |
+| [features/PINECONE_SMART_MEMORY.md](./features/PINECONE_SMART_MEMORY.md) | **Imperial Smart Memory** — per-brand semantic memory, duplicate guard, Blueprint Brain Q&A |
+| [features/SUPERPOWERS_ENGINE.md](./features/SUPERPOWERS_ENGINE.md) | **Imperial Campaign Command** — 7-day campaign brainstormer, 3-option visual picker, campaign health diagnostics, 4-phase self-heal |
+| [features/SPECIALIST_AGENTS_ENGINE.md](./features/SPECIALIST_AGENTS_ENGINE.md) | **Imperial Specialist Engine** — Human Voice Guard, 10-Specialist SEO War Room, Cited Social Evidence, Weekly Growth Story, Admin Incident Runbook |
 | [THEE_MICHAEL_SELF_HEAL.md](./THEE_MICHAEL_SELF_HEAL.md) | **Self-Heal** — error journal, daily audit, safe auto-fixes |
 | [THEE_MICHAEL_SEO_INTELLIGENCE.md](./THEE_MICHAEL_SEO_INTELLIGENCE.md) | **SEO Intelligence** — AEO, GEO, local, national augmentation |
 | [THEE_MICHAEL_OVERLORD.md](./THEE_MICHAEL_OVERLORD.md) | **Overlord Protocol** — predictive execution, live guide actions |
@@ -31,14 +34,19 @@ This folder is the **internal intelligence layer** for Social Imperialism deskto
 | [features/CAMPAIGN_MASTERY.md](./features/CAMPAIGN_MASTERY.md) | Feature index — A→Z campaign mastery |
 | [features/ONBOARDING_INTELLIGENCE.md](./features/ONBOARDING_INTELLIGENCE.md) | Feature index — onboarding intelligence |
 | [features/VOICE_COMMANDS.md](./features/VOICE_COMMANDS.md) | Feature index — mobile Voice Commands for admins and clients |
+| [rules/AI_FAILOVER_WATERFALL.md](./rules/AI_FAILOVER_WATERFALL.md) | **AI Failover Waterfall Doctrine** — multi-tier routing, env names only, Self-Heal logging |
+| [rules/FFMPEG_PRODUCTION_LAWS.md](./rules/FFMPEG_PRODUCTION_LAWS.md) | **FFmpeg Production Laws** — `zoompan`, `yuv420p` stacks, native audio beds, strict animated A-roll rule, HUD hygiene |
+| [skills/felt-tales-7-gate/SKILL.md](./skills/felt-tales-7-gate/SKILL.md) | **Felt Tales 7-Gate Engine** — 9:16, 24fps, zero-text, Shot 1 continuity lock |
 | [AGENTS.md](./AGENTS.md) | Agent registry — IDs, surfaces, routing keywords |
 | [PROMPT_VAULT.md](./PROMPT_VAULT.md) | Prompt Vault — create, search, load, export, delete templates per campaign |
 | [FEATURES.md](./FEATURES.md) | Master feature catalog (desktop + web parity) |
 | [GROK.md](./GROK.md) | Grok Engine session, credentials, Edge profile, IPC |
 | [skills/grok-imagine/SKILL.md](./skills/grok-imagine/SKILL.md) | Skill: generate images via Grok Imagine in native Edge |
+| [skills/full-platform-campaign-setup-audit/SKILL.md](./skills/full-platform-campaign-setup-audit/SKILL.md) | **Full-Platform Campaign Setup & Audit** — 32-module setup blueprints, live readiness audit, where-am-I, accounts inventory, token presence by name only, secure token entry. Guide: [../docs/FULL_PLATFORM_CAMPAIGN_SETUP_GUIDE.md](../docs/FULL_PLATFORM_CAMPAIGN_SETUP_GUIDE.md) |
 | `../API_REFERENCE.md` | Platform API integrations |
 | `../PRD.md` | Product blueprint — check before adding/removing features |
 | `../MEMORY.md` | Persistent agent memory |
+| [features/BRAND_CAMPAIGN_BUILDER.md](./features/BRAND_CAMPAIGN_BUILDER.md) | Feature index — Brand Campaign Builder |
 
 ## Operating rules
 
@@ -56,3 +64,21 @@ This folder is the **internal intelligence layer** for Social Imperialism deskto
 - Edge profile: `%APPDATA%\Social Imperialism\native-browser-profiles\edge\grok`
 - Generated assets: `%APPDATA%\Social Imperialism\grok-assets\`
 - Desktop script: `apps/desktop/scripts/run-grok-imagine-edge.js`
+
+## Universal Standing Rule — OAuth-First with Automatic Signed-In Browser Backup
+
+Standalone skill: `oauth-first-browser-backup-posting` ("OAuth-First with Automatic Signed-In Browser Backup").
+
+This is a universal standing rule for every multi-platform social posting and scheduling workflow, including `reddit-to-personal-brand-viral-post-pipeline` Standing Rule 6.
+
+1. **OAuth / Official Connector First**: On every target social platform, always check and use the official OAuth access token or connected platform plugin first. X uses the connected X OAuth plugin.
+2. **Automatic Signed-In Browser Backup Fallback**: Whenever a platform's OAuth token is missing, expired (e.g., `401 EXPIRED_ACCESS_TOKEN`), lacks a saved user/Page consent token, or is pending platform app review/approval, automatically fall back to the signed-in browser backup method without waiting or aborting the batch.
+3. **Zero Cross-Channel Blocking**: Never let one platform's OAuth expiry, rate limit, or browser sign-in/2FA wall block any other platform. Complete every ready platform, then report the exact per-channel delivery mode (`OAuth` vs. `Browser Backup`) and flag only a channel that hit a real sign-in, 2FA, or draft-confirmation wall.
+4. **Security Hygiene**: Never print raw OAuth tokens, client secrets, API keys, or passwords. Browser backup uses the owner's own signed-in browser session. Delivery stays approval-gated: nothing is published or scheduled without explicit approval.
+
+| [skills/si-posting-campaign-import/SKILL.md](./skills/si-posting-campaign-import/SKILL.md) | **Posting Campaign Import**: external posting campaigns (Facebook Puzzles, r/technology Personal Brand Daily) loaded into SI as approval-gated drafts via scripts/import-posting-campaigns.js. Doc: [../docs/POSTING_CAMPAIGN_IMPORT.md](../docs/POSTING_CAMPAIGN_IMPORT.md) |
+
+<!-- BOT_SKILL_PARITY_2026_12_29 -->
+## Bot Skill Parity
+
+Reusable bot skills are registered under `brain/skills/` and mapped in `docs/BOT_SKILL_PARITY.md`. Includes `facebook-page-group-growth-engine` (AI label at upload, Reach Guard) and `qp-to-si-rss-auto-posting`.

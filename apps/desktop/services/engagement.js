@@ -15,6 +15,31 @@ function resolveEngagementAccount(linkedAccounts, payload, rules, store) {
 }
 
 async function engagePost(payload, keys, linkedAccounts, rules = null, store = null) {
+  // Commando: normalise platform aliases and route every Commando platform (all 23) through the 3-tier transport router.
+  const commandoProfiles = require(pathForCommando());
+  const canonical = commandoProfiles.resolvePlatformId(payload && payload.platform);
+  const legacySix = isLegacyEngagementPlatform(payload && payload.platform);
+  if (canonical && !legacySix) {
+    const { engageOnPlatform } = require(pathForCommandoRouter());
+    return engageOnPlatform({ ...payload, platform: canonical }, {
+      apiEngage: (p) => engageViaPlatformService(p, keys, linkedAccounts, rules, store),
+      browserEngage: async (p) => {
+        const bpf = require('./browserPublishFallback');
+        return bpf.commentWithBrowserFallback({ ...p, keys, linkedAccounts });
+      },
+    });
+  }
+  return engageViaPlatformService(payload, keys, linkedAccounts, rules, store);
+}
+
+function isLegacyEngagementPlatform(platform) {
+  return ['Twitter', 'X', 'Twitter / X', 'LinkedIn', 'Facebook', 'Facebook Group', 'Facebook Page', 'Facebook Fanpage', 'Instagram', 'Reddit', 'Quora'].includes(platform) || !platform;
+}
+
+function pathForCommando() { return require('path').join(__dirname, '..', '..', '..', 'packages', 'core', 'src', 'commando', 'platformProfiles.js'); }
+function pathForCommandoRouter() { return require('path').join(__dirname, '..', '..', '..', 'packages', 'core', 'src', 'commando', 'transportRouter.js'); }
+
+async function engageViaPlatformService(payload, keys, linkedAccounts, rules = null, store = null) {
   const account = resolveEngagementAccount(linkedAccounts, payload, rules, store);
   const tokens = account ? parseTokens(account) : null;
   const accessToken = tokens?.access_token;
@@ -58,4 +83,4 @@ async function engagePost(payload, keys, linkedAccounts, rules = null, store = n
   }
 }
 
-module.exports = { engagePost, resolveEngagementAccount };
+module.exports = { engagePost, engageViaPlatformService, resolveEngagementAccount };

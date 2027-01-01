@@ -1,6 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { FacebookPublishOptions, FacebookPlacement, FacebookTarget, isFacebookPlatformName } from '@/components/FacebookPublishOptions';
 
 export type ScheduledPost = {
   id: string;
@@ -9,6 +10,8 @@ export type ScheduledPost = {
   platform: string;
   status?: string;
   mediaUrl?: string;
+  facebookPlacement?: FacebookPlacement | null;
+  facebookTarget?: FacebookTarget | null;
 };
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -62,6 +65,8 @@ export function CalendarGrid({ posts, onRefresh, onApplyTime }: Props) {
   const [editing, setEditing] = useState<ScheduledPost | null>(null);
   const [editContent, setEditContent] = useState('');
   const [editTime, setEditTime] = useState('');
+  const [editFbPlacement, setEditFbPlacement] = useState<FacebookPlacement>('feed');
+  const [editFbTarget, setEditFbTarget] = useState<FacebookTarget>('page');
   const [platformFilter, setPlatformFilter] = useState('all');
 
   const today = new Date();
@@ -104,6 +109,8 @@ export function CalendarGrid({ posts, onRefresh, onApplyTime }: Props) {
     const d = new Date(post.timestamp);
     const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     setEditTime(local);
+    setEditFbPlacement((post.facebookPlacement as FacebookPlacement) || 'feed');
+    setEditFbTarget((post.facebookTarget as FacebookTarget) || 'page');
   }
 
   async function saveEdit() {
@@ -114,6 +121,7 @@ export function CalendarGrid({ posts, onRefresh, onApplyTime }: Props) {
         content: editContent,
         scheduleTime: new Date(editTime).toISOString(),
         timestamp: new Date(editTime).toISOString(),
+        ...(isFacebookPlatformName(editing.platform) ? { facebookPlacement: editFbPlacement, facebookTarget: editFbTarget } : {}),
       },
     });
     setEditing(null);
@@ -180,14 +188,36 @@ export function CalendarGrid({ posts, onRefresh, onApplyTime }: Props) {
     <div className="calendar-grid-wrap">
       <div className="calendar-toolbar">
         <div className="month-controls">
-          <button type="button" className="month-btn" onClick={navPrev} disabled={viewMode === 'list'}>←</button>
+          <button type="button" className="month-btn" onClick={navPrev} disabled={viewMode === 'list'} aria-label="Previous period" title="Previous period">←</button>
           <span className="current-month">
             {viewMode === 'week'
               ? `${weekDays[0].toLocaleDateString([], { month: 'short', day: 'numeric' })} – ${weekDays[6].toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}`
               : monthLabel}
           </span>
-          <button type="button" className="month-btn" onClick={navNext} disabled={viewMode === 'list'}>→</button>
-          <button type="button" className="month-btn" onClick={() => setCursor(startOfMonth(new Date()))} title="Today">●</button>
+          <button type="button" className="month-btn" onClick={navNext} disabled={viewMode === 'list'} aria-label="Next period" title="Next period">→</button>
+          <button type="button" className="month-btn" onClick={() => setCursor(startOfMonth(new Date()))} aria-label="Jump to today" title="Today">●</button>
+          {posts.length > 0 && (() => {
+            const monthHasPosts = filtered.some((p) => {
+              const d = new Date(p.timestamp);
+              return d.getFullYear() === cursor.getFullYear() && d.getMonth() === cursor.getMonth();
+            });
+            if (monthHasPosts) return null;
+            const nearest = filtered
+              .map((p) => new Date(p.timestamp))
+              .filter((d) => !Number.isNaN(d.getTime()))
+              .sort((a, b) => Math.abs(a.getTime() - Date.now()) - Math.abs(b.getTime() - Date.now()))[0];
+            if (!nearest) return null;
+            return (
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: '4px 10px', fontSize: '0.72rem', marginLeft: 6 }}
+                onClick={() => setCursor(startOfMonth(nearest))}
+              >
+                Jump to {nearest.toLocaleDateString([], { month: 'short', year: 'numeric' })} →
+              </button>
+            );
+          })()}
         </div>
         <div className="calendar-view-toggle">
           {(['month', 'week', 'list'] as ViewMode[]).map((m) => (
@@ -196,7 +226,7 @@ export function CalendarGrid({ posts, onRefresh, onApplyTime }: Props) {
             </button>
           ))}
         </div>
-        <select className="input" value={platformFilter} onChange={(e) => setPlatformFilter(e.target.value)} style={{ maxWidth: 140, margin: 0 }}>
+        <select className="input" aria-label="Filter calendar by platform" value={platformFilter} onChange={(e) => setPlatformFilter(e.target.value)} style={{ maxWidth: 140, margin: 0 }}>
           <option value="all">All Platforms</option>
           {[...new Set(posts.map((p) => p.platform))].map((p) => (
             <option key={p} value={p}>{p}</option>
@@ -325,6 +355,17 @@ export function CalendarGrid({ posts, onRefresh, onApplyTime }: Props) {
             </div>
             <textarea className="input" rows={5} value={editContent} onChange={(e) => setEditContent(e.target.value)} />
             <input className="input" type="datetime-local" value={editTime} onChange={(e) => setEditTime(e.target.value)} />
+            {isFacebookPlatformName(editing.platform) && (
+              <div style={{ marginTop: 10 }}>
+                <FacebookPublishOptions
+                  placement={editFbPlacement}
+                  onPlacementChange={setEditFbPlacement}
+                  target={editFbTarget}
+                  onTargetChange={setEditFbTarget}
+                  compact
+                />
+              </div>
+            )}
             <div className="modal-actions">
               <button
                 type="button"

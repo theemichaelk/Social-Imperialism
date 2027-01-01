@@ -24,7 +24,8 @@ function parseTokens(account) {
 
 async function buildIntelligenceProfile(account, keys) {
   const tokens = parseTokens(account);
-  const accessToken = tokens?.access_token;
+  // Some linked rows keep the OAuth token only in accessToken / oauthTokens.
+  const accessToken = tokens?.access_token || account.accessToken || account.oauthTokens?.access_token;
 
   if (tokens?.error) {
     return {
@@ -90,6 +91,11 @@ async function buildIntelligenceProfile(account, keys) {
       break;
     case 'Quora':
       profile = await quora.getProfile(account, tokens);
+      break;
+    case 'Tumblr':
+      // Validates via /v2/user/info (with token refresh); returns an explicit profile so a
+      // transient Tumblr error never falls through to the generic token-expired Re-link path.
+      profile = await require('./platforms/tumblr').buildTumblrIntelligenceProfile(account, keys || {});
       break;
     default:
       profile = null;

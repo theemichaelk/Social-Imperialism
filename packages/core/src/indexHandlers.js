@@ -27,7 +27,7 @@ function registerIndexHandlers(deps) {
     let keywords = 0;
     try {
       const accData = store.getItem(`linkedAccounts_${campaignId}`);
-      if (accData) linkedAccounts = JSON.parse(accData).length;
+      linkedAccounts = require('../../../apps/desktop/services/accountCampaignAssign').countCampaignAccounts(store, campaignId).count;
     } catch (e) {}
     try {
       const kwData = store.getItem('keywords');
@@ -298,6 +298,7 @@ function registerIndexHandlers(deps) {
         proxyId: useProxy ? (a.proxyId || proxyId) : null,
       })),
       meta: { loginEmail, connectionId, proxyId: useProxy ? proxyId : null },
+      campaignId: selectedAccounts[0]?.campaignId || null,
     });
     return { success: true, linked: linked.length, profileAccountId };
   });
@@ -333,7 +334,10 @@ function registerIndexHandlers(deps) {
       formatIntelligenceEnabled: false, formatTemplateIds: [], formatKeywords: [],
       formatKeywordSource: 'both', formatPostsPerRun: 1, formatGenerateImages: true,
     };
-    try { return { ...defaults, ...JSON.parse(store.getItem('autoContentSettings') || '{}') }; } catch (e) { return defaults; }
+    let settings = defaults;
+    try { settings = { ...defaults, ...JSON.parse(store.getItem('autoContentSettings') || '{}') }; } catch (e) { /* defaults */ }
+    const lastRun = parseInt(store.getItem('autoContentLastRun') || '0', 10) || 0;
+    return { ...settings, lastRun, autoContentLastRun: lastRun };
   });
   ipcMain.handle('save-auto-content-settings', (event, settings) => {
     store.setItem('autoContentSettings', JSON.stringify(settings || {}));

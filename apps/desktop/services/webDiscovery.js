@@ -167,8 +167,8 @@ async function searchViaDuckDuckGo(query, hostPattern, limit = 15) {
 
 async function searchViaSerp(query, keys, limit = 15) {
   try {
-    const path = require('path');
-    const { serpSearch, isSerpConfigured } = require(path.join(__dirname, '../../../packages/core/src/serpProvider'));
+    const { coreRequire } = require('../coreRequire');
+    const { serpSearch, isSerpConfigured } = coreRequire('src/serpProvider');
     if (isSerpConfigured(keys)) {
       const res = await serpSearch(keys, { query, limit: Math.min(limit, 20), engine: 'google' });
       if (res?.success && Array.isArray(res.data) && res.data.length) {

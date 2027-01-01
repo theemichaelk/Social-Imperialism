@@ -32,48 +32,60 @@ async function runFullAutoSearch(store, deps) {
 
   const fetchFn = fetchRealFeed || integrations.fetchRealFeed;
 
-  for (const platform of ALL_PLATFORMS) {
-    try {
-      const posts = await fetchFn({
-        keywords: keywords.slice(0, 5),
-        filters: { platform, sort: 'recent' },
-        keys,
-        allowedPlatforms: new Set([platform]),
-      });
-      const lastRun = timestamps[platform] || 0;
-      const fresh = (posts || []).filter((p) => {
-        const ts = p.createdAt || (p.timestamp ? new Date(p.timestamp).getTime() : 0);
-        return typeof ts === 'number' && ts > 0 ? ts > lastRun : true;
-      });
-      fresh.forEach((p) => {
-        const key = `${p.platform}:${p.externalId || p.url}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          discoveredCache.unshift({ ...p, campaignId: activeCampaignId, discoveredAt: new Date().toISOString() });
-          newPostCount += 1;
-        }
-      });
-      timestamps[platform] = Date.now();
-      platformResults.push({ platform, found: (posts || []).length, new: fresh.length });
-    } catch (e) {
-      console.error(`Auto-search ${platform} error:`, e.message);
-      platformResults.push({ platform, error: e.message });
-    }
+  const CONCURRENCY = 4;
+  for (let i = 0; i < ALL_PLATFORMS.length; i += CONCURRENCY) {
+    const batch = ALL_PLATFORMS.slice(i, i + CONCURRENCY);
+    await Promise.all(batch.map(async (platform) => {
+      try {
+        const posts = await fetchFn({
+          keywords: keywords.slice(0, 5),
+          filters: { platform, sort: 'recent' },
+          keys,
+          allowedPlatforms: new Set([platform]),
+        });
+        const lastRun = timestamps[platform] || 0;
+        const fresh = (posts || []).filter((p) => {
+          const ts = p.createdAt || (p.timestamp ? new Date(p.timestamp).getTime() : 0);
+          return typeof ts === 'number' && ts > 0 ? ts > lastRun : true;
+        });
+        fresh.forEach((p) => {
+          const key = `${p.platform}:${p.externalId || p.url}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            discoveredCache.unshift({ ...p, campaignId: activeCampaignId, discoveredAt: new Date().toISOString() });
+            newPostCount += 1;
+          }
+        });
+        timestamps[platform] = Date.now();
+        platformResults.push({ platform, found: (posts || []).length, new: fresh.length });
+      } catch (e) {
+        console.error(`Auto-search ${platform} error:`, e.message);
+        platformResults.push({ platform, error: e.message });
+      }
+    }));
   }
 
   store.setItem('platformFetchTimestamps', JSON.stringify(timestamps));
   store.setItem('discoveredPostsCache', JSON.stringify(discoveredCache.slice(0, 500)));
 
-  if (scanUnansweredQuestions) {
-    await scanUnansweredQuestions(store, keys, campaign, generateAI);
-  } else if (integrations?.scanUnansweredQuestions) {
-    await integrations.scanUnansweredQuestions(store, keys, campaign, generateAI);
+  try {
+    if (scanUnansweredQuestions) {
+      await scanUnansweredQuestions(store, keys, campaign, generateAI);
+    } else if (integrations?.scanUnansweredQuestions) {
+      await integrations.scanUnansweredQuestions(store, keys, campaign, generateAI);
+    }
+  } catch (e) {
+    console.warn('Auto-search Q&A scan error:', e.message);
   }
 
-  if (runRedditProspector) {
-    await runRedditProspector(store, keys, campaign);
-  } else if (integrations?.runRedditProspector) {
-    await integrations.runRedditProspector(store, keys, campaign);
+  try {
+    if (runRedditProspector) {
+      await runRedditProspector(store, keys, campaign);
+    } else if (integrations?.runRedditProspector) {
+      await integrations.runRedditProspector(store, keys, campaign);
+    }
+  } catch (e) {
+    console.warn('Auto-search Reddit prospector error:', e.message);
   }
 
   store.setItem('fullAutoSearchLastRun', String(Date.now()));

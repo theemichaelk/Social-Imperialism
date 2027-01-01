@@ -14,7 +14,7 @@ export const PAGE_CHANNELS = {
   ],
   videoStudio: [
     'get-imperial-video-studio-config', 'get-imperial-video-tool-registry', 'get-imperial-video-skills-index',
-    'get-openmontage-status', 'run-openmontage-preflight', 'run-openmontage-setup', 'fal-generate-video',
+    'fal-generate-video',
     'get-backlot-status', 'open-backlot-board', 'get-backlot-board-state', 'run-backlot-simulate', 'approve-imperial-video-gate',
     'run-imperial-video-pipeline', 'get-imperial-video-pipeline-result', 'clear-imperial-video-pipeline-result', 'analyze-reference-video',
     'run-imperial-video-compose', 'grok-generate-video', 'grok-imagine', 'grok-ask-text', 'grok-get-status',
@@ -115,7 +115,7 @@ export const PAGE_CHANNELS = {
     'connect-with-credentials', 'save-platform-login',
     'begin-platform-oauth', 'begin-browser-platform-connect', 'poll-platform-oauth',
     'finish-platform-oauth-connect', 'finish-browser-platform-connect',
-    'use-selected-accounts', 'unlink-account',
+    'use-selected-accounts', 'unlink-account', 'get-account-campaign-assignments', 'set-account-campaigns', 'import-account-campaign-mapping', 'get-account-hub-health', 'sync-linked-accounts-to-matrix',
     'get-account-automation-targets', 'save-automation-target-selection', 'set-account-proxy',
     'get-proxy-pool', 'dedupe-linked-accounts', 'get-section-live',
   ],

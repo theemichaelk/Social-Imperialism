@@ -6,18 +6,27 @@ const UA = 'SocialImperialism/1.0 by SocialImperialismApp';
 
 const TOKEN_HINTS = {
   Facebook: 'Paste a Meta access token in the password field (Meta Business Suite → Graph API Explorer), or use the OAuth tab.',
-  Instagram: 'Paste a Meta/Instagram access token in the password field, or use OAuth.',
+  'Facebook Business Page': 'Paste a Meta Business access token (EAA…) or use OAuth Connect to pull every Business Page.',
+  'Facebook Pages': 'Paste a Meta Page access token (EAA…) or use OAuth Connect to pull every Facebook Page.',
+  Instagram: 'Paste a Meta/Instagram access token in the password field, or use OAuth Connect (Meta Business).',
   LinkedIn: 'Paste a LinkedIn access token in the password field, or save one in Settings → API, or use OAuth.',
+  'LinkedIn Company Page': 'Use OAuth Connect to pull your LinkedIn Company Pages, or paste a LinkedIn access token (AQW…).',
   Twitter: 'Paste a Bearer/access token in the password field, or save keys in Settings, or use OAuth.',
   'Twitter / X': 'Paste a Bearer/access token in the password field, or save keys in Settings, or use OAuth.',
   YouTube: 'Enter your Google email + password to sign in and pull every channel on that account. Or leave password blank and set Username = @handle to look up a channel with your API key.',
+  'YouTube Channel': 'Use Google OAuth Connect to pull all YouTube Channels, or paste a Google API key (AIza…) + @handle.',
   TikTok: 'Paste your TikTok access token in the password field, or use the OAuth tab.',
   Pinterest: 'Paste your Pinterest access token in the password field, or use OAuth.',
   Snapchat: 'Paste your Snapchat access token in the password field, or use OAuth.',
-  Threads: 'Paste a Meta access token in the password field, or use OAuth.',
+  Threads: 'Paste a Meta/Threads access token in the password field, or use OAuth.',
   Twitch: 'Paste your Twitch access token in the password field, or use OAuth.',
+  Tumblr: 'Use Tumblr OAuth Connect, or paste a Tumblr OAuth Bearer token in the password field.',
+  Flickr: 'Enter your Flickr username/email and paste your Flickr API key or OAuth token.',
+  Medium: 'Paste your Medium Integration Token (from Medium → Settings → Security & Apps) in the password field, or use OAuth.',
+  Bluesky: 'Enter your Bluesky handle (e.g. name.bsky.social) and a Bluesky App Password (Settings → App Passwords).',
+  'Google Business': 'Use Google OAuth Connect (Google Client ID + Secret in Integrations) to pull Business Profile locations.',
   Discord: 'Paste your Discord bot token or user access token in the password field.',
-  Quora: 'Enter your Quora email and password. A browser window opens to save your session for automated answers.',
+  Quora: 'Enter your Quora email and password to link your Quora profile for Q&A automation.',
 };
 
 function encryptCredential(value) {
@@ -138,7 +147,7 @@ async function authenticateWithCredentials(platform, keys, { email, password, us
     };
   }
 
-  if (platform === 'YouTube') {
+  if (platform === 'YouTube' || platform === 'YouTube Channel') {
     if (wantsYouTubeGoogleSignIn({ email, password: pw, username: user })) {
       return {
         oauthTokens: null,
@@ -218,15 +227,39 @@ async function authenticateWithCredentials(platform, keys, { email, password, us
     );
   }
 
-  if (platform === 'LinkedIn' && pw && looksLikeLoginPassword(pw)) {
+  if (platform === 'Bluesky') {
+    if (!user && !loginEmail) throw new Error('Bluesky: enter your handle (e.g. name.bsky.social).');
+    if (!pw && !keys.blueskyAppPassword) throw new Error('Bluesky: enter your Bluesky App Password.');
+    return {
+      oauthTokens: null,
+      accessToken: null,
+      loginEmail: loginEmail || user,
+      method: 'app_password',
+      encryptedPassword: encryptCredential(pw || keys.blueskyAppPassword),
+    };
+  }
+
+  if (platform === 'Medium') {
+    const token = pw || keys.mediumToken;
+    if (!token) throw new Error('Medium: paste your Medium Integration Token in the password field.');
+    return tokenAuthResult('Medium', token, loginEmail, user);
+  }
+
+  if (platform === 'Flickr') {
+    const keyOrToken = pw || keys.flickrKey || keys.flickrKey2;
+    if (!keyOrToken) throw new Error('Flickr: paste your Flickr API key or OAuth token, or save FLICKR_API_KEY in Integrations.');
+    return tokenAuthResult('Flickr', keyOrToken, loginEmail, user);
+  }
+
+  if ((platform === 'LinkedIn' || platform === 'LinkedIn Company Page') && pw && looksLikeLoginPassword(pw)) {
     throw new Error(
-      'LinkedIn does not accept your website login password here. '
+      `${platform} does not accept your website login password here. `
       + 'Use OAuth Connect (add LinkedIn Client ID + Secret in Integrations first), '
       + 'or paste a LinkedIn access token (starts with AQW…) in the password field.',
     );
   }
 
-  if ((platform === 'Facebook' || platform === 'Instagram' || platform === 'Threads') && pw && looksLikeLoginPassword(pw)) {
+  if (['Facebook', 'Facebook Business Page', 'Facebook Pages', 'Instagram', 'Threads'].includes(platform) && pw && looksLikeLoginPassword(pw)) {
     throw new Error(
       `${platform} does not accept your website login password here. `
       + 'Use OAuth Connect (Meta App ID + Secret in Integrations), '

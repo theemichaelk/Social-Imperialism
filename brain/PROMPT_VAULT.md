@@ -38,7 +38,7 @@ Pickers filter by feature + `general` fallbacks.
 ## Storage
 
 - Desktop / SaaS bridge: `promptVault_{activeCampaignId}` in project store
-- Seeded with **44** templates on first access (**8** general + **36** OpenMontage Prompt Gallery for `video-studio`)
+- Seeded with **44** templates on first access (**8** general + **36** Imperial Video Studio Prompt Gallery for `video-studio`)
 - Existing vaults **merge** missing seed ids on read (`ensureSeeded`) — gallery prompts appear without wiping custom templates
 - Does not overwrite keywords, post history, or automation rules on delete
 

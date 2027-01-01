@@ -4,9 +4,9 @@
     "ok": 23,
     "warn": 0,
     "broken": 0,
-    "navSections": 22,
-    "registeredIpcCount": 336,
-    "timestamp": "2026-07-03T18:16:21.672Z"
+    "navSections": 23,
+    "registeredIpcCount": 428,
+    "timestamp": "2026-12-24T05:35:54.771Z"
   },
   "pages": [
     {
@@ -53,7 +53,7 @@
       "file": "calendar.html",
       "status": "ok",
       "hasSidebar": true,
-      "ipcCallCount": 16,
+      "ipcCallCount": 21,
       "missingIpc": [],
       "syntax": "OK",
       "issues": [],
@@ -93,7 +93,7 @@
       "file": "design-studio.html",
       "status": "ok",
       "hasSidebar": true,
-      "ipcCallCount": 4,
+      "ipcCallCount": 6,
       "missingIpc": [],
       "syntax": "OK",
       "issues": [],
@@ -114,16 +114,6 @@
       "status": "ok",
       "hasSidebar": true,
       "ipcCallCount": 8,
-      "missingIpc": [],
-      "syntax": "OK",
-      "issues": [],
-      "hints": []
-    },
-    {
-      "file": "extracted.html",
-      "status": "ok",
-      "hasSidebar": false,
-      "ipcCallCount": 0,
       "missingIpc": [],
       "syntax": "OK",
       "issues": [],
@@ -163,7 +153,7 @@
       "file": "login.html",
       "status": "ok",
       "hasSidebar": false,
-      "ipcCallCount": 5,
+      "ipcCallCount": 4,
       "missingIpc": [],
       "syntax": "OK",
       "issues": [],
@@ -173,7 +163,7 @@
       "file": "onboarding.html",
       "status": "ok",
       "hasSidebar": true,
-      "ipcCallCount": 21,
+      "ipcCallCount": 22,
       "missingIpc": [],
       "syntax": "OK",
       "issues": [],
@@ -233,7 +223,17 @@
       "file": "settings.html",
       "status": "ok",
       "hasSidebar": true,
-      "ipcCallCount": 45,
+      "ipcCallCount": 50,
+      "missingIpc": [],
+      "syntax": "OK",
+      "issues": [],
+      "hints": []
+    },
+    {
+      "file": "video-studio.html",
+      "status": "ok",
+      "hasSidebar": true,
+      "ipcCallCount": 36,
       "missingIpc": [],
       "syntax": "OK",
       "issues": [],
@@ -246,10 +246,7 @@
       "label": "Dashboard",
       "html": "dashboard.html",
       "hash": null,
-      "requiredKeys": [
-        "gemini",
-        "openrouter"
-      ],
+      "requiredKeys": [],
       "optionalKeys": [
         "newsApiKey",
         "serpApiKey",
@@ -323,6 +320,19 @@
       "optionalKeys": [
         "gemini",
         "falKey"
+      ],
+      "dataChecks": [
+        "activeCampaign"
+      ]
+    },
+    {
+      "id": "video-studio",
+      "label": "Video Studio",
+      "html": "video-studio.html",
+      "requiredKeys": [],
+      "optionalKeys": [
+        "falKey",
+        "grokEmail"
       ],
       "dataChecks": [
         "activeCampaign"

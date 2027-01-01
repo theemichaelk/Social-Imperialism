@@ -12,8 +12,24 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
   Write-Error "Docker is required. Install Docker Desktop, then re-run."
 }
 
-Write-Host "Starting Floci AWS emulator on :4566 ..."
-docker compose -f $Compose up -d floci
+$flociAlreadyUp = $false
+try {
+  $probe = Invoke-WebRequest -Uri "http://127.0.0.1:4566/_floci/health" -UseBasicParsing -TimeoutSec 2
+  if ($probe.StatusCode -ge 200 -and $probe.StatusCode -lt 500) { $flociAlreadyUp = $true }
+} catch {
+  try {
+    $probe2 = Invoke-WebRequest -Uri "http://127.0.0.1:4566/" -UseBasicParsing -TimeoutSec 2
+    if ($probe2.StatusCode -ge 200) { $flociAlreadyUp = $true }
+  } catch {}
+}
+
+if ($flociAlreadyUp) {
+  Write-Host "Floci already listening on :4566 - starting local Postgres (:5432) ..."
+  docker compose -f $Compose up -d postgres
+} else {
+  Write-Host "Starting Floci AWS emulator (:4566) and local Postgres (:5432) ..."
+  docker compose -f $Compose up -d floci postgres
+}
 
 Write-Host "Waiting for health..."
 $ok = $false
@@ -33,7 +49,20 @@ for ($i = 0; $i -lt 30; $i++) {
 if ($ok) {
   Write-Host "Floci is up at http://127.0.0.1:4566"
 } else {
-  Write-Warning "Health probe timed out — container may still be starting. Check: docker logs si-floci"
+  Write-Warning "Health probe timed out - container may still be starting. Check: docker logs si-floci"
+}
+
+Write-Host "Waiting for local Postgres on :5432 ..."
+$pgOk = $false
+for ($i = 0; $i -lt 25; $i++) {
+  docker exec si-postgres pg_isready -U si -d socialimperialism 1>$null 2>$null
+  if ($LASTEXITCODE -eq 0) { $pgOk = $true; break }
+  Start-Sleep -Seconds 1
+}
+if ($pgOk) {
+  Write-Host "Postgres is up at 127.0.0.1:5432"
+} else {
+  Write-Warning "Postgres readiness check timed out - check: docker logs si-postgres"
 }
 
 if ($Bootstrap -or $true) {

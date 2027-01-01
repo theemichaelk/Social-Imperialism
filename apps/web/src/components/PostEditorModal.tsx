@@ -89,7 +89,7 @@ export function PostEditorModal({ post, accounts, onClose, onSave }: Props) {
             <h3>Edit Post</h3>
             <p className="settings-panel-desc" style={{ margin: 0 }}>Social Imperialism — on-brand, fully editable before publish</p>
           </div>
-          <button type="button" className="close-btn" onClick={onClose}>×</button>
+          <button type="button" className="close-btn" onClick={onClose} aria-label="Close editor" title="Close editor">×</button>
         </div>
 
         <div className="si-editor-layout">

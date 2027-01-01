@@ -291,7 +291,7 @@ export const PAGE_FOCUS: Record<string, PageFocusConfig> = {
   '/account-hub': {
     id: 'account-hub',
     title: 'Accounts',
-    outcome: 'Every platform connected, healthy, and ready to publish.',
+    outcome: 'Connect, assign, and check the health of every linked account.',
     subtitle: 'OAuth status, proxies, groups, and automation targets.',
     flow: ['Connect', 'Verify', 'Group', 'Automate'],
     actions: [
@@ -409,6 +409,48 @@ export const PAGE_FOCUS: Record<string, PageFocusConfig> = {
       { label: 'Settings', href: '/settings' },
     ],
     related: [{ label: 'Guardian', href: '/settings?tab=guardian-api' }],
+  },
+  '/sheet-automation': {
+    id: 'sheet-automation',
+    title: 'Sheet-to-Social Automation',
+    outcome: 'Pull links from Google Sheets or Excel on schedule, deep-research each link, create content & videos, and post at your chosen time.',
+    subtitle: 'Connect a spreadsheet, preview detected links, set your cadence and posting time, and let automation run.',
+    flow: ['Source', 'Schedule', 'Research & Video', 'Post'],
+    focusTabIds: [],
+    collapseGroups: [],
+    actions: [{ label: 'Calendar', href: '/calendar' }],
+    related: [
+      { label: 'AI Podcast Studio', href: '/podcast-studio' },
+      { label: 'Accounts', href: '/account-hub' },
+    ],
+  },
+  '/podcast-studio': {
+    id: 'podcast-studio',
+    title: 'AI Podcast Studio',
+    outcome: 'Turn RSS feeds into social posts, branded videos, and deep-dive AI podcast audio distributed to all major podcast platforms.',
+    subtitle: 'Add RSS sources, generate two-host conversational episodes, and publish via Podcast RSS 2.0 + YouTube Podcasts.',
+    flow: ['RSS Feeds', 'Audio Overview', 'Episodes', 'Distribute'],
+    focusTabIds: [],
+    collapseGroups: [],
+    actions: [{ label: 'Sheet Automation', href: '/sheet-automation' }],
+    related: [
+      { label: 'Calendar', href: '/calendar' },
+      { label: 'Automations', href: '/automations' },
+    ],
+  },
+  '/brand-brain': {
+    id: 'brand-brain',
+    title: 'Brand Brain & Automations',
+    outcome: 'Profile every connected site into a Brand Brain, listen for new content, and repurpose it into 7 platform-native drafts through toggleable automation recipes.',
+    subtitle: 'Manage Brand Brains, content listeners, automation recipes, and the signed publish bridge outbox.',
+    flow: ['Brand Brains', 'Listeners', 'Recipes', 'Bridge & Outbox'],
+    focusTabIds: [],
+    collapseGroups: [],
+    actions: [{ label: 'Sheet Automation', href: '/sheet-automation' }],
+    related: [
+      { label: 'AI Podcast Studio', href: '/podcast-studio' },
+      { label: 'Calendar', href: '/calendar' },
+    ],
   },
   '/settings': {
     id: 'settings',

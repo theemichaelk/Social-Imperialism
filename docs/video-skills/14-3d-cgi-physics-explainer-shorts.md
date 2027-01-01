@@ -1,0 +1,9 @@
+# 14 — 3D CGI Physics & Explainer Shorts Studio (`cgi_physics_short`)
+
+## Purpose & Visual Contract (100% White-Labeled to Social Imperialism)
+Creates viral `9:16` (30–45s, 80–110 words) hyper-real stylized 3D CGI educational shorts (Body/Medical, Survival, Physics What-If, Scale Comparisons, Strange History):
+- **House Style**: Clean smooth "cartoon-real" 3D character with subsurface-scattering skin + photoreal PBR props, metals, tissue & fluids against an **infinite seamless light-blue gradient studio void** (or clean floating diorama), warm upper-left key light, cool ambient fill, crisp micro-shadows, selective emissive concept accents (`green = indestructible`, `red = force/damage`, `cyan = highlight`, `orange = heat`).
+- **3-Prompt Production System**:
+  1. **Prompt 1 (Topics + 3 Structurally Different Scripts)**: 10 curiosity-question topics (3 body, 2 survival, 2 physics what-if, 2 scale, 1 history) + 3 distinct 80–110 word scripts (**Version A — Direct**, **Version B — Second Person**, **Version C — Myth-Bust / Escalation**) with zero filler words (`amazing/incredible/crazy/insane` banned) and payoff final shot.
+  2. **Prompt 2 (Characters + Props + Locations + Natural Brand Surface)**: Minimal asset audit (1 avatar, 1–3 props, 1 stage), Locked Character Sheet + Turnaround + 2×2 Expression Sheet, single flat front-facing Brand Surface rule (chest/crate/banner — never bottom 20%), 6–10 copy-paste consistency phrases.
+  3. **Prompt 3 (1-to-1 Image + Physics-Named Video Prompts)**: Strict 1:1 count of Image Prompts + Motion-Only Video Prompts naming explicit physics simulations (`rope/thread`, `cloth`, `soft-body`, `rigid-body`, `fracture`, `particles`, `fluid`, `procedural growth`, `shockwave`, `buoyancy`, `gravity`), plus Cover Frame, Continuity Audit Table, and 5-Point Fix List.

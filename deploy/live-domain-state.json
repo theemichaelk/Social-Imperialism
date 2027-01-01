@@ -1,0 +1,19 @@
+{
+  "domain": "socialimperialism.com",
+  "wwwDomain": "www.socialimperialism.com",
+  "hostingMode": "ec2-24x7-shared-rds",
+  "awsProfile": "new-aws",
+  "awsAccount": "072320589330",
+  "hostedZoneId": "Z011950736HU2ESQFQUT2",
+  "acmCertificateArn": "arn:aws:acm:us-east-1:072320589330:certificate/3bf78036-be9e-4be4-b2c3-f5ca873a32b3",
+  "cloudFrontDistributionId": "EYM54BSVW4GFP",
+  "cloudFrontDomain": "d28wt1ksn7h6hp.cloudfront.net",
+  "ec2InstanceId": "i-00e100431d0c38fce",
+  "originHostname": "ec2-100-26-149-149.compute-1.amazonaws.com",
+  "rdsInstanceId": "tsbr-prod-postgres",
+  "rdsDatabase": "socialimperialism",
+  "rdsUser": "si_app",
+  "staticCachePattern": "/_next/static/*",
+  "deployCommand": "powershell -ExecutionPolicy Bypass -File deploy/deploy-to-ec2.ps1",
+  "updatedAt": "2026-12-14T08:38:00Z"
+}

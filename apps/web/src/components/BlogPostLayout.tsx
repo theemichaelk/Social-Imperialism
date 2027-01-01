@@ -1,3 +1,4 @@
+import '@/app/home-motion.css';
 import Image from 'next/image';
 import { NavAnchor } from '@/components/NavAnchor';
 import { HomeFooter } from '@/components/HomeFooter';

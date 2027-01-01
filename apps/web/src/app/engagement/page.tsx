@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@/lib/api';
 import { PageShell } from '@/components/PageShell';
+import UnifiedInboxPanel from '@/components/suite/UnifiedInboxPanel';
+import { CommandoEngagementPanel } from '@/components/CommandoEngagementPanel';
 import { AccountSelectField } from '@/components/AccountSelectField';
 
 type EngList = { id: string; name: string; type?: string; autoEngage?: boolean; profileUrls?: string[]; supporterCount?: number };
@@ -160,6 +162,7 @@ Keep it under 300 characters, human, and compliant with LinkedIn norms. Return o
 
   return (
     <div className="engagement-page">
+      <CommandoEngagementPanel />
       <PageShell
         title="Engagement"
         actions={
@@ -274,6 +277,10 @@ Keep it under 300 characters, human, and compliant with LinkedIn norms. Return o
           )}
           {status && <p className="engagement-status">{status}</p>}
         </section>
+      </div>
+
+      <div style={{ marginTop: 22 }}>
+        <UnifiedInboxPanel />
       </div>
     </div>
   );

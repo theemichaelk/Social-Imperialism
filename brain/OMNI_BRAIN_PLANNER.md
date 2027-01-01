@@ -90,3 +90,15 @@ Use current product knowledge, live platform documentation when needed, and the 
 | Handoff storage | `sessionStorage.si_omni_handoff` |
 | Prompt Vault | `feature: omni-brain` → `pv_seed_omni_brain` |
 | Sovereign layer | [features/SOVEREIGN_THREAT_CAPTURE.md](./features/SOVEREIGN_THREAT_CAPTURE.md) — skip or defer steps on frozen channels |
+
+<!-- VIDEO_ENGINEERING_KNOWLEDGE:COD92 -->
+## Video engineering knowledge grounding
+
+The Imperialism Brain prompt bar fetches `GET /api/knowledge/grounding?q=` and passes `knowledgeGrounding` to the planner. The grounding carries the planner rules (strictest-overlap, information-driven pacing, score before render, hard gate first, approval first) plus the genre, platform and completion values relevant to the request.
+
+<!-- PRE_RENDER_QA_AND_FAILOVER:2026_12 -->
+## Pre-Render Linter & Multi-Tier Failover Integration
+
+Before dispatching heavy renders or multi-tier AI workflows, Imperialism Brain respects:
+- **Pre-Render Video Linter** (`POST /api/knowledge/lint-video`, `packages/core/src/videoPreRenderLinter.js`): enforces [FFMPEG_PRODUCTION_LAWS.md](./rules/FFMPEG_PRODUCTION_LAWS.md), **strict animated A-roll rule** (every generated image is intelligently animated via the 6-mode camera rig — zero frozen stills), per-genre Paid AI caps (`0%–30%`), `clay_sculpting_asmr.noMusic`, and [Felt Tales 7-Gate](./skills/felt-tales-7-gate/SKILL.md) laws.
+- **AI Failover Waterfall** ([AI_FAILOVER_WATERFALL.md](./rules/AI_FAILOVER_WATERFALL.md)): plans around zero-cost stock media first and logs tier switches into THEE_MICHAEL Self-Heal.

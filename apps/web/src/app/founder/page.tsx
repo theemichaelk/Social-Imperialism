@@ -1,5 +1,6 @@
 'use client';
 
+import '@/app/home-motion.css';
 import { NavAnchor } from '@/components/NavAnchor';
 import { FounderPortrait } from '@/components/FounderPortrait';
 import { HomeFooter } from '@/components/HomeFooter';

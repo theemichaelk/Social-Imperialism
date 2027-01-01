@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { getApiBase } from '@/lib/api';
-import type { PublicSiteTrackingPayload } from '@/lib/siteTracking';
+import { resolveSiteGa4Id, type PublicSiteTrackingPayload } from '@/lib/siteTracking';
 
 const INJECT_ATTR = 'data-si-tracking';
 
@@ -45,14 +45,14 @@ function injectHtmlBlock(html: string, target: 'head' | 'body-start' | 'body-end
 function injectGa4(measurementId: string) {
   if (!measurementId.trim()) return;
   const scriptId = 'si-ga4-loader';
-  if (!document.getElementById(scriptId)) {
+  if (!document.getElementById(scriptId) && !document.querySelector('script[data-si-tracking="ga4-loader"], script[src*="googletagmanager.com/gtag/js"]')) {
     const s = document.createElement('script');
     s.id = scriptId;
     s.async = true;
     s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(measurementId)}`;
     document.head.appendChild(s);
   }
-  if (!document.getElementById('si-ga4-config')) {
+  if (!document.getElementById('si-ga4-config') && !document.querySelector('script[data-si-tracking="ga4-config"]')) {
     const cfg = document.createElement('script');
     cfg.id = 'si-ga4-config';
     cfg.setAttribute(INJECT_ATTR, 'ga4');
@@ -89,7 +89,8 @@ function applyPayload(payload: PublicSiteTrackingPayload) {
   injectMeta('msvalidate.01', payload.bingWebmasterVerification, 'bing');
   injectMeta('y_key', payload.yahooSiteVerification, 'yahoo');
 
-  if (payload.ga4MeasurementId) injectGa4(payload.ga4MeasurementId);
+  const ga4 = resolveSiteGa4Id(payload);
+  if (ga4) injectGa4(ga4);
   if (payload.gtmContainerId) injectGtm(payload.gtmContainerId);
 
   if (payload.facebookPixelId && !document.getElementById('si-fb-pixel')) {
@@ -141,9 +142,11 @@ export function SiteTrackingInjector() {
         if (res?.data) {
           applyPayload(res.data as PublicSiteTrackingPayload);
           cacheRef.current = cacheKey;
+        } else {
+          injectGa4(resolveSiteGa4Id(null));
         }
       })
-      .catch(() => { /* SSR head/body already injected when configured */ });
+      .catch(() => { injectGa4(resolveSiteGa4Id(null)); });
   }, [pathname]);
 
   return null;

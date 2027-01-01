@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Social Imperialism - Dashboard</title>
 
 
@@ -623,18 +624,6 @@ body.dash-browse-mode .dash-title::after {
     <div class="dash-chart-card"><canvas id="volumeChart"></canvas></div>
     <div class="dash-chart-card"><canvas id="platformChart"></canvas></div>
   </section>
-
-  <nav class="dash-nav-chips">
-    <a class="dash-chip" href="account-hub.html">Linked Accounts</a>
-    <a class="dash-chip" href="content-hub.html">Content Hub</a>
-    <a class="dash-chip" href="engagement.html">Engagement</a>
-    <a class="dash-chip" href="rules.html">Auto-Rules</a>
-    <a class="dash-chip" href="calendar.html">Calendar</a>
-    <a class="dash-chip" href="quora-traffic-ops.html">Quora</a>
-    <a class="dash-chip" href="seo-tools.html">SEO Research Tools</a>
-    <a class="dash-chip" href="reddit-ai-suite.html">AI Growth Lab</a>
-    <a class="dash-chip" href="onboarding.html">Project Setup</a>
-  </nav>
   </div>
 
   <section class="dash-feed feed-section" id="browse-posts">
@@ -698,10 +687,10 @@ body.dash-browse-mode .dash-title::after {
     <select id="projTone"><option value="professional">Professional</option></select>
     <input id="projAudience" type="text"><input id="projAffiliate" type="text"><input id="projDisallowed" type="text">
     <textarea id="projSamples"></textarea>
-    <input type="checkbox" id="dailyAutoSearchEnabled" checked>
+    <input type="checkbox" id="legacyDailyAutoSearchEnabled" checked>
     <select id="replyIntentMode"><option value="brand">Brand</option><option value="affiliate">Affiliate</option><option value="client">Client</option></select>
     <div id="platformCatalogGrid"></div>
-    <div id="dailyAutoSearchStatus"></div>
+    <div id="legacyDailyAutoSearchStatus"></div>
     <div id="projMetricRepliesDraft"></div><div id="projMetricScheduled"></div>
     <div id="projMetricFanFollowers"></div><div id="projMetricLeads"></div><div id="projMetricFanReach"></div>
     <textarea id="fanRssUrls"></textarea><select id="fanTargetAccounts" multiple></select>
@@ -2128,9 +2117,9 @@ function showAnalysisModal(title, analysis) {
   if (analysis.demographics) {
     const wrap = document.createElement('div');
     wrap.style.cssText = 'margin:12px 0;';
-    wrap.innerHTML = `<canvas id="demoChart" height="120"></canvas>`;
+    wrap.innerHTML = `<canvas id="demoChartDynamic" height="120"></canvas>`;
     contentEl.appendChild(wrap);
-    const ctx = wrap.querySelector('#demoChart').getContext('2d');
+    const ctx = wrap.querySelector('#demoChartDynamic').getContext('2d');
     const ch = new Chart(ctx, {
       type: 'doughnut',
       data: { labels: analysis.demographics.labels, datasets: [{ data: analysis.demographics.data, backgroundColor: ['#38bdf8','#10b981','#f59e0b','#a78bfa'] }] },
@@ -2875,5 +2864,6 @@ async function populateFeedKeywordFilter() {
 
 populateFeedKeywordFilter();
 </script>
+<script src="studio-flow-kit.js"></script>
 </body>
 </html>

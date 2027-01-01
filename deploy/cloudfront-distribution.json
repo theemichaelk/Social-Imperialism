@@ -8,7 +8,7 @@
     "Items": [
       {
         "Id": "S3-social-imperialism-static",
-        "DomainName": "social-imperialism.s3.us-east-1.amazonaws.com",
+        "DomainName": "social-imperialism-data-072320589330.s3.us-east-1.amazonaws.com",
         "OriginPath": "/static",
         "S3OriginConfig": {
           "OriginAccessIdentity": ""

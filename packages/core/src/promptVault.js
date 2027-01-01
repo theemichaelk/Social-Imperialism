@@ -73,7 +73,7 @@ const DEFAULT_SEED = [
   },
 ];
 
-/** General (8) + OpenMontage Prompt Gallery (36) — merged into vaults on read. */
+/** General (8) + Imperial Video Studio Prompt Gallery (36) — merged into vaults on read. */
 const ALL_SEED_PROMPTS = [...DEFAULT_SEED, ...VIDEO_PROMPT_GALLERY_SEED];
 
 function vaultKey(store) {

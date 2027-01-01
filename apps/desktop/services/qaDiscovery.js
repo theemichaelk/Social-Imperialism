@@ -142,6 +142,19 @@ async function composeAnswer({ question, campaign, store, generateAI, oneTimeOve
     ...rssSnippets.map((s, i) => `- blog/rss excerpt ${i + 1}: ${s}`),
   ].join('\n');
 
+  let memoryBlock = '';
+  try {
+    const { coreRequire } = require('../coreRequire');
+    const { buildBrandMemoryContext } = coreRequire('src/pineconeMemory');
+    const { resolveKeys } = require('./keys');
+    const keys = resolveKeys(loadJson(store, 'globalApiKeys', {}));
+    const activeId = store.getItem('activeCampaignId') || campaign?.id || 'default';
+    memoryBlock = await Promise.race([
+      buildBrandMemoryContext(keys, activeId, question?.content || '', { topK: 5, topN: 3 }),
+      new Promise((r) => setTimeout(() => r(''), 4000)),
+    ]);
+  } catch { /* optional */ }
+
   const prompt = `${brandGuidelines.buildReplySystemPrompt(campaign, { oneTimeOverride })}
 You are writing a LONG-FORM, authoritative answer for a Q&A marketing channel.
 
@@ -149,7 +162,7 @@ QUESTION (${question.platform}):
 "${question.content}"
 
 KNOWLEDGE SOURCES (cite ideas naturally, link to ${campaign.domain || 'our site'} when relevant):
-${sourceBlock || 'Use brand expertise and domain knowledge.'}
+${sourceBlock || 'Use brand expertise and domain knowledge.'}${memoryBlock}
 
 Requirements:
 - 3-6 paragraphs, high quality, helpful, SEO-friendly
@@ -212,57 +225,60 @@ async function discoverQuestions(store, keys, campaign, generateAI) {
   const history = loadJson(store, 'aiRepliesHistory', []);
   const rawCandidates = [];
 
-  try {
-    const rdRes = await axios.get('https://www.reddit.com/search.json', {
-      params: { q: `${kwStr}`, limit: 25, sort: 'new', type: 'link' },
-      headers: { 'User-Agent': UA },
-      timeout: 15000,
-    });
-    (rdRes.data?.data?.children || []).forEach((child) => {
-      const p = child.data;
-      const content = p.title || '';
-      if (!content) return;
-      const comments = p.num_comments || 0;
-      rawCandidates.push({
-        platform: `Reddit / ${p.subreddit_name_prefixed || 'r/all'}`,
-        views: (p.ups || 0) * 10 + comments * 5,
-        engagement: comments,
-        comments,
-        timeElapsed: `${Math.max(1, Math.floor((Date.now() / 1000 - p.created_utc) / 3600))}h`,
-        content,
-        url: `https://reddit.com${p.permalink}`,
-        externalId: p.id,
-        author: `u/${p.author}`,
-        noAnswersYet: comments === 0,
-        createdAt: p.created_utc * 1000,
-      });
-    });
-  } catch (e) {
-    console.error('Reddit Q&A discovery error:', e.message);
+  const redditTask = (async () => {
     try {
-      const { discoverRedditPosts } = require('./webDiscovery');
-      const hits = await discoverRedditPosts(kwStr, keys, 15);
-      hits.forEach((p) => {
-        if (!p.content) return;
+      const rdRes = await axios.get('https://www.reddit.com/search.json', {
+        params: { q: `${kwStr}`, limit: 25, sort: 'new', type: 'link' },
+        headers: { 'User-Agent': UA },
+        timeout: 12000,
+      });
+      (rdRes.data?.data?.children || []).forEach((child) => {
+        const p = child.data;
+        const content = p.title || '';
+        if (!content) return;
+        const comments = p.num_comments || 0;
         rawCandidates.push({
-          platform: 'Reddit',
-          views: 100,
-          engagement: 0,
-          comments: 0,
-          timeElapsed: 'recent',
-          content: p.content,
-          url: p.url,
-          externalId: p.externalId,
-          author: p.author || 'Reddit',
-          noAnswersYet: true,
+          platform: `Reddit / ${p.subreddit_name_prefixed || 'r/all'}`,
+          views: (p.ups || 0) * 10 + comments * 5,
+          engagement: comments,
+          comments,
+          timeElapsed: `${Math.max(1, Math.floor((Date.now() / 1000 - p.created_utc) / 3600))}h`,
+          content,
+          url: `https://reddit.com${p.permalink}`,
+          externalId: p.id,
+          author: `u/${p.author}`,
+          noAnswersYet: comments === 0,
+          createdAt: p.created_utc * 1000,
         });
       });
-    } catch (err) {
-      console.error('Reddit web Q&A fallback:', err.message);
+    } catch (e) {
+      console.error('Reddit Q&A discovery error:', e.message);
+      try {
+        const { discoverRedditPosts } = require('./webDiscovery');
+        const hits = await discoverRedditPosts(kwStr, keys, 15);
+        hits.forEach((p) => {
+          if (!p.content) return;
+          rawCandidates.push({
+            platform: 'Reddit',
+            views: 100,
+            engagement: 0,
+            comments: 0,
+            timeElapsed: 'recent',
+            content: p.content,
+            url: p.url,
+            externalId: p.externalId,
+            author: p.author || 'Reddit',
+            noAnswersYet: true,
+          });
+        });
+      } catch (err) {
+        console.error('Reddit web Q&A fallback:', err.message);
+      }
     }
-  }
+  })();
 
-  if (keys.serpApiKey) {
+  const serpTask = (async () => {
+    if (!keys.serpApiKey) return;
     try {
       const serpRes = await axios.get('https://serpapi.com/search.json', {
         params: {
@@ -271,7 +287,7 @@ async function discoverQuestions(store, keys, campaign, generateAI) {
           api_key: keys.serpApiKey,
           num: 10,
         },
-        timeout: 15000,
+        timeout: 12000,
       });
       (serpRes.data?.organic_results || []).forEach((r) => {
         if (!r.title) return;
@@ -288,45 +304,58 @@ async function discoverQuestions(store, keys, campaign, generateAI) {
     } catch (e) {
       console.error('SerpAPI Q&A discovery error:', e.message);
     }
-  }
+  })();
 
-  try {
-    const { fetchRealFeed } = require('./feedFetcher');
-    const feedPosts = await fetchRealFeed({
-      keywords: keywords.length ? keywords.slice(0, 2) : [brand],
-      filters: { sort: 'engagement', quick: true },
-      keys,
-      allowedPlatforms: new Set(),
-    });
-    feedPosts.forEach((p) => {
-      if (!isQuestionHeuristic(p.content)) return;
-      rawCandidates.push({
-        platform: p.platform || 'Social',
-        views: (p.stats?.likes || 0) * 5 + (p.stats?.comments || 0) * 8,
-        engagement: (p.stats?.comments || 0),
-        comments: p.stats?.comments || 0,
-        timeElapsed: 'recent',
-        content: p.content,
-        url: p.url,
-        externalId: p.externalId,
-        author: p.author,
-        noAnswersYet: (p.stats?.comments || 0) === 0,
+  const feedTask = (async () => {
+    try {
+      const { fetchRealFeed } = require('./feedFetcher');
+      const feedPosts = await fetchRealFeed({
+        keywords: keywords.length ? keywords.slice(0, 2) : [brand],
+        filters: { sort: 'engagement', quick: true },
+        keys,
+        allowedPlatforms: new Set(),
       });
-    });
-  } catch (e) {
-    console.error('Feed Q&A discovery error:', e.message);
-  }
+      feedPosts.forEach((p) => {
+        if (!isQuestionHeuristic(p.content)) return;
+        rawCandidates.push({
+          platform: p.platform || 'Social',
+          views: (p.stats?.likes || 0) * 5 + (p.stats?.comments || 0) * 8,
+          engagement: (p.stats?.comments || 0),
+          comments: p.stats?.comments || 0,
+          timeElapsed: 'recent',
+          content: p.content,
+          url: p.url,
+          externalId: p.externalId,
+          author: p.author,
+          noAnswersYet: (p.stats?.comments || 0) === 0,
+        });
+      });
+    } catch (e) {
+      console.error('Feed Q&A discovery error:', e.message);
+    }
+  })();
+
+  await Promise.allSettled([redditTask, serpTask, feedTask]);
 
   const questionCandidates = rawCandidates.filter((c) => isQuestionHeuristic(c.content));
-  const questions = [];
-  let aiClassifications = 0;
   const AI_CLASSIFY_LIMIT = 12;
-  for (const cand of questionCandidates) {
-    const classification = (generateAI && aiClassifications < AI_CLASSIFY_LIMIT)
-      ? await classifyQuestion(cand.content, generateAI)
-      : { isQuestion: true, confidence: 0.78, method: 'heuristic' };
-    if (generateAI && aiClassifications < AI_CLASSIFY_LIMIT) aiClassifications += 1;
-    if (!classification.isQuestion) continue;
+  const classifyWithTimeout = (text) => Promise.race([
+    classifyQuestion(text, generateAI),
+    new Promise((resolve) => setTimeout(() => resolve({ isQuestion: true, confidence: 0.72, method: 'heuristic-timeout' }), 12000)),
+  ]);
+
+  const classifications = await Promise.all(
+    questionCandidates.map((cand, idx) => (
+      generateAI && idx < AI_CLASSIFY_LIMIT
+        ? classifyWithTimeout(cand.content)
+        : Promise.resolve({ isQuestion: true, confidence: 0.78, method: 'heuristic' })
+    )),
+  );
+
+  const questions = [];
+  questionCandidates.forEach((cand, idx) => {
+    const classification = classifications[idx];
+    if (!classification?.isQuestion) return;
 
     const brandAnswered = hasBrandAnswered(cand, brand, history);
     const enriched = {
@@ -343,7 +372,7 @@ async function discoverQuestions(store, keys, campaign, generateAI) {
     enriched.rankScore = computeRankScore(enriched, campaign, keywords);
     enriched.businessRelevance = keywordMatchScore(cand.content, keywords, brand);
     questions.push(enriched);
-  }
+  });
 
   questions.sort((a, b) => b.rankScore - a.rankScore);
   const top = questions.slice(0, 50);

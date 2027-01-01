@@ -133,7 +133,9 @@ const CHANNEL_EVENT_MAP = {
   'publish-scheduled-post-now': (args, result) => (result?.success ? { type: 'post.published', data: result.post || args[0] } : null),
   'process-due-scheduled-posts': (args, result) => (
     result?.published > 0
-      ? { type: 'post.published', data: { batch: true, count: result.published, published: result.published } }
+      ? { type: 'post.published', data: { batch: true, count: result.published, published: result.published,
+        // Publish-to-Watch (Commando Hook 1): include the published post list when the publisher reports it.
+        ...(Array.isArray(result.posts) ? { posts: result.posts } : (Array.isArray(result.publishedPosts) ? { posts: result.publishedPosts } : {})) } }
       : null
   ),
   'save-keywords': (args) => ({ type: 'keywords.updated', data: { count: Array.isArray(args[0]) ? args[0].length : args[0]?.keywords?.length } }),

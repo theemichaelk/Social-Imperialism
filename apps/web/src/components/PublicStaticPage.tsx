@@ -1,5 +1,6 @@
 'use client';
 
+import '@/app/home-motion.css';
 import { useEffect, useState } from 'react';
 import { HomePublicNav } from '@/components/HomePublicNav';
 import { HomeFooter } from '@/components/HomeFooter';

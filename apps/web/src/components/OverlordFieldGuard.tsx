@@ -67,7 +67,7 @@ export function OverlordFieldGuard() {
       onClick={fixField}
       title={`THEE_MICHAEL: fix ${hint.label}`}
     >
-      🛡️ Fix
+      Fix
     </button>
   );
 }

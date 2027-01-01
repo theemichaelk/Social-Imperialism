@@ -98,11 +98,11 @@ AWS_S3_ACCESS_KEY_ID=test
 AWS_S3_SECRET_ACCESS_KEY=test
 
 # Bucket + keys (created by npm run floci:bootstrap)
-AWS_S3_BUCKET_NAME=social-imperialism
-FLOCI_S3_BUCKET=social-imperialism
+AWS_S3_BUCKET_NAME=social-imperialism-data-072320589330
+FLOCI_S3_BUCKET=social-imperialism-data-072320589330
 AWS_S3_REGION=us-east-1
-AWS_S3_UPLOAD_PREFIX=social-imperialism/uploads
-AWS_S3_PUBLIC_BASE_URL=http://127.0.0.1:4566/social-imperialism
+AWS_S3_UPLOAD_PREFIX=uploads
+FLOCI_PUBLIC_BASE_URL=http://127.0.0.1:4566/social-imperialism-data-072320589330
 
 # ─── Disable paid object stores in dev (leave blank) ───
 # CLOUDFLARE_R2_ACCESS_KEY_ID=
@@ -127,10 +127,8 @@ STORAGE_PROVIDER=auto
 # FLOCI_ENDPOINT=
 # AWS_S3_ENDPOINT=
 
-# Real R2 and/or AWS_S3_* as already used on si-api-prod
-CLOUDFLARE_R2_ACCESS_KEY_ID=...
-CLOUDFLARE_R2_SECRET_ACCESS_KEY=...
-# AWS_S3_BUCKET_NAME=social-imperialism
+# Real AWS S3 (new account 072320589330) or R2
+# AWS_S3_BUCKET_NAME=social-imperialism-data-072320589330
 # ...
 
 WEB_URL=https://www.socialimperialism.com

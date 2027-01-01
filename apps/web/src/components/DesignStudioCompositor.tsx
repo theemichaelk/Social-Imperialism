@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { viralTemplateLibraryApi, type ViralTemplate } from '@/lib/commandoApi';
 import { invoke } from '@/lib/api';
 
 type CompositorConfig = {
@@ -54,6 +55,9 @@ export function DesignStudioCompositor({
   const [subtitleExport, setSubtitleExport] = useState('');
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<'compositor' | 'security' | 'atelier' | 'captions'>('compositor');
+  const [viralTemplates, setViralTemplates] = useState<ViralTemplate[]>([]);
+  const [viralCategory, setViralCategory] = useState('');
+  const [selectedViralId, setSelectedViralId] = useState('');
 
   useEffect(() => {
     invoke<CompositorConfig>('get-design-compositor-config')
@@ -61,6 +65,27 @@ export function DesignStudioCompositor({
       .catch(() => setConfig(null));
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    viralTemplateLibraryApi.list({ previews: false }).then((r) => {
+      if (alive && Array.isArray(r.templates)) setViralTemplates(r.templates);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  const applyViralTemplate = (tplId: string) => {
+    setSelectedViralId(tplId);
+    const tpl = viralTemplates.find((t) => t.templateId === tplId);
+    if (!tpl) return;
+    const summary = tpl.layers?.words?.summary || tpl.captionBlueprint?.formulas?.[0] || '';
+    onApplyLayout?.({
+      headline: tpl.formatName,
+      subtext: summary,
+      badge: (tpl.categories || []).slice(0, 2).join(' · ').toUpperCase(),
+      cta: 'Save & Share',
+    });
+    onMsg?.('Applied viral template: ' + tpl.formatName);
+  };
   const compose = useCallback(async () => {
     setLoading(true);
     onMsg?.('Composing layout…');
@@ -237,6 +262,27 @@ export function DesignStudioCompositor({
             <button type="button" className="btn primary" style={{ marginTop: 12 }} onClick={compose} disabled={loading}>
               Compose layout
             </button>
+          {viralTemplates.length > 0 && (
+            <div style={{ marginTop: 12, padding: 10, borderRadius: 10, border: '1px solid rgba(251,191,36,0.28)', background: 'rgba(15,23,42,0.75)' }}>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#fbbf24', marginBottom: 6 }}>
+                Categorized Viral Templates ({viralTemplates.length})
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <select className="input" aria-label="Filter viral template category" value={viralCategory} onChange={(e) => setViralCategory(e.target.value)} style={{ flex: '1 1 130px' }}>
+                  <option value="">All categories</option>
+                  {Array.from(new Set(viralTemplates.flatMap((t) => t.categories || []))).sort().map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+                <select className="input" aria-label="Apply viral template" value={selectedViralId} onChange={(e) => applyViralTemplate(e.target.value)} style={{ flex: '2 1 200px' }}>
+                  <option value="">Select a viral template to apply…</option>
+                  {viralTemplates.filter((t) => !viralCategory || (t.categories || []).includes(viralCategory)).map((t) => (
+                    <option key={t.templateId} value={t.templateId}>{t.formatName} ({(t.categories || []).slice(0, 2).join(', ')})</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
           </div>
         </div>
       )}

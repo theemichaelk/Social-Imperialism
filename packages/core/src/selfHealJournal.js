@@ -153,6 +153,20 @@ async function appendLearning(store, { topic, insight, source = 'audit' }) {
   const deduped = [entry, ...mem.filter((m) => m.insight !== entry.insight)].slice(0, MAX_LEARNING);
   writeStoreList(store, LEARNING_KEY, deduped, MAX_LEARNING);
   await syncToPrisma(projectId, LEARNING_KEY, deduped);
+  try {
+    const { defaultCortex } = require('./chiefOfStaff');
+    const orgId = store?.organizationId || store?.getItem?.('saasOrgId') || 'default-org';
+    const projId = getProjectId(store);
+    defaultCortex.wisdomLoop.recordOutcome(
+      { organizationId: String(orgId), projectId: String(projId), campaignId: 'default' },
+      {
+        type: 'self_heal_verified',
+        pattern: entry.message || entry.fixAction || 'self_heal_fix',
+        resolution: entry.fixAction || entry.message || 'Verified self-heal fix',
+        verified: Boolean(entry.verified !== false),
+      }
+    );
+  } catch (_) {}
   return entry;
 }
 

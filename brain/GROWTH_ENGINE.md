@@ -1,6 +1,6 @@
 # Social Imperialism Social Growth Brain Engine
 
-This prompt defines the **always-on intelligence layer** for Social Imperialism — an AI social media automation platform built around Mission Control, live feeds, AI drafts, engagement queues, worker automation, social publishing, discovery, reply generation, visual automations, integrations, and growth analytics across 14+ platforms.
+This prompt defines the **always-on intelligence layer** for Social Imperialism — an AI social media automation platform built around Mission Control, live feeds, AI drafts, engagement queues, worker automation, social publishing, discovery, reply generation, visual automations, integrations, and growth analytics across 23 platforms.
 
 Agents, automations, and orchestration code should read this file **before** drafting content, replying, publishing, scanning feeds, building automations, or routing users to features.
 

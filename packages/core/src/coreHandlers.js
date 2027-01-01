@@ -51,12 +51,38 @@ function registerCoreHandlers(deps) {
     return { success: true };
   });
 
-  ipcMain.handle('save-global-keys', (event, keys) => {
-    store.setItem('globalApiKeys', JSON.stringify(keys));
-    return true;
+  ipcMain.handle('save-global-keys', (event, keys, campaignId) => {
+    // Per-campaign storage (campaignApiKeys_<id>) so one campaign never overwrites another's OAuth keys.
+    const servicesPath = deps.DESKTOP_SERVICES || path.join(__dirname, '../../../apps/desktop/services');
+    const ks = require(path.join(servicesPath, 'keys'));
+    const scopeArg = campaignId && typeof campaignId === 'object' ? campaignId.campaignId : campaignId;
+    const result = ks.writeStoredApiKeys(store, keys, scopeArg);
+    return { success: true, campaignId: result.campaignId, storageKey: result.storageKey };
   });
 
-  const s3Upload = require(path.join(desktopServicesPath, 's3Upload'));
+  const s3Upload = deps.s3Upload || require(path.join(desktopServicesPath, 's3Upload'));
+
+  const resolveSaasSession = async () => {
+    if (typeof deps.getSaasSession === 'function') {
+      return deps.getSaasSession();
+    }
+    let saasSessionMod;
+    try {
+      saasSessionMod = require(path.join(desktopServicesPath, 'saasSession'));
+    } catch (e) {
+      saasSessionMod = require(path.join(__dirname, '../../../apps/desktop/services/saasSession'));
+    }
+    return saasSessionMod.getSaasSession(store);
+  };
+
+  const getActiveProjectName = () => {
+    try {
+      const camp = getCampaign();
+      return camp?.brandName || camp?.name || 'Untitled';
+    } catch (e) {
+      return 'Untitled';
+    }
+  };
 
   ipcMain.handle('get-s3-status', () => {
     const s3 = s3Upload.getS3Status();
@@ -64,23 +90,118 @@ function registerCoreHandlers(deps) {
     try {
       r2 = require(path.join(__dirname, '../../../apps/api/src/r2')).getR2Status();
     } catch (e) { /* R2 module optional in desktop-only contexts */ }
+    const storageProvider = s3.provider === 'floci'
+      ? 'floci'
+      : (r2.configured ? 'r2' : (s3.configured ? 's3' : 'none'));
     return {
       ...s3,
       r2,
-      storageProvider: r2.configured ? 'r2' : (s3.configured ? 's3' : 'none'),
+      storageProvider,
     };
   });
   ipcMain.handle('list-s3-uploads', async (event, payload = {}) => s3Upload.listUploads(payload));
   ipcMain.handle('upload-to-s3', async (event, payload = {}) => {
     const { dataUrl, filename, folder } = payload || {};
     if (!dataUrl) throw new Error('dataUrl required');
+    const orgId = store?._invokeContext?.orgId || null;
+    if (orgId) {
+      const resolveStorageFn = deps.resolveStorageForOrg
+        || (!deps.storeMedia ? require(path.join(__dirname, '../../../apps/api/src/storage')).resolveStorageForOrg : null);
+      if (resolveStorageFn) {
+        const resolved = await resolveStorageFn(orgId);
+        if (resolved?.kind === 'platform') {
+          return s3Upload.uploadDataUrl(dataUrl, filename, folder);
+        }
+      }
+      const match = /^data:([^;,]+)(?:;[^,]*)?;base64,([\s\S]+)$/.exec(String(dataUrl));
+      if (!match) throw new Error('Invalid data URL');
+      const contentType = match[1].trim() || 'application/octet-stream';
+      const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+      const storeMediaFn = deps.storeMedia
+        || require(path.join(__dirname, '../../../apps/api/src/storage')).storeMedia;
+      const stored = await storeMediaFn({
+        orgId,
+        projectName: getActiveProjectName(),
+        folder: folder || 'media',
+        filename: filename || 'upload.bin',
+        buffer,
+        contentType,
+      });
+      if (stored?.ref) {
+        const mintMediaUrlFn = deps.mintMediaUrl
+          || require(path.join(__dirname, '../../../apps/api/src/storage/links')).mintMediaUrl;
+        const signedUrl = stored.url || mintMediaUrlFn({ orgId, ref: stored.ref });
+        return {
+          ...stored,
+          success: true,
+          ref: stored.ref,
+          url: signedUrl,
+        };
+      }
+      return {
+        ...stored,
+        success: true,
+        ref: stored?.ref ?? null,
+        url: stored?.url ?? null,
+      };
+    }
+    const session = await resolveSaasSession();
+    const token = typeof session?.token === 'string' ? session.token.trim() : '';
+    if (token) {
+      const apiBase = String(
+        session.apiBase || process.env.SAAS_API_URL || process.env.API_URL || 'https://socialimperialism.com'
+      ).trim().replace(/\/+$/, '');
+      const fetchFn = deps.fetch || globalThis.fetch;
+      if (typeof fetchFn !== 'function') {
+        throw new Error('fetch is not available for SaaS upload');
+      }
+      const uploadBody = { dataUrl, filename, folder };
+      if (payload?.projectId) uploadBody.projectId = payload.projectId;
+      const response = await fetchFn(`${apiBase}/api/upload`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(uploadBody),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const err = new Error(body?.error || body?.message || `Upload failed (HTTP ${response.status})`);
+        err.status = response.status;
+        if (body?.code) err.code = body.code;
+        throw err;
+      }
+      return body;
+    }
     return s3Upload.uploadDataUrl(dataUrl, filename, folder);
   });
 
-  ipcMain.handle('get-global-keys', () => {
+  ipcMain.handle('get-global-keys', (event, campaignId) => {
+    // Strictly read-only.
     const servicesPath = deps.DESKTOP_SERVICES || path.join(__dirname, '../../../apps/desktop/services');
-    const { resolveKeysFromStore } = require(path.join(servicesPath, 'keys'));
-    return resolveKeysFromStore(store);
+    const ks = require(path.join(servicesPath, 'keys'));
+    const scopeArg = campaignId && typeof campaignId === 'object' ? campaignId.campaignId : campaignId;
+    return ks.resolveKeysFromStore(store, ks.readStoredApiKeys(store, scopeArg), scopeArg);
+  });
+
+  ipcMain.handle('get-oauth-key-scope', (event, campaignId) => {
+    const servicesPath = deps.DESKTOP_SERVICES || path.join(__dirname, '../../../apps/desktop/services');
+    const ks = require(path.join(servicesPath, 'keys'));
+    const scopeArg = campaignId && typeof campaignId === 'object' ? campaignId.campaignId : campaignId;
+    const scope = ks.describeKeyScope(store, scopeArg);
+    let redirect = null;
+    try {
+      const oauthSvc = require(path.join(servicesPath, 'oauth'));
+      const info = oauthSvc.getRedirectUriInfo();
+      redirect = { ...info, all: oauthSvc.getOAuthRedirectUris() };
+    } catch (e) { redirect = null; }
+    return {
+      ...scope,
+      redirectUri: redirect ? redirect.redirectUri : null,
+      redirectSource: redirect ? redirect.source : null,
+      redirectUris: redirect ? redirect.all : [],
+    };
   });
 
   ipcMain.handle('get-active-campaign', () => {
@@ -327,7 +448,16 @@ function registerCoreHandlers(deps) {
     try { rules = JSON.parse(store.getItem('autoRulesEngine') || 'null'); } catch (e) {}
     const postContent = payload?.postContent || payload?.post?.content || payload?.content || '';
     const keywordObj = brandGuidelines.getKeywordFromStore(store, activeId, payload?.matchedKeyword);
-    const systemPrompt = `${brandGuidelines.buildReplySystemPrompt(settings, { keywordObj, oneTimeOverride: payload?.oneTimeOverride, rules })}
+    let memoryContext = '';
+    try {
+      const { buildBrandMemoryContext } = require('./pineconeMemory');
+      const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
+      memoryContext = await Promise.race([
+        buildBrandMemoryContext(keys, activeId, postContent, { topK: 5, topN: 3 }),
+        new Promise((r) => setTimeout(() => r(''), 4000)),
+      ]);
+    } catch { /* optional */ }
+    const systemPrompt = `${brandGuidelines.buildReplySystemPrompt(settings, { keywordObj, oneTimeOverride: payload?.oneTimeOverride, rules })}${memoryContext}
 
 Post to reply to:
 "${postContent}"
@@ -406,6 +536,10 @@ Return JSON array: [{ "platform": "...", "headline": "...", "audience": "...", "
   ipcMain.handle('get-all-post-history', () => JSON.parse(store.getItem('postHistory') || '[]'));
 
   ipcMain.handle('engage-post', async (event, payload) => {
+    const commandoHold = reserveCommandoInboxBudget(store, payload || {});
+    if (commandoHold && !commandoHold.allowed) {
+      return { success: false, deferred: true, retryAfterMs: commandoHold.retryAfterMs, error: 'Shared platform rate budget exhausted; reply deferred.' };
+    }
     const keys = resolveKeys(JSON.parse(store.getItem('globalApiKeys') || '{}'));
     const activeId = store.getItem('activeCampaignId') || 'default';
     const linkedAccounts = JSON.parse(store.getItem(`linkedAccounts_${activeId}`) || '[]');
@@ -560,6 +694,10 @@ Return JSON array: [{ "platform": "...", "headline": "...", "audience": "...", "
   ipcMain.handle('publish-ai-reply', async (event, id) => {
     const replies = aiReplyStore.loadAllReplies(store);
     const reply = replies.find((r) => r.id === id);
+    const commandoHold = reply ? reserveCommandoInboxBudget(store, { platform: reply.platform, userTriggered: true }) : null;
+    if (commandoHold && !commandoHold.allowed) {
+      return { success: false, deferred: true, retryAfterMs: commandoHold.retryAfterMs, error: 'Shared platform rate budget exhausted; reply deferred.' };
+    }
     if (!reply) return { success: false, error: 'Reply not found' };
     const content = String(reply.replyContent || reply.content || '').trim();
     if (!content) return { success: false, error: 'Reply is empty — edit the draft before publishing.' };
@@ -1051,15 +1189,32 @@ Return JSON array: [{ "platform": "...", "headline": "...", "audience": "...", "
 
   // Account hub
   ipcMain.handle('get-account-hub-status', () => integrations.getAccountHubStatus(store));
-  ipcMain.handle('unlink-account', (event, accountId) => {
-    const activeId = store.getItem('activeCampaignId') || 'default';
-    let accounts = [];
-    try { accounts = JSON.parse(store.getItem(`linkedAccounts_${activeId}`) || '[]'); } catch (e) {}
-    const proxyManager = require(path.join(desktopServicesPath, 'proxyManager'));
-    proxyManager.releaseProxyForAccount(store, accountId);
-    accounts = accounts.filter((a) => a.id !== accountId);
-    store.setItem(`linkedAccounts_${activeId}`, JSON.stringify(accounts));
-    return { success: true };
+  // Account setup: assign existing linked accounts to campaigns without re-auth
+  ipcMain.handle('get-account-campaign-assignments', (event, payload) => {
+    const svc = require(path.join(desktopServicesPath, 'accountCampaignAssign'));
+    return svc.getAccountCampaignAssignments(store, payload || {});
+  });
+  ipcMain.handle('set-account-campaigns', (event, payload) => {
+    const svc = require(path.join(desktopServicesPath, 'accountCampaignAssign'));
+    return svc.setAccountCampaigns(store, payload || {});
+  });
+  ipcMain.handle('import-account-campaign-mapping', (event, payload) => {
+    const svc = require(path.join(desktopServicesPath, 'accountCampaignAssign'));
+    const p = payload && typeof payload === 'object' ? payload : { csv: String(payload || '') };
+    return svc.importAccountCampaignMapping(store, p, { apply: p.apply === true });
+  });
+  ipcMain.handle('get-account-hub-health', (event, campaignId) => {
+    const svc = require(path.join(desktopServicesPath, 'accountCampaignAssign'));
+    return svc.computeAccountHubHealth(store, typeof campaignId === 'string' ? campaignId : (campaignId && campaignId.campaignId) || null);
+  });
+  ipcMain.handle('sync-linked-accounts-to-matrix', (event, payload) => {
+    const svc = require(path.join(desktopServicesPath, 'accountCampaignAssign'));
+    const p = payload && typeof payload === 'object' ? payload : {};
+    return svc.syncLinkedAccountsToMatrix(store, { apply: p.apply === true, campaignIds: p.campaignIds });
+  });
+  ipcMain.handle('unlink-account', (event, payload) => {
+    const { disconnectAccount } = require(path.join(desktopServicesPath, 'accountDisconnect'));
+    return disconnectAccount(store, payload);
   });
   ipcMain.handle('link-account', async (event, payload) => {
     const creds = typeof payload === 'string' ? { platform: payload } : (payload || {});
@@ -1188,9 +1343,10 @@ Return JSON array: [{ "platform": "...", "headline": "...", "audience": "...", "
         scanUnansweredQuestions: integrations.scanUnansweredQuestions,
         runRedditProspector: integrations.runRedditProspector,
       });
-      const result = await withTimeout(runSearch(), 42000, null);
+      const searchPromise = runSearch();
+      const result = await withTimeout(searchPromise, 42000, null);
       if (!result) {
-        runSearch().then((r) => {
+        searchPromise.then((r) => {
           sendNotification({
             type: 'auto-search',
             title: 'Full Auto Search Complete',
@@ -1218,3 +1374,22 @@ Return JSON array: [{ "platform": "...", "headline": "...", "audience": "...", "
 }
 
 module.exports = { registerCoreHandlers };
+/** Hook 2: shared platform rate budget for inbox/AI replies. Returns null when allowed or scope unknown. */
+function reserveCommandoInboxBudget(store, payload = {}) {
+  try {
+    const budget = require('./commando/rateBudgetCoordinator');
+    const profiles = require('./commando/platformProfiles');
+    const platform = profiles.resolvePlatformId(payload.platform);
+    if (!platform) return null;
+    const organizationId = (store && store.organizationId) || (store && store.getItem && store.getItem('saasOrgId'));
+    const projectId = (store && store.projectId) || (store && store.getItem && store.getItem('saasProjectId'));
+    if (!organizationId || !projectId) return null;
+    const campaignId = (store.getItem && store.getItem('activeCampaignId')) || 'default';
+    const scope = { organizationId, projectId, campaignId };
+    const source = payload.userTriggered === true ? 'user' : 'inbox';
+    const r = budget.reserve(scope, platform, { source });
+    return { budget, scope, ...r };
+  } catch (_) {
+    return null;
+  }
+}

@@ -2,6 +2,7 @@ const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { resolveMediaSource } = require('./localMedia');
 
 const API = 'https://www.googleapis.com/youtube/v3';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -407,7 +408,8 @@ function writeVideoToTemp(mediaUrl) {
 async function uploadVideo(postData, accessToken, channelId = null) {
   if (!accessToken) throw new Error('YouTube OAuth access token required for video upload.');
 
-  const localPath = writeVideoToTemp(postData.videoPath || postData.mediaUrl);
+  const media = resolveMediaSource(postData);
+  const localPath = writeVideoToTemp(postData.videoPath || media.localPath || postData.mediaPath || postData.mediaUrl);
   if (!localPath) {
     throw new Error('YouTube upload requires a local video file. Paste watch URLs are for link posts only.');
   }
@@ -420,7 +422,7 @@ async function uploadVideo(postData, accessToken, channelId = null) {
     'https://www.googleapis.com/upload/youtube/v3/videos',
     {
       snippet: { title, description, categoryId: '22' },
-      status: { privacyStatus: postData.privacy || 'public', selfDeclaredMadeForKids: false },
+      status: { privacyStatus: postData.privacy || postData.privacyStatus || 'public', selfDeclaredMadeForKids: false },
     },
     {
       params: { uploadType: 'resumable', part: 'snippet,status' },
@@ -510,8 +512,18 @@ async function updateChannelBanner(accessToken, channelId, bannerUrl) {
   }
 }
 
-async function publish(postData, accessToken, channelId = null) {
-  if (postData.isVideo) {
+function isYouTubeVideoPost(postData = {}) {
+  if (!postData || typeof postData !== 'object') return false;
+  if (postData.isVideo === true) return true;
+  if (String(postData.mediaType || '').toLowerCase() === 'video') return true;
+  if (typeof postData.mimeType === 'string' && postData.mimeType.toLowerCase().startsWith('video/')) return true;
+  if (typeof postData.videoPath === 'string' && postData.videoPath.trim()) return true;
+  return resolveMediaSource(postData).isVideo === true;
+}
+
+async function publish(postData = {}, accessToken, channelId = null) {
+  postData = postData || {};
+  if (isYouTubeVideoPost(postData)) {
     return uploadVideo(postData, accessToken, channelId);
   }
 
@@ -536,6 +548,7 @@ module.exports = {
   discoverByOAuth,
   publish,
   uploadVideo,
+  isYouTubeVideoPost,
   updateChannelMetadata,
   updateChannelBanner,
 };

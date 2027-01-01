@@ -17,16 +17,36 @@ function OAuthCallbackContent() {
   const [message, setMessage] = useState('Completing account connection…');
 
   useEffect(() => {
-    const code = searchParams.get('code');
-    const state = searchParams.get('state');
-    const error = searchParams.get('error');
+    const hashParams = typeof window !== 'undefined' && window.location.hash
+      ? new URLSearchParams(window.location.hash.replace(/^#/, ''))
+      : new URLSearchParams();
+    const pick = (key: string) => searchParams.get(key) || hashParams.get(key);
+    const code = pick('code');
+    const state = pick('state');
+    const error = pick('error');
+    const errorReason = pick('error_reason');
+    const errorDescription = pick('error_description');
 
-    if (error) {
-      setMessage(`Authorization failed: ${error}`);
+    if (error || errorReason || errorDescription) {
+      const parts = [error, errorReason, errorDescription].filter(Boolean);
+      setMessage(`Authorization failed: ${parts.join(' — ')}`);
+      if (typeof window !== 'undefined') {
+        const qs = new URLSearchParams(window.location.search);
+        hashParams.forEach((v, k) => { if (!qs.has(k)) qs.set(k, v); });
+        const apiBase = process.env.NEXT_PUBLIC_API_URL || '';
+        window.location.href = `${apiBase.replace(/\/$/, '')}/api/oauth/callback?${qs.toString()}`;
+      }
       return;
     }
 
     async function finish() {
+      // Desktop-originated flows (state <Platform>_dsk_<hex>) are handed back to the desktop app.
+      if (state && /^[A-Za-z0-9-]+_dsk_[0-9a-f]{16,}$/.test(state) && typeof window !== 'undefined') {
+        const desktopQs = new URLSearchParams(window.location.search).toString();
+        setMessage('Returning to the Social Imperialism desktop app…');
+        window.location.href = `social-imperialism://oauth-callback?${desktopQs}`;
+        return;
+      }
       if (code && state && typeof window !== 'undefined') {
         const apiBase = process.env.NEXT_PUBLIC_API_URL || '';
         if (apiBase) {

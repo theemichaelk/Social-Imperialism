@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { invoke } from '@/lib/api';
+import { confirmAction } from '@/components/ConfirmDialog';
 import { PageShell } from '@/components/PageShell';
 import { BarChart, chartShortLabel, DataPanel, LivePulse, MetricTile, RingChart, SparkRow } from '@/components/DashboardViz';
 
@@ -487,7 +488,7 @@ export default function AccountCreatorPage() {
   }
 
   async function removeQaKits() {
-    if (!window.confirm('Remove all QA test profile kits from this campaign?')) return;
+    if (!await confirmAction({ title: 'Remove QA profile kits?', message: 'Remove all QA test profile kits from this campaign?', confirmLabel: 'Remove kits', tone: 'danger' })) return;
     setLoading(true);
     try {
       const res = await invoke<{ success?: boolean; removed?: number; error?: string }>('clear-qa-profile-kits');
@@ -503,7 +504,7 @@ export default function AccountCreatorPage() {
   }
 
   async function dedupeKits() {
-    if (!window.confirm('Remove duplicate profile kits and QA test kits?')) return;
+    if (!await confirmAction({ title: 'Clean up duplicate kits?', message: 'Remove duplicate profile kits and QA test kits?', confirmLabel: 'Remove duplicates', tone: 'danger' })) return;
     setLoading(true);
     try {
       const res = await invoke<{ success?: boolean; removed?: number; error?: string }>('dedupe-profile-kits', { removeQa: true });

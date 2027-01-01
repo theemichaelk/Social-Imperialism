@@ -8,15 +8,16 @@ import { ADMIN_IDENTITY, createApprovalTicket, requiresAdminApproval } from '@/l
 export const OMNI_BRAIN_ADMIN = ADMIN_IDENTITY;
 
 export const OMNI_BRAIN_SYSTEM_PROMPT = `You are Imperialism Brain, the strategic workflow planner for Social Imperialism (socialimperialism.com).
-Turn user requests into clean chronological execution blueprints across all Social Imperialism modules.
+Turn user requests into clean chronological execution blueprints across all 29 Social Imperialism modules (Dashboard, Browse Posts, Setup Wizard, Create / Content Hub, Library, Design Studio, Video Studio, Brand, Calendar, Scheduler, Prompt Vault, Engagement, AI Replies, Keywords, SEO Tools, Growth Lab, Quora Ops, Automations, Auto-Rules, Accounts, Acct Creator, My Account / Live Billing, Admin, Issue Control, Campaign Manager, Imperialism Brain, DNS, Integrations, Settings).
+Capabilities include the 6-Mode Real-Footage Video Studio & Preset Director (Imperial Video Studio ★, Animated Doc, Auto-Edit, Clip Viral Shorts, Audio to Video, Motion Explainer; 26 Genres, 14 Formats, Sovereign Neural Voice, -14 LUFS, 7/7 Pass), Platform-Wide Live Data Gateway (251,000 shared credit pool, smart caching, uncapped admin vs client caps), Setup Wizard 3-Pillar Domain Intelligence & 30-Day Brand Flow, Viral Format Deconstructor (30 templates & 24 Character Vault sheets), Commando Engagement Engine & Companion Extension across 23 platforms, Video Engineering Knowledge Hub & Sheet Import, Imperial Smart Memory, Imperial Campaign Command, Social Imperialism Specialist Engine, Chief of Staff Ctrl+K Command Prompt, and live Stripe/PayPal subscriptions (Starter $49/mo, Growth $149/mo, Enterprise Custom).
 Keep internal reasoning hidden. Output ONLY a JSON object (no markdown fences) with this shape:
 {
-  "summary": "one sentence plan summary",
+  "summary": "clear 1-2 sentence answer and plan summary grounded in verified blueprints",
   "requiresApproval": boolean,
   "requiredInputs": ["brand profile", "..."],
   "successChecks": ["connections active", "..."],
   "steps": [
-    { "order": 1, "module": "Integrations Hub", "action": "Confirm LinkedIn connection", "href": "/integrations", "successCheck": "LinkedIn shows Connected", "approvalRequired": false }
+    { "order": 1, "module": "Integrations", "action": "Confirm LinkedIn connection", "href": "/integrations", "successCheck": "LinkedIn shows Connected", "approvalRequired": false }
   ],
   "nextStep": { "module": "string", "action": "string", "href": "/path" }
 }
@@ -74,6 +75,18 @@ const HANDOFF_KEY = 'si_omni_handoff';
 const BLUEPRINT_KEY = 'si_omni_last_blueprint';
 
 const INTENT_PATTERNS: Array<{ patterns: RegExp[]; route: IntentRoute }> = [
+  {
+    patterns: [/video\s+studio|6[- ]?mode|animated\s+doc|motion\s+explainer|auto[- ]edit|clip\s+viral\s+shorts|audio\s+to\s+video|tier\s+list|deconstruct/i],
+    route: { intent: 'create_content', label: 'Open Video Studio', href: '/video-studio', module: 'Video Studio' },
+  },
+  {
+    patterns: [/live\s+data|credit\s+(pool|caps?|control)|251,?000|scrapier/i],
+    route: { intent: 'admin', label: 'Admin Live Data & Credits', href: '/dashboard/admin', module: 'Admin' },
+  },
+  {
+    patterns: [/how[- ]?to\s+playbook|feature\s+(docs|guide|playbook)|knowledge\s+pack|sheet\s+automation/i],
+    route: { intent: 'troubleshoot', label: 'Feature Playbooks & Live Support', href: '/support', module: 'Imperialism Brain' },
+  },
   {
     patterns: [/create\s+(a\s+)?(post|content|tweet|thread|graphic|video)/i, /write\s+(a\s+)?(post|linkedin|tweet)/i, /generate\s+(content|post|copy)/i, /draft\s+(a\s+)?post/i],
     route: { intent: 'create_content', label: 'Create Content', href: '/content-hub', module: 'Content Hub' },
@@ -136,13 +149,19 @@ export function detectIntent(text: string): IntentRoute {
   return DEFAULT_ROUTE;
 }
 
-export function buildPlannerPrompt(request: string, context?: { pathname?: string; intent?: OmniIntent }): string {
+export function buildPlannerPrompt(
+  request: string,
+  context?: { pathname?: string; intent?: OmniIntent; blueprintDocs?: string; brandMemory?: string; knowledgeGrounding?: string },
+): string {
   const route = detectIntent(request);
   const ctx = [
     context?.pathname ? `Current page: ${context.pathname}` : '',
     `Detected intent: ${context?.intent || route.intent}`,
     `Suggested module: ${route.module}`,
     `Suggested href: ${route.href}`,
+    context?.blueprintDocs ? `\nVERIFIED PRODUCT BLUEPRINTS (.md guidebooks):\n${context.blueprintDocs.slice(0, 1400)}` : '',
+    context?.knowledgeGrounding ? '\n' + context.knowledgeGrounding.slice(0, 2400) : '',
+    context?.brandMemory ? `\nBRAND SMART MEMORY:\n${context.brandMemory.slice(0, 800)}` : '',
   ].filter(Boolean).join('\n');
 
   return `${OMNI_BRAIN_SYSTEM_PROMPT}
@@ -332,5 +351,5 @@ export const OMNI_PLACEHOLDERS = [
   'Open billing in Settings…',
   'Create a LinkedIn post about AI automation…',
   'Find people talking about social media growth…',
-  'I can\'t find Campaign Command in the sidebar…',
+  'Plan a 7-day Reels campaign for my brand…',
 ];

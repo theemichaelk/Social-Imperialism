@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { resolveFfmpegBin } = require('../openMontageBridge');
+const { resolveFfmpegBin } = require('../mediaRuntimePaths');
 
 function ffmpegBin() {
   return resolveFfmpegBin();

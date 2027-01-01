@@ -1,0 +1,807 @@
+{
+  "counts": {
+    "autoStyled": 7,
+    "formats": 30,
+    "originals": 17,
+    "total": 24
+  },
+  "destinationPage": "Michael S Kaswatuka (personal Facebook page)",
+  "drive": {
+    "character": {
+      "folderId": "1j4N3dg2V2j91N-BQgu4x0U-uVQWydXlo",
+      "link": "https://drive.google.com/drive/folders/1j4N3dg2V2j91N-BQgu4x0U-uVQWydXlo",
+      "name": "Character",
+      "subfolders": {
+        "01 - Authority & Editorial": {
+          "folderId": "1IyzZBaIhoyIj_R-tixSlbrtqbAexFibO",
+          "link": "https://drive.google.com/drive/folders/1IyzZBaIhoyIj_R-tixSlbrtqbAexFibO"
+        },
+        "02 - Reaction & Commentary": {
+          "folderId": "1X9y5Dthn82kCkAnrqDOa8O-prhlB5y6o",
+          "link": "https://drive.google.com/drive/folders/1X9y5Dthn82kCkAnrqDOa8O-prhlB5y6o"
+        },
+        "03 - Lifestyle & Action": {
+          "folderId": "1nwICn6Zx2aNPgM_InyxPQfRSIBATb3_r",
+          "link": "https://drive.google.com/drive/folders/1nwICn6Zx2aNPgM_InyxPQfRSIBATb3_r"
+        },
+        "04 - Auto-Styled Cutouts": {
+          "folderId": "1e6o7SzFcubA69t9b8dGigKDAxYgcdhJr",
+          "link": "https://drive.google.com/drive/folders/1e6o7SzFcubA69t9b8dGigKDAxYgcdhJr"
+        }
+      }
+    },
+    "formatsAndFormulas": {
+      "folderId": "1lANpsVIOKVRHLXvKKyzB47HZZiisUnvD",
+      "link": "https://drive.google.com/drive/folders/1lANpsVIOKVRHLXvKKyzB47HZZiisUnvD"
+    },
+    "hub": {
+      "folderId": "1E01S_mhFDn1FP8mfXca2xLCoImHfmLtp",
+      "link": "https://drive.google.com/drive/folders/1E01S_mhFDn1FP8mfXca2xLCoImHfmLtp",
+      "name": "Michael Personal Brand - Viral Content Studio"
+    }
+  },
+  "duplicateNote": "One uploaded photo was a near-duplicate of the skeptical-stare photo and was not added. 19 unique originals organized.",
+  "files": [
+    {
+      "file": "michael-authority-braids-neutral-04.jpg",
+      "folder": "01 - Authority & Editorial",
+      "kind": "original",
+      "path": "01 - Authority & Editorial/michael-authority-braids-neutral-04.jpg"
+    },
+    {
+      "file": "michael-authority-calm-focused-05.jpg",
+      "folder": "01 - Authority & Editorial",
+      "kind": "original",
+      "path": "01 - Authority & Editorial/michael-authority-calm-focused-05.jpg"
+    },
+    {
+      "file": "michael-authority-outdoor-cap-intense-03.jpg",
+      "folder": "01 - Authority & Editorial",
+      "kind": "original",
+      "path": "01 - Authority & Editorial/michael-authority-outdoor-cap-intense-03.jpg"
+    },
+    {
+      "file": "michael-authority-red-carpet-suit-01.jpg",
+      "folder": "01 - Authority & Editorial",
+      "kind": "original",
+      "path": "01 - Authority & Editorial/michael-authority-red-carpet-suit-01.jpg"
+    },
+    {
+      "file": "michael-reaction-big-laugh-04.jpg",
+      "folder": "02 - Reaction & Commentary",
+      "kind": "original",
+      "path": "02 - Reaction & Commentary/michael-reaction-big-laugh-04.jpg"
+    },
+    {
+      "file": "michael-reaction-braids-warm-smile-03.jpg",
+      "folder": "02 - Reaction & Commentary",
+      "kind": "original",
+      "path": "02 - Reaction & Commentary/michael-reaction-braids-warm-smile-03.jpg"
+    },
+    {
+      "file": "michael-reaction-bright-smile-06.jpg",
+      "folder": "02 - Reaction & Commentary",
+      "kind": "original",
+      "path": "02 - Reaction & Commentary/michael-reaction-bright-smile-06.jpg"
+    },
+    {
+      "file": "michael-reaction-cutout-backpack-stride-09.png",
+      "folder": "02 - Reaction & Commentary",
+      "kind": "original",
+      "path": "02 - Reaction & Commentary/michael-reaction-cutout-backpack-stride-09.png"
+    },
+    {
+      "file": "michael-reaction-cutout-open-palms-08.png",
+      "folder": "02 - Reaction & Commentary",
+      "kind": "original",
+      "path": "02 - Reaction & Commentary/michael-reaction-cutout-open-palms-08.png"
+    },
+    {
+      "file": "michael-reaction-grin-watch-celebration-02.jpg",
+      "folder": "02 - Reaction & Commentary",
+      "kind": "original",
+      "path": "02 - Reaction & Commentary/michael-reaction-grin-watch-celebration-02.jpg"
+    },
+    {
+      "file": "michael-reaction-library-pointing-01.jpg",
+      "folder": "02 - Reaction & Commentary",
+      "kind": "original",
+      "path": "02 - Reaction & Commentary/michael-reaction-library-pointing-01.jpg"
+    },
+    {
+      "file": "michael-reaction-skeptical-stare-07.jpg",
+      "folder": "02 - Reaction & Commentary",
+      "kind": "original",
+      "path": "02 - Reaction & Commentary/michael-reaction-skeptical-stare-07.jpg"
+    },
+    {
+      "file": "michael-lifestyle-balcony-rocking-chair-thinking-02.jpg",
+      "folder": "03 - Lifestyle & Action",
+      "kind": "original",
+      "path": "03 - Lifestyle & Action/michael-lifestyle-balcony-rocking-chair-thinking-02.jpg"
+    },
+    {
+      "file": "michael-lifestyle-courtyard-morning-robe-04.jpg",
+      "folder": "03 - Lifestyle & Action",
+      "kind": "original",
+      "path": "03 - Lifestyle & Action/michael-lifestyle-courtyard-morning-robe-04.jpg"
+    },
+    {
+      "file": "michael-lifestyle-library-reading-01.jpg",
+      "folder": "03 - Lifestyle & Action",
+      "kind": "original",
+      "path": "03 - Lifestyle & Action/michael-lifestyle-library-reading-01.jpg"
+    },
+    {
+      "file": "michael-lifestyle-patio-umbrella-casual-03.jpg",
+      "folder": "03 - Lifestyle & Action",
+      "kind": "original",
+      "path": "03 - Lifestyle & Action/michael-lifestyle-patio-umbrella-casual-03.jpg"
+    },
+    {
+      "file": "michael-lifestyle-tx-cap-big-smile-05.jpg",
+      "folder": "03 - Lifestyle & Action",
+      "kind": "original",
+      "path": "03 - Lifestyle & Action/michael-lifestyle-tx-cap-big-smile-05.jpg"
+    },
+    {
+      "file": "michael-avatar-braids-03.png",
+      "folder": "04 - Auto-Styled Cutouts",
+      "kind": "auto-styled",
+      "path": "04 - Auto-Styled Cutouts/michael-avatar-braids-03.png"
+    },
+    {
+      "file": "michael-avatar-smile-01.png",
+      "folder": "04 - Auto-Styled Cutouts",
+      "kind": "auto-styled",
+      "path": "04 - Auto-Styled Cutouts/michael-avatar-smile-01.png"
+    },
+    {
+      "file": "michael-bw-cap-02.png",
+      "folder": "04 - Auto-Styled Cutouts",
+      "kind": "auto-styled",
+      "path": "04 - Auto-Styled Cutouts/michael-bw-cap-02.png"
+    },
+    {
+      "file": "michael-bw-suit-01.png",
+      "folder": "04 - Auto-Styled Cutouts",
+      "kind": "auto-styled",
+      "path": "04 - Auto-Styled Cutouts/michael-bw-suit-01.png"
+    },
+    {
+      "file": "michael-cutout-backpack-stride.png",
+      "folder": "04 - Auto-Styled Cutouts",
+      "kind": "auto-styled",
+      "path": "04 - Auto-Styled Cutouts/michael-cutout-backpack-stride.png"
+    },
+    {
+      "file": "michael-cutout-palms-reaction.png",
+      "folder": "04 - Auto-Styled Cutouts",
+      "kind": "auto-styled",
+      "path": "04 - Auto-Styled Cutouts/michael-cutout-palms-reaction.png"
+    },
+    {
+      "file": "michael-sketch-portrait-02.png",
+      "folder": "04 - Auto-Styled Cutouts",
+      "kind": "auto-styled",
+      "path": "04 - Auto-Styled Cutouts/michael-sketch-portrait-02.png"
+    }
+  ],
+  "folderCounts": {
+    "01 - Authority & Editorial": 4,
+    "02 - Reaction & Commentary": 8,
+    "03 - Lifestyle & Action": 5,
+    "04 - Auto-Styled Cutouts": 7
+  },
+  "logoSafety": {
+    "bw suit": "michael-bw-suit-01.png still shows backdrop logos; avoid until cleaned",
+    "library photos": "cap logos removed in working copies under _work/clean/ used for rendered cards; originals in Character keep the logo",
+    "red-carpet suit": "step-and-repeat backdrop contains third-party logos; use background-removed cutout (_work/clean/suit-cutout.png) instead"
+  },
+  "owner": "Michael S Kaswatuka",
+  "poseToTemplateMapping": [
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-avatar-smile-01.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-smile-01.png"
+        },
+        {
+          "file": "michael-avatar-braids-03.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-braids-03.png"
+        }
+      ],
+      "category": "AI",
+      "driveKitUrl": "https://drive.google.com/drive/folders/147i4w6VwHCjCSc3FYybC9IKcPl-_syUr",
+      "formatName": "AI Agent Workflow Dashboard Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "ai-agent-workflow-dashboard-card",
+      "stylingMode": "circular author avatar (michael-avatar-*.png) as the byline",
+      "templateId": "ai-agent-workflow-dashboard-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-reaction-skeptical-stare-07.jpg",
+          "path": "02 - Reaction & Commentary/michael-reaction-skeptical-stare-07.jpg"
+        }
+      ],
+      "category": "AI",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1ZVm7zW42KndxEOQqbEzZOIKMkT0to4JT",
+      "formatName": "AI Breaking-News Divider Photo Card",
+      "poseFolder": "01 - Authority & Editorial",
+      "sourceSlug": "ai-breaking-news-divider-photo-card",
+      "stylingMode": "full-bleed photo with divider and headline",
+      "templateId": "ai-breaking-news-divider-photo-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-avatar-smile-01.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-smile-01.png"
+        },
+        {
+          "file": "michael-avatar-braids-03.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-braids-03.png"
+        }
+      ],
+      "category": "AI",
+      "driveKitUrl": "https://drive.google.com/drive/folders/16v7o-SnnU_rauwkUdJHV64yStuPkZwxu",
+      "formatName": "AI Department Role-Matrix Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "ai-department-role-matrix-card",
+      "stylingMode": "circular author avatar (michael-avatar-*.png) as the byline",
+      "templateId": "ai-department-role-matrix-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-cutout-palms-reaction.png",
+          "path": "04 - Auto-Styled Cutouts/michael-cutout-palms-reaction.png"
+        }
+      ],
+      "category": "AI",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1jWpeoeSi3psp_AuoqC9U5byZvjPSXNbw",
+      "formatName": "AI Founder Quote-Tweet Reaction Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "ai-founder-quote-tweet-reaction-card",
+      "stylingMode": "circular author avatar in tweet header; optional reaction cutout",
+      "templateId": "ai-founder-quote-tweet-reaction-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-avatar-smile-01.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-smile-01.png"
+        },
+        {
+          "file": "michael-avatar-braids-03.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-braids-03.png"
+        }
+      ],
+      "category": "AI",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1FhAZJL4K3XjxpoiI09TKKSXGsMV6Qctb",
+      "formatName": "AI Minimal Vector Lead-Magnet Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "ai-minimal-vector-lead-magnet-card",
+      "stylingMode": "circular author avatar (michael-avatar-*.png) as the byline",
+      "templateId": "ai-minimal-vector-lead-magnet-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-avatar-smile-01.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-smile-01.png"
+        },
+        {
+          "file": "michael-avatar-braids-03.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-braids-03.png"
+        }
+      ],
+      "category": "AI",
+      "driveKitUrl": "https://drive.google.com/drive/folders/13FzmaCc4JJNSngwsvV49HkZA7KUsLrvB",
+      "formatName": "AI Multi-Track Agent Roadmap Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "ai-multi-track-agent-roadmap-card",
+      "stylingMode": "circular author avatar (michael-avatar-*.png) as the byline",
+      "templateId": "ai-multi-track-agent-roadmap-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-cutout-backpack-stride.png",
+          "path": "04 - Auto-Styled Cutouts/michael-cutout-backpack-stride.png"
+        },
+        {
+          "file": "michael-cutout-palms-reaction.png",
+          "path": "04 - Auto-Styled Cutouts/michael-cutout-palms-reaction.png"
+        }
+      ],
+      "category": "AI",
+      "driveKitUrl": "https://drive.google.com/drive/folders/18nGQcudipvC3G8KAiywrJJga4ZLgEovl",
+      "formatName": "AI Neon-Highlight Builder Promo Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "ai-neon-highlight-builder-promo-card",
+      "stylingMode": "transparent cutout (michael-cutout-*.png) on neon background",
+      "templateId": "ai-neon-highlight-builder-promo-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-avatar-smile-01.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-smile-01.png"
+        },
+        {
+          "file": "michael-avatar-braids-03.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-braids-03.png"
+        }
+      ],
+      "category": "AI",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1JqODN4SxaGFavoqZglmFzK-xVWppGnr8",
+      "formatName": "AI PDF-Viewer Course Syllabus Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "ai-pdf-viewer-course-syllabus-card",
+      "stylingMode": "circular author avatar (michael-avatar-*.png) as the byline",
+      "templateId": "ai-pdf-viewer-course-syllabus-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-avatar-smile-01.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-smile-01.png"
+        },
+        {
+          "file": "michael-avatar-braids-03.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-braids-03.png"
+        }
+      ],
+      "category": "AI",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1BRjdxG8XCJssMcv4eAIk53OmVuWDqfPP",
+      "formatName": "AI Tabbed Binder Guide Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "ai-tabbed-binder-guide-card",
+      "stylingMode": "circular author avatar (michael-avatar-*.png) as the byline",
+      "templateId": "ai-tabbed-binder-guide-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-lifestyle-patio-umbrella-casual-03.jpg",
+          "path": "03 - Lifestyle & Action/michael-lifestyle-patio-umbrella-casual-03.jpg"
+        }
+      ],
+      "category": "AI",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1mihFRsqI_ee3ReVQa55LjPopoRfbqcV4",
+      "formatName": "AI Trending News Photo Card",
+      "poseFolder": "01 - Authority & Editorial",
+      "sourceSlug": "ai-trending-news-photo-card",
+      "stylingMode": "full-bleed authority or lifestyle photo with TRENDING badge",
+      "templateId": "ai-trending-news-photo-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-reaction-library-pointing-01.jpg",
+          "note": "logo-cleaned copy",
+          "path": "02 - Reaction & Commentary/michael-reaction-library-pointing-01.jpg"
+        }
+      ],
+      "category": "Core",
+      "driveKitUrl": "https://drive.google.com/drive/folders/17-SqB7RWtgbivNPpahzmrLZ5p_HQ2PDq",
+      "formatName": "Editorial Contrast News-Card",
+      "poseFolder": "01 - Authority & Editorial",
+      "sourceSlug": "editorial-contrast-news-card",
+      "stylingMode": "authority hero portrait + circular inset of a contrasting reaction pose",
+      "templateId": "editorial-contrast-news-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-authority-calm-focused-05.jpg",
+          "path": "01 - Authority & Editorial/michael-authority-calm-focused-05.jpg"
+        },
+        {
+          "file": "michael-authority-braids-neutral-04.jpg",
+          "path": "01 - Authority & Editorial/michael-authority-braids-neutral-04.jpg"
+        }
+      ],
+      "category": "Core",
+      "driveKitUrl": "https://drive.google.com/drive/folders/18P8-jgH1JokUDDPyyet0POrm9dQMfGr7",
+      "formatName": "Editorial Quote Link-in-Comments Card",
+      "poseFolder": "01 - Authority & Editorial",
+      "sourceSlug": "editorial-quote-link-card",
+      "stylingMode": "original authority portrait, editorial serif quote",
+      "templateId": "editorial-quote-link-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-authority-calm-focused-05.jpg",
+          "path": "01 - Authority & Editorial/michael-authority-calm-focused-05.jpg"
+        },
+        {
+          "file": "michael-cutout-palms-reaction.png",
+          "path": "04 - Auto-Styled Cutouts/michael-cutout-palms-reaction.png"
+        }
+      ],
+      "category": "Puzzle",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1YNZzibKw0UQ-ZuNPbkr8LVV1zKW0d-xJ",
+      "formatName": "Facebook Puzzle Format",
+      "poseFolder": "02 - Reaction & Commentary",
+      "sourceSlug": "facebook-puzzle",
+      "stylingMode": "original photo, puzzle graphic composited beside or above Michael",
+      "templateId": "high-engagement-puzzle-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-authority-calm-focused-05.jpg",
+          "path": "01 - Authority & Editorial/michael-authority-calm-focused-05.jpg"
+        },
+        {
+          "file": "michael-reaction-skeptical-stare-07.jpg",
+          "path": "02 - Reaction & Commentary/michael-reaction-skeptical-stare-07.jpg"
+        }
+      ],
+      "category": "Core",
+      "driveKitUrl": "https://drive.google.com/drive/folders/16TGVYlKkkcZECYRvvm3ZTTe9fIphSyFu",
+      "formatName": "Inverted Black-Top Editorial Card",
+      "poseFolder": "01 - Authority & Editorial",
+      "sourceSlug": "inverted-black-top-editorial-card",
+      "stylingMode": "original authority portrait under black headline block",
+      "templateId": "inverted-black-top-editorial-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-reaction-library-pointing-01.jpg",
+          "note": "logo-cleaned copy",
+          "path": "02 - Reaction & Commentary/michael-reaction-library-pointing-01.jpg"
+        },
+        {
+          "file": "michael-cutout-palms-reaction.png",
+          "path": "04 - Auto-Styled Cutouts/michael-cutout-palms-reaction.png"
+        }
+      ],
+      "category": "Core",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1nzsoN0SZc-RnTeg4iPhzgHXLztCHcdeZ",
+      "formatName": "Lead-Magnet Zoom-Inset Card",
+      "poseFolder": "02 - Reaction & Commentary",
+      "sourceSlug": "lead-magnet-zoom-inset-card",
+      "stylingMode": "reaction pose with red zoom ring on a detail",
+      "templateId": "lead-magnet-zoom-inset-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-reaction-skeptical-stare-07.jpg",
+          "path": "02 - Reaction & Commentary/michael-reaction-skeptical-stare-07.jpg"
+        }
+      ],
+      "category": "News",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1TMMrO_TDKpfrEzj2ibA9dhu8DB1venLT",
+      "formatName": "News Breaking-Exclusive Red-Divider Card",
+      "poseFolder": "01 - Authority & Editorial",
+      "sourceSlug": "news-breaking-exclusive-red-divider-card",
+      "stylingMode": "full-bleed authority photo, optional insets",
+      "templateId": "news-breaking-exclusive-red-divider-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-avatar-smile-01.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-smile-01.png"
+        }
+      ],
+      "category": "News",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1fdZkQ5qxv1u69rOZltDCPfNd2ejjsJC-",
+      "formatName": "News Circular-Inset Hero Photo Card",
+      "poseFolder": "01 - Authority & Editorial",
+      "sourceSlug": "news-circular-inset-hero-photo-card",
+      "stylingMode": "authority hero + circular reaction inset",
+      "templateId": "news-circular-inset-hero-photo-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-lifestyle-library-reading-01.jpg",
+          "note": "logo-cleaned copy",
+          "path": "03 - Lifestyle & Action/michael-lifestyle-library-reading-01.jpg"
+        },
+        {
+          "file": "michael-lifestyle-balcony-rocking-chair-thinking-02.jpg",
+          "path": "03 - Lifestyle & Action/michael-lifestyle-balcony-rocking-chair-thinking-02.jpg"
+        },
+        {
+          "file": "michael-reaction-braids-warm-smile-03.jpg",
+          "path": "02 - Reaction & Commentary/michael-reaction-braids-warm-smile-03.jpg"
+        }
+      ],
+      "category": "News",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1lQdjI-40jQqTx_m_RO0cvk080eXv1Osc",
+      "formatName": "News Multi-Photo Collage Masthead Card",
+      "poseFolder": "03 - Lifestyle & Action",
+      "sourceSlug": "news-multi-photo-collage-masthead-card",
+      "stylingMode": "3 supporting photos across pose folders + authority hero",
+      "templateId": "news-multi-photo-collage-masthead-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-cutout-backpack-stride.png",
+          "path": "04 - Auto-Styled Cutouts/michael-cutout-backpack-stride.png"
+        }
+      ],
+      "category": "News",
+      "driveKitUrl": "https://drive.google.com/drive/folders/17ATF2H0zS916-aHGpyOoZ6bsqlPPogfU",
+      "formatName": "News Split-Screen Commentary Reaction Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "news-split-screen-commentary-reaction-card",
+      "stylingMode": "transparent reaction cutout (michael-cutout-palms-reaction.png) on bottom half",
+      "templateId": "news-split-screen-commentary-reaction-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-reaction-skeptical-stare-07.jpg",
+          "path": "02 - Reaction & Commentary/michael-reaction-skeptical-stare-07.jpg"
+        },
+        {
+          "file": "michael-reaction-bright-smile-06.jpg",
+          "path": "02 - Reaction & Commentary/michael-reaction-bright-smile-06.jpg"
+        }
+      ],
+      "category": "News",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1o1R6-5l1FcDTlt4LAHKE2iifenvSsxWQ",
+      "formatName": "News Split-Screen Versus Photo Card",
+      "poseFolder": "02 - Reaction & Commentary",
+      "sourceSlug": "news-split-screen-versus-photo-card",
+      "stylingMode": "two contrasting Michael poses, e.g. skeptical vs smile",
+      "templateId": "news-split-screen-versus-photo-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-avatar-braids-03.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-braids-03.png"
+        }
+      ],
+      "category": "SEO/GEO",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1yvQh00nZ6AU5UUoEWPexsMvMP-z4ijZI",
+      "formatName": "SEO Annotated Dashboard Update Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "seo-annotated-dashboard-update-card",
+      "stylingMode": "circular author avatar or small cutout",
+      "templateId": "seo-annotated-dashboard-update-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-avatar-smile-01.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-smile-01.png"
+        }
+      ],
+      "category": "SEO/GEO",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1OvDdz_jiWGkeHCBcsSPinmoWzaQUHF2X",
+      "formatName": "SEO Traffic-Drop Checklist Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "seo-traffic-drop-checklist-card",
+      "stylingMode": "circular author avatar in footer strip",
+      "templateId": "seo-traffic-drop-checklist-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-avatar-braids-03.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-braids-03.png"
+        }
+      ],
+      "category": "SEO/GEO",
+      "driveKitUrl": "https://drive.google.com/drive/folders/11YZlJVW9Eqiuk_lRghPcUf4pyWQ6RZwm",
+      "formatName": "SEO 2-Step Hack Proof Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "seo-two-step-hack-proof-card",
+      "stylingMode": "circular author avatar (michael-avatar-*.png) beside proof panel",
+      "templateId": "seo-two-step-hack-proof-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-reaction-grin-watch-celebration-02.jpg",
+          "path": "02 - Reaction & Commentary/michael-reaction-grin-watch-celebration-02.jpg"
+        },
+        {
+          "file": "michael-reaction-big-laugh-04.jpg",
+          "path": "02 - Reaction & Commentary/michael-reaction-big-laugh-04.jpg"
+        }
+      ],
+      "category": "Sports",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1HIXNd7IEtftGQ0AAhK6bhNsZEC8a9nx-",
+      "formatName": "Sports Full-Bleed Masthead Headline Card",
+      "poseFolder": "02 - Reaction & Commentary",
+      "sourceSlug": "sports-full-bleed-masthead-headline-card",
+      "stylingMode": "full-bleed high-energy reaction photo, own masthead bar",
+      "templateId": "sports-full-bleed-masthead-headline-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-cutout-backpack-stride.png",
+          "path": "04 - Auto-Styled Cutouts/michael-cutout-backpack-stride.png"
+        },
+        {
+          "file": "michael-reaction-grin-watch-celebration-02.jpg",
+          "path": "02 - Reaction & Commentary/michael-reaction-grin-watch-celebration-02.jpg"
+        }
+      ],
+      "category": "Sports",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1IlJ4RScllXYty4dvuL4_DiFM5SCB2xMt",
+      "formatName": "Sports 2-Panel Action Sequence Strip",
+      "poseFolder": "02 - Reaction & Commentary",
+      "sourceSlug": "sports-two-panel-action-sequence-strip",
+      "stylingMode": "two sequential reaction/action photos",
+      "templateId": "sports-two-panel-action-sequence-strip"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-avatar-braids-03.png",
+          "path": "04 - Auto-Styled Cutouts/michael-avatar-braids-03.png"
+        }
+      ],
+      "category": "Startups",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1ZGWMLYEXziELYcHWbSl6KnVfmxHbTOPU",
+      "formatName": "Startup Curated Directory Grid Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "startup-curated-directory-grid-card",
+      "stylingMode": "circular author avatar as curator byline",
+      "templateId": "startup-curated-directory-grid-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-lifestyle-library-reading-01.jpg",
+          "note": "logo-cleaned copy",
+          "path": "03 - Lifestyle & Action/michael-lifestyle-library-reading-01.jpg"
+        },
+        {
+          "file": "michael-lifestyle-balcony-rocking-chair-thinking-02.jpg",
+          "path": "03 - Lifestyle & Action/michael-lifestyle-balcony-rocking-chair-thinking-02.jpg"
+        },
+        {
+          "file": "michael-authority-red-carpet-suit-01.jpg",
+          "note": "background-removed cutout only",
+          "path": "01 - Authority & Editorial/michael-authority-red-carpet-suit-01.jpg"
+        }
+      ],
+      "category": "Startups",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1LXclXkA977fUuglBOwS0ED0-F8Z-CIK-",
+      "formatName": "Startup 3-Panel Founder Milestone Timeline Card",
+      "poseFolder": "03 - Lifestyle & Action",
+      "sourceSlug": "startup-founder-milestone-timeline-card",
+      "stylingMode": "three lifestyle/authority photos stacked, one per panel",
+      "templateId": "startup-founder-milestone-timeline-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-sketch-portrait-02.png",
+          "path": "04 - Auto-Styled Cutouts/michael-sketch-portrait-02.png"
+        }
+      ],
+      "category": "Startups",
+      "driveKitUrl": "https://drive.google.com/drive/folders/18QDeSK7kQMQTX7iAr5Ijz_332RYa9JT6",
+      "formatName": "Startup Whiteboard Marker Sketch Lead-Magnet Card",
+      "layoutRule": "Render ONLY the clean framed whiteboard itself: aluminum frame, marker tray, marker-sketch portrait, marker title and green growth chart. Draw NOTHING below the whiteboard image: no 'Comment [KEYWORD] to get it for free' box and no fake comment input bar. The comment CTA lives in the post caption only.",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "startup-whiteboard-sketch-lead-magnet-card",
+      "stylingMode": "whiteboard-marker sketch portrait (michael-sketch-portrait-*.png)",
+      "templateId": "startup-whiteboard-sketch-lead-magnet-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-lifestyle-library-reading-01.jpg",
+          "note": "logo-cleaned copy",
+          "path": "03 - Lifestyle & Action/michael-lifestyle-library-reading-01.jpg"
+        },
+        {
+          "file": "michael-lifestyle-balcony-rocking-chair-thinking-02.jpg",
+          "path": "03 - Lifestyle & Action/michael-lifestyle-balcony-rocking-chair-thinking-02.jpg"
+        }
+      ],
+      "category": "Core",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1Djd-a2zONBQXJsljAcWgLLhqf3aTyjxB",
+      "formatName": "Story Headline Overlay Card",
+      "poseFolder": "02 - Reaction & Commentary",
+      "sourceSlug": "story-headline-overlay-card",
+      "stylingMode": "full-bleed lifestyle/reaction photo, dark bottom gradient, 4-line headline white/yellow/yellow/white",
+      "templateId": "story-headline-overlay-card"
+    },
+    {
+      "alternatePoses": [
+        {
+          "file": "michael-bw-cap-02.png",
+          "path": "04 - Auto-Styled Cutouts/michael-bw-cap-02.png"
+        }
+      ],
+      "category": "Core",
+      "driveKitUrl": "https://drive.google.com/drive/folders/1312eX5cI6wXMWCVtGmYLlif6up73hlmQ",
+      "formatName": "Vintage BW Multi-Color Quote Card",
+      "poseFolder": "04 - Auto-Styled Cutouts",
+      "sourceSlug": "vintage-bw-multicolor-quote-card",
+      "stylingMode": "high-contrast B&W editorial portrait (michael-bw-*.png) full bleed, vignette",
+      "templateId": "vintage-bw-multicolor-quote-card"
+    }
+  ],
+  "schema": "michael-character-vault/v1",
+  "styledAssets": {
+    "bw_editorial": [
+      {
+        "file": "michael-bw-cap-02.png",
+        "path": "04 - Auto-Styled Cutouts/michael-bw-cap-02.png"
+      },
+      {
+        "file": "michael-bw-suit-01.png",
+        "path": "04 - Auto-Styled Cutouts/michael-bw-suit-01.png"
+      }
+    ],
+    "circular_avatars": [
+      {
+        "file": "michael-avatar-braids-03.png",
+        "path": "04 - Auto-Styled Cutouts/michael-avatar-braids-03.png"
+      },
+      {
+        "file": "michael-avatar-smile-01.png",
+        "path": "04 - Auto-Styled Cutouts/michael-avatar-smile-01.png"
+      }
+    ],
+    "transparent_cutouts": [
+      {
+        "file": "michael-cutout-backpack-stride.png",
+        "path": "04 - Auto-Styled Cutouts/michael-cutout-backpack-stride.png"
+      },
+      {
+        "file": "michael-cutout-palms-reaction.png",
+        "path": "04 - Auto-Styled Cutouts/michael-cutout-palms-reaction.png"
+      }
+    ],
+    "whiteboard_sketch_portraits": [
+      {
+        "file": "michael-sketch-portrait-02.png",
+        "path": "04 - Auto-Styled Cutouts/michael-sketch-portrait-02.png"
+      }
+    ]
+  },
+  "uniqueCharacterSceneRule": {
+    "appliesTo": "All 30 formats, the daily r/technology personal Facebook routine, and every future preview or weekly batch.",
+    "how": "uniqueCharacterSceneRule: Every post must generate a unique image of Michael with a different outfit, location, and background that is 100% relevant to the exact topic, article, and subject. Use the remaining approved Character Vault photos only as likeness references for his face. Never repeat a raw static vault photo, and never reuse the same generated outfit, location, or background across posts.",
+    "likenessReferences": "Remaining approved Character Vault photos (17 originals + 7 auto-styled variants). Pass 2-3 of them as reference images when generating each scene.",
+    "neverRepeatRawStaticPhoto": true,
+    "neverReuseGeneratedScene": true,
+    "referenceImagesPerScene": {
+      "max": 3,
+      "min": 2
+    },
+    "relevance": "topic, article and subject",
+    "rule": "Make the character unique each time with a different outfit, location and background that is 100% relevant to the topic, article and subject.",
+    "vary": [
+      "outfit",
+      "location",
+      "background"
+    ]
+  },
+  "whiteboardRule": {
+    "ctaPlacement": "caption-only",
+    "nothingBelowBoard": true,
+    "renderOnly": [
+      "framed whiteboard",
+      "marker tray",
+      "sketch portrait",
+      "title",
+      "growth chart"
+    ],
+    "rule": "Whiteboard Marker Sketch card: render ONLY the clean framed whiteboard with marker tray, sketch portrait, title and growth chart. Nothing below the whiteboard: no 'Comment [KEYWORD] to get it for free' box and no fake comment input bar. CTA stays in the caption only.",
+    "templateId": "startup-whiteboard-sketch-lead-magnet-card"
+  }
+}

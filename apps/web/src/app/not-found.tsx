@@ -6,14 +6,15 @@ import { LiveSupportPanel } from '@/components/LiveSupportPanel';
 import { resolveNavigationIntent } from '@/lib/liveSupportActions';
 import { getAllModuleFeatures } from '@/lib/siteBlueprint';
 import { NAV_SECTIONS } from '@/lib/nav';
+import { ModuleVectorIcon } from '@/components/ModuleVectorIcon';
 
 const QUICK_DESTINATIONS = [
-  { href: '/dashboard', label: 'Mission Control', icon: '🏠' },
-  { href: '/browse-posts', label: 'Browse Posts', icon: '🧭' },
-  { href: '/onboarding', label: 'Setup Wizard', icon: '🚀' },
-  { href: '/integrations', label: 'Integrations', icon: '🔌' },
-  { href: '/rules', label: 'Auto-Rules', icon: '⚙️' },
-  { href: '/support', label: 'Imperialism Brain', icon: '💬' },
+  { href: '/dashboard', label: 'Mission Control', iconId: 'dashboard' },
+  { href: '/browse-posts', label: 'Browse Posts', iconId: 'browse-posts' },
+  { href: '/onboarding', label: 'Setup Wizard', iconId: 'onboarding' },
+  { href: '/integrations', label: 'Integrations', iconId: 'integrations' },
+  { href: '/rules', label: 'Auto-Rules', iconId: 'rules' },
+  { href: '/support', label: 'Imperialism Brain', iconId: 'support' },
 ];
 
 export default function NotFound() {
@@ -69,7 +70,7 @@ export default function NotFound() {
             {results.map((m) => (
               <li key={m.id}>
                 <Link href={m.href}>
-                  <span>{m.icon}</span>
+                  <span><ModuleVectorIcon id={m.id} size={16} /></span>
                   <span>
                     <strong>{m.label}</strong>
                     <small>{m.section}</small>
@@ -85,7 +86,7 @@ export default function NotFound() {
           <div className="not-found-quick-grid">
             {QUICK_DESTINATIONS.map((d) => (
               <Link key={d.href} href={d.href} className="not-found-quick-card">
-                <span>{d.icon}</span>
+                <span><ModuleVectorIcon id={d.iconId} size={16} /></span>
                 {d.label}
               </Link>
             ))}
@@ -99,7 +100,9 @@ export default function NotFound() {
               <ul>
                 {section.items.map((item) => (
                   <li key={item.id}>
-                    <Link href={item.href}>{item.icon} {item.label}</Link>
+                    <Link href={item.href} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <ModuleVectorIcon id={item.id} size={14} /> {item.label}
+                    </Link>
                   </li>
                 ))}
               </ul>

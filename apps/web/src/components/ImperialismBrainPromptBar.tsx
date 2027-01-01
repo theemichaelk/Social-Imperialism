@@ -1,9 +1,11 @@
 'use client';
+import { apiFetch } from '@/lib/api';
 
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@/lib/api';
+import { runChiefOfStaffCommand } from '@/lib/chiefOfStaffApi';
 import { approvalAcknowledgement, requiresAdminApproval, shouldAutoExecuteRoute } from '@/lib/liveSupportAgent';
 import {
   executeLiveSupportAction,
@@ -38,11 +40,17 @@ import { ImperialismBrainAvatar } from '@/components/ImperialismBrainAvatar';
 export function ImperialismBrainPromptBar() {
   const router = useRouter();
   const pathname = usePathname();
+  const isCompoundDirective = useCallback((text: string) => /;|\bthen\b/i.test(text), []);
+  const dispatchChiefOfStaffDirective = useCallback(async (directive: string) => {
+    if (!isCompoundDirective(directive)) return null;
+    return runChiefOfStaffCommand({ prompt: directive, mode: 'execute', route: pathname || '/dashboard' });
+  }, [isCompoundDirective, pathname]);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [executing, setExecuting] = useState(false);
   const [blueprint, setBlueprint] = useState<WorkflowBlueprint | null>(null);
+  const [citations, setCitations] = useState<string[]>([]);
   const [msg, setMsg] = useState('');
   const [placeholderIdx, setPlaceholderIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -58,27 +66,30 @@ export function ImperialismBrainPromptBar() {
 
     setLoading(true);
     setMsg('');
+    setCitations([]);
     setExpanded(true);
 
-    const preferExecute = isNavigationRequest(trimmed) || shouldAutoExecuteRoute(trimmed);
+    const isQuestion = /\?$|\b(how\s+do|how\s+to|what\s+(is|are)|why\s+|can\s+i|explain|compare|pricing|plan|features?|workflow|strategy|create\s+a|write\s+a|draft\s+a)\b/i.test(trimmed);
+    const explicitNav = isNavigationRequest(trimmed) && !isQuestion;
     const cantFind = isCantFindNavigation(trimmed);
 
     // Fast path: Resume A→Z Campaign Mastery — open current step in sidebar
     if (isMasteryRequest(trimmed)) {
       try {
-        const st = await fetchCampaignMasteryStatus();
+        const st = await Promise.race([
+          fetchCampaignMasteryStatus(),
+          new Promise<null>((r) => setTimeout(() => r(null), 5000)),
+        ]);
         if (!st) {
           setBlueprint(null);
-          setMsg('No active campaign yet — open **Setup Wizard** and enter your brand domain first.');
+          setMsg('No active campaign yet — open Setup Wizard and enter your brand domain first.');
           setExpanded(true);
-          setLoading(false);
           return;
         }
         if (isMasteryProgressOnly(trimmed) && !isMasteryDetailedProgress(trimmed)) {
           setBlueprint(null);
           setMsg(buildMasteryProgressReply(st));
           setExpanded(true);
-          setLoading(false);
           return;
         }
         const reply = await startMasteryWalkthrough(st);
@@ -86,22 +97,23 @@ export function ImperialismBrainPromptBar() {
         setMsg(reply || 'Opening your next A→Z setup step…');
         setExpanded(true);
         setQuery('');
-        setLoading(false);
         return;
       } catch (e) {
         setBlueprint(null);
         setMsg((e as Error).message || 'Could not resume A→Z setup.');
         setExpanded(true);
-        setLoading(false);
         return;
+      } finally {
+        setLoading(false);
       }
     }
 
-    // Fast path: "Take me to Integrations" — instant client-side nav (no API wait)
-    if (preferExecute && !cantFind) {
+    // Fast path: explicit navigation like "Take me to Integrations" — instant nav
+    if (explicitNav && !cantFind) {
       const instantNav = resolveNavigationIntent(trimmed, { pathname, preferExecute: true });
       if (instantNav?.autoExecute) {
         executeLiveSupportAction(instantNav);
+        router.push(instantNav.href);
         setBlueprint(null);
         setMsg(instantNav.message || `Taking you to ${instantNav.label}…`);
         setExpanded(true);
@@ -112,12 +124,15 @@ export function ImperialismBrainPromptBar() {
     }
 
     const wantsLiveGuide = cantFind
-      || /prompt\s+vault|browse\s+posts|open\s+https?:\/\//i.test(trimmed);
+      || (/^open\s+https?:\/\//i.test(trimmed));
 
     if (wantsLiveGuide) {
       try {
-        const planned = await planGuideActions(trimmed, pathname);
-        if (planned.actions.length) {
+        const planned = await Promise.race([
+          planGuideActions(trimmed, pathname),
+          new Promise<null>((r) => setTimeout(() => r(null), 5000)),
+        ]);
+        if (planned && planned.actions.length) {
           await executeGuideActions(planned.actions);
           setBlueprint(null);
           setMsg(planned.reply || 'Live actions executed.');
@@ -125,17 +140,46 @@ export function ImperialismBrainPromptBar() {
           return;
         }
       } catch {
-        /* fall through */
+        /* fall through to Gemini + Blueprint Brain planner */
       }
     }
 
-    const navAction = resolveNavigationIntent(trimmed, { pathname, preferExecute });
-    if (navAction?.autoExecute) {
-      executeLiveSupportAction(navAction);
-      setBlueprint(null);
-      setMsg(navAction.message || `Navigated to ${navAction.label}`);
-      setLoading(false);
-      return;
+    if (explicitNav) {
+      const navAction = resolveNavigationIntent(trimmed, { pathname, preferExecute: true });
+      if (navAction?.autoExecute) {
+        executeLiveSupportAction(navAction);
+        router.push(navAction.href);
+        setBlueprint(null);
+        setMsg(navAction.message || `Navigated to ${navAction.label}`);
+        setQuery('');
+        setLoading(false);
+        return;
+      }
+    }
+
+    // CHIEF_OF_STAFF_COMPOUND_ROUTE: multi-step directives (";", "then") run through the server-side Cortex DAG.
+    // Instant navigation shortcuts above stay local and fast. On Cortex failure, fall back to the existing planner.
+    if (isCompoundDirective(trimmed) && trimmed.length <= 4000) {
+      try {
+        const cosRun = await dispatchChiefOfStaffDirective(trimmed);
+        if (cosRun) {
+          const steps = (cosRun.nodes || []).map((n, i) => (i + 1) + '. ' + n.title + ' [' + n.moduleId + ' | ' + n.risk.tier + ' | ' + n.status + ']');
+          const pending = (cosRun.pendingDecisionCards || []).length;
+          const lines = [
+            'Chief of Staff run ' + cosRun.runId + ' - ' + String(cosRun.status).replace(/_/g, ' '),
+            cosRun.summary || '',
+            ...steps,
+            pending > 0 ? pending + ' Decision Card(s) awaiting your approval in Chief of Staff Mission Control.' : '',
+          ].filter(Boolean);
+          setBlueprint(null);
+          setMsg(lines.join('\n'));
+          setQuery('');
+          setLoading(false);
+          return;
+        }
+      } catch {
+        /* fall through to the existing planner */
+      }
     }
 
     try {
@@ -149,23 +193,120 @@ export function ImperialismBrainPromptBar() {
         return;
       }
 
+      // Fast path: deterministic Platform Feature How-To Playbooks (<100ms, grounded in live platformFeaturePlaybooks)
+      if (/\b(how\s+(?:do\s+i|to)|walkthrough|playbook|guide|explain|tutorial|step[\s-]*by[\s-]*step|credit\s+(?:pool|cap)|6\s*tabs?|six[\s-]*mode|deconstructor|command\s+prompt|ctrl\+k)\b/i.test(trimmed)) {
+        try {
+          const howTo = await apiFetch('/api/knowledge/how-to', {
+            method: 'POST',
+            body: JSON.stringify({ question: trimmed.slice(0, 500) }),
+          }) as {
+            matched?: boolean;
+            playbook?: {
+              id: string;
+              title: string;
+              summary: string;
+              route: string;
+              stepByStepHowTo?: string[];
+              proTips?: string[];
+            };
+          };
+          if (howTo?.matched && howTo.playbook) {
+            const pb = howTo.playbook;
+            const steps = (pb.stepByStepHowTo || []).slice(0, 6).map((stepText, idx) => ({
+              order: idx + 1,
+              module: pb.title,
+              href: pb.route,
+              action: stepText,
+              successCheck: pb.proTips?.[idx] || `Verified inside ${pb.route}`,
+              approvalRequired: false,
+            }));
+            const pbBlueprint: WorkflowBlueprint = {
+              id: `playbook_${pb.id}_${Date.now()}`,
+              request: trimmed,
+              intent: 'workflow',
+              summary: `${pb.title} — ${pb.summary}`,
+              primaryHref: pb.route,
+              requiredInputs: [],
+              successChecks: (pb.proTips || []).slice(0, 3),
+              steps,
+              nextStep: {
+                module: pb.title,
+                href: pb.route,
+                action: `Open ${pb.title} (${pb.route}) and follow Step 1.`,
+              },
+              requiresApproval: false,
+              createdAt: new Date().toISOString(),
+            };
+            setBlueprint(pbBlueprint);
+            setCitations(['docs/knowledge/PLATFORM_HOW_TO_PLAYBOOK.md']);
+            saveBlueprint(pbBlueprint);
+            setMsg(`Instant Playbook loaded: ${pb.title}`);
+            return;
+          }
+        } catch { /* fall through to AI planner */ }
+      }
+
+      // Parallel enrichment from Imperial Blueprint Brain (.md docs) + Brand Smart Memory
+      const [brainRes, memoryRes] = await Promise.all([
+        Promise.race([
+          invoke<{ success?: boolean; answer?: string; citations?: string[] }>('ask-pinecone-brain', {
+            question: trimmed,
+            fastContext: true,
+          }).catch(() => null),
+          new Promise<null>((r) => setTimeout(() => r(null), 5500)),
+        ]),
+        Promise.race([
+          invoke<{ success?: boolean; hits?: Array<{ title?: string; text?: string; category?: string }> }>('search-pinecone-memory', {
+            query: trimmed,
+            topN: 3,
+          }).catch(() => null),
+          new Promise<null>((r) => setTimeout(() => r(null), 3500)),
+        ]),
+      ]);
+
+      const blueprintDocs = brainRes?.success && brainRes.answer ? brainRes.answer : '';
+      const docCitations = Array.isArray(brainRes?.citations) ? brainRes.citations.slice(0, 3) : [];
+      const brandMemory = memoryRes?.success && Array.isArray(memoryRes.hits) && memoryRes.hits.length
+        ? memoryRes.hits.map((h) => `[${h.category || 'brand'}] ${h.title ? `${h.title}: ` : ''}${String(h.text || '').slice(0, 240)}`).join('\n')
+        : '';
+
       const intent = detectIntent(trimmed);
-      const prompt = buildPlannerPrompt(trimmed, { pathname, intent: intent.intent });
-      const raw = await invoke<string>('generate-ai', prompt);
+      let knowledgeGrounding = '';
+      try {
+        const g = await apiFetch('/api/knowledge/grounding?q=' + encodeURIComponent(trimmed.slice(0, 500))) as { grounding?: string };
+        knowledgeGrounding = g?.grounding || '';
+      } catch { /* grounding is optional */ }
+      const prompt = buildPlannerPrompt(trimmed, {
+        knowledgeGrounding,
+        pathname,
+        intent: intent.intent,
+        blueprintDocs,
+        brandMemory,
+      });
+
+      const raw = await Promise.race([
+        invoke<string>('generate-ai', prompt),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Gemini planner timed out — loaded instant blueprint.')), 22000)),
+      ]);
       const parsed = parseBlueprintJson(String(raw || ''), trimmed);
       const bp = parsed || fallbackBlueprint(trimmed);
       setBlueprint(bp);
+      setCitations(docCitations);
       saveBlueprint(bp);
-      setMsg(bp.requiresApproval ? `Requires ${OMNI_BRAIN_ADMIN} approval before live execution.` : 'Workflow blueprint ready.');
-    } catch {
+      setMsg(bp.requiresApproval
+        ? `Requires ${OMNI_BRAIN_ADMIN} approval before live execution.`
+        : docCitations.length
+          ? `Workflow blueprint ready (Gemini + ${docCitations.length} verified guidebooks).`
+          : 'Workflow blueprint ready (Gemini).');
+    } catch (e) {
       const bp = fallbackBlueprint(trimmed);
       setBlueprint(bp);
       saveBlueprint(bp);
-      setMsg('Used local Imperialism Brain planner — blueprint ready.');
+      setMsg((e as Error).message || 'Workflow blueprint ready.');
     } finally {
       setLoading(false);
     }
-  }, [loading, pathname]);
+  }, [loading, pathname, router]);
 
   const executePrimary = useCallback(async () => {
     if (!blueprint || executing) return;
@@ -296,6 +437,11 @@ export function ImperialismBrainPromptBar() {
                   </li>
                 ))}
               </ol>
+              {citations.length > 0 && (
+                <p style={{ fontSize: '0.75rem', color: '#94a3b8', margin: '0.4rem 0 0.6rem' }}>
+                  Verified blueprints: {citations.join(' · ')}
+                </p>
+              )}
               <div className="imperialism-brain-footer">
                 <span>Next: <strong>{blueprint.nextStep.module}</strong> — {blueprint.nextStep.action}</span>
                 <div className="imperialism-brain-footer-actions">

@@ -2,14 +2,27 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const { prisma } = require('@si/db');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'si-dev-secret-change-in-production';
+function getJwtSecret() {
+  return process.env.JWT_SECRET || 'si-dev-secret-change-in-production';
+}
+
+const JWT_SECRET = getJwtSecret();
 const SESSION_DAYS = parseInt(process.env.SESSION_DAYS || '7', 10);
+
+function extractBearerToken(header) {
+  if (typeof header !== 'string') return null;
+  const match = /^\s*Bearer\s+(.+?)\s*$/i.exec(header);
+  if (!match) return null;
+  const token = match[1].trim();
+  if (!token || token === 'null' || token === 'undefined') return null;
+  return token;
+}
 
 function signToken(payload) {
   // jti ensures concurrent logins never produce identical JWTs (same userId+iat second).
   return jwt.sign(
     { ...payload, jti: crypto.randomBytes(16).toString('hex') },
-    JWT_SECRET,
+    getJwtSecret(),
     { expiresIn: `${SESSION_DAYS}d` },
   );
 }
@@ -48,6 +61,20 @@ async function revokeSession(token) {
   await prisma.session.deleteMany({ where: { token: hashed } });
 }
 
+/** Shorten an old session's expiry to a brief grace window during token rotation so concurrent requests never 401. */
+async function graceExpireSession(token, graceMs = 2 * 60 * 1000) {
+  const hashed = hashToken(token);
+  const graceEnd = new Date(Date.now() + Math.max(5000, graceMs));
+  const row = await prisma.session.findUnique({ where: { token: hashed } });
+  if (!row) return;
+  if (row.expiresAt > graceEnd) {
+    await prisma.session.update({
+      where: { token: hashed },
+      data: { expiresAt: graceEnd },
+    }).catch(() => {});
+  }
+}
+
 async function sessionIsActive(token) {
   const hashed = hashToken(token);
   const row = await prisma.session.findUnique({ where: { token: hashed } });
@@ -60,29 +87,58 @@ async function sessionIsActive(token) {
 }
 
 async function requireAuth(req, res, next) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : null;
+  const token = extractBearerToken(req.headers.authorization || '');
   if (!token) return res.status(401).json({ error: 'Unauthorized' });
+
+  let payload;
   try {
-    const payload = jwt.verify(token, JWT_SECRET);
-    const active = await sessionIsActive(token);
-    if (!active) {
-      return res.status(401).json({ error: 'Session expired. Please sign in again.' });
-    }
-    req.user = payload;
-    req.authToken = token;
-    next();
+    payload = jwt.verify(token, getJwtSecret());
   } catch (e) {
-    return res.status(401).json({ error: 'Invalid token' });
+    if (e?.name === 'TokenExpiredError') {
+      return res.status(401).json({
+        error: 'Your session expired. Please sign in again.',
+        code: 'TOKEN_EXPIRED',
+      });
+    }
+    return res.status(401).json({
+      error: 'Your session is no longer valid. Please sign in again.',
+      code: 'INVALID_TOKEN',
+    });
   }
+
+  let active;
+  try {
+    active = await sessionIsActive(token);
+  } catch (e) {
+    // Transient DB / connection hiccup must not be misreported as 401 Invalid token.
+    return res.status(503).json({
+      error: 'Authentication service is temporarily busy. Please retry.',
+      code: 'AUTH_UNAVAILABLE',
+      retryable: true,
+    });
+  }
+
+  if (!active) {
+    return res.status(401).json({
+      error: 'Your session expired. Please sign in again.',
+      code: 'SESSION_EXPIRED',
+    });
+  }
+
+  req.user = payload;
+  req.authToken = token;
+  next();
 }
 
 module.exports = {
   signToken,
   requireAuth,
   JWT_SECRET,
+  getJwtSecret,
+  extractBearerToken,
   createSession,
   revokeSession,
+  graceExpireSession,
   sessionIsActive,
   hashToken,
 };

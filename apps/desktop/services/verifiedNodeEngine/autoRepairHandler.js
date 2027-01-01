@@ -43,6 +43,17 @@ async function refreshSession(ctx, node) {
     const oauthFlowStore = require('../oauthFlowStore');
     const meta = account.metadata ? JSON.parse(account.metadata) : account;
 
+    if (String(account.platform || '').toLowerCase() === 'tumblr') {
+      const tumblrSvc = require('../platforms/tumblr');
+      const before = tumblrSvc.decodeTokens(account);
+      if (before?.refresh_token) {
+        const freshToken = await tumblrSvc.refreshLinkedTumblrAccount(store, account, keys);
+        const after = tumblrSvc.decodeTokens((require('../accountAutomation').getLinkedAccounts(store) || []).find((x) => x && String(x.id) === String(account.id)) || account);
+        if (freshToken && after?.access_token && after.access_token !== before.access_token) return { refreshed: true, method: 'tumblr_refresh' };
+        if (freshToken) return { refreshed: true, method: 'tumblr_token_valid' };
+      }
+    }
+
     if (meta.oauthTokens?.refresh_token) {
       const oauth = require('../oauth');
       const refreshed = await oauth.refreshTokens(account.platform, meta.oauthTokens, keys);

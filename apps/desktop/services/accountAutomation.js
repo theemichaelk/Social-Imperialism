@@ -1,3 +1,4 @@
+const identity = require('./accountIdentity');
 const meta = require('./platforms/meta');
 const { resolveMetaAccessToken } = require('./metaTokenResolver');
 const twitter = require('./platforms/twitter');
@@ -56,10 +57,14 @@ function getLinkedAccounts(store, campaignId) {
 function saveLinkedAccounts(store, campaignId, accounts) {
   const targetId = campaignId || store.getItem('activeCampaignId') || 'default';
   store.setItem(`linkedAccounts_${targetId}`, JSON.stringify(accounts));
+  // Keep the Account Matrix in step with Account Hub (best effort, never blocks linking).
+  try { require('./accountCampaignAssign').syncLinkedAccountsToMatrix(store, { apply: true, campaignIds: [targetId] }); } catch (e) { /* optional */ }
 }
 
 function findAccountById(accounts, accountId) {
-  return accounts.find((a) => a.id === accountId) || null;
+  if (!Array.isArray(accounts) || accountId == null || accountId === "") return null;
+  const target = String(accountId);
+  return accounts.find((a) => a && a.id != null && String(a.id) === target) || null;
 }
 
 function normalizePlatform(platform) {
@@ -214,7 +219,7 @@ async function discoverForLinkedAccount(account, keys, allAccounts = []) {
       if (accessToken && accessToken !== keys.twBearer) {
         twKeys.twBearer = accessToken;
       }
-      discovered = await twitter.discoverAccounts(twKeys, account.handle);
+      discovered = await twitter.discoverAccounts(twKeys, account.handle, accessToken);
       break;
     }
     case 'YouTube':
@@ -252,13 +257,11 @@ async function discoverForLinkedAccount(account, keys, allAccounts = []) {
 }
 
 function findNewSubAccounts(existingAccounts, discovered) {
-  const linkedIds = new Set(existingAccounts.map((a) => String(a.id)));
-  const linkedHandles = new Set(existingAccounts.map((a) => `${a.platform}:${a.handle}`));
-  return (discovered || []).filter((a) => {
-    const id = String(a.id);
-    const key = `${a.platform}:${a.handle}`;
-    return !linkedIds.has(id) && !linkedHandles.has(key);
-  });
+  const existing = (existingAccounts || []).filter(Boolean);
+  const keyOf = (a) => identity.identityPlatform(a.platform) + ':' + identity.normalizeHandle(a.handle, a.platform);
+  const linkedIds = new Set(existing.map((a) => String(a.id)));
+  const linkedHandles = new Set(existing.map(keyOf));
+  return (discovered || []).filter((a) => a && !linkedIds.has(String(a.id)) && !linkedHandles.has(keyOf(a)));
 }
 
 const SUB_ACCOUNT_TYPES = new Set(['Page', 'Channel', 'Board', 'Category', 'StreamKey', ...GROUP_TYPES]);
@@ -349,20 +352,138 @@ function isPlaceholderYouTubeAccount(acc) {
   return acc?.platform === 'YouTube' && String(acc.id || '').startsWith('yt_');
 }
 
+const USERNAME_PLATFORMS = new Set([
+  'reddit', 'twitter', 'instagram', 'tiktok', 'threads', 'bluesky', 'pinterest',
+  'snapchat', 'medium', 'tumblr', 'telegram', 'twitch', 'flickr', 'quora',
+]);
+
+function isUsernameProfile(acc) {
+  if (!acc || !USERNAME_PLATFORMS.has(identity.identityPlatform(acc.platform))) return false;
+  const p = identity.identityPlatform(acc.platform);
+  const type = String(acc.type || 'Profile');
+  if (p === 'tumblr' && ['Profile', 'Blog', 'Channel'].includes(type)) return !identity.isPlaceholderHandle(acc.handle, p);
+  return identity.isPersonalProfile(acc) && !identity.isPlaceholderHandle(acc.handle, p);
+}
+
 function accountAlreadyLinked(accounts, acc, loginEmail) {
+  if (!Array.isArray(accounts) || !acc) return false;
   return accounts.some((a) => {
+    if (!a) return false;
     if (isPlaceholderYouTubeAccount(a)) return false;
-    if (acc.id && !String(acc.id).startsWith('yt_') && a.id === String(acc.id)) return true;
-    const sameHandle = a.platform === acc.platform && a.handle === acc.handle;
+    if (acc.id && !String(acc.id).startsWith('yt_') && a.id != null && String(a.id) === String(acc.id)) return true;
+    const legacyHandle = a.platform === acc.platform && a.handle === acc.handle;
+    const normalizedHandle = identity.sameAccountHandle(a, acc);
+    if (!legacyHandle && !normalizedHandle) return false;
+    if (!loginEmail) return true;
     const sameLogin = (a.loginEmail || '') === (loginEmail || a.loginEmail || '');
-    return sameHandle && (loginEmail ? sameLogin : true);
+    if (sameLogin) return true;
+    const storedLogin = identity.normalizeLogin(a.loginEmail, a.platform);
+    const incomingLogin = identity.normalizeLogin(loginEmail, acc.platform);
+    if (!storedLogin || storedLogin === incomingLogin) return true;
+    // On username-based platforms the handle identifies the profile,
+    // even when OAuth supplies a different email or a synthetic login.
+    return normalizedHandle && isUsernameProfile(a) && isUsernameProfile(acc);
   });
 }
 
+/** A pending credential row saved from an email may store the email's local part as its handle. */
+function emailDerivedCredentialMatch(existing, discovered, loginEmail) {
+  if (!existing || !discovered || !identity.isPendingCredential(existing) || !identity.isPersonalProfile(existing)) return false;
+  const p = identity.identityPlatform(existing.platform);
+  if (p !== identity.identityPlatform(discovered.platform) || !USERNAME_PLATFORMS.has(p)) return false;
+  if (!identity.compatibleTypes(existing, discovered)) return false;
+  const storedLogin = identity.normalizeLogin(existing.loginEmail, p);
+  if (!identity.isEmail(storedLogin) || storedLogin.endsWith('@oauth.local')) return false;
+  const incomingLogin = identity.normalizeLogin(loginEmail || discovered.loginEmail, p);
+  if (incomingLogin && incomingLogin === storedLogin) return true;
+  // Match the authenticated X display name only against a handle generated from an email.
+  if (p === 'twitter' && discovered.displayName) {
+    const saved = identity.normalizeHandle(existing.handle, p);
+    return saved === storedLogin.split('@')[0] && identity.normalizeHandle(discovered.displayName, p) === saved;
+  }
+  return false;
+}
+
+/** Prefer a row holding a token; otherwise keep the oldest row and its stable id. */
+function pickReconnectAccount(a, b) {
+  const ta = identity.hasUserToken(a);
+  const tb = identity.hasUserToken(b);
+  if (ta !== tb) return ta ? a : b;
+  if (ta && tb) {
+    const ra = Date.parse(a.relinkedAt || '') || 0;
+    const rb = Date.parse(b.relinkedAt || '') || 0;
+    if (ra !== rb) return ra > rb ? a : b;
+  }
+  const la = Date.parse(a.linkedAt || '') || 0;
+  const lb = Date.parse(b.linkedAt || '') || 0;
+  if (la && lb && la !== lb) return la < lb ? a : b;
+  return a;
+}
+
+function findReconnectIndex(accounts, acc, loginEmail) {
+  const matches = [];
+  for (let idx = 0; idx < accounts.length; idx += 1) {
+    const a = accounts[idx];
+    if (!accountAlreadyLinked([a], acc, loginEmail)) continue;
+    if (acc.id && !String(acc.id).startsWith('yt_') && String(a.id) === String(acc.id)) return idx;
+    matches.push(idx);
+  }
+  if (matches.length) {
+    let best = matches[0];
+    for (const idx of matches.slice(1)) {
+      if (isUsernameProfile(accounts[best]) && isUsernameProfile(accounts[idx])) {
+        if (pickReconnectAccount(accounts[best], accounts[idx]) === accounts[idx]) best = idx;
+      }
+    }
+    return best;
+  }
+  const fallback = [];
+  accounts.forEach((a, idx) => {
+    if (a && emailDerivedCredentialMatch(a, acc, loginEmail)) fallback.push(idx);
+  });
+  return fallback.length === 1 ? fallback[0] : -1;
+}
+
+function encodeAccessTokenBlob(token) {
+  return Buffer.from(JSON.stringify({ access_token: token }), 'utf8').toString('base64');
+}
+
+/**
+ * Meta accounts that must publish with a Facebook Page's own access token:
+ * Facebook Pages and Instagram Business/Creator accounts linked to a Page.
+ */
+function isMetaPageScopedAccount(acc) {
+  if (!acc) return false;
+  const platform = String(acc.platform || '').toLowerCase();
+  const type = String(acc.type || '').toLowerCase();
+  if (platform.includes('facebook') && type.includes('page')) return true;
+  if (platform === 'instagram' && (acc.linkedFacebookPageId || acc.pageId || acc.igUserId)) return true;
+  return false;
+}
+
+/** The Page token discovered for this account (only when it came from /me/accounts). */
+function discoveredPageToken(acc) {
+  if (!isMetaPageScopedAccount(acc)) return null;
+  const tok = acc.pageAccessToken;
+  return typeof tok === 'string' && tok.trim() ? tok.trim() : null;
+}
+
+function metaAccountFields(acc) {
+  const out = {};
+  if (!acc) return out;
+  if (acc.pageAccessToken) out.pageAccessToken = acc.pageAccessToken;
+  if (acc.igUserId) out.igUserId = String(acc.igUserId);
+  if (acc.linkedFacebookPageId || (acc.platform === 'Instagram' && acc.pageId)) {
+    out.linkedFacebookPageId = String(acc.linkedFacebookPageId || acc.pageId);
+  }
+  return out;
+}
+
 async function linkAllDiscoveredAccounts({
-  store, integrations, keys, discovered, meta = {},
+  store, integrations, keys, discovered, meta = {}, campaignId = null,
 }) {
-  let accounts = getLinkedAccounts(store);
+  const targetCampaignId = campaignId || meta.campaignId || store.getItem('activeCampaignId') || 'default';
+  let accounts = getLinkedAccounts(store, targetCampaignId);
   const {
     loginEmail,
     connectionId,
@@ -381,9 +502,72 @@ async function linkAllDiscoveredAccounts({
 
   for (const acc of discovered) {
     const newId = acc.id ? String(acc.id) : `acc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    if (accountAlreadyLinked(accounts, { ...acc, id: newId }, loginEmail)) continue;
+    const existingIdx = findReconnectIndex(accounts, { ...acc, id: newId }, loginEmail);
+    if (existingIdx >= 0) {
+      const pageToken = discoveredPageToken(acc);
+      let tokenPayloadUpdate = acc.encryptedTokens
+        || (acc.accessToken ? Buffer.from(JSON.stringify({ access_token: acc.accessToken })).toString('base64') : null)
+        || sharedTokens;
+      if (pageToken) {
+        // Reconnect: always replace a stale token (e.g. the personal user token) with the Page's own token.
+        tokenPayloadUpdate = encodeAccessTokenBlob(pageToken);
+      } else if (isMetaPageScopedAccount(acc) && !acc.encryptedTokens && !acc.accessToken) {
+        // No fresh token for this Page: keep whatever is stored instead of the shared user token.
+        tokenPayloadUpdate = null;
+      }
+      const existing = accounts[existingIdx];
+      const profileUpdate = {};
+      if (isUsernameProfile(existing) && isUsernameProfile(acc)) {
+        // Reconnect in place: keep id, settings and relationships; refresh metadata.
+        profileUpdate.platform = acc.platform;
+        if (acc.handle) profileUpdate.handle = acc.handle;
+        if (acc.id && !/^(tw|rd|ig|tt|th|pin|sc|dc|tg|reddit)_\d{13}$/.test(String(acc.id))) {
+          profileUpdate.platformAccountId = String(acc.id);
+        }
+        for (const field of ['displayName', 'username', 'url', 'customUrl', 'avatar', 'profileImageUrl']) {
+          if (acc[field] != null && acc[field] !== '') profileUpdate[field] = acc[field];
+        }
+        if (encryptedPassword) profileUpdate.encryptedPassword = encryptedPassword;
+        if (tokenPayloadUpdate) {
+          if (['credentials_pending_oauth', 'browser_credentials', 'credentials_saved'].includes(String(existing.authMethod || ''))) {
+            profileUpdate.authMethod = acc.oauthTokens || acc.encryptedTokens ? 'oauth' : 'access_token';
+          }
+          // Clear stale alternate token representations so publishers use the fresh token.
+          if (existing.accessToken && !acc.accessToken) profileUpdate.accessToken = null;
+          if (existing.oauthTokens) profileUpdate.oauthTokens = acc.oauthTokens || null;
+          if (existing.profile && existing.profile.needsRelink) {
+            profileUpdate.profile = { ...existing.profile, needsRelink: false };
+          }
+        }
+        const savedLogin = identity.normalizeLogin(existing.loginEmail, existing.platform);
+        if (loginEmail && String(loginEmail).toLowerCase().endsWith('@oauth.local') && savedLogin && !savedLogin.endsWith('@oauth.local')) {
+          profileUpdate.loginEmail = existing.loginEmail;
+        }
+      }
+      accounts[existingIdx] = {
+        ...existing,
+        ...(tokenPayloadUpdate ? { encryptedTokens: tokenPayloadUpdate } : {}),
+        ...(acc.accessToken ? { accessToken: acc.accessToken } : {}),
+        ...(pageToken ? { accessToken: pageToken } : {}),
+        ...metaAccountFields(acc),
+        ...(acc.refreshToken ? { refreshToken: acc.refreshToken } : {}),
+        ...(acc.tokenExpiresAt ? { tokenExpiresAt: acc.tokenExpiresAt } : {}),
+        ...(loginEmail ? { loginEmail } : {}),
+        ...profileUpdate,
+        ...(acc.platform === 'Tumblr' ? {
+          blogName: acc.blogName || existing.blogName || null,
+          blogUrl: acc.blogUrl || acc.url || existing.blogUrl || null,
+        } : {}),
+        status: 'connected',
+        relinkedAt: new Date().toISOString(),
+      };
+      linked.push(accounts[existingIdx]);
+      continue;
+    }
 
-    const tokenPayload = acc.encryptedTokens
+    const newPageToken = discoveredPageToken(acc);
+    const tokenPayload = (newPageToken ? encodeAccessTokenBlob(newPageToken) : null)
+      || acc.encryptedTokens
       || (acc.accessToken ? Buffer.from(JSON.stringify({ access_token: acc.accessToken })).toString('base64') : null)
       || sharedTokens;
     let isRoot = ROOT_ACCOUNT_TYPES.has(acc.type) || (!acc.type && !GROUP_TYPES.has(acc.type));
@@ -422,6 +606,16 @@ async function linkAllDiscoveredAccounts({
       status: 'connected',
       profile: generatedProfile,
       linkedAt: new Date().toISOString(),
+      ...metaAccountFields(acc),
+      ...(newPageToken ? { accessToken: newPageToken } : {}),
+      ...(acc.platform === 'Tumblr' ? {
+        blogName: acc.blogName || null,
+        blogUrl: acc.blogUrl || acc.url || null,
+        accessToken: acc.accessToken || null,
+        refreshToken: acc.refreshToken || null,
+        tokenExpiresAt: acc.tokenExpiresAt || null,
+        status: 'connected',
+      } : {}),
       settings: defaultAccountSettings({
         frequency: 'auto',
         autoReply: false,
@@ -456,6 +650,7 @@ async function linkAllDiscoveredAccounts({
       entry.connectionId = connectionId;
     } else if (!isRoot && profileAccountId) {
       entry.parentAccountId = profileAccountId;
+      // Page-scoped Meta accounts keep their own Page token; only inherit when nothing is stored.
       entry.encryptedTokens = entry.encryptedTokens || accounts.find((a) => a.id === profileAccountId)?.encryptedTokens || sharedTokens;
     }
 
@@ -477,7 +672,7 @@ async function linkAllDiscoveredAccounts({
         });
       }
     }
-    saveLinkedAccounts(store, null, accounts);
+    saveLinkedAccounts(store, targetCampaignId, accounts);
   }
   return { linked, accounts, profileAccountId };
 }
@@ -572,15 +767,15 @@ function pickBetterLinkedAccount(a, b) {
 }
 
 /** Collapse duplicate root Profile rows (same OAuth connection / login on one platform). */
-function dedupeLinkedAccounts(accounts) {
+function dedupeRootLinkedAccounts(accounts) {
   const list = Array.isArray(accounts) ? [...accounts] : [];
   const groups = new Map();
   const standalone = [];
 
   list.forEach((acc) => {
-    const key = linkedAccountDedupeKey(acc);
+    const key = linkedAccountDedupeKey(acc || {});
     if (!key) {
-      standalone.push(acc);
+      if (acc) standalone.push(acc);
       return;
     }
     if (!groups.has(key)) groups.set(key, []);
@@ -603,6 +798,124 @@ function dedupeLinkedAccounts(accounts) {
   });
 
   return { accounts: kept, removed };
+}
+
+function mergeDuplicateProfile(kept, dropped) {
+  const merged = { ...kept };
+  for (const field of ['encryptedPassword', 'loginEmail', 'username', 'displayName', 'avatar', 'url',
+    'connectionId', 'profile', 'platformAccountId', 'proxyId']) {
+    if ((merged[field] == null || merged[field] === '') && dropped[field] != null && dropped[field] !== '') {
+      merged[field] = dropped[field];
+    }
+  }
+  if (!identity.hasUserToken(merged) && identity.hasUserToken(dropped)) {
+    for (const field of ['encryptedTokens', 'accessToken', 'refreshToken', 'oauthTokens', 'tokenExpiresAt', 'pageAccessToken']) {
+      if (dropped[field] != null) merged[field] = dropped[field];
+    }
+    if (dropped.authMethod) merged.authMethod = dropped.authMethod;
+  }
+  if ((!Array.isArray(merged.groups) || !merged.groups.length) && Array.isArray(dropped.groups) && dropped.groups.length) {
+    merged.groups = dropped.groups;
+  }
+  return merged;
+}
+
+/** Also collapse profiles with equivalent handles, regardless of parentAccountId. */
+function dedupeLinkedAccounts(accounts) {
+  const first = dedupeRootLinkedAccounts(accounts);
+  const groups = new Map();
+  for (const acc of first.accounts) {
+    if (!isUsernameProfile(acc) || isPlaceholderYouTubeAccount(acc)) continue;
+    const key = identity.identityPlatform(acc.platform) + ':' + identity.normalizeHandle(acc.handle, acc.platform);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(acc);
+  }
+
+  const replacements = new Map();
+  const droppedRows = new Set();
+  const winners = new Map();
+  let removed = first.removed;
+  const record = (from, to) => {
+    if (from && to && from.id != null && to.id != null && String(from.id) !== String(to.id)) {
+      replacements.set(String(from.id), to.id);
+    }
+  };
+
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    let best = group[0];
+    for (const acc of group.slice(1)) best = pickReconnectAccount(best, acc);
+    let merged = best;
+    for (const acc of group) {
+      if (acc === best) continue;
+      droppedRows.add(acc);
+      removed += 1;
+      merged = mergeDuplicateProfile(merged, acc);
+      record(acc, best);
+    }
+    winners.set(best, merged);
+  }
+
+  if (!removed) return first;
+
+  // Record first-stage removals as well so child references follow the surviving root.
+  if (first.removed) {
+    const remaining = new Set(first.accounts);
+    for (const acc of (Array.isArray(accounts) ? accounts : [])) {
+      if (!acc || remaining.has(acc)) continue;
+      const key = linkedAccountDedupeKey(acc);
+      const survivor = first.accounts.find((a) => a && linkedAccountDedupeKey(a) === key);
+      if (survivor) record(acc, winners.get(survivor) || survivor);
+    }
+  }
+
+  const out = [];
+  for (const acc of first.accounts) {
+    if (droppedRows.has(acc)) continue;
+    let next = winners.get(acc) || acc;
+    if (next && next.parentAccountId != null && replacements.has(String(next.parentAccountId))) {
+      const parent = replacements.get(String(next.parentAccountId));
+      next = { ...next, parentAccountId: String(parent) === String(next.id) ? null : parent };
+    }
+    out.push(next);
+  }
+  return { accounts: out, removed };
+}
+
+function findCredentialAccountIndex(accounts, entry) {
+  if (!Array.isArray(accounts) || !entry) return -1;
+  const p = identity.identityPlatform(entry.platform);
+  const login = identity.normalizeLogin(entry.loginEmail, p);
+  const handle = identity.normalizeHandle(entry.handle, p);
+  const handleMatches = [];
+  const loginMatches = [];
+  accounts.forEach((a, idx) => {
+    if (!a || identity.identityPlatform(a.platform) !== p) return;
+    const type = String(a.type || 'Profile').toLowerCase();
+    const credentialChild = identity.isCredentialRoot(a);
+    // Do not overwrite Pages, boards, groups or other real child accounts.
+    if (['page', 'board', 'group', 'server', 'subreddit', 'community', 'category', 'streamkey'].includes(type)) return;
+    if (a.parentAccountId && !credentialChild && !identity.isPersonalProfile(a)) return;
+
+    const aHandle = identity.normalizeHandle(a.handle, p);
+    if (handle && aHandle && handle === aHandle) handleMatches.push(idx);
+    if (login && identity.normalizeLogin(a.loginEmail, p) === login) {
+      // The same email can own several distinct handles. Only use login fallback when compatible.
+      const aDerived = identity.isEmail(login) && aHandle === login.split('@')[0];
+      const entryDerived = identity.isEmail(login) && handle === login.split('@')[0];
+      if (!USERNAME_PLATFORMS.has(p) || !aHandle || !handle || aHandle === handle || aDerived || entryDerived
+        || identity.isPlaceholderHandle(a.handle, p)) {
+        loginMatches.push(idx);
+      }
+    }
+  });
+  const matches = handleMatches.length ? handleMatches : loginMatches;
+  if (!matches.length) return -1;
+  let best = matches[0];
+  for (const idx of matches.slice(1)) {
+    if (pickReconnectAccount(accounts[best], accounts[idx]) === accounts[idx]) best = idx;
+  }
+  return best;
 }
 
 function getLinkedAccountsDeduped(store, campaignId) {
@@ -628,7 +941,9 @@ module.exports = {
   GROUP_TYPES,
   AUTOMATION_TARGET_TYPES,
   accountAlreadyLinked,
+  findCredentialAccountIndex,
   linkAllDiscoveredAccounts,
+  isMetaPageScopedAccount,
   groupAccountsByConnection,
   saveAutomationTargetSelection,
   relatedConnectionAccounts,

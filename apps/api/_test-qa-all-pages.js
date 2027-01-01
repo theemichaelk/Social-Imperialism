@@ -14,6 +14,34 @@ const PASS = process.env.SEED_PASSWORD;
 
 const PAGES = [
   {
+    route: '/sheet-automation',
+    name: 'Sheet-to-Social Automation',
+    features: [
+      { name: 'List sheet rules', channel: 'sheet-auto-list-rules', validate: (d) => d?.success !== false },
+      { name: 'Sheet run history', channel: 'sheet-auto-get-history', validate: (d) => d?.success !== false },
+    ],
+  },
+  {
+    route: '/podcast-studio',
+    name: 'AI Podcast Studio',
+    features: [
+      { name: 'Get podcast show', channel: 'podcast-get-show', validate: (d) => d?.success !== false },
+      { name: 'List podcast feeds', channel: 'podcast-list-feeds', validate: (d) => d?.success !== false },
+      { name: 'List podcast episodes', channel: 'podcast-list-episodes', validate: (d) => d?.success !== false },
+      { name: 'List podcast platforms', channel: 'podcast-get-platforms', validate: (d) => Array.isArray(d?.platforms) },
+    ],
+  },
+  {
+    route: '/brand-brain',
+    name: 'Brand Brain & Automations',
+    features: [
+      { name: 'List Brand Brains', channel: 'brand-brain-list', validate: (d) => d?.success !== false && Array.isArray(d?.brains) },
+      { name: 'List content listeners', channel: 'brand-brain-list-listeners', validate: (d) => Array.isArray(d?.listeners) },
+      { name: 'List automation recipes', channel: 'brand-brain-list-recipes', validate: (d) => Array.isArray(d?.recipes) },
+      { name: 'Bridge status', channel: 'brand-brain-bridge-status', validate: (d) => d?.success !== false },
+    ],
+  },
+  {
     route: '/dashboard',
     name: 'Dashboard',
     features: [
